@@ -946,6 +946,8 @@ class EduMiniRepository(
         check(temp.renameTo(file)) { "تعذر حفظ سجل استعادة اعتماد الكتاب: ${file.name}" }
     }
 
+    internal suspend fun recoverInterruptedBookApprovals() = ensureApprovalRecovery()
+
     private suspend fun ensureApprovalRecovery() = approvalRecoveryMutex.withLock {
         if (approvalRecoveryComplete) return@withLock
         val context = appContext
