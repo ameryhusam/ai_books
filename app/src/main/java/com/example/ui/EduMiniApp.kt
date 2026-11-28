@@ -874,7 +874,11 @@ private fun AuthenticatedEduMiniContent(
                                             selectedProvider = state.selectedProvider,
                                             isTestingProvider = state.isTestingProvider,
                                             modelCatalog = state.aiModelCatalog,
-                                            canManageAiModels = state.isCloudAuthenticated && state.authenticatedUserRole == UserRole.ADMIN && state.isSystemAdmin,
+                                            canManageAiModels = if (state.isCloudAuthenticated) {
+                                                state.authenticatedUserRole == UserRole.ADMIN && state.isSystemAdmin
+                                            } else {
+                                                state.userRole == UserRole.ADMIN
+                                            },
                                             onAddAiModel = viewModel::addAiModel,
                                             onUpdateAiModel = viewModel::updateAiModel,
                                             onDeleteAiModel = viewModel::deleteAiModel,
@@ -947,7 +951,11 @@ private fun AuthenticatedEduMiniContent(
                         onSelectModel = viewModel::selectGenerationModel,
                         onConfirm = viewModel::confirmGenerationSelection,
                         onDismiss = viewModel::dismissGenerationModelPicker,
-                        canManageDefault = state.isCloudAuthenticated && state.authenticatedUserRole == UserRole.ADMIN && state.isSystemAdmin,
+                        canManageDefault = if (state.isCloudAuthenticated) {
+                            state.authenticatedUserRole == UserRole.ADMIN && state.isSystemAdmin
+                        } else {
+                            state.userRole == UserRole.ADMIN
+                        },
                         onSetDefaultModel = viewModel::setDefaultAiModel
                     )
                 }

@@ -22,9 +22,10 @@ private val EduMiniLightColorScheme = lightColorScheme(
     onBackground = EduInk,
     surface = EduWhite,
     onSurface = EduInk,
-    surfaceVariant = EduBg,
+    surfaceVariant = EduFieldBg,
     onSurfaceVariant = EduMuted,
     outline = EduLine,
+    outlineVariant = EduLine,
     error = EduRed,
     onError = EduWhite
 )
@@ -46,3 +47,4 @@ fun EduMiniTheme(
         content = content
     )
 }
+

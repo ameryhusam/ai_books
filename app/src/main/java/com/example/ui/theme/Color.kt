@@ -21,3 +21,5 @@ val EduHeroKicker = Color(0xFFD6FFF1)
 val EduHeroSub = Color(0xFFE0FAF0)
 val EduSecurityText = Color(0xFF87551A)
 val EduSecurityBg = Color(0xFFFFF8E8)
+
+

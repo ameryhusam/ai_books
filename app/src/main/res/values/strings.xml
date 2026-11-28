@@ -132,4 +132,16 @@
     <string name="review_confirm_checkbox_label">أؤكد مراجعة بيانات الكتاب والوحدات والدروس والأجزاء وOffset واعتمادها للحفظ والتقطيع</string>
     <string name="review_approve_split_cta">اعتماد الفهرس في Room وتوليد الملفات وتقطيع PDF</string>
     <string name="review_approving_cta">جارٍ الحفظ في Room وتقطيع PDF...</string>
+    <string name="ai_settings_default_provider_title">مزود الذكاء الاصطناعي الافتراضي</string>
+    <string name="ai_settings_default_provider_sub">اختيار المزود الافتراضي يوجّه الطلبات الجديدة إليه دون حذف مفاتيح أو إعدادات المزود الآخر.</string>
+    <string name="ai_settings_catalog_title">AI Model Catalog</string>
+    <string name="ai_settings_catalog_sub">استعراض النماذج المعتمدة، تعيين النموذج الافتراضي، ومتابعة ترتيب النماذج الاحتياطية.</string>
+    <string name="ai_settings_open_catalog_cta">إدارة كتالوج النماذج</string>
+    <string name="ai_settings_fallback_title">النماذج الاحتياطية وترتيب الأولوية</string>
+    <string name="ai_settings_keys_title">إدارة مفاتيح API</string>
+    <string name="ai_settings_keys_sub">تُحفظ المفاتيح مشفّرة بشكل مستقل عن النماذج، وتتناوب المفاتيح النشطة تلقائياً حسب الأولوية.</string>
+    <string name="ai_settings_add_key_cta">إضافة مفتاح API جديد</string>
+    <string name="ai_settings_reveal_key_cd">إظهار مفتاح API</string>
+    <string name="ai_settings_hide_key_cd">إخفاء مفتاح API</string>
+    <string name="ai_settings_catalog_back_cd">العودة إلى الإعدادات</string>
 </resources>

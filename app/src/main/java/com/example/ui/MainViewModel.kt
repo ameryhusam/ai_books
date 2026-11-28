@@ -450,11 +450,8 @@ class MainViewModel(
     init {
         loadLearnerProfiles()
         viewModelScope.launch {
-            // A local seed is not an authority for a system-managed catalogue.
-            // Without an authenticated account and a readable Firestore catalogue,
-            // no model is offered for generation.
-            _uiState.update { it.copy(aiModelCatalog = emptyList()) }
             if (isCloudAuthenticated) {
+                _uiState.update { it.copy(aiModelCatalog = emptyList()) }
                 val canManageCentralModels = runCatching { firestoreSync.isSystemAdmin() }
                     .getOrDefault(false)
                 _uiState.update { it.copy(isSystemAdmin = canManageCentralModels) }
@@ -503,6 +500,24 @@ class MainViewModel(
                         )
                     }
                 }
+            } else {
+                // Demo / local mode: load the locally persisted catalog (with built-in Gemini default seeds)
+                // so default models, custom additions, model testing, and generation work offline.
+                runCatching { repository.loadAiModelCatalog() }
+                    .onSuccess { localCatalog ->
+                        _uiState.update { it.copy(aiModelCatalog = localCatalog) }
+                    }
+                    .onFailure { error ->
+                        _uiState.update {
+                            it.copy(
+                                aiModelCatalog = emptyList(),
+                                alert = AlertMessage(
+                                    "تعذر تحميل كتالوج النماذج المحلي",
+                                    error.message ?: "تعذر قراءة قائمة النماذج المحفوظة."
+                                )
+                            )
+                        }
+                    }
             }
         }
         viewModelScope.launch {
@@ -2666,8 +2681,11 @@ class MainViewModel(
         }
     }
 
-    private fun canManageSystemAiModels(): Boolean =
-        isCloudAuthenticated && _uiState.value.authenticatedUserRole == UserRole.ADMIN && _uiState.value.isSystemAdmin
+    private fun canManageSystemAiModels(): Boolean = if (isCloudAuthenticated) {
+        _uiState.value.authenticatedUserRole == UserRole.ADMIN && _uiState.value.isSystemAdmin
+    } else {
+        _uiState.value.userRole == UserRole.ADMIN
+    }
 
     fun addAiModel(model: AiModelDefinition) {
         if (!canManageSystemAiModels()) {
@@ -2675,10 +2693,26 @@ class MainViewModel(
             return
         }
         viewModelScope.launch {
-            runCatching { firestoreSync.upsertAiModelDefinition(model) }
-                .onSuccess {
-                    val catalog = runCatching { firestoreSync.fetchAiModelCatalog() }.getOrDefault(_uiState.value.aiModelCatalog)
-                    _uiState.update { it.copy(aiModelCatalog = catalog, toastMessage = "تمت إضافة النموذج إلى القائمة المركزية.") }
+            runCatching {
+                if (isCloudAuthenticated) {
+                    firestoreSync.upsertAiModelDefinition(model)
+                    runCatching { firestoreSync.fetchAiModelCatalog() }.getOrDefault(_uiState.value.aiModelCatalog)
+                } else {
+                    repository.addAiModel(model)
+                    repository.loadAiModelCatalog()
+                }
+            }
+                .onSuccess { catalog ->
+                    _uiState.update {
+                        it.copy(
+                            aiModelCatalog = catalog,
+                            toastMessage = if (isCloudAuthenticated) {
+                                "تمت إضافة النموذج إلى القائمة المركزية."
+                            } else {
+                                "تمت إضافة النموذج وحفظه محلياً في الوضع التجريبي."
+                            }
+                        )
+                    }
                 }
                 .onFailure { error -> _uiState.update { it.copy(alert = AlertMessage("تعذر إضافة النموذج", error.message ?: "تحقق من صلاحيات مدير النظام.")) } }
         }
@@ -2691,10 +2725,24 @@ class MainViewModel(
         }
         viewModelScope.launch {
             runCatching {
-                firestoreSync.renameAiModelDefinition(originalModelId, model)
-            }.onSuccess {
-                val catalog = runCatching { firestoreSync.fetchAiModelCatalog() }.getOrDefault(_uiState.value.aiModelCatalog)
-                _uiState.update { it.copy(aiModelCatalog = catalog, toastMessage = "تم تحديث النموذج المركزي.") }
+                if (isCloudAuthenticated) {
+                    firestoreSync.renameAiModelDefinition(originalModelId, model)
+                    runCatching { firestoreSync.fetchAiModelCatalog() }.getOrDefault(_uiState.value.aiModelCatalog)
+                } else {
+                    repository.updateAiModel(originalModelId, model)
+                    repository.loadAiModelCatalog()
+                }
+            }.onSuccess { catalog ->
+                _uiState.update {
+                    it.copy(
+                        aiModelCatalog = catalog,
+                        toastMessage = if (isCloudAuthenticated) {
+                            "تم تحديث النموذج المركزي."
+                        } else {
+                            "تم تحديث النموذج المحلي."
+                        }
+                    )
+                }
             }.onFailure { error ->
                 _uiState.update { it.copy(alert = AlertMessage("تعذر تعديل النموذج", error.message ?: "تحقق من بيانات النموذج.")) }
             }
@@ -2707,10 +2755,26 @@ class MainViewModel(
             return
         }
         viewModelScope.launch {
-            runCatching { firestoreSync.deleteAiModelDefinition(modelId) }
-                .onSuccess {
-                    val catalog = runCatching { firestoreSync.fetchAiModelCatalog() }.getOrDefault(_uiState.value.aiModelCatalog)
-                    _uiState.update { it.copy(aiModelCatalog = catalog, toastMessage = "تم حذف النموذج من القائمة المركزية.") }
+            runCatching {
+                if (isCloudAuthenticated) {
+                    firestoreSync.deleteAiModelDefinition(modelId)
+                    runCatching { firestoreSync.fetchAiModelCatalog() }.getOrDefault(_uiState.value.aiModelCatalog)
+                } else {
+                    repository.deleteAiModel(modelId)
+                    repository.loadAiModelCatalog()
+                }
+            }
+                .onSuccess { catalog ->
+                    _uiState.update {
+                        it.copy(
+                            aiModelCatalog = catalog,
+                            toastMessage = if (isCloudAuthenticated) {
+                                "تم حذف النموذج من القائمة المركزية."
+                            } else {
+                                "تم حذف النموذج من الكتالوج المحلي."
+                            }
+                        )
+                    }
                 }
                 .onFailure { error -> _uiState.update { it.copy(alert = AlertMessage("تعذر حذف النموذج", error.message ?: "قد يكون النموذج افتراضياً.")) } }
         }
@@ -2722,10 +2786,26 @@ class MainViewModel(
             return
         }
         viewModelScope.launch {
-            runCatching { firestoreSync.setDefaultAiModel(provider, modelId) }
-                .onSuccess {
-                    val catalog = runCatching { firestoreSync.fetchAiModelCatalog() }.getOrDefault(_uiState.value.aiModelCatalog)
-                    _uiState.update { it.copy(aiModelCatalog = catalog, toastMessage = "تم تغيير النموذج الافتراضي المركزي.") }
+            runCatching {
+                if (isCloudAuthenticated) {
+                    firestoreSync.setDefaultAiModel(provider, modelId)
+                    runCatching { firestoreSync.fetchAiModelCatalog() }.getOrDefault(_uiState.value.aiModelCatalog)
+                } else {
+                    repository.setDefaultAiModel(provider, modelId)
+                    repository.loadAiModelCatalog()
+                }
+            }
+                .onSuccess { catalog ->
+                    _uiState.update {
+                        it.copy(
+                            aiModelCatalog = catalog,
+                            toastMessage = if (isCloudAuthenticated) {
+                                "تم تغيير النموذج الافتراضي المركزي."
+                            } else {
+                                "تم تعيين النموذج الافتراضي محلياً."
+                            }
+                        )
+                    }
                 }
                 .onFailure { error -> _uiState.update { it.copy(alert = AlertMessage("تعذر تغيير النموذج الافتراضي", error.message ?: "النموذج غير متاح.")) } }
         }

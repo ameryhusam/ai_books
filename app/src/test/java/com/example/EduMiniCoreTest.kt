@@ -5496,6 +5496,80 @@ class EduMiniCoreTest {
     }
 
     @Test
+    fun demoModeLoadsDefaultAiModelsAndSupportsAdminCatalogCrud() = runBlocking {
+        ensureTestAndroidKeyStore()
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        context.getSharedPreferences("edu_mini_secure_prefs", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        val database = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        suspend fun awaitMain(predicate: () -> Boolean) {
+            val deadline = System.currentTimeMillis() + 4000L
+            while (!predicate() && System.currentTimeMillis() < deadline) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                kotlinx.coroutines.delay(20L)
+            }
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        try {
+            val storage = ProviderStorage(context)
+            val repository = EduMiniRepository(
+                dao = database.eduMiniDao(),
+                providerStorage = storage,
+                workspaceImporter = WorkspaceImporter(context),
+                aiGenerationService = AiGenerationService(context),
+                interactivePackageImporter = InteractivePackageImporter(context),
+                directWorkspaceBinder = DirectWorkspaceBinder(context),
+                appContext = context
+            )
+            val nullSync = com.example.data.firebase.FirestoreSyncRepository(db = null, auth = null)
+            val tracker = com.example.data.firebase.AnalyticsTracker(context)
+            val demoVm = com.example.ui.MainViewModel(
+                repository = repository,
+                firestoreSync = nullSync,
+                currentUserId = "local_offline_user",
+                isCloudAuthenticated = false,
+                analyticsTracker = tracker
+            )
+
+            awaitMain { demoVm.uiState.value.aiModelCatalog.isNotEmpty() }
+            val loaded = demoVm.uiState.value.aiModelCatalog
+            assertTrue(loaded.any { it.modelId == "gemini-3.5-flash" && it.isDefault })
+            assertEquals(4, loaded.count { it.provider == ProviderType.GEMINI })
+
+            val custom = com.example.data.ai.AiModelDefinition(
+                modelId = "gemini-demo-custom",
+                displayName = "Gemini Demo Custom",
+                provider = ProviderType.GEMINI
+            )
+            // Learner role in demo mode cannot mutate catalog
+            demoVm.selectRole(com.example.model.UserRole.LEARNER)
+            demoVm.addAiModel(custom)
+            assertEquals("صلاحية غير كافية", demoVm.uiState.value.alert?.title)
+            demoVm.dismissAlert()
+
+            // Admin role in demo mode can add, set default, and delete locally
+            demoVm.selectRole(com.example.model.UserRole.ADMIN)
+            demoVm.addAiModel(custom)
+            awaitMain { demoVm.uiState.value.aiModelCatalog.any { it.modelId == custom.modelId } }
+            assertTrue(demoVm.uiState.value.aiModelCatalog.any { it.modelId == custom.modelId })
+
+            demoVm.setDefaultAiModel(ProviderType.GEMINI, custom.modelId)
+            awaitMain { demoVm.uiState.value.aiModelCatalog.any { it.modelId == custom.modelId && it.isDefault } }
+            assertTrue(storage.loadModelCatalog().any { it.modelId == custom.modelId && it.isDefault })
+
+            demoVm.setDefaultAiModel(ProviderType.GEMINI, "gemini-3.5-flash")
+            awaitMain { demoVm.uiState.value.aiModelCatalog.any { it.modelId == "gemini-3.5-flash" && it.isDefault } }
+            demoVm.deleteAiModel(custom.modelId)
+            awaitMain { demoVm.uiState.value.aiModelCatalog.none { it.modelId == custom.modelId } }
+            assertFalse(storage.loadModelCatalog().any { it.modelId == custom.modelId })
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun parentRoleResolutionScopingLockAndProctoredExamBackupRoundTrip() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
