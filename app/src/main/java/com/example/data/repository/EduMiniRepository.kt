@@ -906,8 +906,9 @@ class EduMiniRepository(
     private fun createApprovalJournalFile(workspaceId: String, bookKey: String): File {
         val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب لسجل استعادة اعتماد الكتاب.")
         val dir = File(context.filesDir, "edumini/approval-recovery").apply { mkdirs() }
+        val safeWorkspaceId = workspaceId.replace(Regex("[^A-Za-z0-9._-]"), "_").take(48)
         val safeId = sha256Full("$workspaceId|$bookKey").take(24)
-        return File(dir, "approval_${workspaceId}_$safeId.properties")
+        return File(dir, "approval_${safeWorkspaceId}_$safeId.properties")
     }
 
     private fun writeApprovalJournal(
