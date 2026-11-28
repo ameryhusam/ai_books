@@ -47,7 +47,7 @@ Implemented in learner presentation:
 - Removed source-text state collection and callback wiring from the learner composition path.
 - PDF is the only content displayed in the PDF tab.
 - When no PDF exists, the PDF tab is omitted and the interactive tab is selected.
-- If no published interactive package is available, the interactive tab displays a preparation message.
+- If no approved interactive lesson exists, the lesson tab displays a preparation message.
 - Published package visibility and existing draft approval/publication gates remain in place.
 
 Implemented in Studio, repository and learner presentation:
