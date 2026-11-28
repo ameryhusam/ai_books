@@ -816,16 +816,54 @@ class EduMiniRepository(
     }
 
     private fun moveOrCopyDirectory(sourceDir: File, targetDir: File) {
-        require(sourceDir.exists()) { "المجلد المرحلي المصدر غير موجود: ${sourceDir.absolutePath}" }
+        require(sourceDir.isDirectory) {
+            "المجلد المرحلي المصدر غير موجود أو ليس مجلداً: ${sourceDir.absolutePath}"
+        }
         targetDir.parentFile?.mkdirs()
         if (targetDir.exists()) {
-            targetDir.deleteRecursively()
+            check(targetDir.deleteRecursively() && !targetDir.exists()) {
+                "تعذر إزالة الوجهة السابقة قبل النقل: ${targetDir.absolutePath}"
+            }
         }
-        if (sourceDir.renameTo(targetDir)) return
-        check(sourceDir.copyRecursively(targetDir, overwrite = true)) {
-            "تعذر نسخ المجلد من ${sourceDir.absolutePath} إلى ${targetDir.absolutePath}"
+        if (sourceDir.renameTo(targetDir)) {
+            check(targetDir.isDirectory) {
+                "فشل التحقق من المجلد بعد النقل: ${targetDir.absolutePath}"
+            }
+            return
         }
-        sourceDir.deleteRecursively()
+
+        // File.copyRecursively returns the destination File, not a Boolean.
+        // Verify the complete file tree before deleting the source.
+        sourceDir.copyRecursively(targetDir, overwrite = true)
+        check(targetDir.isDirectory && directoriesMatch(sourceDir, targetDir)) {
+            "تعذر التحقق من اكتمال نسخ المجلد من ${sourceDir.absolutePath} إلى ${targetDir.absolutePath}"
+        }
+        check(sourceDir.deleteRecursively() || !sourceDir.exists()) {
+            "تم نسخ المجلد والتحقق منه، لكن تعذر حذف المصدر المرحلي: ${sourceDir.absolutePath}"
+        }
+    }
+
+    private fun directoriesMatch(sourceDir: File, targetDir: File): Boolean {
+        if (!sourceDir.isDirectory || !targetDir.isDirectory) return false
+        fun snapshot(root: File): Map<String, Pair<Long, String>> =
+            root.walkTopDown().filter { it.isFile }.associate { file ->
+                val relative = root.toPath().relativize(file.toPath()).toString().replace('\\\\', '/')
+                relative to (file.length() to sha256File(file))
+            }
+        return snapshot(sourceDir) == snapshot(targetDir)
+    }
+
+    private fun sha256File(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count > 0) digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     fun generateAutoSplits(totalPages: Int, pagesPerLesson: Int): List<LessonSplitDraft> {
