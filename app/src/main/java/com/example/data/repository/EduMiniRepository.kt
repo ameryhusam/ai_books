@@ -883,7 +883,14 @@ class EduMiniRepository(
                             }
                             moveOrCopyDirectory(backupBookDir, finalCanonicalBookDir)
                         } else if (!existedBeforePromotion && finalCanonicalBookDir.exists()) {
-                            finalCanonicalBookDir.deleteRecursively()
+                            check(finalCanonicalBookDir.deleteRecursively() || !finalCanonicalBookDir.exists())
+                        } else if (existedBeforePromotion) {
+                            val activeIndex = finalCanonicalBookDir.walkTopDown()
+                                .firstOrNull { it.isFile && it.name == "index.json" }
+                            check(finalCanonicalBookDir.isDirectory && activeIndex != null &&
+                                sha256File(activeIndex) != canonicalIndexSha) {
+                                "تعذر إثبات بقاء النسخة السابقة بعد فشل الاعتماد؛ تم الاحتفاظ بسجل الاستعادة وملفات staging."
+                            }
                         }
                         true
                     }.getOrDefault(false)
