@@ -847,7 +847,7 @@ class EduMiniRepository(
         if (!sourceDir.isDirectory || !targetDir.isDirectory) return false
         fun snapshot(root: File): Map<String, Pair<Long, String>> =
             root.walkTopDown().filter { it.isFile }.associate { file ->
-                val relative = root.toPath().relativize(file.toPath()).toString().replace('\\\\', '/')
+                val relative = root.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/')
                 relative to (file.length() to sha256File(file))
             }
         return snapshot(sourceDir) == snapshot(targetDir)
