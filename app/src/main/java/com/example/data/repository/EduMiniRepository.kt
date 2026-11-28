@@ -85,8 +85,6 @@ import com.example.domain.quiz.LessonQuizSourcePolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -128,16 +126,15 @@ class EduMiniRepository(
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val approvalOperationMutex = Mutex()
     private val approvalRecoveryMutex = Mutex()
     @Volatile private var approvalRecoveryComplete = false
     val questionBankService = QuestionBankService(dao, json)
     private val _parentLinksVersion = MutableStateFlow(0L)
     val parentLinksVersion: StateFlow<Long> = _parentLinksVersion.asStateFlow()
 
-    val allWorkspaces: Flow<List<WorkspaceSummary>> = flow {
+    val allWorkspaces: Flow<List<WorkspaceSummary>> = dao.observeAllWorkspaces().map { entities ->
         ensureApprovalRecovery()
-        emitAll(dao.observeAllWorkspaces())
-    }.map { entities ->
         entities.map { entity ->
             WorkspaceSummary(
                 workspaceId = entity.workspaceId,
@@ -174,9 +171,9 @@ class EduMiniRepository(
         } else {
             dao.observeWorkspaceById(selectedWorkspaceId)
         }
-        return flow {
+        return workspaceEntityFlow.map { entity ->
             ensureApprovalRecovery()
-            emitAll(workspaceEntityFlow)
+            entity
         }.flatMapLatest { entity ->
             if (entity == null) {
                 flowOf(null)
@@ -580,6 +577,7 @@ class EduMiniRepository(
         onProgress: (String, Int) -> Unit = { _, _ -> }
     ): ImportedWorkspace = withContext(Dispatchers.IO) {
         ensureApprovalRecovery()
+        approvalOperationMutex.withLock {
         val splitter = pdfBookSplitter
             ?: throw IllegalStateException("خدمة تقطيع PDF غير مهيأة في هذا السياق. تحقق من تمرير PdfBookSplitter عند إنشاء EduMiniRepository.")
         val approved = draft.requireApproved()
@@ -762,6 +760,7 @@ class EduMiniRepository(
                 )
             } else null
             val approvalJournalFile = createApprovalJournalFile(workspaceId, splitResult.updatedBook.bookKey)
+            approvalRecoveryComplete = false
             writeApprovalJournal(
                 approvalJournalFile, workspaceId, splitResult.updatedBook.bookKey,
                 finalCanonicalBookDir, backupBookDir, stagingDir,
@@ -842,6 +841,7 @@ class EduMiniRepository(
                 check(approvalJournalFile.delete() || !approvalJournalFile.exists()) {
                     "اكتمل الاعتماد، لكن تعذر حذف سجل الاستعادة؛ سيُنظف عند بدء التطبيق."
                 }
+                approvalRecoveryComplete = true
 
                 // Remove the temporary staging PDF copy ONLY after installed files and Room agree.
                 splitter.discardIngestedBookPdf(pdfInfo)
@@ -874,6 +874,7 @@ class EduMiniRepository(
                 if (roomCommitted) {
                     // Do not roll back files after Room committed. Keep the journal and backup
                     // so startup recovery can verify/finish safely.
+                    approvalRecoveryComplete = false
                     runCatching { updateApprovalJournalPhase(approvalJournalFile, "ROOM_COMMITTED") }
                 } else {
                     val rollback = runCatching {
@@ -897,6 +898,7 @@ class EduMiniRepository(
                     if (rollback) {
                         runCatching { approvalJournalFile.delete() }
                     }
+                    approvalRecoveryComplete = false
                 }
                 throw commitError
             }
@@ -908,6 +910,7 @@ class EduMiniRepository(
                 } } != false) {
                 stagingDir.deleteRecursively()
             }
+        }
         }
     }
 
@@ -955,7 +958,8 @@ class EduMiniRepository(
 
     internal suspend fun recoverInterruptedBookApprovals() = ensureApprovalRecovery()
 
-    private suspend fun ensureApprovalRecovery() = approvalRecoveryMutex.withLock {
+    private suspend fun ensureApprovalRecovery() = approvalOperationMutex.withLock {
+        approvalRecoveryMutex.withLock {
         if (approvalRecoveryComplete) return@withLock
         val context = appContext
         if (context == null) {
@@ -1018,6 +1022,7 @@ class EduMiniRepository(
         journalDir.listFiles { file -> file.isFile && file.name.endsWith(".tmp") }
             .orEmpty().forEach { it.delete() }
         approvalRecoveryComplete = true
+        }
     }
 
     private fun snapshotFiles(root: File): Map<String, Pair<Long, String>> =
