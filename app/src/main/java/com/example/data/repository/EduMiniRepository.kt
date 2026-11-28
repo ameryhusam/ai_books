@@ -773,15 +773,31 @@ class EduMiniRepository(
                     moveOrCopyDirectory(finalCanonicalBookDir, backupBookDir)
                     updateApprovalJournalPhase(approvalJournalFile, "BACKED_UP")
                 }
+                val expectedBookFiles = snapshotFiles(stagingCanonicalBookDir)
                 finalCanonicalBookDir.parentFile?.mkdirs()
                 moveOrCopyDirectory(stagingCanonicalBookDir, finalCanonicalBookDir)
 
-                val expectedBookFiles = snapshotFiles(finalCanonicalBookDir)
                 verifyInstalledBookFiles(
                     finalCanonicalBookDir, finalCanonicalIndexFile, finalCanonicalManifestFile,
                     canonicalIndexSha, canonicalManifestSha, splitResult.updatedLessons,
                     expectedBookFiles
                 )
+                val installedRelativePaths = destDir.walkTopDown().filter { it.isFile }
+                    .map { destDir.toPath().relativize(it.toPath()).toString().replace(File.separatorChar, '/') }
+                    .toSet()
+                val installedContract = com.example.data.workspace.WorkspaceContractValidator.validate(
+                    indexRaw = canonicalIndexJson,
+                    manifestRaw = canonicalManifestJson,
+                    expectedGrade = identity.gradeKey,
+                    expectedSubject = identity.subjectKey,
+                    bookRelativePath = identity.canonicalBookRel,
+                    availableRelativePaths = installedRelativePaths,
+                    availableIndexSha256 = availableIndexHashes
+                )
+                check((installedContract.errors + installedContract.reviewRequiredErrors).isEmpty()) {
+                    "فشل التحقق التعاقدي بعد تثبيت الملفات: " +
+                        (installedContract.errors + installedContract.reviewRequiredErrors).distinct().joinToString("؛ ")
+                }
                 updateApprovalJournalPhase(approvalJournalFile, "PROMOTED")
 
                 val actualFilesCount = destDir.walkTopDown().count { it.isFile }
