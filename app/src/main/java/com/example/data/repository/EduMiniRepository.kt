@@ -959,7 +959,8 @@ class EduMiniRepository(
 
     internal suspend fun recoverInterruptedBookApprovals() = ensureApprovalRecovery()
 
-    private suspend fun ensureApprovalRecovery() = approvalOperationMutex.withLock operationLock@ {
+    private suspend fun ensureApprovalRecovery() = approvalOperationMutex.withLock {
+        withContext(Dispatchers.IO) {
         approvalRecoveryMutex.withLock recoveryLock@ {
         if (approvalRecoveryComplete) return@recoveryLock
         val context = appContext
@@ -1024,6 +1025,7 @@ class EduMiniRepository(
         journalDir.listFiles { file -> file.isFile && file.name.endsWith(".tmp") }
             .orEmpty().forEach { it.delete() }
         approvalRecoveryComplete = true
+        }
         }
     }
 
