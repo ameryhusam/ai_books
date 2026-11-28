@@ -1043,6 +1043,17 @@ class BookIndexPipelineEndToEndTest {
             db.close()
         }
     }
+    private fun directorySha256(root: File): String {
+        val entries = root.walkTopDown().filter { it.isFile }.associate { file ->
+            root.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/') to
+                (file.length() to MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                    .joinToString("") { "%02x".format(it) })
+        }.toSortedMap().entries.joinToString("\\n") { (path, metadata) ->
+            "$path|${metadata.first}|${metadata.second}"
+        }
+        return sha256Hex(entries)
+    }
+
     private fun writeApprovalRecoveryJournal(
         context: Context,
         workspaceId: String,
@@ -1067,6 +1078,7 @@ class BookIndexPipelineEndToEndTest {
             setProperty("indexSha256", indexSha)
             setProperty("manifestSha256", sha256Hex("manifest"))
             setProperty("hadPrevious", hadPrevious.toString())
+            setProperty("previousBookSha256", backupDir?.let(::directorySha256).orEmpty())
             setProperty("phase", "PROMOTED")
         }
         FileOutputStream(journal).use { properties.store(it, "test recovery journal") }
