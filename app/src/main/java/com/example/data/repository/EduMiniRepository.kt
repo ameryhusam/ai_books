@@ -760,12 +760,13 @@ class EduMiniRepository(
                     ".backup_${finalCanonicalBookDir.name}_${UUID.randomUUID().toString().take(6)}"
                 )
             } else null
+            val previousBookSha = if (existedBeforePromotion) directoryFingerprint(finalCanonicalBookDir) else ""
             val approvalJournalFile = createApprovalJournalFile(workspaceId, splitResult.updatedBook.bookKey)
             approvalRecoveryComplete = false
             writeApprovalJournal(
                 approvalJournalFile, workspaceId, splitResult.updatedBook.bookKey,
                 finalCanonicalBookDir, backupBookDir, stagingDir,
-                canonicalIndexSha, canonicalManifestSha, existedBeforePromotion, "PREPARED"
+                canonicalIndexSha, canonicalManifestSha, existedBeforePromotion, previousBookSha, "PREPARED"
             )
 
             try {
@@ -879,18 +880,25 @@ class EduMiniRepository(
                     runCatching { updateApprovalJournalPhase(approvalJournalFile, "ROOM_COMMITTED") }
                 } else {
                     val rollback = runCatching {
-                        if (backupBookDir != null && backupBookDir.exists()) {
-                            if (finalCanonicalBookDir.exists()) {
-                                check(finalCanonicalBookDir.deleteRecursively() || !finalCanonicalBookDir.exists())
+                        if (backupBookDir?.isDirectory == true) {
+                            val backupMatches = directoryFingerprint(backupBookDir) == previousBookSha
+                            val activeMatches = finalCanonicalBookDir.isDirectory &&
+                                directoryFingerprint(finalCanonicalBookDir) == previousBookSha
+                            if (backupMatches) {
+                                if (finalCanonicalBookDir.exists()) {
+                                    check(finalCanonicalBookDir.deleteRecursively() || !finalCanonicalBookDir.exists())
+                                }
+                                moveOrCopyDirectory(backupBookDir, finalCanonicalBookDir)
+                            } else if (activeMatches) {
+                                check(backupBookDir.deleteRecursively() || !backupBookDir.exists())
+                            } else {
+                                error("تعذر إثبات سلامة النسخة السابقة أثناء rollback؛ تم الاحتفاظ بسجل الاستعادة.")
                             }
-                            moveOrCopyDirectory(backupBookDir, finalCanonicalBookDir)
                         } else if (!existedBeforePromotion && finalCanonicalBookDir.exists()) {
                             check(finalCanonicalBookDir.deleteRecursively() || !finalCanonicalBookDir.exists())
                         } else if (existedBeforePromotion) {
-                            val activeIndex = finalCanonicalBookDir.walkTopDown()
-                                .firstOrNull { it.isFile && it.name == "index.json" }
-                            check(finalCanonicalBookDir.isDirectory && activeIndex != null &&
-                                sha256File(activeIndex) != canonicalIndexSha) {
+                            check(finalCanonicalBookDir.isDirectory &&
+                                directoryFingerprint(finalCanonicalBookDir) == previousBookSha) {
                                 "تعذر إثبات بقاء النسخة السابقة بعد فشل الاعتماد؛ تم الاحتفاظ بسجل الاستعادة وملفات staging."
                             }
                         }
@@ -925,7 +933,8 @@ class EduMiniRepository(
 
     private fun writeApprovalJournal(
         file: File, workspaceId: String, bookKey: String, finalDir: File, backupDir: File?,
-        stagingDir: File, indexSha: String, manifestSha: String, hadPrevious: Boolean, phase: String
+        stagingDir: File, indexSha: String, manifestSha: String, hadPrevious: Boolean,
+        previousBookSha: String, phase: String
     ) {
         val props = Properties().apply {
             setProperty("workspaceId", workspaceId)
@@ -936,6 +945,7 @@ class EduMiniRepository(
             setProperty("indexSha256", indexSha)
             setProperty("manifestSha256", manifestSha)
             setProperty("hadPrevious", hadPrevious.toString())
+            setProperty("previousBookSha256", previousBookSha)
             setProperty("phase", phase)
         }
         persistApprovalJournal(file, props)
@@ -979,6 +989,7 @@ class EduMiniRepository(
                 val stagingDir = File(props.getProperty("stagingDir").orEmpty())
                 val expectedIndexSha = props.getProperty("indexSha256").orEmpty()
                 val expectedManifestSha = props.getProperty("manifestSha256").orEmpty()
+                val expectedPreviousBookSha = props.getProperty("previousBookSha256").orEmpty()
                 val hadPrevious = props.getProperty("hadPrevious", "false").toBoolean()
                 require(workspaceId.isNotBlank() && bookKey.isNotBlank() && finalDir.isAbsolute) {
                     "سجل استعادة اعتماد الكتاب غير صالح: ${journal.name}"
@@ -999,15 +1010,29 @@ class EduMiniRepository(
                     )
                     backupDir?.let { if (it.exists()) check(it.deleteRecursively()) }
                 } else {
-                    if (backupDir?.exists() == true) {
-                        if (finalDir.exists()) check(finalDir.deleteRecursively() || !finalDir.exists())
-                        moveOrCopyDirectory(backupDir, finalDir)
+                    if (backupDir?.isDirectory == true) {
+                        val backupMatches = expectedPreviousBookSha.isNotBlank() &&
+                            directoryFingerprint(backupDir) == expectedPreviousBookSha
+                        val activeMatches = finalDir.isDirectory && expectedPreviousBookSha.isNotBlank() &&
+                            directoryFingerprint(finalDir) == expectedPreviousBookSha
+                        if (backupMatches || (expectedPreviousBookSha.isBlank() && !finalDir.exists())) {
+                            if (finalDir.exists()) check(finalDir.deleteRecursively() || !finalDir.exists())
+                            moveOrCopyDirectory(backupDir, finalDir)
+                        } else if (activeMatches || (expectedPreviousBookSha.isBlank() && finalDir.isDirectory &&
+                                directoryFingerprint(finalDir) == directoryFingerprint(backupDir))) {
+                            // A fallback copy was interrupted; the original active directory is still intact.
+                            check(backupDir.deleteRecursively() || !backupDir.exists())
+                        } else {
+                            error("تعذر إثبات اكتمال النسخة الاحتياطية أو سلامة النسخة النشطة؛ تم الاحتفاظ بسجل الاستعادة.")
+                        }
                     } else if (!hadPrevious && finalDir.exists()) {
                         // No active book existed before this approval; every file here is uncommitted.
                         check(finalDir.deleteRecursively() || !finalDir.exists())
                     } else if (hadPrevious) {
-                        val oldIndex = finalDir.walkTopDown().firstOrNull { it.isFile && it.name == "index.json" }
-                        check(finalDir.isDirectory && oldIndex != null && sha256File(oldIndex) != expectedIndexSha) {
+                        val activeMatches = finalDir.isDirectory && (
+                            expectedPreviousBookSha.isNotBlank() && directoryFingerprint(finalDir) == expectedPreviousBookSha
+                        )
+                        check(activeMatches) {
                             "النسخة الاحتياطية مفقودة ولا يمكن إثبات بقاء النسخة السابقة؛ حُفظ سجل الاستعادة لإيقاف تحميل مساحة العمل بأمان."
                         }
                     }
@@ -1032,6 +1057,15 @@ class EduMiniRepository(
             root.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/') to
                 (file.length() to sha256File(file))
         }
+
+    private fun directoryFingerprint(root: File): String {
+        require(root.isDirectory) { "مجلد النسخة السابقة غير موجود: ${root.absolutePath}" }
+        val canonicalRoot = root.canonicalFile
+        val entries = snapshotFiles(canonicalRoot).toSortedMap().entries.joinToString("\\n") { (path, metadata) ->
+            "$path|${metadata.first}|${metadata.second}"
+        }
+        return sha256Full(entries)
+    }
 
     private fun verifyInstalledBookFiles(
         bookDir: File, indexFile: File, manifestFile: File, expectedIndexSha: String,
