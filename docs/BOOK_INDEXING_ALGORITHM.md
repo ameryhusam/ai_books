@@ -301,3 +301,34 @@ Book-index discovery uses the same task-neutral AiGenerationService execution me
 After the response returns, the index-intake feature—not AiGenerationService—parses JSON, validates the response projection, maps it to BookIndexIntakeDraft, checks curriculum identity and page values, applies the selected offset, displays the draft and waits for user approval. The shared service must not know the meaning of printedPageStart, unit part assignments or index approval states.
 
 The response contract must be generated from the current database schema through the common database-first projection process. The model returns only discoverable book/index content. The application supplies internal IDs, workspace references, hashes, review/approval state and other application-owned metadata. The canonical index serializer remains an application-owned output step and must consume the approved intake model—not raw model JSON.
+
+
+## 13. Implementation reconciliation — current Android source (2026-11-28)
+
+This section supersedes stale status statements in earlier sections where they conflict with the current Kotlin source. The repository code is authoritative.
+
+### 13.1 Active PDF intake path
+
+The active UI path is now:
+
+`LocalPdfTextbookPicker` → `MainViewModel.startBookPdfDiscoveryIntake()` → `EduMiniRepository.ingestBookPdf()` → shared AI execution and `BookIndexAiResponseParser` → `BookIndexReviewDialog` / `BookIndexReviewScreen` → `MainViewModel.approveAndSplitBookIndex()` → `EduMiniRepository.approveBookIndexAndSplitWorkspace()`.
+
+The review UI is already connected to the active application screen. If no AI provider/model is available or discovery fails, the workflow keeps the staged PDF and opens an editable manual draft; it does not silently approve or slice the file.
+
+### 13.2 Room-first approval and slicing
+
+The active approval path requires `BookIndexIntakeDraft.requireApproved()`, persists the approved workspace/book/unit/lesson records to Room first, reads those records back, serializes canonical `edu.book_index.v2` and `edu.book_manifest.v2` artifacts from the Room records, then invokes `PdfBookSplitter.splitApprovedBookFromDatabase()` using the persisted page ranges. The final validation and Room update occur before the temporary staged source PDF is discarded.
+
+This is the canonical production path. The old `PdfBookSplitterDialog` fixed-pages UI was unreferenced by the active app and has been retired. Its UI-only `PdfSplitterUiState` and the unused repository entry point `createWorkspaceFromPdfSplits()` have also been removed so production intake cannot bypass the Room-first approval flow.
+
+### 13.3 Provisional manual fallback
+
+`generateAutoSplits()` remains only as an optional provisional suggestion within the modern review workflow when AI discovery is unavailable or the reviewer needs a starting point. The generated lesson ranges are marked `NEEDS_REVIEW` with `DEFAULT_PROPOSAL` provenance and must be explicitly reviewed; they are not AI-discovered facts and cannot be approved while unresolved. The low-level legacy splitter helper remains covered by its existing unit-level tests but is no longer exposed through the repository's production workspace-creation API.
+
+### 13.4 Remaining gap — template selection
+
+The AI-to-review-to-Room-to-slicing path is connected. However, the built-in deterministic templates listed in `BookIndexTemplate.BUILT_INS` are not yet exposed as selectable extraction engines in the review UI. In particular, `table_of_contents` is currently a template definition, not proof of a working deterministic TOC parser. Do not describe AI/template choice as complete until a real template adapter populates the same `BookIndexIntakeDraft` contract and is selectable from the shared review flow.
+
+### 13.5 Verification status
+
+This reconciliation is based on static source inspection and existing test definitions. No Android build, APK build, device run, or test suite execution is claimed by this section.
