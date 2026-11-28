@@ -425,7 +425,7 @@ class EduMiniRepository(
 
     suspend fun ingestBookPdf(uri: Uri): PdfBookInfo {
         val splitter = pdfBookSplitter
-            ?: throw IllegalStateException("ميزة تقطيع الكتب من PDF متوقفة حالياً؛ استخدم الربط المباشر بمجلد workspace.")
+            ?: throw IllegalStateException("خدمة تقطيع PDF غير مهيأة في هذا السياق. تحقق من تمرير PdfBookSplitter عند إنشاء EduMiniRepository.")
         return splitter.ingestBookPdf(uri)
     }
 
@@ -564,7 +564,7 @@ class EduMiniRepository(
         onProgress: (String, Int) -> Unit = { _, _ -> }
     ): ImportedWorkspace = withContext(Dispatchers.IO) {
         val splitter = pdfBookSplitter
-            ?: throw IllegalStateException("ميزة تقطيع الكتب من PDF غير مهيأة حالياً.")
+            ?: throw IllegalStateException("خدمة تقطيع PDF غير مهيأة في هذا السياق. تحقق من تمرير PdfBookSplitter عند إنشاء EduMiniRepository.")
         val approved = draft.requireApproved()
 
         onProgress("التحقق من هوية الكتاب ومساحة العمل", 10)
@@ -776,7 +776,7 @@ class EduMiniRepository(
 
     fun generateAutoSplits(totalPages: Int, pagesPerLesson: Int): List<LessonSplitDraft> {
         val splitter = pdfBookSplitter
-            ?: throw IllegalStateException("ميزة تقطيع الكتب من PDF متوقفة حالياً؛ استخدم الربط المباشر بمجلد workspace.")
+            ?: throw IllegalStateException("خدمة تقطيع PDF غير مهيأة في هذا السياق. تحقق من تمرير PdfBookSplitter عند إنشاء EduMiniRepository.")
         return splitter.generateAutoSplits(totalPages, pagesPerLesson)
     }
 
@@ -788,7 +788,7 @@ class EduMiniRepository(
         splits: List<LessonSplitDraft>
     ): ImportedWorkspace {
         val splitter = pdfBookSplitter
-            ?: throw IllegalStateException("ميزة تقطيع الكتب من PDF متوقفة حالياً؛ استخدم الربط المباشر بمجلد workspace.")
+            ?: throw IllegalStateException("خدمة تقطيع PDF غير مهيأة في هذا السياق. تحقق من تمرير PdfBookSplitter عند إنشاء EduMiniRepository.")
         val workspace = splitter.buildWorkspaceFromSplits(
             pdfInfo = pdfInfo,
             gradeKey = gradeKey,
