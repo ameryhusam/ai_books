@@ -1003,10 +1003,8 @@ class EduMiniRepository(
                         if (finalDir.exists()) check(finalDir.deleteRecursively() || !finalDir.exists())
                         moveOrCopyDirectory(backupDir, finalDir)
                     } else if (!hadPrevious && finalDir.exists()) {
-                        val candidate = finalDir.walkTopDown().firstOrNull { it.isFile && it.name == "index.json" }
-                        if (candidate != null && sha256File(candidate) == expectedIndexSha) {
-                            check(finalDir.deleteRecursively())
-                        }
+                        // No active book existed before this approval; every file here is uncommitted.
+                        check(finalDir.deleteRecursively() || !finalDir.exists())
                     } else if (hadPrevious) {
                         val oldIndex = finalDir.walkTopDown().firstOrNull { it.isFile && it.name == "index.json" }
                         check(finalDir.isDirectory && oldIndex != null && sha256File(oldIndex) != expectedIndexSha) {
