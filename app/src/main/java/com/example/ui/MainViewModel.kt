@@ -972,11 +972,17 @@ class MainViewModel(
                 )
             }
             try {
-                val boundList = repository.bindDirectWorkspaces(inspection.rootUriOrPath, targets) { stage, percent ->
-                    _uiState.update {
-                        it.copy(workspaceOperation = WorkspaceOperationProgress("ربط الصفوف والمواد", stage, percent))
-                    }
-                }
+                val boundList = repository.bindDirectWorkspaces(
+                    rootUriOrPath = inspection.rootUriOrPath,
+                    gradeKeys = targets,
+                    onProgress = { stage, percent ->
+                        _uiState.update {
+                            it.copy(workspaceOperation = WorkspaceOperationProgress("ربط الصفوف والمواد", stage, percent))
+                        }
+                    },
+                    // The user has just reviewed the inspection dialog and explicitly confirmed binding.
+                    allowReviewImport = true
+                )
                 val primary = boundList.first()
                 _studentDashboardState.value = StudentDashboardState()
                 _uiState.update { state ->
