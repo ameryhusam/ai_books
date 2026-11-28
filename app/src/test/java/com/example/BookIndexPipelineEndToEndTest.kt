@@ -285,7 +285,7 @@ class BookIndexPipelineEndToEndTest {
             assertFalse(File(pdfInfo.storedPdfPath).exists())
             assertTrue(tempSrc.isFile)
 
-            // 2. Verify promotion and post-install file integrity before asserting Room references.
+            // 2. Verify Room references resolve to the promoted files and validate their bytes.
             val dao = db.eduMiniDao()
             val persistedBook = dao.getBookSnapshot(workspace.workspaceId, "SCI|P01")
             assertNotNull(persistedBook)
@@ -1249,6 +1249,36 @@ class BookIndexPipelineEndToEndTest {
             assertTrue(backupDir.isDirectory)
             assertTrue(journal.isFile)
             assertTrue(File(finalDir, "index.json").isFile)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun startupRecoveryRestoresBackupAfterCrashBeforePromotion() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = buildTestRepository(context, db)
+            val workspaceId = "recovery_backup_only_test"
+            val parent = File(context.filesDir, "edumini/workspaces/$workspaceId").apply { mkdirs() }
+            val finalDir = File(parent, "book")
+            val backupDir = File(parent, ".backup_book_test").apply { mkdirs() }
+            val stagingDir = File(context.filesDir, "edumini/staging/$workspaceId").apply { mkdirs() }
+            File(backupDir, "index.json").writeText("old-index")
+            val journal = writeApprovalRecoveryJournal(
+                context, workspaceId, "SCI|P01", finalDir, backupDir, stagingDir,
+                sha256Hex("new-index"), hadPrevious = true
+            )
+
+            repo.recoverInterruptedBookApprovals()
+
+            assertEquals("old-index", File(finalDir, "index.json").readText())
+            assertFalse(backupDir.exists())
+            assertFalse(stagingDir.exists())
+            assertFalse(journal.exists())
         } finally {
             db.close()
         }
