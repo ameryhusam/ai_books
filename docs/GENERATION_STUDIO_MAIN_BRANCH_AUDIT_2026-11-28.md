@@ -34,9 +34,9 @@ The prompt registry contains task mappings for concepts, source questions, inter
 ### Approval and interactive publishing
 
 - Single-generation and bulk-generation paths persist output as `DRAFT`.
-- Interactive publication is performed by an explicit `buildAndPublishInteractiveBundle` action or by `approveDraft` for an interactive draft.
-- `approveDraft` validates the interactive JSON before building/publishing and only marks the draft approved after the package is created successfully.
-- The explicit build/publish action is a separate user-invoked command; it must remain visibly labelled as a publishing action, not be invoked as a side effect of generation.
+- Educational-activity publication is performed by an explicit build/publish action or by `approveDraft` for an `EDUCATIONAL_ACTIVITIES` draft. The structured activity JSON is validated before package creation.
+- `INTERACTIVE_LESSON` is validated separately and approved as a structured lesson draft; the learner renders the approved draft directly rather than treating it as an activity bundle.
+- `SOURCE_QUESTIONS` is imported into the Question Bank as `BOOK_EXTRACTED` rows on draft approval; those rows remain unreviewed until a teacher verifies them.
 
 ## Incomplete or not yet proven
 
