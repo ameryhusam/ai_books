@@ -895,8 +895,9 @@ class EduMiniRepository(
             }
         } finally {
             // If a journal remains, preserve staging/backup material for startup recovery.
+            val safeWorkspaceId = workspaceId.replace(Regex("[^A-Za-z0-9._-]"), "_").take(48)
             if (appContext?.let { File(it.filesDir, "edumini/approval-recovery").listFiles().orEmpty().none { file ->
-                    file.name.startsWith("approval_${workspaceId}_")
+                    file.name.startsWith("approval_${safeWorkspaceId}_")
                 } } != false) {
                 stagingDir.deleteRecursively()
             }
