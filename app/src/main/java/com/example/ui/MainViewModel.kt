@@ -51,7 +51,6 @@ import com.example.model.LearningProgressReport
 import com.example.model.LessonProgress
 import com.example.model.LessonQuizCompletionResult
 import com.example.model.LessonRef
-import com.example.model.LessonSplitDraft
 import com.example.model.PdfBookInfo
 import com.example.model.PromptBlueprintSpec
 import com.example.model.PromptTemplateRecord
