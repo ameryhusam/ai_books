@@ -959,13 +959,13 @@ class EduMiniRepository(
 
     internal suspend fun recoverInterruptedBookApprovals() = ensureApprovalRecovery()
 
-    private suspend fun ensureApprovalRecovery() = approvalOperationMutex.withLock {
-        approvalRecoveryMutex.withLock {
-        if (approvalRecoveryComplete) return@withLock
+    private suspend fun ensureApprovalRecovery() = approvalOperationMutex.withLock operationLock@ {
+        approvalRecoveryMutex.withLock recoveryLock@ {
+        if (approvalRecoveryComplete) return@recoveryLock
         val context = appContext
         if (context == null) {
             approvalRecoveryComplete = true
-            return@withLock
+            return@recoveryLock
         }
         val journalDir = File(context.filesDir, "edumini/approval-recovery")
         journalDir.listFiles { file -> file.isFile && file.name.endsWith(".properties") }
