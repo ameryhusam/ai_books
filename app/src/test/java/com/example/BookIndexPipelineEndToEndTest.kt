@@ -9,6 +9,8 @@ import com.example.data.ai.AiGenerationService
 import com.example.data.firebase.AnalyticsTracker
 import com.example.data.firebase.FirestoreSyncRepository
 import com.example.data.local.EduMiniDatabase
+import com.example.data.local.WorkspaceEntity
+import com.example.data.local.WorkspaceIndexEntity
 import com.example.data.packageimport.InteractivePackageImporter
 import com.example.data.repository.EduMiniRepository
 import com.example.data.security.ProviderStorage
@@ -1143,6 +1145,110 @@ class BookIndexPipelineEndToEndTest {
             repo.recoverInterruptedBookApprovals()
 
             assertFalse(orphan.exists())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun startupRecoveryFinishesCleanupWhenRoomAlreadyCommitted() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = buildTestRepository(context, db)
+            val dao = db.eduMiniDao()
+            val workspaceId = "recovery_room_committed_test"
+            val bookKey = "SCI|P01"
+            val finalDir = File(context.filesDir, "edumini/workspaces/$workspaceId/book").apply { mkdirs() }
+            val backupDir = File(finalDir.parentFile, ".backup_book_test").apply { mkdirs() }
+            val stagingDir = File(context.filesDir, "edumini/staging/$workspaceId").apply { mkdirs() }
+            File(finalDir, "index.json").writeText("new-index")
+            File(finalDir, "book_manifest.json").writeText("manifest")
+            File(backupDir, "index.json").writeText("old-index")
+            dao.insertWorkspace(
+                WorkspaceEntity(workspaceId, "G07", finalDir.parentFile!!.absolutePath, "Recovery test", 2, "[]", 1L)
+            )
+            dao.insertWorkspaceIndexes(
+                listOf(
+                    WorkspaceIndexEntity(
+                        workspaceId = workspaceId,
+                        bookKey = bookKey,
+                        indexUri = File(finalDir, "index.json").absolutePath,
+                        indexRelativePath = "index.json",
+                        manifestUri = File(finalDir, "book_manifest.json").absolutePath,
+                        manifestRelativePath = "book_manifest.json",
+                        indexSha256 = sha256Hex("new-index"),
+                        manifestSha256 = sha256Hex("manifest"),
+                        indexSchemaVersion = "edu.book_index.v2",
+                        manifestVersion = "edu.book_manifest.v2",
+                        lastSyncedAt = 1L
+                    )
+                )
+            )
+            val journal = writeApprovalRecoveryJournal(
+                context, workspaceId, bookKey, finalDir, backupDir, stagingDir,
+                sha256Hex("new-index"), hadPrevious = true
+            )
+
+            repo.recoverInterruptedBookApprovals()
+
+            assertEquals("new-index", File(finalDir, "index.json").readText())
+            assertFalse(backupDir.exists())
+            assertFalse(stagingDir.exists())
+            assertFalse(journal.exists())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun startupRecoveryPreservesBackupWhenCommittedFilesAreInvalid() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = buildTestRepository(context, db)
+            val dao = db.eduMiniDao()
+            val workspaceId = "recovery_invalid_committed_test"
+            val bookKey = "SCI|P01"
+            val finalDir = File(context.filesDir, "edumini/workspaces/$workspaceId/book").apply { mkdirs() }
+            val backupDir = File(finalDir.parentFile, ".backup_book_test").apply { mkdirs() }
+            val stagingDir = File(context.filesDir, "edumini/staging/$workspaceId").apply { mkdirs() }
+            File(finalDir, "index.json").writeText("new-index")
+            File(backupDir, "index.json").writeText("old-index")
+            dao.insertWorkspace(
+                WorkspaceEntity(workspaceId, "G07", finalDir.parentFile!!.absolutePath, "Recovery test", 1, "[]", 1L)
+            )
+            dao.insertWorkspaceIndexes(
+                listOf(
+                    WorkspaceIndexEntity(
+                        workspaceId = workspaceId,
+                        bookKey = bookKey,
+                        indexUri = File(finalDir, "index.json").absolutePath,
+                        indexRelativePath = "index.json",
+                        manifestUri = File(finalDir, "book_manifest.json").absolutePath,
+                        manifestRelativePath = "book_manifest.json",
+                        indexSha256 = sha256Hex("new-index"),
+                        manifestSha256 = sha256Hex("manifest"),
+                        indexSchemaVersion = "edu.book_index.v2",
+                        manifestVersion = "edu.book_manifest.v2",
+                        lastSyncedAt = 1L
+                    )
+                )
+            )
+            val journal = writeApprovalRecoveryJournal(
+                context, workspaceId, bookKey, finalDir, backupDir, stagingDir,
+                sha256Hex("new-index"), hadPrevious = true
+            )
+
+            val failure = runCatching { repo.recoverInterruptedBookApprovals() }
+            assertTrue(failure.isFailure)
+            assertTrue(backupDir.isDirectory)
+            assertTrue(journal.isFile)
+            assertTrue(File(finalDir, "index.json").isFile)
         } finally {
             db.close()
         }
