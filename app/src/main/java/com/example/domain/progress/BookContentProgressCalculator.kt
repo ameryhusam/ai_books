@@ -50,22 +50,29 @@ object BookContentProgressCalculator {
             val lPackages = packagesByLesson[key].orEmpty()
 
             val hasText = key in textKeys || !lesson.sourceTextPath.isNullOrBlank()
-            val approvedDrafts = lDrafts.filter { it.status == DraftStatus.APPROVED.id }
+            val publishedDrafts = lDrafts.filter { it.status == DraftStatus.PUBLISHED.id }
+            val approvedDrafts = lDrafts.filter {
+                it.status == DraftStatus.APPROVED.id || it.status == DraftStatus.PUBLISHED.id
+            }
             val hasApprovedExplanation = approvedDrafts.any { it.task in explanationTasks }
+            val hasPublishedExplanation = publishedDrafts.any { it.task in explanationTasks }
             val hasInteractiveLesson = approvedDrafts.any { it.task == TaskType.INTERACTIVE_LESSON } ||
+                lPackages.any { it.publishedForStudents }
+            val hasPublishedInteractiveLesson = publishedDrafts.any { it.task == TaskType.INTERACTIVE_LESSON } ||
                 lPackages.any { it.publishedForStudents }
 
             val bookQs = lQuestions.filter { it.sourceType == QuestionSourceType.BOOK_EXTRACTED }
             val reviewedBookQs = bookQs.count { it.reviewed }
             val aiQs = lQuestions.filter { it.sourceType == QuestionSourceType.AI_GENERATED }
             val reviewedAiQs = aiQs.count { it.reviewed }
+            // Only explicitly published packages or PUBLISHED drafts count as student-published activities.
             val publishedActivities = lPackages.count { it.publishedForStudents } +
-                approvedDrafts.count { it.task == TaskType.EDUCATIONAL_ACTIVITIES }
+                publishedDrafts.count { it.task == TaskType.EDUCATIONAL_ACTIVITIES }
 
             // 5 core authoring milestones per lesson:
             // 1) Source lesson text/PDF extracted
-            // 2) Approved explanation/summary
-            // 3) Approved interactive lesson or published package
+            // 2) Approved/published explanation/summary
+            // 3) Approved/published interactive lesson or published package
             // 4) Reviewed book questions for lesson pass quiz
             // 5) Reviewed AI questions for formal exams
             var achievedMilestones = 0
@@ -88,7 +95,10 @@ object BookContentProgressCalculator {
                 publishedActivitiesCount = publishedActivities,
                 draftsCount = lDrafts.size,
                 approvedDraftsCount = approvedDrafts.size,
-                readinessPercent = readinessPercent
+                readinessPercent = readinessPercent,
+                publishedDraftsCount = publishedDrafts.size,
+                hasPublishedExplanation = hasPublishedExplanation,
+                hasPublishedInteractiveLesson = hasPublishedInteractiveLesson
             )
         }
     }
@@ -154,14 +164,18 @@ object BookContentProgressCalculator {
                 lessonsWithAiQuestionsCount = lessonReadinessList.count { it.aiQuestionsCount > 0 },
                 lessonsWithPublishedActivitiesCount = lessonReadinessList.count { it.publishedActivitiesCount > 0 },
                 totalDraftsCount = bookDrafts.size,
-                approvedDraftsCount = bookDrafts.count { it.status == DraftStatus.APPROVED.id },
+                approvedDraftsCount = bookDrafts.count {
+                    it.status == DraftStatus.APPROVED.id || it.status == DraftStatus.PUBLISHED.id
+                },
                 bookQuestionsCount = bookQs.size,
                 reviewedBookQuestionsCount = bookQs.count { it.reviewed },
                 aiQuestionsCount = aiQs.size,
                 reviewedAiQuestionsCount = aiQs.count { it.reviewed },
                 publishedPackagesCount = bookPackages.count { it.publishedForStudents },
                 readinessPercent = readinessPercent,
-                status = status
+                status = status,
+                publishedDraftsCount = bookDrafts.count { it.status == DraftStatus.PUBLISHED.id },
+                lessonsReadyForStudentsCount = lessonReadinessList.count { it.isReadyForStudents }
             )
         }
     }

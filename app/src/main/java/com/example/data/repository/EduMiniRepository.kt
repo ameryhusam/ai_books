@@ -80,9 +80,14 @@ import com.example.model.TeacherNoteRecord
 import com.example.model.WorkspaceSummary
 import com.example.model.WorkspaceIndexRef
 import com.example.model.WorkspaceUnitRef
+import com.example.domain.quiz.ExamLaunchValidationResult
+import com.example.domain.quiz.LessonQuizSourcePolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -117,6 +122,8 @@ class EduMiniRepository(
 
     private val json = Json { ignoreUnknownKeys = true }
     val questionBankService = QuestionBankService(dao, json)
+    private val _parentLinksVersion = MutableStateFlow(0L)
+    val parentLinksVersion: StateFlow<Long> = _parentLinksVersion.asStateFlow()
 
     val allWorkspaces: Flow<List<WorkspaceSummary>> = dao.observeAllWorkspaces().map { entities ->
         entities.map { entity ->
@@ -1362,7 +1369,7 @@ class EduMiniRepository(
 
     suspend fun approveDraft(draftId: String): Int {
         val draft = dao.getDraftById(draftId) ?: return 0
-        if (draft.status == DraftStatus.APPROVED.id) return 0
+        if (draft.status == DraftStatus.APPROVED.id || draft.status == DraftStatus.PUBLISHED.id) return 0
         val task = TaskType.fromId(draft.task)
         val lessonRef = dao.getLessonsForWorkspaceSnapshot(draft.workspaceId)
             .firstOrNull {
@@ -1444,7 +1451,7 @@ class EduMiniRepository(
                 workspaceId = draft.workspaceId,
                 lesson = lessonRef,
                 activity = activity,
-                publishForStudents = true
+                publishForStudents = false
             ) ?: throw IllegalStateException("تعذر إنشاء الحزمة التفاعلية؛ لم يتم اعتماد المسودة.")
             dao.updateDraftStatus(draftId, DraftStatus.APPROVED.id)
             return activity.steps.size
@@ -1474,6 +1481,45 @@ class EduMiniRepository(
         val approvedCount = dao.approveQuestionsForDraft(draft.id)
         dao.updateDraftStatus(draftId, DraftStatus.APPROVED.id)
         return maxOf(approvedCount, savedQuestions.size)
+    }
+
+    /**
+     * Explicit publishing step separating APPROVED (internally reviewed) from PUBLISHED (live for students).
+     */
+    suspend fun publishDraft(draftId: String): Int {
+        val initial = dao.getDraftById(draftId) ?: return 0
+        if (initial.status == DraftStatus.PUBLISHED.id) return 0
+        var syncedCount = 0
+        if (initial.status == DraftStatus.DRAFT.id) {
+            syncedCount = approveDraft(draftId)
+        }
+        val current = dao.getDraftById(draftId) ?: return syncedCount
+        if (TaskType.fromId(current.task) == TaskType.EDUCATIONAL_ACTIVITIES) {
+            val packages = dao.observePackagesForLesson(
+                workspaceId = current.workspaceId,
+                legacyRootPath = current.workspaceId,
+                bookKey = current.bookKey,
+                unitKey = current.unitKey,
+                lessonKey = current.lessonKey
+            ).first()
+            val candidatePkg = packages.firstOrNull { pkgEntity ->
+                val report = runCatching {
+                    json.decodeFromString<InteractivePackageReport>(pkgEntity.reportJson)
+                }.getOrNull()
+                report?.hasBlockers != true
+            }
+            if (candidatePkg != null && !candidatePkg.publishedForStudents) {
+                dao.publishPackageVersion(
+                    workspaceId = candidatePkg.workspaceId,
+                    bookKey = candidatePkg.bookKey,
+                    unitKey = candidatePkg.unitKey,
+                    lessonKey = candidatePkg.lessonKey,
+                    packageId = candidatePkg.id
+                )
+            }
+        }
+        dao.updateDraftStatus(draftId, DraftStatus.PUBLISHED.id)
+        return syncedCount
     }
 
     suspend fun buildAndPublishInteractiveBundle(
@@ -2160,19 +2206,20 @@ class EduMiniRepository(
             val prog = progressByLesson[key]
 
             val lessonAttemptCount = lQuestions.sumOf { q -> attemptsByQuestionId[q.id]?.size ?: 0 }
-            val approvedDraftsCount = lDrafts.count { it.status == DraftStatus.APPROVED.id }
+            // Only PUBLISHED drafts count as ready/visible for students; APPROVED alone remains admin-only.
+            val publishedDraftsCount = lDrafts.count { it.status == DraftStatus.PUBLISHED.id }
             val publishedPkgsCount = lPkgs.count { it.publishedForStudents }
             val isCompleted = prog?.completed == true
 
             val status = when {
                 isCompleted -> LearningNodeStatus.COMPLETED
-                approvedDraftsCount > 0 || publishedPkgsCount > 0 || lQuestions.isNotEmpty() -> LearningNodeStatus.READY
+                publishedDraftsCount > 0 || publishedPkgsCount > 0 || lQuestions.isNotEmpty() -> LearningNodeStatus.READY
                 lDrafts.isNotEmpty() || lPkgs.isNotEmpty() || lessonAttemptCount > 0 -> LearningNodeStatus.IN_PROGRESS
                 else -> LearningNodeStatus.NOT_STARTED
             }
 
-            // Learner-facing points are awarded only for content that has passed approval.
-            val draftPoints = if (approvedDraftsCount > 0) POINTS_APPROVED_DRAFT else 0
+            // Learner-facing points are awarded only for content explicitly published to students.
+            val draftPoints = if (publishedDraftsCount > 0) POINTS_APPROVED_DRAFT else 0
             val pkgPoints = if (publishedPkgsCount > 0) POINTS_PUBLISHED_PACKAGE else 0
             val completionPoints = if (isCompleted) POINTS_LESSON_COMPLETED else 0
             val lessonPoints = draftPoints + pkgPoints + completionPoints
@@ -2182,7 +2229,7 @@ class EduMiniRepository(
                 status = status,
                 isCompleted = isCompleted,
                 draftsCount = lDrafts.size,
-                approvedDraftsCount = approvedDraftsCount,
+                approvedDraftsCount = publishedDraftsCount,
                 packagesCount = lPkgs.size,
                 publishedPackagesCount = publishedPkgsCount,
                 pointsEarned = lessonPoints,
@@ -2190,7 +2237,7 @@ class EduMiniRepository(
                 questionsCount = lQuestions.size,
                 quizAttemptedCount = lessonAttemptCount,
                 quizPassed = isCompleted,
-                hasGeneratedMaterials = approvedDraftsCount > 0 || publishedPkgsCount > 0 || lQuestions.isNotEmpty()
+                hasGeneratedMaterials = publishedDraftsCount > 0 || publishedPkgsCount > 0 || lQuestions.isNotEmpty()
             )
         }
 
@@ -2199,7 +2246,7 @@ class EduMiniRepository(
         val preparedLessons = nodes.count {
             it.status == LearningNodeStatus.COMPLETED || it.status == LearningNodeStatus.READY
         }
-        val approvedItemsCount = drafts.count { it.status == DraftStatus.APPROVED.id } +
+        val approvedItemsCount = drafts.count { it.status == DraftStatus.PUBLISHED.id } +
             packages.count { it.publishedForStudents }
 
         val overallCompletionPercent = if (totalLessons == 0) 0 else ((completedLessons * 100f) / totalLessons).toInt()
@@ -2264,14 +2311,14 @@ class EduMiniRepository(
             activityDates = activityDates,
             today = today
         )
-        val approvedDraftsCount = drafts.count { it.status == DraftStatus.APPROVED.id }
+        val publishedDraftsCount = drafts.count { it.status == DraftStatus.PUBLISHED.id }
         val publishedPackagesCount = packages.count { it.publishedForStudents }
         val badges = MilestoneBadgeEngine.evaluateBadges(
             totalLessons = totalLessons,
             completedLessons = completedLessons,
             overallCompletionPercent = overallCompletionPercent,
             draftsCount = drafts.size,
-            approvedDraftsCount = approvedDraftsCount,
+            approvedDraftsCount = publishedDraftsCount,
             packagesCount = packages.size,
             publishedPackagesCount = publishedPackagesCount,
             bookProgress = bookProgress,
@@ -2955,6 +3002,49 @@ class EduMiniRepository(
         return record
     }
 
+    suspend fun validateAssessmentForLaunch(assessment: AssessmentRecord): ExamLaunchValidationResult {
+        val workspaceQuestions = dao.observeQuestionsForWorkspace(assessment.workspaceId)
+            .first()
+            .map { it.toModel() }
+            .associateBy { it.id }
+        return LessonQuizSourcePolicy.validateAssessmentForLaunch(
+            assessment = assessment,
+            questionsById = workspaceQuestions
+        )
+    }
+
+    suspend fun recordValidatedAssessmentAttempt(
+        assessment: AssessmentRecord,
+        correctCount: Int,
+        totalQuestions: Int,
+        scorePercent: Int,
+        durationSeconds: Int,
+        earnedXp: Int,
+        userId: String = LearnerProfile.DEFAULT_USER_ID,
+        proctored: Boolean = assessment.proctored,
+        focusLossCount: Int = 0,
+        proctoringStatus: String = if (assessment.proctored) "CLEAN" else "UNPROCTORED",
+        proctoringNotes: String = ""
+    ): AssessmentAttemptRecord {
+        val validation = validateAssessmentForLaunch(assessment)
+        check(validation.isValid) {
+            validation.failureReasonAr.ifBlank { "تعذر تسجيل المحاولة لعدم استيفاء سياسة مصدر الأسئلة." }
+        }
+        return recordAssessmentAttempt(
+            assessment = assessment,
+            correctCount = correctCount,
+            totalQuestions = totalQuestions,
+            scorePercent = scorePercent,
+            durationSeconds = durationSeconds,
+            earnedXp = earnedXp,
+            userId = userId,
+            proctored = proctored,
+            focusLossCount = focusLossCount,
+            proctoringStatus = proctoringStatus,
+            proctoringNotes = proctoringNotes
+        )
+    }
+
     fun observeTeacherNote(workspaceId: String, lesson: LessonRef): Flow<TeacherNoteRecord?> {
         val canonicalWs = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
         return dao.observeTeacherNote(canonicalWs, lesson.bookKey, lesson.unitKey, lesson.lessonKey).map { e ->
@@ -3343,6 +3433,35 @@ class EduMiniRepository(
         }.apply()
     }
 
+    fun getLinkedStudentIds(parentAccountId: String): List<String> {
+        val cleanParent = parentAccountId.trim().ifBlank { return emptyList() }
+        val raw = readLearnerPref(PARENT_LINKS_PREFS_NAME, "links_$cleanParent") ?: return emptyList()
+        return runCatching { json.decodeFromString<List<String>>(raw) }
+            .getOrDefault(emptyList())
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+
+    fun setLinkedStudentIds(parentAccountId: String, studentIds: List<String>) {
+        val cleanParent = parentAccountId.trim().ifBlank { return }
+        val cleanStudents = studentIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        writeLearnerPrefs(
+            PARENT_LINKS_PREFS_NAME,
+            mapOf("links_$cleanParent" to json.encodeToString(cleanStudents))
+        )
+        _parentLinksVersion.value += 1L
+    }
+
+    fun toggleStudentParentLink(parentAccountId: String, studentId: String): List<String> {
+        val cleanStudent = studentId.trim()
+        if (cleanStudent.isBlank()) return getLinkedStudentIds(parentAccountId)
+        val current = getLinkedStudentIds(parentAccountId)
+        val updated = if (cleanStudent in current) current - cleanStudent else current + cleanStudent
+        setLinkedStudentIds(parentAccountId, updated)
+        return updated
+    }
+
     suspend fun getWorkspaceDraftsSnapshot(workspaceId: String, rootPath: String): List<DraftRecord> {
         return dao.observeDraftsForWorkspace(workspaceId, rootPath).first().map { it.toDraftRecord() }
     }
@@ -3358,6 +3477,8 @@ class EduMiniRepository(
     }
 
     companion object {
+        const val PARENT_LINKS_PREFS_NAME = "edumini_parent_links"
+        const val LOCAL_PARENT_ACCOUNT_ID = "parent_local"
         const val LESSON_QUIZ_PASS_PERCENT = 60
         const val POINTS_LESSON_COMPLETED = 50
         const val POINTS_APPROVED_DRAFT = 20

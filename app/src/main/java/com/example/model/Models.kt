@@ -36,6 +36,7 @@ enum class TaskType(val id: String, val labelAr: String) {
 enum class DraftStatus(val id: String, val labelAr: String) {
     DRAFT("DRAFT", "مسودة"),
     APPROVED("APPROVED", "معتمد"),
+    PUBLISHED("PUBLISHED", "منشور للطالب"),
     ARCHIVED("ARCHIVED", "مؤرشف");
 
     companion object {
@@ -683,7 +684,10 @@ data class LessonContentReadiness(
     val publishedActivitiesCount: Int,
     val draftsCount: Int,
     val approvedDraftsCount: Int,
-    val readinessPercent: Int
+    val readinessPercent: Int,
+    val publishedDraftsCount: Int = 0,
+    val hasPublishedExplanation: Boolean = false,
+    val hasPublishedInteractiveLesson: Boolean = false
 ) {
     val hasAnyContent: Boolean
         get() = hasLessonText ||
@@ -693,6 +697,13 @@ data class LessonContentReadiness(
             aiQuestionsCount > 0 ||
             publishedActivitiesCount > 0 ||
             draftsCount > 0
+
+    val isReadyForStudents: Boolean
+        get() = hasPublishedExplanation ||
+            hasPublishedInteractiveLesson ||
+            reviewedBookQuestionsCount > 0 ||
+            publishedActivitiesCount > 0 ||
+            publishedDraftsCount > 0
 }
 
 data class BookContentProgressSummary(
@@ -712,7 +723,9 @@ data class BookContentProgressSummary(
     val reviewedAiQuestionsCount: Int,
     val publishedPackagesCount: Int,
     val readinessPercent: Int,
-    val status: BookContentReadinessStatus
+    val status: BookContentReadinessStatus,
+    val publishedDraftsCount: Int = 0,
+    val lessonsReadyForStudentsCount: Int = 0
 )
 
 data class ParentSubjectSummary(

@@ -65,6 +65,7 @@ data class CloudUserAccount(
     val role: String = ROLE_STUDENT,
     val displayName: String? = null,
     val enrolledGradeKey: String? = null,
+    val linkedStudentIds: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -87,7 +88,8 @@ data class UserRoleResolution(
     val destination: AuthRoleDestination,
     val enrolledGradeKey: String? = null,
     val displayName: String? = null,
-    val documentExists: Boolean = false
+    val documentExists: Boolean = false,
+    val linkedStudentIds: List<String> = emptyList()
 )
 
 sealed interface AuthRoleCheckState {

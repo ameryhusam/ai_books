@@ -1,12 +1,45 @@
 package com.example.domain.quiz
 
+import com.example.model.AssessmentRecord
 import com.example.model.QuestionItem
 import com.example.model.QuestionSourceType
+
+data class ExamLaunchValidationResult(
+    val eligibleQuestions: List<QuestionItem>,
+    val missingQuestionIds: List<String> = emptyList(),
+    val unreviewedQuestionIds: List<String> = emptyList(),
+    val disallowedCheckpointIds: List<String> = emptyList(),
+    val nonAiQuestionIds: List<String> = emptyList(),
+    val hasEmptyQuestionSet: Boolean = false
+) {
+    val isValid: Boolean
+        get() = !hasEmptyQuestionSet &&
+            eligibleQuestions.isNotEmpty() &&
+            missingQuestionIds.isEmpty() &&
+            unreviewedQuestionIds.isEmpty() &&
+            disallowedCheckpointIds.isEmpty() &&
+            nonAiQuestionIds.isEmpty()
+
+    val failureReasonAr: String
+        get() = when {
+            hasEmptyQuestionSet -> "لا يحتوي هذا التقييم على أي أسئلة مسجّلة."
+            missingQuestionIds.isNotEmpty() ->
+                "تعذر بدء التقييم لأن ${missingQuestionIds.size} سؤال لم يعد موجوداً في بنك الأسئلة."
+            unreviewedQuestionIds.isNotEmpty() ->
+                "تعذر بدء التقييم لأن ${unreviewedQuestionIds.size} سؤال غير معتمد للمراجعة بعد."
+            disallowedCheckpointIds.isNotEmpty() ->
+                "يحتوي التقييم على أسئلة تحقق تفاعلية غير مسموح بها في الامتحانات الرسمية."
+            nonAiQuestionIds.isNotEmpty() ->
+                "يفرض هذا الامتحان أسئلة مولّدة بالذكاء الاصطناعي فقط (AI_GENERATED)، ويوجد ${nonAiQuestionIds.size} سؤال من مصدر غير مطابق."
+            eligibleQuestions.isEmpty() -> "لا توجد أسئلة مؤهلة لتشغيل هذا التقييم."
+            else -> ""
+        }
+}
 
 /**
  * Enforces strict separation between:
  * 1) Lesson pass quizzes: reviewed BOOK_EXTRACTED textbook questions ONLY.
- * 2) Formal timed exams: AI_GENERATED reviewed questions (by default).
+ * 2) Formal timed exams: AI_GENERATED reviewed questions (by default), validated at both creation AND launch time.
  */
 object LessonQuizSourcePolicy {
 
@@ -36,5 +69,51 @@ object LessonQuizSourcePolicy {
                 !item.id.startsWith("q-int-") &&
                 (!aiQuestionsOnly || item.sourceType == QuestionSourceType.AI_GENERATED)
         }
+    }
+
+    fun validateAssessmentForLaunch(
+        assessment: AssessmentRecord,
+        questionsById: Map<String, QuestionItem>
+    ): ExamLaunchValidationResult {
+        if (assessment.questionIds.isEmpty()) {
+            return ExamLaunchValidationResult(
+                eligibleQuestions = emptyList(),
+                hasEmptyQuestionSet = true
+            )
+        }
+        val missing = mutableListOf<String>()
+        val unreviewed = mutableListOf<String>()
+        val checkpoints = mutableListOf<String>()
+        val nonAi = mutableListOf<String>()
+        val eligible = mutableListOf<QuestionItem>()
+
+        for (qid in assessment.questionIds) {
+            val item = questionsById[qid]
+            if (item == null) {
+                missing += qid
+                continue
+            }
+            if (item.sourceType == QuestionSourceType.INTERACTIVE_CHECKPOINT || item.id.startsWith("q-int-")) {
+                checkpoints += qid
+                continue
+            }
+            if (!item.reviewed) {
+                unreviewed += qid
+                continue
+            }
+            if (assessment.aiQuestionsOnly && item.sourceType != QuestionSourceType.AI_GENERATED) {
+                nonAi += qid
+                continue
+            }
+            eligible += item
+        }
+
+        return ExamLaunchValidationResult(
+            eligibleQuestions = eligible,
+            missingQuestionIds = missing,
+            unreviewedQuestionIds = unreviewed,
+            disallowedCheckpointIds = checkpoints,
+            nonAiQuestionIds = nonAi
+        )
     }
 }
