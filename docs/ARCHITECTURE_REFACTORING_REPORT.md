@@ -127,19 +127,22 @@ The learner experience must distinguish an internal source artifact from publish
 4. Approved explanation/summary and quiz features remain separate learning surfaces; they are not the raw source-text file.
 5. Interactive packages remain inaccessible until teacher approval and explicit publication.
 
-### Interactive lesson is not an interactive activity
+### Complete interactive lesson and educational activities boundary
 
-- `INTERACTIVE` remains an activity/checkpoint package and must not be relabelled as a complete lesson.
-- `INTERACTIVE_LESSON` is the intended complete, pedagogically structured interactive version of the lesson.
-- The target workflow must create a complete lesson experience (explanation, examples, learning steps and formative interactions) and transform eligible reviewed textbook questions into interactive question/checkpoint components while retaining source provenance.
-- Generation from a selected text source must work without requiring a PDF upload. PDF may remain an optional alternative input.
+- `EDUCATIONAL_ACTIVITIES` is the single task for independent experiments, simulations, games, challenges and applications. The former persisted task ID `interactive` maps to this task only as a backward-compatibility alias; it is not offered as a new Studio task.
+- `INTERACTIVE_LESSON` is a full explanatory lesson with objective, introduction, ordered explanation sections, examples, visual descriptions, checkpoints, study points and summary.
+- `SOURCE_QUESTIONS` extracts book questions verbatim into the Question Bank as `BOOK_EXTRACTED` records. Their prompt/options remain read-only; missing answer keys require teacher input before review.
+- The interactive lesson stores Question Bank IDs in `bookQuestionIds`, not copied question text. Only reviewed `BOOK_EXTRACTED` records for the same lesson may be linked; both generation parsing and approval validate those IDs.
+- Activity packages retain `activityType`, `sourceType` and `sourcePages`; they are published only after explicit teacher approval.
+- Text-only generation works when the PDF attachment checkbox is disabled. Enabling it explicitly requests PDF pages alongside the source text.
 - Generated content remains a draft. Review, validation, approval and publication are explicit gates.
 
 ### Implementation status and remaining feature work
 
-- Learner UI no longer loads or renders the raw source text. The learner flow starts on the PDF when present, otherwise on an existing published interactive package.
-- When no PDF and no published interactive package exist, the learner sees a preparation message rather than a blank PDF or raw text.
-- The complete `INTERACTIVE_LESSON` generation-to-published-package pipeline, including mapping reviewed book questions into interactive components, is not yet proven end-to-end and must be tracked as a separate feature slice. Do not claim the no-PDF fallback is complete until this pipeline and its publication/learner tests pass.
+- Learner UI no longer loads or renders raw source text. It starts on the PDF when present; without a PDF it renders an approved `INTERACTIVE_LESSON` draft. If neither is available it shows a preparation state.
+- Published `EDUCATIONAL_ACTIVITIES` packages appear under «أنشطة تعليمية» and do not substitute for the explanatory lesson.
+- Book questions appear in the lesson by resolving their IDs from the Question Bank; they are not duplicated in the lesson payload.
+- Legacy `interactivePath` files are not trusted as published lessons in the learner view.
 
 ### Feature ownership boundaries
 
