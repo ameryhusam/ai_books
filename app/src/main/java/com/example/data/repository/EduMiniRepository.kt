@@ -1367,6 +1367,40 @@ class EduMiniRepository(
         return record
     }
 
+    suspend fun getDraft(draftId: String): DraftRecord? {
+        return dao.getDraftById(draftId)?.toDraftRecord()
+    }
+
+    suspend fun saveDraft(draft: DraftRecord) {
+        dao.insertDraft(
+            DraftEntity(
+                id = draft.id,
+                workspaceId = draft.workspaceId,
+                gradeKey = draft.grade,
+                bookKey = draft.bookKey,
+                unitKey = draft.unitKey,
+                lessonKey = draft.lessonKey,
+                task = draft.task.id,
+                title = draft.title,
+                provider = draft.provider,
+                model = draft.model,
+                createdAt = draft.createdAt,
+                content = draft.content,
+                status = draft.status,
+                version = draft.version,
+                templateId = draft.templateId,
+                templateVersion = draft.templateVersion,
+                responseSchemaHash = draft.responseSchemaHash,
+                requestFingerprint = draft.requestFingerprint,
+                contentHash = draft.contentHash,
+                sourcePdfHash = draft.sourcePdfHash,
+                promptUsed = draft.promptUsed,
+                responseSchemaJson = draft.responseSchemaJson,
+                sourceIndexSha256 = draft.sourceIndexSha256
+            )
+        )
+    }
+
     suspend fun approveDraft(draftId: String): Int {
         val draft = dao.getDraftById(draftId) ?: return 0
         if (draft.status == DraftStatus.APPROVED.id || draft.status == DraftStatus.PUBLISHED.id) return 0
@@ -1497,7 +1531,6 @@ class EduMiniRepository(
         if (TaskType.fromId(current.task) == TaskType.EDUCATIONAL_ACTIVITIES) {
             val packages = dao.observePackagesForLesson(
                 workspaceId = current.workspaceId,
-                legacyRootPath = current.workspaceId,
                 bookKey = current.bookKey,
                 unitKey = current.unitKey,
                 lessonKey = current.lessonKey
