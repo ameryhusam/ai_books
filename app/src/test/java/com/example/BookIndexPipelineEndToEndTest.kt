@@ -281,7 +281,7 @@ class BookIndexPipelineEndToEndTest {
             assertFalse(File(pdfInfo.storedPdfPath).exists())
             assertTrue(tempSrc.isFile)
 
-            // 2. Verify Room persistence FIRST and final paths
+            // 2. Verify promotion and post-install file integrity before asserting Room references.
             val dao = db.eduMiniDao()
             val persistedBook = dao.getBookSnapshot(workspace.workspaceId, "SCI|P01")
             assertNotNull(persistedBook)
@@ -304,9 +304,23 @@ class BookIndexPipelineEndToEndTest {
             assertEquals(5, persistedLessons[1].pdfPageStart)
             assertEquals(6, persistedLessons[1].pdfPageEnd)
             assertFalse(persistedBook.coverPath?.contains("staging") == true)
-            assertTrue(persistedLessons.all { it.pdfPath?.contains("staging") == false })
+            assertTrue(persistedLessons.all { lesson ->
+                lesson.pdfPath?.let { path ->
+                    !path.contains("staging") && File(path).isFile && File(path).length() > 0L
+                } == true
+            })
+            assertTrue(persistedLessons.all { lesson ->
+                lesson.pdfPath?.let { path ->
+                    File(path).inputStream().use { input ->
+                        val signature = ByteArray(5)
+                        input.read(signature) == 5 && String(signature, Charsets.US_ASCII) == "%PDF-"
+                    }
+                } == true
+            })
             val stagingRoot = File(context.filesDir, "edumini/staging")
             assertTrue(stagingRoot.listFiles().orEmpty().isEmpty())
+            val recoveryRoot = File(context.filesDir, "edumini/approval-recovery")
+            assertTrue(recoveryRoot.listFiles().orEmpty().none { it.name.endsWith(".properties") })
 
             // 3. Verify canonical SINGLE_PART_FILE index & manifest under P01/
             val indexFile = File(destDir, "workspace/G07/SCI/P01/index.json")
