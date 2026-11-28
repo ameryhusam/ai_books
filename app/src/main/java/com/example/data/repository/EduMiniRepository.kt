@@ -1830,6 +1830,49 @@ class EduMiniRepository(
         }
     }
 
+    fun observePackagesForWorkspace(workspaceId: String): Flow<List<InteractivePackageRecord>> {
+        if (workspaceId.isBlank()) return flowOf(emptyList())
+        return dao.observePackagesForWorkspace(workspaceId).map { list ->
+            list.map { entity ->
+                val report = runCatching {
+                    json.decodeFromString<InteractivePackageReport>(entity.reportJson)
+                }.getOrElse {
+                    InteractivePackageReport(
+                        kind = PackageKind.fromId(entity.kind),
+                        fileName = entity.entryFile,
+                        entryRelativePath = entity.entryFile,
+                        totalFiles = 1,
+                        totalBytes = 0L,
+                        has3dAssets = false,
+                        assetExtensions = emptyList(),
+                        externalUrls = emptyList(),
+                        missingReferencedAssets = emptyList(),
+                        findings = emptyList(),
+                        linkedLessonMatch = true
+                    )
+                }
+                InteractivePackageRecord(
+                    id = entity.id,
+                    workspaceId = entity.workspaceId,
+                    gradeKey = entity.gradeKey,
+                    bookKey = entity.bookKey,
+                    unitKey = entity.unitKey,
+                    lessonKey = entity.lessonKey,
+                    kind = PackageKind.fromId(entity.kind),
+                    title = entity.title,
+                    rootDir = entity.rootDir,
+                    entryFile = entity.entryFile,
+                    sourcePages = entity.sourcePages,
+                    version = entity.version,
+                    status = entity.status,
+                    publishedForStudents = entity.publishedForStudents,
+                    report = report,
+                    createdAt = entity.createdAt
+                )
+            }
+        }
+    }
+
     suspend fun publishInteractivePackage(pkg: InteractivePackageRecord) {
         require(!pkg.report.hasBlockers) { "لا يمكن نشر حزمة تحتوي مخالفات أمنية حرجة" }
         dao.publishPackageVersion(
@@ -2611,7 +2654,9 @@ class EduMiniRepository(
                     }.getOrDefault(a.questionIdsJson),
                     timeLimitMinutes = a.timeLimitMinutes,
                     passScorePercent = a.passScorePercent,
-                    createdAt = a.createdAt
+                    createdAt = a.createdAt,
+                    proctored = a.proctored,
+                    aiQuestionsOnly = a.aiQuestionsOnly
                 )
             )
         }
@@ -2629,7 +2674,11 @@ class EduMiniRepository(
                     durationSeconds = at.durationSeconds,
                     earnedXp = at.earnedXp,
                     completedAt = at.completedAt,
-                    userId = at.userId
+                    userId = at.userId,
+                    proctored = at.proctored,
+                    focusLossCount = at.focusLossCount,
+                    proctoringStatus = at.proctoringStatus,
+                    proctoringNotes = at.proctoringNotes
                 )
             )
         }
@@ -2771,7 +2820,9 @@ class EduMiniRepository(
                     questionIds = ids,
                     timeLimitMinutes = e.timeLimitMinutes,
                     passScorePercent = e.passScorePercent,
-                    createdAt = e.createdAt
+                    createdAt = e.createdAt,
+                    proctored = e.proctored,
+                    aiQuestionsOnly = e.aiQuestionsOnly
                 )
             }
         }
@@ -2783,7 +2834,9 @@ class EduMiniRepository(
         kind: AssessmentKind,
         questionIds: List<String>,
         timeLimitMinutes: Int,
-        passScorePercent: Int
+        passScorePercent: Int,
+        proctored: Boolean = false,
+        aiQuestionsOnly: Boolean = true
     ): AssessmentRecord {
         val record = AssessmentRecord(
             id = "asm-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}",
@@ -2793,7 +2846,9 @@ class EduMiniRepository(
             questionIds = questionIds.distinct(),
             timeLimitMinutes = timeLimitMinutes.coerceIn(0, 180),
             passScorePercent = passScorePercent.coerceIn(10, 100),
-            createdAt = Instant.now().toString()
+            createdAt = Instant.now().toString(),
+            proctored = proctored,
+            aiQuestionsOnly = aiQuestionsOnly
         )
         dao.insertAssessment(
             AssessmentEntity(
@@ -2804,7 +2859,9 @@ class EduMiniRepository(
                 questionIdsJson = json.encodeToString(record.questionIds),
                 timeLimitMinutes = record.timeLimitMinutes,
                 passScorePercent = record.passScorePercent,
-                createdAt = record.createdAt
+                createdAt = record.createdAt,
+                proctored = record.proctored,
+                aiQuestionsOnly = record.aiQuestionsOnly
             )
         )
         return record
@@ -2833,7 +2890,11 @@ class EduMiniRepository(
                     passed = e.passed,
                     durationSeconds = e.durationSeconds,
                     earnedXp = e.earnedXp,
-                    completedAt = e.completedAt
+                    completedAt = e.completedAt,
+                    proctored = e.proctored,
+                    focusLossCount = e.focusLossCount,
+                    proctoringStatus = e.proctoringStatus,
+                    proctoringNotes = e.proctoringNotes
                 )
             }
         }
@@ -2846,7 +2907,11 @@ class EduMiniRepository(
         scorePercent: Int,
         durationSeconds: Int,
         earnedXp: Int,
-        userId: String = LearnerProfile.DEFAULT_USER_ID
+        userId: String = LearnerProfile.DEFAULT_USER_ID,
+        proctored: Boolean = assessment.proctored,
+        focusLossCount: Int = 0,
+        proctoringStatus: String = if (assessment.proctored) "CLEAN" else "UNPROCTORED",
+        proctoringNotes: String = ""
     ): AssessmentAttemptRecord {
         val passed = scorePercent >= assessment.passScorePercent
         val record = AssessmentAttemptRecord(
@@ -2860,7 +2925,11 @@ class EduMiniRepository(
             passed = passed,
             durationSeconds = durationSeconds,
             earnedXp = earnedXp,
-            completedAt = Instant.now().toString()
+            completedAt = Instant.now().toString(),
+            proctored = proctored,
+            focusLossCount = focusLossCount,
+            proctoringStatus = proctoringStatus,
+            proctoringNotes = proctoringNotes
         )
         dao.insertAssessmentAttempt(
             AssessmentAttemptEntity(
@@ -2875,7 +2944,11 @@ class EduMiniRepository(
                 durationSeconds = record.durationSeconds,
                 earnedXp = record.earnedXp,
                 completedAt = record.completedAt,
-                userId = userId.ifBlank { LearnerProfile.DEFAULT_USER_ID }
+                userId = userId.ifBlank { LearnerProfile.DEFAULT_USER_ID },
+                proctored = record.proctored,
+                focusLossCount = record.focusLossCount,
+                proctoringStatus = record.proctoringStatus,
+                proctoringNotes = record.proctoringNotes
             )
         )
         recordStudyActivity(userId = userId)

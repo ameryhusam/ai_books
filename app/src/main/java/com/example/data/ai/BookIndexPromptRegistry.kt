@@ -103,10 +103,10 @@ object BookIndexPromptRegistry {
             id = "prompt_source_questions",
             task = TaskType.SOURCE_QUESTIONS,
             titleAr = "استخراج أسئلة الكتاب",
-            subtitleAr = "حفظ نصوص الأسئلة والخيارات الأصلية مع الصفحات دون إعادة صياغة",
+            subtitleAr = "حفظ نصوص الأسئلة والخيارات الأصلية مع الصفحات والتصنيف المناسب دون إعادة صياغة",
             sourcePath = "prompts/book_indexing/source_question_extraction.prompt.md",
-            roleInstruction = "استخراج حرفي لأسئلة وتمارين المصدر",
-            outputContract = "JSON: questions[] مع type, prompt, options, correctAnswer, sourcePages؛ لا تضع إجابة غير ظاهرة في المصدر",
+            roleInstruction = "استخراج حرفي لأسئلة وتمارين المصدر مع تصنيفها وفق موضوعات الكتاب",
+            outputContract = "JSON: questions[] مع type, prompt, options, correctAnswer, sourcePages, classification؛ لا تضع إجابة غير ظاهرة في المصدر",
             schemaSnippet = """
                 {
                   "type": "OBJECT",
@@ -120,7 +120,8 @@ object BookIndexPromptRegistry {
                           "prompt": { "type": "STRING" },
                           "options": { "type": "ARRAY", "items": { "type": "STRING" } },
                           "correctAnswer": { "type": "STRING" },
-                          "sourcePages": { "type": "STRING" }
+                          "sourcePages": { "type": "STRING" },
+                          "classification": { "type": "STRING" }
                         },
                         "required": ["prompt"],
                         "additionalProperties": false
@@ -131,7 +132,7 @@ object BookIndexPromptRegistry {
                   "additionalProperties": false
                 }
             """.trimIndent(),
-            quickInstructions = "انقل نصوص الأسئلة والخيارات حرفياً وبالترتيب. لا تصحح ولا تعِد الصياغة ولا تضف إجابات أو خيارات. أخرج JSON فقط، وسجّل الصفحة إذا كانت معروفة."
+            quickInstructions = "انقل نصوص الأسئلة والخيارات حرفياً وبالترتيب. أضف تصنيفاً مناسباً في classification وفق موضوع/مهارة الكتاب دون تعديل نص السؤال. لا تضف إجابات غير ظاهرة، وأخرج JSON فقط."
         ),
         PromptBlueprintSpec(
             id = "prompt_interactive_lesson",
@@ -552,7 +553,7 @@ object BookIndexPromptRegistry {
                 append(extra)
             }
             when (task) {
-                TaskType.SOURCE_QUESTIONS -> append("\nقيد إلزامي: انقل السؤال والخيارات كما وردت حرفياً، لا تصحح ولا تعِد الصياغة ولا تضف خيارات أو إجابات أو أرقام صفحات. اترك correctAnswer فارغاً إذا لم يظهر في المصدر. أخرج JSON فقط.")
+                TaskType.SOURCE_QUESTIONS -> append("\nقيد إلزامي: انقل السؤال والخيارات كما وردت حرفياً، لا تصحح ولا تعِد الصياغة ولا تضف خيارات أو إجابات أو أرقام صفحات. يمكن إضافة تصنيف علمي موجز في classification وفق موضوع الكتاب. اترك correctAnswer فارغاً إذا لم يظهر في المصدر. أخرج JSON فقط.")
                 TaskType.INTERACTIVE_LESSON -> append("\nقيد إلزامي: أنشئ شرحاً كاملاً ونقاط مذاكرة وملخصاً. استخدم معرفات أسئلة الكتاب الموجودة في قائمة السياق فقط داخل bookQuestionIds ولا تنسخ نصوصها أو خياراتها أو إجاباتها.")
                 TaskType.EDUCATIONAL_ACTIVITIES -> append("\nقيد إلزامي: ميّز BOOK_EXTRACTED عن AI_CREATED، ولا تنشئ أسئلة بنك أسئلة ضمن الأنشطة. أخرج JSON متوافقاً مع المخطط فقط.")
                 else -> Unit

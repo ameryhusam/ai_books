@@ -201,12 +201,16 @@ class QuestionBankService(
         val newItems = parsedQuestions.mapNotNull { item ->
             val fp = item.fingerprint.ifBlank { QuestionBankEngine.computeFingerprint(item.prompt) }
             if (!existingFingerprints.add(fp to item.sourceType)) return@mapNotNull null
-            val tagged = inferConceptTag(
-                explicitTag = item.conceptTag,
-                prompt = item.prompt,
-                rationale = item.rationale,
-                lessonTitle = lesson.title
-            )
+            val tagged = if (item.sourceType == QuestionSourceType.BOOK_EXTRACTED && item.conceptTag.isNotBlank()) {
+                item.conceptTag.trim()
+            } else {
+                inferConceptTag(
+                    explicitTag = item.conceptTag,
+                    prompt = item.prompt,
+                    rationale = item.rationale,
+                    lessonTitle = lesson.title
+                )
+            }
             item.copy(
                 workspaceId = canonicalWs,
                 fingerprint = fp,

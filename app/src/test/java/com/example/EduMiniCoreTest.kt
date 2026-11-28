@@ -5495,6 +5495,113 @@ class EduMiniCoreTest {
         assertTrue(runCatching { storage.deleteModelDefinition(referencedModel.modelId) }.isFailure)
     }
 
+    @Test
+    fun parentRoleResolutionScopingLockAndProctoredExamBackupRoundTrip() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+            com.google.firebase.FirebaseApp.initializeApp(
+                context,
+                com.google.firebase.FirebaseOptions.Builder()
+                    .setApplicationId("1:1234567890:android:abcdef123456")
+                    .setApiKey("test-api-key-only")
+                    .setProjectId("demo-edumini-test")
+                    .build()
+            )
+        }
+
+        val parentRes = com.example.data.firebase.FirestoreSyncRepository.resolveUserRoleFromDocument(
+            roleValue = " parent ",
+            enrolledGradeKey = "g06",
+            displayName = "ولي الأمر"
+        )
+        assertEquals(com.example.model.UserRole.PARENT, parentRes.resolvedRole)
+        assertEquals(com.example.model.AuthRoleDestination.PARENT_DASHBOARD, parentRes.destination)
+        assertEquals("G06", parentRes.enrolledGradeKey)
+
+        val database = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repository = EduMiniRepository(
+                dao = database.eduMiniDao(),
+                providerStorage = ProviderStorage(context),
+                workspaceImporter = WorkspaceImporter(context),
+                aiGenerationService = AiGenerationService(context),
+                interactivePackageImporter = InteractivePackageImporter(context),
+                directWorkspaceBinder = DirectWorkspaceBinder(context),
+                appContext = context
+            )
+            val firestoreSync = com.example.data.firebase.FirestoreSyncRepository(db = null, auth = null)
+            val parentVm = com.example.ui.MainViewModel(
+                repository = repository,
+                firestoreSync = firestoreSync,
+                currentUserId = "uid_parent_1",
+                currentUserEmail = "parent@school.edu",
+                currentUserDisplayName = "ولي الأمر",
+                isCloudAuthenticated = true
+            )
+            parentVm.applyResolvedUserRole(parentRes)
+            assertEquals(com.example.model.UserRole.PARENT, parentVm.uiState.value.userRole)
+            assertEquals(com.example.model.AppPage.PARENT_DASHBOARD, parentVm.uiState.value.page)
+
+            // Cloud-authenticated Parent cannot escalate to Admin or open Studio/Library
+            parentVm.selectRole(com.example.model.UserRole.ADMIN)
+            parentVm.navigateTo(com.example.model.AppPage.STUDIO)
+            parentVm.switchToRoleEntry()
+            assertEquals(com.example.model.UserRole.PARENT, parentVm.uiState.value.userRole)
+            assertEquals(com.example.model.AppPage.PARENT_DASHBOARD, parentVm.uiState.value.page)
+
+            // Proctored assessment + attempt + full JSON backup round-trip
+            val ws = repository.createClassroom("G06", "الصف السادس")
+            val assessment = repository.createAssessment(
+                workspaceId = ws.workspaceId,
+                title = "اختبار الوحدة الأولى",
+                kind = AssessmentKind.FORMATIVE,
+                questionIds = listOf("q-ai-1"),
+                timeLimitMinutes = 15,
+                passScorePercent = 70,
+                proctored = true,
+                aiQuestionsOnly = true
+            )
+            assertTrue(assessment.proctored)
+            assertTrue(assessment.aiQuestionsOnly)
+
+            val attempt = repository.recordAssessmentAttempt(
+                assessment = assessment,
+                correctCount = 8,
+                totalQuestions = 10,
+                scorePercent = 80,
+                durationSeconds = 420,
+                earnedXp = 80,
+                userId = LearnerProfile.DEFAULT_USER_ID,
+                proctored = true,
+                focusLossCount = 2,
+                proctoringStatus = "WARNING",
+                proctoringNotes = "تم رصد الخروج من شاشة الامتحان 2 مرة"
+            )
+            assertTrue(attempt.proctored)
+            assertEquals(2, attempt.focusLossCount)
+            assertEquals("WARNING", attempt.proctoringStatus)
+
+            val baos = java.io.ByteArrayOutputStream()
+            repository.exportFullBackupJson(baos, ws)
+            val backupJson = baos.toString(Charsets.UTF_8.name())
+            val wsRestore = repository.createClassroom("G07", "الصف السابع")
+            repository.importFullBackupJson(backupJson, wsRestore.workspaceId)
+            val restoredAssessments = repository.observeAssessmentsForWorkspace(wsRestore.workspaceId).first()
+            val restoredAttempts = repository.observeAssessmentAttempts(wsRestore.workspaceId, LearnerProfile.DEFAULT_USER_ID).first()
+            assertEquals(1, restoredAssessments.size)
+            assertTrue(restoredAssessments.single().proctored)
+            assertTrue(restoredAssessments.single().aiQuestionsOnly)
+            assertEquals(1, restoredAttempts.size)
+            assertTrue(restoredAttempts.single().proctored)
+            assertEquals(2, restoredAttempts.single().focusLossCount)
+            assertEquals("WARNING", restoredAttempts.single().proctoringStatus)
+        } finally {
+            database.close()
+        }
+    }
+
 }
 
 private val testKeyStoreMap = java.util.concurrent.ConcurrentHashMap<String, java.security.Key>()

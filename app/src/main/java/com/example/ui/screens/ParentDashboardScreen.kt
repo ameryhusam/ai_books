@@ -1,0 +1,657 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.FamilyRestroom
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.model.LearnerProfile
+import com.example.model.ParentProctoringSummary
+import com.example.model.ParentProgressSummary
+import com.example.model.ParentSubjectSummary
+import com.example.ui.components.EduPanel
+import com.example.ui.components.RadialProgressIndicator
+import com.example.ui.theme.EduBg
+import com.example.ui.theme.EduBlue
+import com.example.ui.theme.EduFieldBg
+import com.example.ui.theme.EduGreen
+import com.example.ui.theme.EduGreenDark
+import com.example.ui.theme.EduHeroKicker
+import com.example.ui.theme.EduHeroSub
+import com.example.ui.theme.EduInk
+import com.example.ui.theme.EduLilac
+import com.example.ui.theme.EduLine
+import com.example.ui.theme.EduMint
+import com.example.ui.theme.EduMuted
+import com.example.ui.theme.EduOrange
+import com.example.ui.theme.EduPurple
+import com.example.ui.theme.EduRed
+import com.example.ui.theme.EduWhite
+
+/**
+ * Dedicated Parent / Guardian Progress Screen:
+ * Presents subject-level completion, quiz accuracy, proctored exam status,
+ * strengths, support areas, and educational recommendations.
+ * Never exposes full lesson texts, explanations, drafts, or PDF contents.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ParentDashboardScreen(
+    summary: ParentProgressSummary,
+    availableLearners: List<LearnerProfile>,
+    onSelectLearner: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("parent_dashboard_screen"),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 980.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "parent_hero") {
+                ParentHeroCard(summary = summary)
+            }
+
+            if (availableLearners.size > 1) {
+                item(key = "parent_child_selector") {
+                    EduPanel(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "اختيار الطالب للمتابعة:",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = EduInk,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            availableLearners.forEach { child ->
+                                val selected = child.userId == summary.learner.userId
+                                val gradeText = child.enrolledGradeKey?.takeIf { it.isNotBlank() } ?: "عام"
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = if (selected) EduGreen else EduFieldBg,
+                                    border = BorderStroke(1.dp, if (selected) EduGreenDark else EduLine),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { onSelectLearner(child.userId) }
+                                        .testTag("parent_learner_chip_${child.userId}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Person,
+                                            contentDescription = null,
+                                            tint = if (selected) EduWhite else EduMuted,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "${child.displayName} • $gradeText",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) EduWhite else EduInk,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "parent_privacy_notice") {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = EduMint.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.3f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.VerifiedUser,
+                            contentDescription = null,
+                            tint = EduGreenDark,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "تعرض هذه الشاشة مؤشرات الإنجاز ونقاط القوة والتوصيات التربوية لكل مادة دون عرض نصوص الدروس الكاملة.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduInk
+                        )
+                    }
+                }
+            }
+
+            if (!summary.hasWorkspace) {
+                item(key = "parent_empty_workspace") {
+                    EduPanel(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "لا توجد بيانات صف دراسي مرتبطة لهذا الطالب حالياً.",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = EduInk
+                        )
+                        Text(
+                            text = "اطلب من مدير المدرسة أو المعلم ربط مجلد الصف وتعيين الطالب «${summary.learner.displayName}» لصفّه الدراسي.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduMuted
+                        )
+                    }
+                }
+            } else {
+                item(key = "parent_kpi_grid") {
+                    ParentKpiGrid(summary = summary)
+                }
+
+                item(key = "parent_proctoring_summary") {
+                    ParentProctoringCard(proctoring = summary.proctoringSummary)
+                }
+
+                item(key = "parent_subjects_header") {
+                    Text(
+                        text = "مستوى التقدم حسب المادة (${summary.subjectSummaries.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = EduInk,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+
+                if (summary.subjectSummaries.isEmpty()) {
+                    item(key = "parent_subjects_empty") {
+                        EduPanel(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "لم تُفهرس مواد دراسية في هذا الصف بعد.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduMuted
+                            )
+                        }
+                    }
+                } else {
+                    items(
+                        items = summary.subjectSummaries,
+                        key = { "parent_subj_${it.book.bookKey}" }
+                    ) { subject ->
+                        ParentSubjectCard(subject = subject)
+                    }
+                }
+
+                item(key = "parent_strengths") {
+                    ParentInsightListCard(
+                        title = "نقاط القوة والتميز",
+                        emptyText = "ستظهر نقاط القوة هنا تلقائياً بعد إكمال الطالب للاختبارات والدروس.",
+                        items = summary.strengths,
+                        icon = Icons.Rounded.Star,
+                        accentColor = EduGreenDark,
+                        containerColor = EduMint.copy(alpha = 0.25f),
+                        testTag = "parent_strengths_card"
+                    )
+                }
+
+                item(key = "parent_support_areas") {
+                    ParentInsightListCard(
+                        title = "جوانب تحتاج إلى متابعة",
+                        emptyText = "لا توجد ملاحظات تعثّر حالياً؛ استمر في المتابعة الدورية.",
+                        items = summary.supportAreas,
+                        icon = Icons.Rounded.WarningAmber,
+                        accentColor = EduOrange,
+                        containerColor = EduOrange.copy(alpha = 0.08f),
+                        testTag = "parent_support_areas_card"
+                    )
+                }
+
+                item(key = "parent_recommendations") {
+                    ParentInsightListCard(
+                        title = "توصيات لولي الأمر",
+                        emptyText = "شجّع الطالب على الاستمرار في خطة المذاكرة الأسبوعية.",
+                        items = summary.recommendations,
+                        icon = Icons.Rounded.Lightbulb,
+                        accentColor = EduPurple,
+                        containerColor = EduLilac.copy(alpha = 0.4f),
+                        testTag = "parent_recommendations_card"
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParentHeroCard(summary: ParentProgressSummary) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = EduGreenDark,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            EduPurple.copy(alpha = 0.86f),
+                            EduGreenDark.copy(alpha = 0.92f)
+                        )
+                    )
+                )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                RadialProgressIndicator(
+                    percentage = summary.overallCompletionPercent,
+                    size = 86.dp,
+                    strokeWidth = 8.dp,
+                    trackColor = EduWhite.copy(alpha = 0.22f),
+                    progressColors = listOf(EduMint, EduWhite),
+                    centerTextColor = EduWhite,
+                    label = "إنجاز"
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FamilyRestroom,
+                            contentDescription = null,
+                            tint = EduHeroKicker,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "لوحة متابعة ولي الأمر",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduHeroKicker
+                        )
+                    }
+                    Text(
+                        text = summary.learner.displayName,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = EduWhite,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (summary.hasWorkspace) {
+                            "${summary.gradeKey} • ${summary.workspaceTitle} • ${summary.completedLessons}/${summary.totalLessons} درس"
+                        } else {
+                            "الصف المسجّل: ${summary.learner.enrolledGradeKey ?: "غير محدد"}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduHeroSub
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParentKpiGrid(summary: ParentProgressSummary) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val wide = maxWidth >= 660.dp
+        if (wide) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ParentStatTile(
+                    title = "الإنجاز العام",
+                    value = "${summary.overallCompletionPercent}%",
+                    subtitle = "${summary.completedLessons}/${summary.totalLessons} درس",
+                    icon = Icons.Rounded.TrendingUp,
+                    accent = EduGreenDark,
+                    modifier = Modifier.weight(1f)
+                )
+                ParentStatTile(
+                    title = "دقة الاختبارات",
+                    value = summary.quizAccuracyPercent?.let { "$it%" } ?: "—",
+                    subtitle = "أحدث مستوى دقة",
+                    icon = Icons.Rounded.CheckCircle,
+                    accent = EduBlue,
+                    modifier = Modifier.weight(1f)
+                )
+                ParentStatTile(
+                    title = "النقاط والمستوى",
+                    value = "${summary.learnerPoints} XP",
+                    subtitle = "المستوى ${summary.level}",
+                    icon = Icons.Rounded.AutoAwesome,
+                    accent = EduPurple,
+                    modifier = Modifier.weight(1f)
+                )
+                ParentStatTile(
+                    title = "الالتزام اليومي",
+                    value = "${summary.currentStreakDays} يوم",
+                    subtitle = "الأطول: ${summary.longestStreakDays}",
+                    icon = Icons.Rounded.LocalFireDepartment,
+                    accent = EduOrange,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ParentStatTile(
+                        title = "الإنجاز العام",
+                        value = "${summary.overallCompletionPercent}%",
+                        subtitle = "${summary.completedLessons}/${summary.totalLessons} درس",
+                        icon = Icons.Rounded.TrendingUp,
+                        accent = EduGreenDark,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ParentStatTile(
+                        title = "دقة الاختبارات",
+                        value = summary.quizAccuracyPercent?.let { "$it%" } ?: "—",
+                        subtitle = "أحدث مستوى دقة",
+                        icon = Icons.Rounded.CheckCircle,
+                        accent = EduBlue,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ParentStatTile(
+                        title = "النقاط والمستوى",
+                        value = "${summary.learnerPoints} XP",
+                        subtitle = "المستوى ${summary.level}",
+                        icon = Icons.Rounded.AutoAwesome,
+                        accent = EduPurple,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ParentStatTile(
+                        title = "الالتزام اليومي",
+                        value = "${summary.currentStreakDays} يوم",
+                        subtitle = "الأطول: ${summary.longestStreakDays}",
+                        icon = Icons.Rounded.LocalFireDepartment,
+                        accent = EduOrange,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParentStatTile(
+    title: String,
+    value: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    EduPanel(
+        modifier = modifier,
+        contentPadding = PaddingValues(12.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+            Text(text = title, style = MaterialTheme.typography.labelMedium, color = EduMuted)
+        }
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge,
+            color = accent,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = EduMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun ParentProctoringCard(proctoring: ParentProctoringSummary) {
+    val hasFlags = proctoring.flaggedExamsCount > 0
+    EduPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("parent_proctoring_summary_card"),
+        borderColor = if (hasFlags) EduRed.copy(alpha = 0.5f) else EduLine
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Security,
+                contentDescription = null,
+                tint = if (hasFlags) EduRed else EduPurple,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = "ملخص الامتحانات والمراقبة",
+                style = MaterialTheme.typography.titleSmall,
+                color = EduInk,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        if (proctoring.totalExamsCount == 0) {
+            Text(
+                text = "لم يخض الطالب امتحانات مؤقتة مسجّلة حتى الآن.",
+                style = MaterialTheme.typography.bodySmall,
+                color = EduMuted
+            )
+        } else {
+            Text(
+                text = buildString {
+                    append("الامتحانات المكتملة: ${proctoring.totalExamsCount}")
+                    append(" • الناجح: ${proctoring.passedExamsCount}")
+                    proctoring.averageExamScorePercent?.let { append(" • المتوسط: $it%") }
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = EduInk
+            )
+            Text(
+                text = "المراقَبة: ${proctoring.proctoredExamsCount} • خروج من شاشة الامتحان: ${proctoring.totalFocusLossCount} • تنبيهات حرجة: ${proctoring.flaggedExamsCount}",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (hasFlags) EduRed else EduGreenDark
+            )
+        }
+    }
+}
+
+@Composable
+private fun ParentSubjectCard(subject: ParentSubjectSummary) {
+    val badgeColor = when (subject.statusLabel) {
+        "متفوق" -> EduGreenDark
+        "يحتاج متابعة" -> EduOrange
+        "تقدم منتظم" -> EduBlue
+        else -> EduMuted
+    }
+    EduPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("parent_subject_card_${subject.book.bookKey}")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = subject.book.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = EduInk,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${subject.completedLessons}/${subject.totalLessons} درس مكتمل (${subject.completionPercent}%)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduMuted
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = badgeColor.copy(alpha = 0.14f)
+            ) {
+                Text(
+                    text = subject.statusLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = badgeColor,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+        LinearProgressIndicator(
+            progress = { (subject.completionPercent / 100f).coerceIn(0f, 1f) },
+            color = badgeColor,
+            trackColor = EduBg,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(7.dp)
+                .clip(RoundedCornerShape(4.dp))
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            val accLabel = subject.quizAccuracyPercent?.let { "دقة الأسئلة: $it% (${subject.quizAttemptsCount} محاولة)" }
+                ?: "لا توجد محاولات اختبار بعد"
+            Text(text = accLabel, style = MaterialTheme.typography.bodySmall, color = EduInk)
+            Text(
+                text = "مفاهيم متقنة: ${subject.masteredConceptsCount} • تحتاج تقوية: ${subject.weakConceptsCount}",
+                style = MaterialTheme.typography.bodySmall,
+                color = EduMuted
+            )
+        }
+    }
+}
+
+@Composable
+private fun ParentInsightListCard(
+    title: String,
+    emptyText: String,
+    items: List<String>,
+    icon: ImageVector,
+    accentColor: Color,
+    containerColor: Color,
+    testTag: String
+) {
+    EduPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag),
+        containerColor = containerColor,
+        borderColor = accentColor.copy(alpha = 0.35f)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = EduInk,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        if (items.isEmpty()) {
+            Text(
+                text = emptyText,
+                style = MaterialTheme.typography.bodySmall,
+                color = EduMuted
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items.forEach { entry ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(text = "•", color = accentColor, fontWeight = FontWeight.Bold)
+                        Text(text = entry, style = MaterialTheme.typography.bodySmall, color = EduInk)
+                    }
+                }
+            }
+        }
+    }
+}

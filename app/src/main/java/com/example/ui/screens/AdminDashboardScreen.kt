@@ -68,9 +68,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.BookContentProgressSummary
 import com.example.model.LearnerProfile
 import com.example.model.UserRole
 import com.example.model.WorkspaceSummary
+import com.example.ui.components.BookContentProgressCard
 import com.example.ui.components.EduPanel
 import com.example.ui.components.EduPill
 import com.example.ui.components.EduYellowButton
@@ -108,6 +110,8 @@ fun AdminDashboardScreen(
     onPickLocalTextbookPdf: () -> Unit = {},
     hasActiveAiProvider: Boolean = false,
     isBusy: Boolean = false,
+    bookContentProgress: List<BookContentProgressSummary> = emptyList(),
+    onOpenBookInLibrary: (bookKey: String) -> Unit = {},
     onOpenClassInLibrary: (workspaceId: String) -> Unit,
     onDeleteClassroom: (workspaceId: String) -> Unit,
     onAddLearner: (displayName: String, enrolledGradeKey: String?) -> Unit,
@@ -221,6 +225,15 @@ fun AdminDashboardScreen(
                     cardTestTag = "admin_local_pdf_picker_card",
                     ctaTestTag = "admin_local_pdf_picker_button"
                 )
+            }
+
+            if (bookContentProgress.isNotEmpty()) {
+                item(key = "admin_book_content_progress") {
+                    BookContentProgressCard(
+                        bookContentProgress = bookContentProgress,
+                        onSelectBook = onOpenBookInLibrary
+                    )
+                }
             }
 
             item(key = "classes_header") {

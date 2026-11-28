@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -53,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,9 +72,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.repository.ConceptMasteryEngine
 import com.example.data.repository.QuestionBankEngine
+import com.example.domain.exam.ExamProctoringReport
+import com.example.domain.exam.ExamProctoringStatus
+import com.example.domain.exam.ExamProctoringTracker
+import com.example.domain.quiz.LessonQuizSourcePolicy
 import com.example.model.AssessmentAttemptRecord
 import com.example.model.AssessmentKind
 import com.example.model.AssessmentRecord
@@ -107,6 +116,12 @@ import com.example.ui.theme.EduRed
 import com.example.ui.theme.EduWhite
 import kotlinx.coroutines.delay
 
+private enum class QuestionSourceFilter(val labelAr: String) {
+    ALL("كل المصادر"),
+    BOOK_EXTRACTED("أسئلة الكتاب"),
+    AI_GENERATED("أسئلة AI للامتحانات")
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QuestionBankScreen(
@@ -122,9 +137,9 @@ fun QuestionBankScreen(
     onDeleteQuestion: (String) -> Unit,
     onQuizCompleted: (Int, Int, Int) -> Unit,
     onRecordQuestionAttempts: (List<QuestionItem>, Map<String, String>, String) -> Unit = { _, _, _ -> },
-    onCreateAssessment: (String, AssessmentKind, List<String>, Int, Int) -> Unit = { _, _, _, _, _ -> },
+    onCreateAssessment: (String, AssessmentKind, List<String>, Int, Int, Boolean, Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
     onDeleteAssessment: (String) -> Unit = {},
-    onRecordAssessmentAttempt: (AssessmentRecord, Int, Int, Int, Int, Int) -> Unit = { _, _, _, _, _, _ -> },
+    onRecordAssessmentAttempt: (AssessmentRecord, Int, Int, Int, Int, Int, Boolean, Int, String, String) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
     onExportAssessmentMarkdown: (AssessmentRecord) -> Unit = {},
     onOpenStudio: () -> Unit,
     modifier: Modifier = Modifier
@@ -133,6 +148,7 @@ fun QuestionBankScreen(
     var searchQuery by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf<QuestionType?>(null) }
     var selectedDifficulty by remember { mutableStateOf<QuestionDifficulty?>(null) }
+    var selectedSourceFilter by remember { mutableStateOf(QuestionSourceFilter.ALL) }
     var onlyCurrentLesson by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingQuestion by remember { mutableStateOf<QuestionItem?>(null) }
@@ -142,10 +158,24 @@ fun QuestionBankScreen(
     var activeTimedAssessment by remember { mutableStateOf<AssessmentRecord?>(null) }
     val clipboardManager = LocalClipboardManager.current
 
-    val filtered = remember(questions, searchQuery, selectedType, selectedDifficulty, onlyCurrentLesson, selectedLesson) {
+    val filtered = remember(
+        questions,
+        searchQuery,
+        selectedType,
+        selectedDifficulty,
+        selectedSourceFilter,
+        onlyCurrentLesson,
+        selectedLesson
+    ) {
         val q = searchQuery.trim()
         questions.filter { item ->
             if (item.sourceType == QuestionSourceType.INTERACTIVE_CHECKPOINT || item.id.startsWith("q-int-")) return@filter false
+            val matchesSource = when (selectedSourceFilter) {
+                QuestionSourceFilter.ALL -> true
+                QuestionSourceFilter.BOOK_EXTRACTED -> item.sourceType == QuestionSourceType.BOOK_EXTRACTED
+                QuestionSourceFilter.AI_GENERATED -> item.sourceType == QuestionSourceType.AI_GENERATED ||
+                    item.sourceType == QuestionSourceType.AI_REFORMULATED
+            }
             val matchesLesson = !onlyCurrentLesson || selectedLesson == null ||
                 (item.bookKey == selectedLesson.bookKey && item.unitKey == selectedLesson.unitKey && item.lessonKey == selectedLesson.lessonKey)
             val matchesType = selectedType == null || item.type == selectedType
@@ -155,7 +185,7 @@ fun QuestionBankScreen(
                 item.lessonTitle.contains(q, ignoreCase = true) ||
                 item.conceptTag.contains(q, ignoreCase = true) ||
                 item.rationale.contains(q, ignoreCase = true)
-            matchesLesson && matchesType && matchesDiff && matchesSearch
+            matchesSource && matchesLesson && matchesType && matchesDiff && matchesSearch
         }
     }
 
@@ -353,6 +383,20 @@ fun QuestionBankScreen(
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
                             verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
+                            QuestionSourceFilter.entries.forEach { sf ->
+                                EduPill(
+                                    text = sf.labelAr,
+                                    active = selectedSourceFilter == sf,
+                                    onClick = { selectedSourceFilter = sf },
+                                    testTag = "qb_source_filter_${sf.name.lowercase()}"
+                                )
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
                             EduPill(
                                 text = "كل المستويات",
                                 active = selectedDifficulty == null,
@@ -467,6 +511,7 @@ fun QuestionBankScreen(
                         )
                     }
                     items(items = attempts, key = { "att_${it.id}" }) { att ->
+                        val proctorStatus = ExamProctoringStatus.fromId(att.proctoringStatus)
                         EduPanel(
                             modifier = Modifier.fillMaxWidth(),
                             borderColor = if (att.passed) EduGreen else EduOrange,
@@ -488,6 +533,19 @@ fun QuestionBankScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = EduMuted
                                     )
+                                    if (att.proctored) {
+                                        val proctorColor = when (proctorStatus) {
+                                            ExamProctoringStatus.CLEAN -> EduGreenDark
+                                            ExamProctoringStatus.WARNING -> EduOrange
+                                            ExamProctoringStatus.FLAGGED -> EduRed
+                                            ExamProctoringStatus.UNPROCTORED -> EduMuted
+                                        }
+                                        Text(
+                                            text = "${proctorStatus.labelAr} • خروج: ${att.focusLossCount}${if (att.proctoringNotes.isNotBlank()) " (${att.proctoringNotes})" else ""}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = proctorColor
+                                        )
+                                    }
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
@@ -564,8 +622,8 @@ fun QuestionBankScreen(
         CreateAssessmentDialog(
             questions = questions.filter { it.reviewed },
             onDismiss = { showCreateAssessmentDialog = false },
-            onSave = { title, kind, qIds, minutes, passPercent ->
-                onCreateAssessment(title, kind, qIds, minutes, passPercent)
+            onSave = { title, kind, qIds, minutes, passPercent, proctored, aiQuestionsOnly ->
+                onCreateAssessment(title, kind, qIds, minutes, passPercent, proctored, aiQuestionsOnly)
                 showCreateAssessmentDialog = false
             }
         )
@@ -591,9 +649,20 @@ fun QuestionBankScreen(
                 questions = examQuestions,
                 questionStats = questionStats,
                 onDismiss = { activeTimedAssessment = null },
-                onCompleted = { correct, total, percent, elapsedSec, xp, recordedAnswers ->
+                onCompleted = { correct, total, percent, elapsedSec, xp, recordedAnswers, proctored, focusLossCount, proctoringStatus, proctoringNotes ->
                     onRecordQuestionAttempts(examQuestions, recordedAnswers, "timed_assessment")
-                    onRecordAssessmentAttempt(asm, correct, total, percent, elapsedSec, xp)
+                    onRecordAssessmentAttempt(
+                        asm,
+                        correct,
+                        total,
+                        percent,
+                        elapsedSec,
+                        xp,
+                        proctored,
+                        focusLossCount,
+                        proctoringStatus,
+                        proctoringNotes
+                    )
                 }
             )
         } else {
@@ -640,13 +709,17 @@ private fun QuestionBankCard(
                     Surface(shape = RoundedCornerShape(8.dp), color = EduMint) {
                         Text("سؤال من الكتاب", style = MaterialTheme.typography.labelSmall, color = EduGreenDark, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                     }
+                } else if (item.sourceType == QuestionSourceType.AI_GENERATED || item.sourceType == QuestionSourceType.AI_REFORMULATED) {
+                    Surface(shape = RoundedCornerShape(8.dp), color = EduLilac) {
+                        Text("سؤال AI للامتحان", style = MaterialTheme.typography.labelSmall, color = EduPurple, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                    }
                 }
                 if (item.sourceType != QuestionSourceType.BOOK_EXTRACTED) {
                     Surface(shape = RoundedCornerShape(8.dp), color = EduBg) {
                         Text(
                             text = item.difficulty.labelAr,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = EduBlue,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduBlue,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
@@ -655,7 +728,7 @@ private fun QuestionBankCard(
                 if (conceptLabel.isNotBlank()) {
                     Surface(shape = RoundedCornerShape(8.dp), color = EduMint) {
                         Text(
-                            text = conceptLabel,
+                            text = if (item.sourceType == QuestionSourceType.BOOK_EXTRACTED) "التصنيف: $conceptLabel" else conceptLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = EduGreenDark,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -875,7 +948,12 @@ private fun QuestionEditorDialog(
                 OutlinedTextField(
                     value = conceptTag,
                     onValueChange = { conceptTag = it },
-                    label = { Text("المفهوم التعليمي المرتبط (لتتبع الإتقان والتقوية)") },
+                    label = {
+                        Text(
+                            if (preserveSourceText) "التصنيف وفق الكتاب / المفهوم التعليمي"
+                            else "المفهوم التعليمي المرتبط (لتتبع الإتقان والتقوية)"
+                        )
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1198,6 +1276,7 @@ private fun FlashcardsDialog(
 }
 
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AssessmentCard(
     assessment: AssessmentRecord,
@@ -1213,13 +1292,51 @@ private fun AssessmentCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(assessment.title, style = MaterialTheme.typography.titleSmall, color = EduInk)
                 Text(
                     text = "${assessment.kind.labelAr} • $resolvedCount سؤال • ${if (assessment.timeLimitMinutes > 0) "${assessment.timeLimitMinutes} دقيقة" else "بدون حد زمني"} • النجاح ${assessment.passScorePercent}%",
                     style = MaterialTheme.typography.bodySmall,
                     color = EduMuted
                 )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (assessment.proctored) {
+                        Surface(shape = RoundedCornerShape(8.dp), color = EduMint) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Security,
+                                    contentDescription = null,
+                                    tint = EduGreenDark,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "مراقب",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EduGreenDark,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                    if (assessment.aiQuestionsOnly) {
+                        Surface(shape = RoundedCornerShape(8.dp), color = EduLilac) {
+                            Text(
+                                text = "أسئلة AI",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EduPurple,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
             }
             Row {
                 IconButton(onClick = onCopyMarkdown, modifier = Modifier.minimumInteractiveComponentSize()) {
@@ -1245,7 +1362,11 @@ private fun AssessmentCard(
         ) {
             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("بدء التقييم المؤقت", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            Text(
+                text = if (assessment.proctored) "بدء الامتحان المراقب" else "بدء التقييم المؤقت",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
@@ -1255,22 +1376,38 @@ private fun AssessmentCard(
 private fun CreateAssessmentDialog(
     questions: List<QuestionItem>,
     onDismiss: () -> Unit,
-    onSave: (String, AssessmentKind, List<String>, Int, Int) -> Unit
+    onSave: (String, AssessmentKind, List<String>, Int, Int, Boolean, Boolean) -> Unit
 ) {
-    var title by remember { mutableStateOf("تقييم الدرس التكويني") }
+    var title by remember { mutableStateOf("امتحان الدرس التكويني") }
     var kind by remember { mutableStateOf(AssessmentKind.FORMATIVE) }
     var minutesText by remember { mutableStateOf("10") }
     var passText by remember { mutableStateOf("60") }
     var filterQuery by remember { mutableStateOf("") }
+    var aiQuestionsOnly by remember { mutableStateOf(true) }
+    var proctored by remember { mutableStateOf(true) }
+
+    val candidateQuestions = remember(questions, aiQuestionsOnly) {
+        LessonQuizSourcePolicy.filterQuestionsForFormalExam(
+            questions = questions,
+            aiQuestionsOnly = aiQuestionsOnly
+        )
+    }
+
     val selectedIds = remember(questions) {
-        mutableStateListOf<String>().apply {
-            addAll(questions.take(10).map { it.id })
+        mutableStateListOf<String>()
+    }
+    LaunchedEffect(candidateQuestions) {
+        val allowedIds = candidateQuestions.map { it.id }.toSet()
+        selectedIds.retainAll { it in allowedIds }
+        if (selectedIds.isEmpty() && candidateQuestions.isNotEmpty()) {
+            selectedIds.addAll(candidateQuestions.take(10).map { it.id })
         }
     }
-    val visibleQuestions = remember(questions, filterQuery) {
+
+    val visibleQuestions = remember(candidateQuestions, filterQuery) {
         val q = filterQuery.trim()
-        if (q.isEmpty()) questions
-        else questions.filter {
+        if (q.isEmpty()) candidateQuestions
+        else candidateQuestions.filter {
             it.prompt.contains(q, ignoreCase = true) ||
                 it.lessonTitle.contains(q, ignoreCase = true) ||
                 it.conceptTag.contains(q, ignoreCase = true)
@@ -1314,6 +1451,61 @@ private fun CreateAssessmentDialog(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { aiQuestionsOnly = !aiQuestionsOnly }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = aiQuestionsOnly,
+                        onCheckedChange = { aiQuestionsOnly = it },
+                        colors = CheckboxDefaults.colors(checkedColor = EduGreen),
+                        modifier = Modifier.testTag("assessment_ai_only_checkbox")
+                    )
+                    Text(
+                        text = "استخدام الأسئلة المولدة بالذكاء الاصطناعي فقط (موصى به للامتحانات)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduInk
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { proctored = !proctored }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = proctored,
+                        onCheckedChange = { proctored = it },
+                        colors = CheckboxDefaults.colors(checkedColor = EduGreen),
+                        modifier = Modifier.testTag("assessment_proctored_checkbox")
+                    )
+                    Text(
+                        text = "تفعيل مراقبة الامتحان (رصد الخروج من الشاشة)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduInk
+                    )
+                }
+                if (aiQuestionsOnly && candidateQuestions.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = EduOrange.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "لا توجد أسئلة مولدة بالذكاء الاصطناعي ومعتمدة بعد. ولّد أسئلة من Studio واعتمدها، أو ألغِ هذا الخيار لاستخدام أسئلة أخرى معتمدة.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduInk,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = filterQuery,
                     onValueChange = { filterQuery = it },
@@ -1328,7 +1520,7 @@ private fun CreateAssessmentDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "الأسئلة المختارة (${selectedIds.size}/${questions.size}):",
+                        "الأسئلة المختارة (${selectedIds.size}/${candidateQuestions.size}):",
                         style = MaterialTheme.typography.labelMedium,
                         color = EduInk
                     )
@@ -1375,7 +1567,7 @@ private fun CreateAssessmentDialog(
                 onClick = {
                     val mins = minutesText.toIntOrNull() ?: 10
                     val pass = passText.toIntOrNull() ?: 60
-                    onSave(title, kind, selectedIds.toList(), mins, pass)
+                    onSave(title, kind, selectedIds.toList(), mins, pass, proctored, aiQuestionsOnly)
                 }
             ) {
                 Text("حفظ التقييم", color = EduGreenDark, fontWeight = FontWeight.Bold)
@@ -1395,25 +1587,67 @@ private fun TimedExamRunnerDialog(
     questions: List<QuestionItem>,
     questionStats: Map<String, QuestionMasteryStats>,
     onDismiss: () -> Unit,
-    onCompleted: (correct: Int, total: Int, scorePercent: Int, elapsedSeconds: Int, xp: Int, answers: Map<String, String>) -> Unit
+    onCompleted: (
+        correct: Int,
+        total: Int,
+        scorePercent: Int,
+        elapsedSeconds: Int,
+        xp: Int,
+        answers: Map<String, String>,
+        proctored: Boolean,
+        focusLossCount: Int,
+        proctoringStatus: String,
+        proctoringNotes: String
+    ) -> Unit
 ) {
     val answers = remember(assessment.id) { mutableStateMapOf<String, String>() }
     val totalAllowedSeconds = (assessment.timeLimitMinutes * 60).coerceAtLeast(0)
     var remainingSeconds by remember(assessment.id) { mutableIntStateOf(totalAllowedSeconds) }
     var elapsedSeconds by remember(assessment.id) { mutableIntStateOf(0) }
     var finished by remember(assessment.id) { mutableStateOf(false) }
+    var focusLossCount by remember(assessment.id) { mutableIntStateOf(0) }
+    var showFocusWarning by remember(assessment.id) { mutableStateOf(false) }
+    var finalProctorReport by remember(assessment.id) { mutableStateOf<ExamProctoringReport?>(null) }
 
-    fun finishExam() {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, assessment.proctored, finished) {
+        if (!assessment.proctored || finished) {
+            onDispose {}
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE && !finished) {
+                    focusLossCount += 1
+                    showFocusWarning = true
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
+    }
+
+    fun finishExam(timedOut: Boolean = false) {
         if (finished) return
         finished = true
         val summary = QuestionBankEngine.gradeQuiz(questions, answers)
+        val report = ExamProctoringTracker.evaluate(
+            proctored = assessment.proctored,
+            focusLossCount = focusLossCount,
+            timedOut = timedOut
+        )
+        finalProctorReport = report
         onCompleted(
             summary.correctCount,
             summary.totalQuestions,
             summary.scorePercent,
             elapsedSeconds,
             summary.earnedXp,
-            answers.toMap()
+            answers.toMap(),
+            report.proctored,
+            report.focusLossCount,
+            report.status.id,
+            report.notes
         )
     }
 
@@ -1424,7 +1658,7 @@ private fun TimedExamRunnerDialog(
             if (totalAllowedSeconds > 0) {
                 remainingSeconds = (remainingSeconds - 1).coerceAtLeast(0)
                 if (remainingSeconds == 0) {
-                    finishExam()
+                    finishExam(timedOut = true)
                     break
                 }
             }
@@ -1435,25 +1669,53 @@ private fun TimedExamRunnerDialog(
         onDismissRequest = onDismiss,
         containerColor = EduWhite,
         title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(assessment.title, style = MaterialTheme.typography.titleMedium, color = EduInk, modifier = Modifier.weight(1f))
-                if (totalAllowedSeconds > 0 && !finished) {
-                    val mins = remainingSeconds / 60
-                    val secs = remainingSeconds % 60
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(assessment.title, style = MaterialTheme.typography.titleMedium, color = EduInk, modifier = Modifier.weight(1f))
+                    if (totalAllowedSeconds > 0 && !finished) {
+                        val mins = remainingSeconds / 60
+                        val secs = remainingSeconds % 60
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (remainingSeconds <= 60) EduRed.copy(alpha = 0.14f) else EduMint
+                        ) {
+                            Text(
+                                text = String.format("%02d:%02d", mins, secs),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (remainingSeconds <= 60) EduRed else EduGreenDark,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+                if (assessment.proctored) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (remainingSeconds <= 60) EduRed.copy(alpha = 0.14f) else EduMint
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (focusLossCount == 0) EduMint else EduOrange.copy(alpha = 0.18f),
+                        modifier = Modifier.testTag("exam_proctoring_status_pill")
                     ) {
-                        Text(
-                            text = String.format("%02d:%02d", mins, secs),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (remainingSeconds <= 60) EduRed else EduGreenDark,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Security,
+                                contentDescription = null,
+                                tint = if (focusLossCount == 0) EduGreenDark else EduOrange,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "مراقب • خروج: $focusLossCount",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (focusLossCount == 0) EduGreenDark else EduOrange,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -1466,6 +1728,7 @@ private fun TimedExamRunnerDialog(
                 if (finished) {
                     val summary = QuestionBankEngine.gradeQuiz(questions, answers)
                     val passed = summary.scorePercent >= assessment.passScorePercent
+                    val proctorReport = finalProctorReport
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1487,8 +1750,70 @@ private fun TimedExamRunnerDialog(
                             style = MaterialTheme.typography.labelMedium,
                             color = if (passed) EduGreenDark else EduOrange
                         )
+                        if (proctorReport != null && proctorReport.proctored) {
+                            val badgeColor = when (proctorReport.status) {
+                                ExamProctoringStatus.CLEAN -> EduMint
+                                ExamProctoringStatus.WARNING -> EduOrange.copy(alpha = 0.16f)
+                                ExamProctoringStatus.FLAGGED -> EduRed.copy(alpha = 0.14f)
+                                ExamProctoringStatus.UNPROCTORED -> EduBg
+                            }
+                            val textColor = when (proctorReport.status) {
+                                ExamProctoringStatus.CLEAN -> EduGreenDark
+                                ExamProctoringStatus.WARNING -> EduOrange
+                                ExamProctoringStatus.FLAGGED -> EduRed
+                                ExamProctoringStatus.UNPROCTORED -> EduMuted
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = badgeColor,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = proctorReport.status.labelAr,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = textColor,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (proctorReport.notes.isNotBlank()) {
+                                        Text(
+                                            text = proctorReport.notes,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = EduInk
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 } else {
+                    if (assessment.proctored) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (showFocusWarning) EduOrange.copy(alpha = 0.16f) else EduMint.copy(alpha = 0.45f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (showFocusWarning) EduOrange else EduGreen.copy(alpha = 0.4f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("exam_proctoring_banner")
+                        ) {
+                            Text(
+                                text = if (showFocusWarning) {
+                                    "تنبيه مراقبة: تم رصد مغادرة شاشة الامتحان ($focusLossCount). يُسجَّل ذلك في تقرير المراقبة لولي الأمر والمعلم."
+                                } else {
+                                    "هذا الامتحان مراقب: يُرجى البقاء داخل شاشة الامتحان حتى إتمام التسليم."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduInk,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
                     questions.forEachIndexed { idx, q ->
                         val picked = answers[q.id].orEmpty()
                         val stats = questionStats[q.id]
@@ -1513,7 +1838,7 @@ private fun TimedExamRunnerDialog(
                     Text("إغلاق", color = EduGreenDark, fontWeight = FontWeight.Bold)
                 }
             } else {
-                TextButton(onClick = { finishExam() }) {
+                TextButton(onClick = { finishExam(timedOut = false) }) {
                     Text("تسليم التقييم", color = EduGreenDark, fontWeight = FontWeight.Bold)
                 }
             }

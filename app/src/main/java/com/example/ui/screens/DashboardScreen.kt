@@ -98,6 +98,7 @@ import com.example.R
 import com.example.data.repository.EduMiniRepository
 import com.example.model.AchievementBadge
 import com.example.model.BadgeCategory
+import com.example.model.BookContentProgressSummary
 import com.example.model.ConceptMasterySummary
 import com.example.model.DashboardLessonFilter
 import com.example.model.DashboardSummary
@@ -111,6 +112,7 @@ import com.example.model.StudentDashboardState
 import com.example.model.TaskType
 import com.example.model.UnitCompletionStatus
 import com.example.model.UserRole
+import com.example.ui.components.BookContentProgressCard
 import com.example.ui.components.BookCoverImage
 import com.example.ui.components.EduPanel
 import com.example.ui.components.EduPill
@@ -141,6 +143,7 @@ fun DashboardScreen(
     summary: DashboardSummary,
     userRole: UserRole = UserRole.LEARNER,
     dashboardState: StudentDashboardState = StudentDashboardState(),
+    bookContentProgress: List<BookContentProgressSummary> = emptyList(),
     conceptMasterySummaries: List<ConceptMasterySummary> = emptyList(),
     learningProgressReport: LearningProgressReport = LearningProgressReport(),
     onExportLearningReport: () -> Unit = {},
@@ -394,23 +397,39 @@ fun DashboardScreen(
                     }
                 }
 
-                if (summary.bookProgress.isNotEmpty()) {
+                if (summary.bookProgress.isNotEmpty() || (!isLearner && bookContentProgress.isNotEmpty())) {
                     item(key = "books_progress_heading") {
                         Text(
-                            text = stringResource(R.string.dashboard_books_progress_heading),
+                            text = if (isLearner) {
+                                stringResource(R.string.dashboard_books_progress_heading)
+                            } else {
+                                "تقدم إنجاز وتوليد محتويات الكتب"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             color = EduInk,
                             modifier = Modifier.padding(top = 4.dp)
                         )
                     }
-                    item(key = "learning_progress") {
-                        LearningProgress(
-                            bookProgress = summary.bookProgress,
-                            selectedBookKey = activeBookKey.ifBlank { null },
-                            onSelectBook = { bookKey ->
-                                onSelectBookFilter(if (activeBookKey == bookKey) "" else bookKey)
-                            }
-                        )
+                    if (!isLearner && bookContentProgress.isNotEmpty()) {
+                        item(key = "admin_content_progress") {
+                            BookContentProgressCard(
+                                bookContentProgress = bookContentProgress,
+                                selectedBookKey = activeBookKey.ifBlank { null },
+                                onSelectBook = { bookKey ->
+                                    onSelectBookFilter(if (activeBookKey == bookKey) "" else bookKey)
+                                }
+                            )
+                        }
+                    } else if (isLearner && summary.bookProgress.isNotEmpty()) {
+                        item(key = "learning_progress") {
+                            LearningProgress(
+                                bookProgress = summary.bookProgress,
+                                selectedBookKey = activeBookKey.ifBlank { null },
+                                onSelectBook = { bookKey ->
+                                    onSelectBookFilter(if (activeBookKey == bookKey) "" else bookKey)
+                                }
+                            )
+                        }
                     }
                     if (summary.bookProgress.size > 1) {
                         item(key = "book_filter_strip") {

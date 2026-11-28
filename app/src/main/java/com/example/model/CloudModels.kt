@@ -71,12 +71,14 @@ data class CloudUserAccount(
     companion object {
         const val ROLE_ADMIN = "admin"
         const val ROLE_STUDENT = "student"
+        const val ROLE_PARENT = "parent"
     }
 }
 
 enum class AuthRoleDestination {
     ADMIN_DASHBOARD,
-    STUDENT_VIEW
+    STUDENT_VIEW,
+    PARENT_DASHBOARD
 }
 
 data class UserRoleResolution(

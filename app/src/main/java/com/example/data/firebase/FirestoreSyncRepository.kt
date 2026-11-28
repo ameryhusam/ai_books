@@ -553,8 +553,8 @@ class FirestoreSyncRepository(
         ): UserRoleResolution {
             val normalizedRole = roleValue?.trim()?.lowercase().orEmpty()
             val cleanDisplayName = displayName?.trim()?.takeIf { it.isNotBlank() }
-            return if (normalizedRole == CloudUserAccount.ROLE_ADMIN) {
-                UserRoleResolution(
+            return when (normalizedRole) {
+                CloudUserAccount.ROLE_ADMIN -> UserRoleResolution(
                     rawRole = CloudUserAccount.ROLE_ADMIN,
                     resolvedRole = UserRole.ADMIN,
                     destination = AuthRoleDestination.ADMIN_DASHBOARD,
@@ -562,8 +562,15 @@ class FirestoreSyncRepository(
                     displayName = cleanDisplayName,
                     documentExists = documentExists
                 )
-            } else {
-                UserRoleResolution(
+                CloudUserAccount.ROLE_PARENT, "guardian" -> UserRoleResolution(
+                    rawRole = CloudUserAccount.ROLE_PARENT,
+                    resolvedRole = UserRole.PARENT,
+                    destination = AuthRoleDestination.PARENT_DASHBOARD,
+                    enrolledGradeKey = enrolledGradeKey?.trim()?.uppercase()?.takeIf { it.isNotBlank() },
+                    displayName = cleanDisplayName,
+                    documentExists = documentExists
+                )
+                else -> UserRoleResolution(
                     rawRole = CloudUserAccount.ROLE_STUDENT,
                     resolvedRole = UserRole.LEARNER,
                     destination = AuthRoleDestination.STUDENT_VIEW,

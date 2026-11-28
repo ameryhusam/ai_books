@@ -238,6 +238,74 @@ class MainViewModel(
         )
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    val workspacePackages: StateFlow<List<InteractivePackageRecord>> = _uiState
+        .map { it.workspace?.workspaceId.orEmpty() }
+        .distinctUntilChanged()
+        .flatMapLatest { wsId -> repository.observePackagesForWorkspace(wsId) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val workspaceLessonTexts: StateFlow<List<com.example.model.LessonTextRecord>> = _uiState
+        .map { (it.workspace?.workspaceId.orEmpty()) to (it.workspace?.rootPath.orEmpty()) }
+        .distinctUntilChanged()
+        .flatMapLatest { (wsId, rootPath) ->
+            repository.observeLessonTextsForWorkspace(wsId, rootPath)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val lessonContentReadiness: StateFlow<Map<Triple<String, String, String>, com.example.model.LessonContentReadiness>> =
+        combine(
+            _uiState.map { it.workspace }.distinctUntilChanged(),
+            workspaceDrafts,
+            workspaceQuestions,
+            workspacePackages,
+            workspaceLessonTexts
+        ) { ws, drafts, questions, packages, lessonTexts ->
+            if (ws == null) emptyMap()
+            else com.example.domain.progress.BookContentProgressCalculator.computeLessonReadinessMap(
+                workspace = ws,
+                drafts = drafts,
+                questions = questions,
+                packages = packages,
+                lessonTexts = lessonTexts
+            )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyMap()
+        )
+
+    val bookContentProgress: StateFlow<List<com.example.model.BookContentProgressSummary>> =
+        combine(
+            _uiState.map { it.workspace }.distinctUntilChanged(),
+            workspaceDrafts,
+            workspaceQuestions,
+            workspacePackages,
+            workspaceLessonTexts
+        ) { ws, drafts, questions, packages, lessonTexts ->
+            if (ws == null) emptyList()
+            else com.example.domain.progress.BookContentProgressCalculator.computeBookSummaries(
+                workspace = ws,
+                drafts = drafts,
+                questions = questions,
+                packages = packages,
+                lessonTexts = lessonTexts
+            )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     val workspaceAssessments: StateFlow<List<AssessmentRecord>> = _uiState
         .map { it.workspace?.workspaceId.orEmpty() }
         .distinctUntilChanged()
@@ -349,6 +417,32 @@ class MainViewModel(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
+        )
+
+    val parentProgressSummary: StateFlow<com.example.model.ParentProgressSummary> =
+        combine(
+            _uiState.map { it.activeLearner }.distinctUntilChanged(),
+            dashboardSummary,
+            learningProgressReport,
+            conceptMasterySummaries,
+            combine(workspaceQuestions, workspaceQuestionAttempts, workspaceAttempts) { qs, qAtts, aAtts ->
+                Triple(qs, qAtts, aAtts)
+            }
+        ) { learner, dashSummary, report, concepts, triples ->
+            val (qs, qAtts, aAtts) = triples
+            com.example.domain.progress.ParentProgressAnalyzer.analyze(
+                learner = learner,
+                dashboardSummary = dashSummary,
+                learningReport = report,
+                conceptSummaries = concepts,
+                questions = qs,
+                questionAttempts = qAtts,
+                assessmentAttempts = aAtts
+            )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = com.example.model.ParentProgressSummary()
         )
 
     private val profileJson = Json { ignoreUnknownKeys = true }
@@ -515,10 +609,12 @@ class MainViewModel(
     internal fun applyResolvedUserRole(resolution: UserRoleResolution) {
         val nextRole = when (resolution.destination) {
             AuthRoleDestination.ADMIN_DASHBOARD -> UserRole.ADMIN
+            AuthRoleDestination.PARENT_DASHBOARD -> UserRole.PARENT
             AuthRoleDestination.STUDENT_VIEW -> UserRole.LEARNER
         }
         val targetPage = when (resolution.destination) {
             AuthRoleDestination.ADMIN_DASHBOARD -> AppPage.ADMIN_DASHBOARD
+            AuthRoleDestination.PARENT_DASHBOARD -> AppPage.PARENT_DASHBOARD
             AuthRoleDestination.STUDENT_VIEW -> AppPage.DASHBOARD
         }
         if (nextRole == UserRole.LEARNER) {
@@ -538,10 +634,10 @@ class MainViewModel(
                 lastLessonQuizResult = null,
                 globalSearchOpen = false,
                 promptSourcesOpen = false,
-                toastMessage = if (nextRole == UserRole.ADMIN) {
-                    "تم التحقق من الحساب: لوحة المدير"
-                } else {
-                    "تم التحقق من الحساب: واجهة الطالب"
+                toastMessage = when (nextRole) {
+                    UserRole.ADMIN -> "تم التحقق من الحساب: لوحة المدير"
+                    UserRole.PARENT -> "تم التحقق من الحساب: لوحة ولي الأمر"
+                    else -> "تم التحقق من الحساب: واجهة الطالب"
                 }
             )
         }
@@ -582,9 +678,16 @@ class MainViewModel(
     }
 
     fun selectRole(role: UserRole) {
-        if (_uiState.value.authenticatedUserRole == UserRole.LEARNER && role == UserRole.ADMIN) {
+        val authRole = _uiState.value.authenticatedUserRole
+        if (authRole == UserRole.LEARNER && role != UserRole.LEARNER) {
             _uiState.update {
-                it.copy(toastMessage = "حسابك مسجّل كطالب ولا يملك صلاحية الدخول كمدير.")
+                it.copy(toastMessage = "حسابك مسجّل كطالب ولا يملك صلاحية الدخول بهذا الدور.")
+            }
+            return
+        }
+        if (authRole == UserRole.PARENT && role == UserRole.ADMIN) {
+            _uiState.update {
+                it.copy(toastMessage = "حساب ولي الأمر لا يملك صلاحية الدخول كمدير.")
             }
             return
         }
@@ -592,6 +695,7 @@ class MainViewModel(
         _uiState.update { state ->
             val targetPage = when (role) {
                 UserRole.LEARNER -> AppPage.DASHBOARD
+                UserRole.PARENT -> AppPage.PARENT_DASHBOARD
                 UserRole.ADMIN -> AppPage.ADMIN_DASHBOARD
                 UserRole.ENTRY -> state.page
             }
@@ -607,7 +711,8 @@ class MainViewModel(
     }
 
     fun switchToRoleEntry() {
-        if (_uiState.value.authenticatedUserRole == UserRole.LEARNER) {
+        val authRole = _uiState.value.authenticatedUserRole
+        if (authRole == UserRole.LEARNER || authRole == UserRole.PARENT) {
             _uiState.update {
                 it.copy(toastMessage = "استخدم تسجيل الخروج للتبديل إلى حساب آخر.")
             }
@@ -759,6 +864,7 @@ class MainViewModel(
         _uiState.update { state ->
             val allowed = when (state.userRole) {
                 UserRole.LEARNER -> if (page == AppPage.DASHBOARD || page == AppPage.LEARNER_MASTERY) page else AppPage.DASHBOARD
+                UserRole.PARENT -> AppPage.PARENT_DASHBOARD
                 UserRole.ADMIN -> if (
                     page == AppPage.ADMIN_DASHBOARD ||
                     page == AppPage.LIBRARY ||
@@ -861,6 +967,7 @@ class MainViewModel(
                 _uiState.update { state ->
                     val nextPage = when (state.userRole) {
                         UserRole.LEARNER -> AppPage.DASHBOARD
+                        UserRole.PARENT -> AppPage.PARENT_DASHBOARD
                         UserRole.ADMIN -> if (state.page == AppPage.ADMIN_DASHBOARD) AppPage.ADMIN_DASHBOARD else AppPage.LIBRARY
                         UserRole.ENTRY -> state.page
                     }
@@ -1014,13 +1121,16 @@ class MainViewModel(
         _studentDashboardState.update { it.copy(recentlyCompletedUnitTitle = null) }
     }
 
-    fun openLessonQuestionsInStudio(lesson: LessonRef) {
+    fun openLessonQuestionsInStudio(
+        lesson: LessonRef,
+        task: TaskType = TaskType.SOURCE_QUESTIONS
+    ) {
         _uiState.update {
             it.copy(
                 selectedLesson = lesson,
                 selectedBookKey = lesson.bookKey,
                 packageSourcePages = lesson.pageRange.orEmpty(),
-                task = TaskType.QUESTIONS,
+                task = task,
                 studentStudyLesson = null,
                 lastLessonQuizResult = null,
                 page = AppPage.STUDIO
@@ -2932,7 +3042,9 @@ class MainViewModel(
         kind: AssessmentKind,
         questionIds: List<String>,
         timeLimitMinutes: Int,
-        passScorePercent: Int
+        passScorePercent: Int,
+        proctored: Boolean = false,
+        aiQuestionsOnly: Boolean = true
     ) {
         val wsId = _uiState.value.workspace?.workspaceId.orEmpty()
         if (wsId.isBlank() || title.isBlank() || questionIds.isEmpty()) return
@@ -2943,13 +3055,16 @@ class MainViewModel(
                 kind = kind,
                 questionIds = questionIds,
                 timeLimitMinutes = timeLimitMinutes,
-                passScorePercent = passScorePercent
+                passScorePercent = passScorePercent,
+                proctored = proctored,
+                aiQuestionsOnly = aiQuestionsOnly
             )
+            val proctoringBadge = if (created.proctored) " • مراقب" else ""
             _uiState.update {
                 it.copy(
                     alert = AlertMessage(
                         "تم إنشاء التقييم",
-                        "حُفظ «${created.title}» (${created.questionIds.size} سؤال • ${created.kind.labelAr})."
+                        "حُفظ «${created.title}» (${created.questionIds.size} سؤال • ${created.kind.labelAr}$proctoringBadge)."
                     )
                 )
             }
@@ -2968,7 +3083,11 @@ class MainViewModel(
         totalQuestions: Int,
         scorePercent: Int,
         durationSeconds: Int,
-        earnedXp: Int
+        earnedXp: Int,
+        proctored: Boolean = assessment.proctored,
+        focusLossCount: Int = 0,
+        proctoringStatus: String = if (assessment.proctored) "CLEAN" else "UNPROCTORED",
+        proctoringNotes: String = ""
     ) {
         val activeUserId = _uiState.value.activeLearner.userId
         viewModelScope.launch {
@@ -2979,14 +3098,23 @@ class MainViewModel(
                 scorePercent = scorePercent,
                 durationSeconds = durationSeconds,
                 earnedXp = earnedXp,
-                userId = activeUserId
+                userId = activeUserId,
+                proctored = proctored,
+                focusLossCount = focusLossCount,
+                proctoringStatus = proctoringStatus,
+                proctoringNotes = proctoringNotes
             )
             val passLabel = if (record.passed) "اجتزت التقييم بنجاح" else "لم تصل لدرجة النجاح (${assessment.passScorePercent}%)"
+            val proctoringLabel = if (record.proctored && record.focusLossCount > 0) {
+                " • تنبيه مراقبة (${record.focusLossCount} خروج)"
+            } else if (record.proctored) {
+                " • مراقبة سليمة ✓"
+            } else ""
             _uiState.update {
                 it.copy(
                     alert = AlertMessage(
                         "نتيجة ${assessment.title}",
-                        "$passLabel • $correctCount/$totalQuestions ($scorePercent%) • +$earnedXp XP."
+                        "$passLabel • $correctCount/$totalQuestions ($scorePercent%) • +$earnedXp XP$proctoringLabel."
                     )
                 )
             }
@@ -4240,7 +4368,7 @@ class MainViewModel(
             adminSelectedWorkspaceId: String?
         ): String? {
             if (workspaces.isEmpty()) return null
-            if (userRole == UserRole.LEARNER) {
+            if (userRole == UserRole.LEARNER || userRole == UserRole.PARENT) {
                 val enrolled = activeLearner.enrolledGradeKey?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
                 if (enrolled != null) {
                     return workspaces.firstOrNull { it.gradeKey.equals(enrolled, ignoreCase = true) }?.workspaceId

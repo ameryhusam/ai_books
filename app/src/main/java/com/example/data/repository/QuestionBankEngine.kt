@@ -85,6 +85,9 @@ object QuestionBankEngine {
             append("عدد الأسئلة: ").append(questions.size).append("\n\n")
             questions.forEachIndexed { index, question ->
                 append("## ").append(index + 1).append(". ").append(question.type.labelAr).append("\n\n")
+                if (question.conceptTag.isNotBlank()) {
+                    append("**التصنيف وفق الكتاب:** ").append(question.conceptTag).append("\n\n")
+                }
                 append(question.prompt).append("\n\n")
                 question.options.forEach { option -> append("- ").append(option).append("\n") }
                 if (question.options.isNotEmpty()) append("\n")
@@ -138,6 +141,7 @@ object QuestionBankEngine {
             }
             val fingerprint = computeFingerprint(payload.prompt)
             require(seen.add(fingerprint)) { "يتضمن استخراج الكتاب سؤالاً مكرراً بالنص نفسه عند العنصر رقم ${index + 1}." }
+            val classificationTag = payload.classification.trim().ifBlank { payload.conceptTag.trim() }
             QuestionItem(
                 id = "q-book-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}",
                 workspaceId = canonicalWs,
@@ -156,7 +160,7 @@ object QuestionBankEngine {
                 fingerprint = fingerprint,
                 reviewed = false,
                 createdAt = now,
-                conceptTag = "",
+                conceptTag = classificationTag,
                 sourceType = QuestionSourceType.BOOK_EXTRACTED
             )
         }

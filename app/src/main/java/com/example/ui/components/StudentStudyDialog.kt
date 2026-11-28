@@ -63,6 +63,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.repository.EduMiniRepository
 import com.example.data.repository.QuestionBankEngine
 import com.example.data.repository.InteractiveLessonParser
+import com.example.domain.quiz.LessonQuizSourcePolicy
 import com.example.model.DraftRecord
 import com.example.model.DraftStatus
 import com.example.model.InteractivePackageRecord
@@ -139,8 +140,11 @@ fun StudentStudyDialog(
         val linkedIds = interactiveLesson?.bookQuestionIds.orEmpty().toSet()
         lessonQuestions.filter { it.id in linkedIds && it.sourceType == QuestionSourceType.BOOK_EXTRACTED && it.reviewed }
     }
-    val lessonQuizQuestions = remember(lessonQuestions, linkedBookQuestions) {
-        linkedBookQuestions.takeIf { it.isNotEmpty() } ?: lessonQuestions
+    val lessonQuizQuestions = remember(lessonQuestions, interactiveLesson) {
+        LessonQuizSourcePolicy.resolveLessonPassQuizQuestions(
+            lessonQuestions = lessonQuestions,
+            linkedBookQuestionIds = interactiveLesson?.bookQuestionIds.orEmpty()
+        )
     }
     // Published activity packages are supplementary learning activities, not the lesson explanation.
     val publishedActivitiesPkg = remember(packages) { packages.firstOrNull { it.publishedForStudents } }
@@ -204,7 +208,7 @@ fun StudentStudyDialog(
                     }
                     add(1 to Triple("الدرس التفاعلي", Icons.Rounded.Code, if (hasInteractive) "متاح" else null))
                     add(2 to Triple("الشرح والملخص", Icons.Rounded.MenuBook, approvedDrafts.size.takeIf { it > 0 }?.toString()))
-                    add(3 to Triple("الاختبار", Icons.Rounded.Quiz, lessonQuestions.size.takeIf { it > 0 }?.toString()))
+                    add(3 to Triple("الاختبار", Icons.Rounded.Quiz, lessonQuizQuestions.size.takeIf { it > 0 }?.toString()))
                 }
                 Surface(
                     color = EduWhite,
@@ -667,7 +671,7 @@ private fun StudentLessonQuizTab(
         if (questions.isEmpty()) {
             EduPanel(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "لا توجد أسئلة مرتبطة بهذا الدرس في بنك الأسئلة حالياً.",
+                    text = "لا توجد أسئلة كتاب معتمدة لهذا الدرس بعد. أسئلة اجتياز الدرس تُعرض من أسئلة الكتاب الأصلية المراجَعة فقط.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = EduMuted
                 )
@@ -684,7 +688,7 @@ private fun StudentLessonQuizTab(
                     ) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = EduPurple, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("توليد أسئلة لهذا الدرس في Studio", color = EduPurple, fontWeight = FontWeight.Bold)
+                        Text("استخراج أسئلة الكتاب من Studio", color = EduPurple, fontWeight = FontWeight.Bold)
                     }
                 }
             }

@@ -130,6 +130,7 @@ object ProviderApiKeyNames {
 enum class UserRole(val id: String, val labelAr: String) {
     ENTRY("entry", "اختيار الدخول"),
     LEARNER("learner", "متعلّم"),
+    PARENT("parent", "ولي أمر"),
     ADMIN("admin", "مدير / معلم");
 
     companion object {
@@ -664,6 +665,99 @@ data class BookProgressSummary(
     val earnedPoints: Int
 )
 
+enum class BookContentReadinessStatus(val labelAr: String) {
+    NOT_STARTED("لم يبدأ"),
+    IN_PROGRESS("قيد الإعداد"),
+    READY("مكتمل المحتوى")
+}
+
+data class LessonContentReadiness(
+    val lesson: LessonRef,
+    val hasLessonText: Boolean,
+    val hasApprovedExplanation: Boolean,
+    val hasInteractiveLesson: Boolean,
+    val bookQuestionsCount: Int,
+    val reviewedBookQuestionsCount: Int,
+    val aiQuestionsCount: Int,
+    val reviewedAiQuestionsCount: Int,
+    val publishedActivitiesCount: Int,
+    val draftsCount: Int,
+    val approvedDraftsCount: Int,
+    val readinessPercent: Int
+) {
+    val hasAnyContent: Boolean
+        get() = hasLessonText ||
+            hasApprovedExplanation ||
+            hasInteractiveLesson ||
+            bookQuestionsCount > 0 ||
+            aiQuestionsCount > 0 ||
+            publishedActivitiesCount > 0 ||
+            draftsCount > 0
+}
+
+data class BookContentProgressSummary(
+    val book: BookRef,
+    val totalLessons: Int,
+    val lessonsWithTextCount: Int,
+    val lessonsWithApprovedExplanationCount: Int,
+    val lessonsWithInteractiveLessonCount: Int,
+    val lessonsWithBookQuestionsCount: Int,
+    val lessonsWithAiQuestionsCount: Int,
+    val lessonsWithPublishedActivitiesCount: Int,
+    val totalDraftsCount: Int,
+    val approvedDraftsCount: Int,
+    val bookQuestionsCount: Int,
+    val reviewedBookQuestionsCount: Int,
+    val aiQuestionsCount: Int,
+    val reviewedAiQuestionsCount: Int,
+    val publishedPackagesCount: Int,
+    val readinessPercent: Int,
+    val status: BookContentReadinessStatus
+)
+
+data class ParentSubjectSummary(
+    val book: BookRef,
+    val completedLessons: Int,
+    val totalLessons: Int,
+    val completionPercent: Int,
+    val quizAttemptsCount: Int,
+    val quizAccuracyPercent: Int?,
+    val masteredConceptsCount: Int,
+    val weakConceptsCount: Int,
+    val statusLabel: String
+)
+
+data class ParentProctoringSummary(
+    val totalExamsCount: Int = 0,
+    val passedExamsCount: Int = 0,
+    val proctoredExamsCount: Int = 0,
+    val flaggedExamsCount: Int = 0,
+    val totalFocusLossCount: Int = 0,
+    val averageExamScorePercent: Int? = null
+)
+
+data class ParentProgressSummary(
+    val learner: LearnerProfile = LearnerProfile.DEFAULT,
+    val workspaceTitle: String = "",
+    val gradeKey: String = "—",
+    val hasWorkspace: Boolean = false,
+    val overallCompletionPercent: Int = 0,
+    val completedLessons: Int = 0,
+    val totalLessons: Int = 0,
+    val learnerPoints: Int = 0,
+    val level: Int = 1,
+    val levelTitle: String = "مستكشف المعرفة",
+    val currentStreakDays: Int = 0,
+    val longestStreakDays: Int = 0,
+    val unlockedBadgesCount: Int = 0,
+    val quizAccuracyPercent: Int? = null,
+    val subjectSummaries: List<ParentSubjectSummary> = emptyList(),
+    val proctoringSummary: ParentProctoringSummary = ParentProctoringSummary(),
+    val strengths: List<String> = emptyList(),
+    val supportAreas: List<String> = emptyList(),
+    val recommendations: List<String> = emptyList()
+)
+
 enum class BadgeCategory(val labelAr: String) {
     MILESTONE("إنجاز التعلّم"),
     STREAK("الاستمرارية"),
@@ -769,7 +863,9 @@ data class SourceQuestionPayload(
     val prompt: String = "",
     val options: List<String> = emptyList(),
     val correctAnswer: String = "",
-    val sourcePages: String = ""
+    val sourcePages: String = "",
+    val classification: String = "",
+    val conceptTag: String = ""
 )
 
 enum class QuestionSourceType(val id: String) {
@@ -837,7 +933,9 @@ data class AssessmentRecord(
     val questionIds: List<String>,
     val timeLimitMinutes: Int,
     val passScorePercent: Int,
-    val createdAt: String
+    val createdAt: String,
+    val proctored: Boolean = false,
+    val aiQuestionsOnly: Boolean = true
 )
 
 data class AssessmentAttemptRecord(
@@ -851,7 +949,11 @@ data class AssessmentAttemptRecord(
     val passed: Boolean,
     val durationSeconds: Int,
     val earnedXp: Int,
-    val completedAt: String
+    val completedAt: String,
+    val proctored: Boolean = false,
+    val focusLossCount: Int = 0,
+    val proctoringStatus: String = "UNPROCTORED",
+    val proctoringNotes: String = ""
 )
 
 data class WeeklyAssessmentSummary(
@@ -1038,6 +1140,7 @@ data class BookIndexSchemaSpec(
 enum class AppPage {
     DASHBOARD,
     LEARNER_MASTERY,
+    PARENT_DASHBOARD,
     ADMIN_DASHBOARD,
     LIBRARY,
     STUDIO,

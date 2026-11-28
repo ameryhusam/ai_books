@@ -351,7 +351,9 @@ data class AssessmentEntity(
     @ColumnInfo(name = "question_ids_json") val questionIdsJson: String,
     @ColumnInfo(name = "time_limit_minutes") val timeLimitMinutes: Int,
     @ColumnInfo(name = "pass_score_percent") val passScorePercent: Int,
-    @ColumnInfo(name = "created_at") val createdAt: String
+    @ColumnInfo(name = "created_at") val createdAt: String,
+    @ColumnInfo(name = "proctored", defaultValue = "0") val proctored: Boolean = false,
+    @ColumnInfo(name = "ai_questions_only", defaultValue = "1") val aiQuestionsOnly: Boolean = true
 )
 
 @Entity(
@@ -373,7 +375,11 @@ data class AssessmentAttemptEntity(
     @ColumnInfo(name = "duration_seconds") val durationSeconds: Int,
     @ColumnInfo(name = "earned_xp") val earnedXp: Int,
     @ColumnInfo(name = "completed_at") val completedAt: String,
-    @ColumnInfo(name = "user_id", defaultValue = "'learner_default'") val userId: String = "learner_default"
+    @ColumnInfo(name = "user_id", defaultValue = "'learner_default'") val userId: String = "learner_default",
+    @ColumnInfo(name = "proctored", defaultValue = "0") val proctored: Boolean = false,
+    @ColumnInfo(name = "focus_loss_count", defaultValue = "0") val focusLossCount: Int = 0,
+    @ColumnInfo(name = "proctoring_status", defaultValue = "'UNPROCTORED'") val proctoringStatus: String = "UNPROCTORED",
+    @ColumnInfo(name = "proctoring_notes", defaultValue = "''") val proctoringNotes: String = ""
 )
 
 @Entity(
@@ -1029,7 +1035,7 @@ interface EduMiniDao {
         TeacherNoteEntity::class,
         PromptTemplateEntity::class
     ],
-    version = 19,
+    version = 20,
     exportSchema = true
 )
 abstract class EduMiniDatabase : RoomDatabase() {
@@ -1549,6 +1555,17 @@ abstract class EduMiniDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE assessments ADD COLUMN proctored INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE assessments ADD COLUMN ai_questions_only INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN proctored INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN focus_loss_count INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN proctoring_status TEXT NOT NULL DEFAULT 'UNPROCTORED'")
+                db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN proctoring_notes TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): EduMiniDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -1574,7 +1591,8 @@ abstract class EduMiniDatabase : RoomDatabase() {
                         MIGRATION_15_16,
                         MIGRATION_16_17,
                         MIGRATION_17_18,
-                        MIGRATION_18_19
+                        MIGRATION_18_19,
+                        MIGRATION_19_20
                     )
                     .build()
                     .also { instance = it }

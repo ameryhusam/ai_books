@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Person
@@ -319,6 +320,28 @@ fun RoleEntryScreen(
                         }
                     },
                     onClick = { onSelectRole(UserRole.LEARNER) }
+                )
+            }
+
+            item(key = "role_parent_card") {
+                val enrolledGrade = activeLearner.enrolledGradeKey?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+                val parentTargetLabel = if (enrolledGrade != null) {
+                    "متابعة ${activeLearner.displayName} • $enrolledGrade"
+                } else {
+                    "متابعة ${activeLearner.displayName}"
+                }
+                RoleChoiceCard(
+                    title = "الدخول كولي أمر",
+                    badgeText = "لوحة ولي الأمر",
+                    description = "متابعة مستوى إنجاز الطالب لكل مادة، دقة الاختبارات، ملخص الامتحانات المراقبة، نقاط القوة، والتوصيات التربوية دون عرض محتوى الدروس.",
+                    ctaLabel = parentTargetLabel,
+                    icon = Icons.Rounded.FamilyRestroom,
+                    accentColor = EduGreenDark,
+                    containerTint = EduWhite,
+                    buttonContainer = EduGreenDark,
+                    buttonContent = EduWhite,
+                    testTag = "enter_as_parent_button",
+                    onClick = { onSelectRole(UserRole.PARENT) }
                 )
             }
 

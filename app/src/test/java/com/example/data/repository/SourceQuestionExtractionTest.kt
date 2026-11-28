@@ -1,15 +1,25 @@
 package com.example.data.repository
 
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.EduMiniDatabase
 import com.example.model.LessonRef
 import com.example.model.QuestionSourceType
 import com.example.model.QuestionType
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class SourceQuestionExtractionTest {
     private val lesson = LessonRef(
         grade = "G06", rootPath = "/workspace", bookKey = "MATH",
@@ -62,6 +72,50 @@ class SourceQuestionExtractionTest {
         assertEquals("رمز يمثل قيمة مجهولة.", question.correctAnswer)
         assertEquals("17", question.sourcePages)
         assertEquals(QuestionSourceType.BOOK_EXTRACTED, question.sourceType)
+    }
+
+    @Test
+    fun parsesAiClassificationWithoutAlteringVerbatimPromptAndPersistsThroughService() = runBlocking {
+        val raw = """
+            {
+              "questions": [
+                {
+                  "type": "short_answer",
+                  "prompt": "حل المعادلة س + ٤ = ٩ كما ورد في الكتاب.",
+                  "classification": "حل المعادلات الخطية",
+                  "sourcePages": "18"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = QuestionBankEngine.parseSourceQuestions(raw, "ws-1", lesson)
+        val question = parsed.single()
+        assertEquals("حل المعادلة س + ٤ = ٩ كما ورد في الكتاب.", question.prompt)
+        assertEquals("", question.correctAnswer)
+        assertEquals("حل المعادلات الخطية", question.conceptTag)
+        assertEquals("18", question.sourcePages)
+        assertEquals(QuestionSourceType.BOOK_EXTRACTED, question.sourceType)
+
+        val preview = QuestionBankEngine.formatSourceQuestionsForPreview(raw, "ws-1", lesson)
+        assertTrue(preview.contains("**التصنيف وفق الكتاب:** حل المعادلات الخطية"))
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val service = QuestionBankService(db.eduMiniDao())
+            val saved = service.saveQuestionsWithConceptTags(
+                workspaceId = "ws-1",
+                lesson = lesson,
+                parsedQuestions = parsed
+            ).single()
+            assertEquals("حل المعادلات الخطية", saved.conceptTag)
+            assertEquals("حل المعادلة س + ٤ = ٩ كما ورد في الكتاب.", saved.prompt)
+            assertEquals(QuestionSourceType.BOOK_EXTRACTED, saved.sourceType)
+        } finally {
+            db.close()
+        }
     }
 
     @Test

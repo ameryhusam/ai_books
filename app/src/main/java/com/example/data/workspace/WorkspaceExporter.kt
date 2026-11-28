@@ -132,7 +132,9 @@ data class BackupAssessmentDto(
     val questionIdsJson: String,
     val timeLimitMinutes: Int,
     val passScorePercent: Int,
-    val createdAt: String
+    val createdAt: String,
+    val proctored: Boolean = false,
+    val aiQuestionsOnly: Boolean = true
 )
 
 @Serializable
@@ -148,7 +150,11 @@ data class BackupAttemptDto(
     val durationSeconds: Int,
     val earnedXp: Int,
     val completedAt: String,
-    val userId: String = "learner_default"
+    val userId: String = "learner_default",
+    val proctored: Boolean = false,
+    val focusLossCount: Int = 0,
+    val proctoringStatus: String = "UNPROCTORED",
+    val proctoringNotes: String = ""
 )
 
 @Serializable
@@ -460,6 +466,8 @@ object WorkspaceExporter {
                                 put("timeLimitMinutes", a.timeLimitMinutes)
                                 put("passScorePercent", a.passScorePercent)
                                 put("createdAt", a.createdAt)
+                                put("proctored", a.proctored)
+                                put("aiQuestionsOnly", a.aiQuestionsOnly)
                             })
                         }
                     })
@@ -640,7 +648,9 @@ object WorkspaceExporter {
                     questionIdsJson = it.questionIdsJson,
                     timeLimitMinutes = it.timeLimitMinutes,
                     passScorePercent = it.passScorePercent,
-                    createdAt = it.createdAt
+                    createdAt = it.createdAt,
+                    proctored = it.proctored,
+                    aiQuestionsOnly = it.aiQuestionsOnly
                 )
             },
             attempts = attempts.map {
@@ -656,7 +666,11 @@ object WorkspaceExporter {
                     durationSeconds = it.durationSeconds,
                     earnedXp = it.earnedXp,
                     completedAt = it.completedAt,
-                    userId = it.userId
+                    userId = it.userId,
+                    proctored = it.proctored,
+                    focusLossCount = it.focusLossCount,
+                    proctoringStatus = it.proctoringStatus,
+                    proctoringNotes = it.proctoringNotes
                 )
             },
             progress = progress.map {

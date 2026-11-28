@@ -4,12 +4,15 @@
     <string name="brand_subtitle">محتوى تعليمي ذكي</string>
     <string name="nav_dashboard">مسار التعلّم</string>
     <string name="nav_mastery">المفاهيم والتقييم</string>
+    <string name="nav_parent_dashboard">ولي الأمر</string>
     <string name="nav_admin_dashboard">لوحة الإدارة</string>
     <string name="nav_library">المكتبة</string>
     <string name="nav_studio">Studio</string>
     <string name="nav_quiz_bank">بنك الأسئلة</string>
     <string name="quiz_bank_title">بنك الأسئلة والتقييم الذاتي</string>
     <string name="nav_settings">الإعدادات</string>
+    <string name="library_tree_heading">شجرة الكتب والوحدات والدروس</string>
+    <string name="admin_content_progress_heading">تقدم إنجاز وتوليد محتويات الكتب</string>
     <string name="dashboard_hero_title">مسار التعلّم والإتقان</string>
     <string name="dashboard_books_progress_heading">المواد ونسب الإنجاز</string>
     <string name="dashboard_badges_heading">الشارات والإنجازات</string>

@@ -1,0 +1,851 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FolderZip
+import androidx.compose.material.icons.outlined.Preview
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Quiz
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.UnfoldLess
+import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.BookContentProgressSummary
+import com.example.model.BookRef
+import com.example.model.ImportedWorkspace
+import com.example.model.LessonContentReadiness
+import com.example.model.LessonRef
+import com.example.model.LibraryPartFilter
+import com.example.ui.theme.EduBg
+import com.example.ui.theme.EduBlue
+import com.example.ui.theme.EduFieldBg
+import com.example.ui.theme.EduGreen
+import com.example.ui.theme.EduGreenDark
+import com.example.ui.theme.EduInk
+import com.example.ui.theme.EduLilac
+import com.example.ui.theme.EduLine
+import com.example.ui.theme.EduMint
+import com.example.ui.theme.EduMuted
+import com.example.ui.theme.EduOrange
+import com.example.ui.theme.EduPurple
+import com.example.ui.theme.EduWhite
+
+private data class LibraryUnitBranch(
+    val unitKey: String,
+    val unitTitle: String,
+    val partKey: String?,
+    val sortOrder: Int,
+    val lessons: List<LessonRef>,
+    val readinessPercent: Int
+)
+
+private data class LibraryBookBranch(
+    val book: BookRef,
+    val summary: BookContentProgressSummary?,
+    val units: List<LibraryUnitBranch>,
+    val matchingLessonsCount: Int
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LibraryBookTreeView(
+    workspace: ImportedWorkspace?,
+    selectedBookKey: String,
+    selectedLesson: LessonRef?,
+    bookContentProgress: List<BookContentProgressSummary>,
+    lessonReadiness: Map<Triple<String, String, String>, LessonContentReadiness>,
+    onSelectBook: (String) -> Unit,
+    onPreviewBookCover: (BookRef) -> Unit,
+    onOpenLessonInStudio: (LessonRef) -> Unit,
+    onOpenStudentStudy: (LessonRef) -> Unit,
+    onPreviewPdf: (String, String, String?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    var searchQuery by remember { mutableStateOf("") }
+    var partFilter by remember { mutableStateOf(LibraryPartFilter.ALL) }
+    var expandedBookKeys by remember(workspace?.workspaceId, selectedBookKey) {
+        mutableStateOf(
+            setOfNotNull(
+                selectedBookKey.takeIf { it.isNotBlank() }
+                    ?: workspace?.books?.firstOrNull()?.bookKey
+            )
+        )
+    }
+    var expandedUnitIds by remember(workspace?.workspaceId) {
+        mutableStateOf(emptySet<String>())
+    }
+
+    val summaryByBook = remember(bookContentProgress) {
+        bookContentProgress.associateBy { it.book.bookKey }
+    }
+
+    val treeBranches = remember(workspace, searchQuery, partFilter, summaryByBook, lessonReadiness) {
+        if (workspace == null) return@remember emptyList()
+        val q = searchQuery.trim()
+        val unitMetadataByKey = workspace.units.associateBy { it.bookKey to it.unitKey }
+        val lessonsByBook = workspace.lessons.groupBy { it.bookKey }
+
+        workspace.books.mapNotNull { book ->
+            val rawLessons = lessonsByBook[book.bookKey].orEmpty()
+            val matchingLessons = rawLessons.filter { lesson ->
+                val matchesPart = when (partFilter) {
+                    LibraryPartFilter.ALL -> true
+                    LibraryPartFilter.P01 -> lesson.partKey.equals("P01", ignoreCase = true)
+                    LibraryPartFilter.P02 -> lesson.partKey.equals("P02", ignoreCase = true)
+                    LibraryPartFilter.WITH_PDF -> !lesson.pdfPath.isNullOrBlank()
+                }
+                val matchesQuery = q.isEmpty() ||
+                    book.title.contains(q, ignoreCase = true) ||
+                    lesson.title.contains(q, ignoreCase = true) ||
+                    lesson.unitTitle.contains(q, ignoreCase = true) ||
+                    lesson.lessonKey.contains(q, ignoreCase = true)
+                matchesPart && matchesQuery
+            }
+
+            if ((q.isNotEmpty() || partFilter != LibraryPartFilter.ALL) && matchingLessons.isEmpty()) {
+                return@mapNotNull null
+            }
+
+            val units = matchingLessons
+                .groupBy { it.unitKey }
+                .map { (unitKey, unitLessons) ->
+                    val unitMeta = unitMetadataByKey[book.bookKey to unitKey]
+                    val sortedLessons = unitLessons.sortedWith(
+                        compareBy<LessonRef> { it.sortOrder }.thenBy { it.lessonKey }
+                    )
+                    val readinessVals = sortedLessons.map { l ->
+                        lessonReadiness[Triple(l.bookKey, l.unitKey, l.lessonKey)]?.readinessPercent ?: 0
+                    }
+                    val unitPercent = if (readinessVals.isEmpty()) 0 else readinessVals.average().toInt()
+                    LibraryUnitBranch(
+                        unitKey = unitKey,
+                        unitTitle = unitMeta?.title?.takeIf { it.isNotBlank() }
+                            ?: sortedLessons.firstOrNull()?.unitTitle.orEmpty().ifBlank { unitKey },
+                        partKey = unitMeta?.partKey ?: sortedLessons.firstOrNull()?.partKey,
+                        sortOrder = unitMeta?.sortOrder ?: Int.MAX_VALUE,
+                        lessons = sortedLessons,
+                        readinessPercent = unitPercent
+                    )
+                }
+                .sortedWith(compareBy<LibraryUnitBranch> { it.sortOrder }.thenBy { it.unitKey })
+
+            LibraryBookBranch(
+                book = book,
+                summary = summaryByBook[book.bookKey],
+                units = units,
+                matchingLessonsCount = matchingLessons.size
+            )
+        }
+    }
+
+    // Auto-expand matching books & units when search or part filter is active.
+    val isFiltering = searchQuery.isNotBlank() || partFilter != LibraryPartFilter.ALL
+    LaunchedEffect(isFiltering, treeBranches) {
+        if (isFiltering && treeBranches.isNotEmpty()) {
+            expandedBookKeys = treeBranches.map { it.book.bookKey }.toSet()
+            expandedUnitIds = treeBranches.flatMap { branch ->
+                branch.units.map { "${branch.book.bookKey}::${it.unitKey}" }
+            }.toSet()
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("library_book_tree_view"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        EduPanel(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.library_tree_heading),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = EduInk,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "فهرس شجري منظم: الكتاب ← الوحدة ← الدروس وحالة جاهزية المحتوى.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduMuted
+                    )
+                }
+                if (treeBranches.isNotEmpty()) {
+                    val allUnitIds = treeBranches.flatMap { b ->
+                        b.units.map { "${b.book.bookKey}::${it.unitKey}" }
+                    }.toSet()
+                    val allExpanded = expandedBookKeys.size >= treeBranches.size &&
+                        expandedUnitIds.size >= allUnitIds.size
+                    TextButton(
+                        onClick = {
+                            if (allExpanded) {
+                                expandedBookKeys = emptySet()
+                                expandedUnitIds = emptySet()
+                            } else {
+                                expandedBookKeys = treeBranches.map { it.book.bookKey }.toSet()
+                                expandedUnitIds = allUnitIds
+                            }
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("tree_toggle_expand_all_button")
+                    ) {
+                        Icon(
+                            imageVector = if (allExpanded) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
+                            contentDescription = if (allExpanded) "طي الكل" else "توسيع الكل",
+                            tint = EduGreenDark,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (allExpanded) "طي الكل" else "توسيع الكل",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = EduGreenDark,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            if (workspace != null && workspace.lessons.isNotEmpty()) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    leadingIcon = {
+                        Icon(imageVector = Icons.Rounded.Search, contentDescription = null, tint = EduMuted)
+                    },
+                    placeholder = {
+                        Text("ابحث عن كتاب أو وحدة أو درس...", style = MaterialTheme.typography.bodyMedium, color = EduMuted)
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = EduFieldBg,
+                        unfocusedContainerColor = EduFieldBg,
+                        focusedBorderColor = EduGreen,
+                        unfocusedBorderColor = EduLine,
+                        focusedTextColor = EduInk,
+                        unfocusedTextColor = EduInk
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("library_lesson_search")
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    LibraryPartFilter.entries.forEach { filter ->
+                        EduPill(
+                            text = filter.labelAr,
+                            active = partFilter == filter,
+                            onClick = { partFilter = filter },
+                            testTag = "library_filter_${filter.name.lowercase()}"
+                        )
+                    }
+                }
+            }
+        }
+
+        if (workspace == null || workspace.books.isEmpty()) {
+            EduPanel(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FolderZip,
+                        contentDescription = null,
+                        tint = EduGreen,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.empty_books_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = EduMuted
+                    )
+                }
+            }
+        } else if (treeBranches.isEmpty()) {
+            EduPanel(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "لا توجد كتب أو دروس مطابقة للتصفية الحالية.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = EduMuted
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            searchQuery = ""
+                            partFilter = LibraryPartFilter.ALL
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, EduGreen),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text("إعادة ضبط التصفية", color = EduGreenDark)
+                    }
+                }
+            }
+        } else {
+            treeBranches.forEach { branch ->
+                val book = branch.book
+                val isBookExpanded = book.bookKey in expandedBookKeys
+                val isBookSelected = selectedBookKey == book.bookKey
+                val readinessPercent = branch.summary?.readinessPercent ?: 0
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tree_book_node_${book.bookKey}"),
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isBookSelected) EduMint.copy(alpha = 0.25f) else EduWhite,
+                    border = BorderStroke(1.2.dp, if (isBookExpanded || isBookSelected) EduGreen else EduLine)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // Level 1: Book Node
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectBook(book.bookKey)
+                                    expandedBookKeys = if (isBookExpanded) {
+                                        expandedBookKeys - book.bookKey
+                                    } else {
+                                        expandedBookKeys + book.bookKey
+                                    }
+                                }
+                                .padding(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            BookCoverImage(
+                                coverPath = book.coverPath,
+                                bookTitle = book.title,
+                                subjectKey = book.subjectKey,
+                                cornerRadius = 10.dp,
+                                targetWidthPx = 180,
+                                modifier = Modifier
+                                    .size(width = 48.dp, height = 66.dp)
+                                    .clickable { onPreviewBookCover(book) }
+                                    .testTag("book_cover_${book.bookKey}")
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = book.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = EduInk,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Surface(shape = RoundedCornerShape(8.dp), color = EduLilac) {
+                                        Text(
+                                            text = "جاهزية $readinessPercent%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EduPurple,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = buildString {
+                                        append(book.subjectName ?: book.subjectKey)
+                                        append(" • ${branch.units.size} وحدة")
+                                        append(" • ${branch.matchingLessonsCount} درس")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EduMuted
+                                )
+                                LinearProgressIndicator(
+                                    progress = { (readinessPercent / 100f).coerceIn(0f, 1f) },
+                                    color = EduPurple,
+                                    trackColor = EduBg,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (book.coverPath != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = EduMint,
+                                            modifier = Modifier.clickable { onPreviewBookCover(book) }
+                                        ) {
+                                            Text(
+                                                text = "معاينة الغلاف",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduGreenDark,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    book.sourcePdfPath?.let { pdf ->
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = EduLilac,
+                                            modifier = Modifier.clickable {
+                                                onPreviewPdf(
+                                                    pdf,
+                                                    book.title,
+                                                    "${book.subjectName ?: book.subjectKey} • الكتاب الكامل"
+                                                )
+                                            }
+                                        ) {
+                                            Text(
+                                                text = "PDF الكتاب",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduPurple,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            IconButton(
+                                onClick = { onPreviewBookCover(book) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("book_preview_cover_${book.bookKey}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Preview,
+                                    contentDescription = "معاينة غلاف الكتاب",
+                                    tint = EduGreenDark,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    expandedBookKeys = if (isBookExpanded) {
+                                        expandedBookKeys - book.bookKey
+                                    } else {
+                                        expandedBookKeys + book.bookKey
+                                    }
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("tree_book_expand_${book.bookKey}")
+                            ) {
+                                Icon(
+                                    imageVector = if (isBookExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = if (isBookExpanded) "طي وحدات الكتاب" else "فتح وحدات الكتاب",
+                                    tint = EduGreenDark
+                                )
+                            }
+                        }
+
+                        // Level 2: Units inside Book
+                        AnimatedVisibility(
+                            visible = isBookExpanded,
+                            enter = expandVertically(),
+                            exit = shrinkVertically()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (branch.units.isEmpty()) {
+                                    Text(
+                                        text = "لا توجد وحدات أو دروس مفهرسة لهذا الكتاب بعد.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = EduMuted,
+                                        modifier = Modifier.padding(vertical = 4.dp)
+                                    )
+                                } else {
+                                    branch.units.forEach { unit ->
+                                        val unitNodeId = "${book.bookKey}::${unit.unitKey}"
+                                        val isUnitExpanded = unitNodeId in expandedUnitIds
+                                        Surface(
+                                            shape = RoundedCornerShape(13.dp),
+                                            color = EduFieldBg,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (isUnitExpanded) EduPurple.copy(alpha = 0.45f) else EduLine
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("tree_unit_node_${book.bookKey}_${unit.unitKey}")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable {
+                                                            expandedUnitIds = if (isUnitExpanded) {
+                                                                expandedUnitIds - unitNodeId
+                                                            } else {
+                                                                expandedUnitIds + unitNodeId
+                                                            }
+                                                        }
+                                                        .padding(2.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Folder,
+                                                        contentDescription = null,
+                                                        tint = EduPurple,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = unit.unitTitle,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            color = EduInk,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                        Text(
+                                                            text = buildString {
+                                                                append("${unit.lessons.size} درس")
+                                                                if (!unit.partKey.isNullOrBlank()) {
+                                                                    append(" • ${unit.partKey}")
+                                                                }
+                                                                append(" • جاهزية ${unit.readinessPercent}%")
+                                                            },
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = EduMuted
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = {
+                                                            expandedUnitIds = if (isUnitExpanded) {
+                                                                expandedUnitIds - unitNodeId
+                                                            } else {
+                                                                expandedUnitIds + unitNodeId
+                                                            }
+                                                        },
+                                                        modifier = Modifier
+                                                            .minimumInteractiveComponentSize()
+                                                            .testTag("tree_unit_expand_${book.bookKey}_${unit.unitKey}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (isUnitExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                                            contentDescription = if (isUnitExpanded) "طي دروس الوحدة" else "عرض دروس الوحدة",
+                                                            tint = EduPurple
+                                                        )
+                                                    }
+                                                }
+
+                                                // Level 3: Lessons inside Unit
+                                                AnimatedVisibility(
+                                                    visible = isUnitExpanded,
+                                                    enter = expandVertically(),
+                                                    exit = shrinkVertically()
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(start = 10.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        unit.lessons.forEach { lesson ->
+                                                            val readiness = lessonReadiness[
+                                                                Triple(lesson.bookKey, lesson.unitKey, lesson.lessonKey)
+                                                            ]
+                                                            TreeLessonLeafRow(
+                                                                lesson = lesson,
+                                                                readiness = readiness,
+                                                                isSelected = selectedLesson?.bookKey == lesson.bookKey &&
+                                                                    selectedLesson.unitKey == lesson.unitKey &&
+                                                                    selectedLesson.lessonKey == lesson.lessonKey,
+                                                                onOpenInStudio = { onOpenLessonInStudio(lesson) },
+                                                                onOpenStudentStudy = { onOpenStudentStudy(lesson) },
+                                                                onPreviewPdf = lesson.pdfPath?.takeIf { it.isNotBlank() }?.let { pdf ->
+                                                                    {
+                                                                        val metaSubtitle = listOfNotNull(
+                                                                            lesson.bookTitle,
+                                                                            lesson.unitTitle,
+                                                                            lesson.pageRange?.let { "ص $it" }
+                                                                        ).joinToString(" • ")
+                                                                        onPreviewPdf(pdf, lesson.title, metaSubtitle)
+                                                                    }
+                                                                }
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TreeLessonLeafRow(
+    lesson: LessonRef,
+    readiness: LessonContentReadiness?,
+    isSelected: Boolean,
+    onOpenInStudio: () -> Unit,
+    onOpenStudentStudy: () -> Unit,
+    onPreviewPdf: (() -> Unit)?
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("lesson_card_${lesson.lessonKey}")
+            .clip(shape)
+            .clickable(onClick = onOpenInStudio),
+        shape = shape,
+        color = if (isSelected) EduMint else EduWhite,
+        border = BorderStroke(1.dp, if (isSelected) EduGreen else EduLine)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.size(34.dp),
+                    shape = RoundedCornerShape(9.dp),
+                    color = EduLilac
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = lesson.lessonKey,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduPurple,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 3.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = lesson.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EduInk,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val meta = buildString {
+                        if (!lesson.partKey.isNullOrBlank()) append(lesson.partKey)
+                        if (!lesson.pageRange.isNullOrBlank()) {
+                            if (isNotEmpty()) append(" • ")
+                            append("ص ${lesson.pageRange}")
+                        }
+                        if (isNotEmpty()) append(" • ")
+                        append("جاهزية ${readiness?.readinessPercent ?: 0}%")
+                    }
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduMuted
+                    )
+                }
+                if (onPreviewPdf != null) {
+                    IconButton(
+                        onClick = onPreviewPdf,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("lesson_pdf_${lesson.lessonKey}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PictureAsPdf,
+                            contentDescription = "عرض ملف PDF للدرس",
+                            tint = EduPurple,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onOpenStudentStudy,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("lesson_student_preview_${lesson.lessonKey}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.School,
+                        contentDescription = "معاينة وضع الطالب",
+                        tint = EduGreenDark,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onOpenInStudio,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("lesson_studio_${lesson.lessonKey}")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "فتح الدرس في Studio",
+                        tint = EduInk,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            if (readiness != null) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ReadinessMicroBadge(
+                        label = "نص",
+                        ready = readiness.hasLessonText,
+                        activeColor = EduBlue
+                    )
+                    ReadinessMicroBadge(
+                        label = "شرح",
+                        ready = readiness.hasApprovedExplanation,
+                        activeColor = EduGreenDark
+                    )
+                    ReadinessMicroBadge(
+                        label = "تفاعلي",
+                        ready = readiness.hasInteractiveLesson,
+                        activeColor = EduPurple
+                    )
+                    ReadinessMicroBadge(
+                        label = "أسئلة كتاب (${readiness.reviewedBookQuestionsCount})",
+                        ready = readiness.reviewedBookQuestionsCount > 0,
+                        activeColor = EduGreenDark
+                    )
+                    ReadinessMicroBadge(
+                        label = "أسئلة AI (${readiness.reviewedAiQuestionsCount})",
+                        ready = readiness.reviewedAiQuestionsCount > 0,
+                        activeColor = EduOrange
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadinessMicroBadge(
+    label: String,
+    ready: Boolean,
+    activeColor: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(7.dp),
+        color = if (ready) activeColor.copy(alpha = 0.13f) else EduFieldBg,
+        border = BorderStroke(0.8.dp, if (ready) activeColor.copy(alpha = 0.45f) else EduLine)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = if (ready) Icons.Rounded.CheckCircle else Icons.Outlined.Description,
+                contentDescription = null,
+                tint = if (ready) activeColor else EduMuted,
+                modifier = Modifier.size(11.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (ready) activeColor else EduMuted,
+                fontWeight = if (ready) FontWeight.Bold else FontWeight.Normal
+            )
+        }
+    }
+}

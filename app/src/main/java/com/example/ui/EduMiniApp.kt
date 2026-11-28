@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Quiz
@@ -140,6 +141,7 @@ import com.example.ui.screens.ConceptReinforcementQuizDialog
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.LearnerMasteryScreen
 import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.ParentDashboardScreen
 import com.example.ui.screens.QuestionBankScreen
 import com.example.ui.screens.RoleEntryScreen
 import com.example.ui.screens.SettingsScreen
@@ -369,6 +371,9 @@ private fun AuthenticatedEduMiniContent(
     val questionStats by viewModel.questionMasteryStats.collectAsStateWithLifecycle()
     val conceptSummaries by viewModel.conceptMasterySummaries.collectAsStateWithLifecycle()
     val learningProgressReport by viewModel.learningProgressReport.collectAsStateWithLifecycle()
+    val bookContentProgress by viewModel.bookContentProgress.collectAsStateWithLifecycle()
+    val lessonContentReadiness by viewModel.lessonContentReadiness.collectAsStateWithLifecycle()
+    val parentProgressSummary by viewModel.parentProgressSummary.collectAsStateWithLifecycle()
     val cloudDraftsState by viewModel.cloudDraftsState.collectAsStateWithLifecycle()
     val cloudProgressState by viewModel.cloudProgressState.collectAsStateWithLifecycle()
 
@@ -482,11 +487,16 @@ private fun AuthenticatedEduMiniContent(
                 } else {
                     val isSecondaryTab = when (state.userRole) {
                         UserRole.LEARNER -> state.page == AppPage.LEARNER_MASTERY
+                        UserRole.PARENT -> false
                         UserRole.ADMIN -> state.page != AppPage.ADMIN_DASHBOARD
                         UserRole.ENTRY -> false
                     }
                     BackHandler(enabled = isSecondaryTab) {
-                        val fallback = if (state.userRole == UserRole.LEARNER) AppPage.DASHBOARD else AppPage.ADMIN_DASHBOARD
+                        val fallback = when (state.userRole) {
+                            UserRole.LEARNER -> AppPage.DASHBOARD
+                            UserRole.PARENT -> AppPage.PARENT_DASHBOARD
+                            UserRole.ADMIN, UserRole.ENTRY -> AppPage.ADMIN_DASHBOARD
+                        }
                         viewModel.navigateTo(fallback)
                     }
 
@@ -496,18 +506,22 @@ private fun AuthenticatedEduMiniContent(
                         topBar = {
                             EduTopBar(
                                 userRole = state.userRole,
-                                learnerLabel = if (state.userRole == UserRole.LEARNER) {
-                                    val gradeTag = state.workspace?.gradeKey
-                                        ?: state.activeLearner.enrolledGradeKey
-                                    if (!gradeTag.isNullOrBlank()) {
-                                        "${state.activeLearner.displayName} • $gradeTag"
-                                    } else {
-                                        state.activeLearner.displayName
+                                learnerLabel = when (state.userRole) {
+                                    UserRole.LEARNER -> {
+                                        val gradeTag = state.workspace?.gradeKey
+                                            ?: state.activeLearner.enrolledGradeKey
+                                        if (!gradeTag.isNullOrBlank()) {
+                                            "${state.activeLearner.displayName} • $gradeTag"
+                                        } else {
+                                            state.activeLearner.displayName
+                                        }
                                     }
-                                } else null,
+                                    UserRole.PARENT -> "ولي الأمر • ${state.activeLearner.displayName}"
+                                    UserRole.ADMIN, UserRole.ENTRY -> null
+                                },
                                 hasWorkspace = state.workspace != null,
                                 isCloudAuthenticated = state.isCloudAuthenticated,
-                                canSwitchRole = state.authenticatedUserRole != UserRole.LEARNER,
+                                canSwitchRole = state.authenticatedUserRole !in setOf(UserRole.LEARNER, UserRole.PARENT),
                                 onOpenSearch = viewModel::openGlobalSearch,
                                 onOpenSettings = { viewModel.navigateTo(AppPage.SETTINGS) },
                                 onSwitchRole = viewModel::switchToRoleEntry,
@@ -515,7 +529,7 @@ private fun AuthenticatedEduMiniContent(
                             )
                         },
                         bottomBar = {
-                            if (!isWide) {
+                            if (!isWide && state.userRole != UserRole.PARENT) {
                                 EduBottomNavigationBar(
                                     userRole = state.userRole,
                                     currentPage = state.page,
@@ -532,7 +546,7 @@ private fun AuthenticatedEduMiniContent(
                                 .fillMaxSize()
                                 .padding(innerPadding)
                         ) {
-                            if (isWide) {
+                            if (isWide && state.userRole != UserRole.PARENT) {
                                 EduNavigationRail(
                                     userRole = state.userRole,
                                     currentPage = state.page,
@@ -607,6 +621,7 @@ private fun AuthenticatedEduMiniContent(
                                             summary = dashboardSummary,
                                             userRole = state.userRole,
                                             dashboardState = dashboardState,
+                                            bookContentProgress = bookContentProgress,
                                             conceptMasterySummaries = conceptSummaries,
                                             learningProgressReport = learningProgressReport,
                                             onExportLearningReport = { exportLearningReportLauncher.launch("تقرير_متابعة_التعلم.md") },
@@ -659,6 +674,12 @@ private fun AuthenticatedEduMiniContent(
                                             learningProgressReport = learningProgressReport
                                         )
 
+                                        AppPage.PARENT_DASHBOARD -> ParentDashboardScreen(
+                                            summary = parentProgressSummary,
+                                            availableLearners = state.availableLearners,
+                                            onSelectLearner = viewModel::selectLearnerProfile
+                                        )
+
                                         AppPage.ADMIN_DASHBOARD -> AdminDashboardScreen(
                                             workspaces = state.workspaces,
                                             activeWorkspaceId = state.workspace?.workspaceId ?: state.selectedWorkspaceId,
@@ -671,6 +692,11 @@ private fun AuthenticatedEduMiniContent(
                                             },
                                             hasActiveAiProvider = hasActiveAiProvider,
                                             isBusy = state.isBusy,
+                                            bookContentProgress = bookContentProgress,
+                                            onOpenBookInLibrary = { bookKey ->
+                                                viewModel.selectBook(bookKey)
+                                                viewModel.navigateTo(AppPage.LIBRARY)
+                                            },
                                             onOpenClassInLibrary = { workspaceId ->
                                                 viewModel.selectWorkspace(workspaceId)
                                                 viewModel.navigateTo(AppPage.LIBRARY)
@@ -692,14 +718,10 @@ private fun AuthenticatedEduMiniContent(
                                             hasActiveAiProvider = hasActiveAiProvider,
                                             isBusy = state.isBusy,
                                             diskUsageBytes = state.activeWorkspaceDiskBytes,
-                                            bookProgress = dashboardSummary.bookProgress,
+                                            bookContentProgress = bookContentProgress,
+                                            lessonContentReadiness = lessonContentReadiness,
                                             cloudDraftsState = cloudDraftsState,
                                             cloudProgressState = cloudProgressState,
-                                            availableLearners = state.availableLearners,
-                                            activeLearner = state.activeLearner,
-                                            onAddLearner = viewModel::addLearnerProfile,
-                                            onUpdateLearnerGrade = viewModel::updateLearnerGrade,
-                                            onDeleteLearner = viewModel::deleteLearnerProfile,
                                             onSyncWorkspaceToCloud = viewModel::syncWorkspaceToCloud,
                                             onBindDirectFolder = { folderPickerLauncher.launch(null) },
                                             onRefreshIndex = viewModel::refreshDirectWorkspaceCatalog,
@@ -969,7 +991,7 @@ private fun AuthenticatedEduMiniContent(
                                 it.unitKey == studyLesson.unitKey &&
                                 it.lessonKey == studyLesson.lessonKey &&
                                 it.reviewed &&
-                                it.sourceType != QuestionSourceType.INTERACTIVE_CHECKPOINT &&
+                                it.sourceType == QuestionSourceType.BOOK_EXTRACTED &&
                                 !it.id.startsWith("q-int-")
                         }
                     }
@@ -1316,6 +1338,7 @@ private fun EduTopBar(
     onSignOut: () -> Unit = {}
 ) {
     val isAdmin = userRole == UserRole.ADMIN
+    val isParent = userRole == UserRole.PARENT
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1351,7 +1374,11 @@ private fun EduTopBar(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (isAdmin) stringResource(R.string.brand_subtitle) else "مسار المتعلّم الذكي",
+                    text = when {
+                        isAdmin -> stringResource(R.string.brand_subtitle)
+                        isParent -> "متابعة تقدم الطالب ونتائجه"
+                        else -> "مسار المتعلّم الذكي"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = EduMuted,
                     maxLines = 1,
@@ -1360,8 +1387,8 @@ private fun EduTopBar(
             }
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (isAdmin) EduLilac else EduMint,
-                border = BorderStroke(1.dp, if (isAdmin) EduPurple.copy(alpha = 0.4f) else EduGreen.copy(alpha = 0.4f)),
+                color = if (isAdmin || isParent) EduLilac else EduMint,
+                border = BorderStroke(1.dp, if (isAdmin || isParent) EduPurple.copy(alpha = 0.4f) else EduGreen.copy(alpha = 0.4f)),
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
                     .minimumInteractiveComponentSize()
@@ -1376,22 +1403,26 @@ private fun EduTopBar(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
-                        imageVector = if (isAdmin) Icons.Rounded.AdminPanelSettings else Icons.Rounded.School,
+                        imageVector = when {
+                            isAdmin -> Icons.Rounded.AdminPanelSettings
+                            isParent -> Icons.Rounded.FamilyRestroom
+                            else -> Icons.Rounded.School
+                        },
                         contentDescription = if (canSwitchRole) "تبديل المسار" else userRole.labelAr,
-                        tint = if (isAdmin) EduPurple else EduGreenDark,
+                        tint = if (isAdmin || isParent) EduPurple else EduGreenDark,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = learnerLabel ?: userRole.labelAr,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (isAdmin) EduPurple else EduGreenDark,
+                        color = if (isAdmin || isParent) EduPurple else EduGreenDark,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            if (hasWorkspace) {
+            if (hasWorkspace && !isParent) {
                 Spacer(modifier = Modifier.width(6.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
