@@ -114,6 +114,7 @@ data class BookIndexIntakeDraft(
         }
         if (units.map { it.unitKey }.distinct().size != units.size) add("توجد مفاتيح وحدات مكررة")
 
+        val validRanges = mutableListOf<Triple<Int, Int, String>>()
         units.forEach { unit ->
             if (unit.unitKey.isBlank()) add("مفتاح الوحدة لا يمكن أن يكون فارغاً")
             if (unit.title.isBlank()) add("اسم الوحدة مطلوب (${unit.unitKey})")
@@ -143,9 +144,27 @@ data class BookIndexIntakeDraft(
                 val end = physicalEndPage(lesson)
                 if (start == null || end == null || start < 1 || end < start || end > totalPdfPages) {
                     add("نطاق صفحات PDF غير صالح للدرس ${lesson.title} في الوحدة ${unit.title}")
+                } else {
+                    val label = "${unit.title.ifBlank { unit.unitKey }} › ${lesson.title.ifBlank { lesson.lessonKey }} ($start–$end)"
+                    validRanges += Triple(start, end, label)
                 }
                 if (lesson.assignmentStatus != IndexAssignmentStatus.ASSIGNED) {
                     add("إسناد صفحات الدرس ${lesson.title} يحتاج إلى مراجعة")
+                }
+            }
+        }
+        if (validRanges.size > 1) {
+            val sortedRanges = validRanges.sortedWith(compareBy<Triple<Int, Int, String>>({ it.first }, { it.second }))
+            var previous = sortedRanges.first()
+            for (i in 1 until sortedRanges.size) {
+                val current = sortedRanges[i]
+                if (current.first <= previous.second) {
+                    val overlapStart = current.first
+                    val overlapEnd = minOf(previous.second, current.second)
+                    add("تداخل في نطاق صفحات PDF ($overlapStart–$overlapEnd) بين ${previous.third} و ${current.third}")
+                }
+                if (current.second > previous.second) {
+                    previous = current
                 }
             }
         }

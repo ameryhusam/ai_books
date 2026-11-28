@@ -338,19 +338,41 @@ class PdfBookSplitter(private val context: Context) {
         val warnings: List<String>
     )
 
+    fun managedWorkspacePath(workspaceId: String): File =
+        File(workspacesRoot, workspaceId)
+
     fun managedWorkspaceDir(workspaceId: String): File =
         File(workspacesRoot.apply { mkdirs() }, workspaceId).apply { mkdirs() }
+
+    fun createStagingWorkspaceDir(workspaceId: String): File {
+        val stagingRoot = File(context.filesDir, "edumini/staging").apply { mkdirs() }
+        val uniqueName = "${workspaceId}_${java.util.UUID.randomUUID().toString().take(8)}"
+        return File(stagingRoot, uniqueName).apply { mkdirs() }
+    }
 
     fun renderBookCoverPng(sourcePdf: File, outCoverFile: File): Boolean {
         outCoverFile.parentFile?.mkdirs()
         return renderCoverPng(sourcePdf, outCoverFile)
     }
 
+    private fun computeSha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val read = input.read(buf)
+                if (read <= 0) break
+                digest.update(buf, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     /**
-     * Stage 5: Slices an approved, Room-persisted book into per-part unit/lesson PDFs,
+     * Stage 5: Slices an approved, Room-persisted or pre-commit staged book into per-part unit/lesson PDFs,
      * extracted `.txt` files, and `.extraction.json` metadata.
      * Supports both `SINGLE_PART_FILE` and `MERGED_PARTS_FILE` (P01 + P02 in one source PDF).
-     * Lesson page ranges are read directly from Room (`pdfPageStart..pdfPageEnd`) without re-applying offset.
+     * Lesson page ranges are read directly from Room/staging entities (`pdfPageStart..pdfPageEnd`) without re-applying offset.
      */
     suspend fun splitApprovedBookFromDatabase(
         workspace: com.example.data.local.WorkspaceEntity,
@@ -359,6 +381,7 @@ class PdfBookSplitter(private val context: Context) {
         lessons: List<com.example.data.local.LessonEntity>,
         pdfInfo: PdfBookInfo,
         destDir: File,
+        finalRootDir: File = destDir,
         onProgress: (String, Int) -> Unit = { _, _ -> }
     ): ApprovedBookSplitResult = withContext(Dispatchers.IO) {
         require(book.approvalStatus.equals("APPROVED", ignoreCase = true) && !book.requiresReview) {
@@ -372,7 +395,22 @@ class PdfBookSplitter(private val context: Context) {
         val sourcePdf = File(pdfInfo.storedPdfPath)
         require(sourcePdf.isFile) { "ملف PDF الأصلي غير موجود" }
 
-        onProgress("التحقق من ملف PDF وصفحاته", 58)
+        onProgress("التحقق من بصمة SHA-256 وملف PDF وصفحاته", 58)
+        val expectedPdfSha = pdfInfo.sha256.trim().lowercase(java.util.Locale.ROOT)
+        require(expectedPdfSha.matches(Regex("^[a-f0-9]{64}$"))) {
+            "بصمة SHA-256 لملف PDF المرفق غير صالحة."
+        }
+        val expectedBookSha = book.sourceSha256?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty()
+        if (expectedBookSha.isNotBlank()) {
+            require(expectedBookSha == expectedPdfSha) {
+                "تعارض بصمة SHA-256 بين سجل الكتاب ($expectedBookSha) وملف PDF المرحلي ($expectedPdfSha)."
+            }
+        }
+        val actualPdfSha = computeSha256Hex(sourcePdf)
+        require(actualPdfSha == expectedPdfSha) {
+            "تغيرت بصمة SHA-256 لملف PDF المصدر أو تلف الملف قبل التقطيع (المتوقع $expectedPdfSha، الفعلي $actualPdfSha)."
+        }
+
         PDFBoxResourceLoader.init(context.applicationContext)
         val actualPageCount = runCatching {
             PDDocument.load(sourcePdf, MemoryUsageSetting.setupTempFileOnly()).use { it.numberOfPages }
@@ -393,6 +431,9 @@ class PdfBookSplitter(private val context: Context) {
         )
         val bookRootDir = File(destDir, identity.bookRootRel).apply { mkdirs() }
         val canonicalBookDir = File(destDir, identity.canonicalBookRel).apply { mkdirs() }
+        val finalBookRootDir = File(finalRootDir, identity.bookRootRel)
+        val finalCanonicalBookDir = File(finalRootDir, identity.canonicalBookRel)
+
         val coverFile = File(canonicalBookDir, "cover.png")
         val existingCover = coverFile.takeIf { it.isFile && it.length() > 0L }
             ?: if (renderBookCoverPng(sourcePdf, coverFile)) coverFile else null
@@ -413,6 +454,7 @@ class PdfBookSplitter(private val context: Context) {
         require(sortedLessons.isNotEmpty()) { "لا توجد دروس معتمدة للكتاب ${book.title}" }
 
         onProgress("تقطيع صفحات الدروس واستخراج النصوص", 64)
+        val seenOutputPaths = HashSet<String>()
         PDDocument.load(sourcePdf, MemoryUsageSetting.setupTempFileOnly()).use { sourceDocument ->
             val total = sortedLessons.size.coerceAtLeast(1)
             sortedLessons.forEachIndexed { idx, lesson ->
@@ -436,6 +478,11 @@ class PdfBookSplitter(private val context: Context) {
                 val unitFolder = RoomBookIndexProjection.unitFolderKey(lesson.unitKey, unitOrder)
                 val lessonNum = RoomBookIndexProjection.extractTrailingNumber(lesson.lessonKey, lesson.sortOrder + 1)
                 val baseRel = "$resolvedPart/units/$unitFolder/lesson_${lessonNum.toString().padStart(2, '0')}"
+                if (!seenOutputPaths.add(baseRel)) {
+                    throw IllegalStateException(
+                        "تعارض مسار التقطيع '$baseRel.pdf' بين أكثر من درس في نفس الوحدة (${lesson.title})."
+                    )
+                }
                 val outPdf = File(bookRootDir, "$baseRel.pdf")
                 val outText = File(bookRootDir, "$baseRel.txt")
                 val outMeta = File(bookRootDir, "$baseRel.extraction.json")
@@ -451,6 +498,24 @@ class PdfBookSplitter(private val context: Context) {
                         sourcePage.resources?.let { resources -> importedPage.setResources(resources) }
                     }
                     lessonDocument.save(outPdf)
+                }
+
+                val expectedSlicePages = endPage - startPage + 1
+                check(outPdf.isFile && outPdf.length() > 0L) {
+                    "فشل حفظ ملف PDF المقطع للدرس ${lesson.title}: ${outPdf.name}"
+                }
+                val actualSlicePages = runCatching {
+                    PDDocument.load(outPdf, MemoryUsageSetting.setupTempFileOnly()).use { savedDoc ->
+                        savedDoc.numberOfPages
+                    }
+                }.getOrElse { err ->
+                    throw IllegalStateException(
+                        "ملف PDF الناتج للدرس ${lesson.title} غير قابل للقراءة بعد الحفظ: ${err.message ?: "خطأ غير معروف"}",
+                        err
+                    )
+                }
+                check(actualSlicePages == expectedSlicePages) {
+                    "عدد صفحات شريحة الدرس ${lesson.title} لا يطابق النطاق المعتمد (المتوقع $expectedSlicePages، الفعلي $actualSlicePages)"
                 }
 
                 val extracted = runCatching {
@@ -479,26 +544,36 @@ class PdfBookSplitter(private val context: Context) {
                     put("partKey", resolvedPart)
                 }
                 outMeta.writeText(json.encodeToString(extractionMeta), Charsets.UTF_8)
+                check(outText.isFile && outMeta.isFile) {
+                    "فشل كتابة ملفات النص أو البيانات الوصفية للدرس ${lesson.title}"
+                }
 
                 if (extracted.warning != null) warnings.add("${lesson.title}: ${extracted.warning}")
                 if (extracted.text.isBlank()) warnings.add("${lesson.title}: لم يتم استخراج نص؛ راجع صفحات PDF يدوياً.")
 
                 generatedFilesCount += listOf(outPdf, outText, outMeta).count { it.isFile }
+                val finalPdfFile = File(finalBookRootDir, "$baseRel.pdf")
+                val finalTextFile = File(finalBookRootDir, "$baseRel.txt")
                 updatedLessons.add(
                     lesson.copy(
-                        rootPath = destDir.absolutePath,
+                        rootPath = finalRootDir.absolutePath,
                         partKey = resolvedPart,
                         pageRange = "$startPage–$endPage",
-                        pdfPath = outPdf.takeIf { it.isFile }?.absolutePath,
-                        sourceTextPath = outText.takeIf { it.isFile }?.absolutePath ?: lesson.sourceTextPath
+                        pdfPath = finalPdfFile.absolutePath,
+                        sourceTextPath = finalTextFile.absolutePath
                     )
                 )
             }
         }
 
+        val finalCoverPath = if (existingCover != null) {
+            File(finalCanonicalBookDir, "cover.png").absolutePath
+        } else {
+            book.coverPath
+        }
         val updatedBook = book.copy(
             lessonsCount = updatedLessons.size,
-            coverPath = existingCover?.absolutePath ?: book.coverPath,
+            coverPath = finalCoverPath,
             sourcePdfPath = null
         )
         ApprovedBookSplitResult(

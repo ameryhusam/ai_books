@@ -303,6 +303,10 @@ class BookIndexPipelineEndToEndTest {
             assertEquals(4, persistedLessons[0].pdfPageEnd)
             assertEquals(5, persistedLessons[1].pdfPageStart)
             assertEquals(6, persistedLessons[1].pdfPageEnd)
+            assertFalse(persistedBook.coverPath?.contains("staging") == true)
+            assertTrue(persistedLessons.all { it.pdfPath?.contains("staging") == false })
+            val stagingRoot = File(context.filesDir, "edumini/staging")
+            assertTrue(stagingRoot.listFiles().orEmpty().isEmpty())
 
             // 3. Verify canonical SINGLE_PART_FILE index & manifest under P01/
             val indexFile = File(destDir, "workspace/G07/SCI/P01/index.json")
@@ -689,6 +693,334 @@ class BookIndexPipelineEndToEndTest {
             assertTrue(File(generatedRootDir, "workspace/G05/MATH/P01/units/unit_01/lesson_01.pdf").isFile)
         } finally {
             generatedRootDir?.deleteRecursively()
+            tempSrc.delete()
+            db.close()
+        }
+    }
+
+    @Test
+    fun stage4And5_midSlicingAndContractFailureLeavesRoomAndLiveWorkspaceUntouchedAndPreservesStagingPdf() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val tempSci = File(context.cacheDir, "existing_sci_${System.currentTimeMillis()}.pdf")
+        val tempMath = File(context.cacheDir, "failing_math_${System.currentTimeMillis()}.pdf")
+        var generatedRootDir: File? = null
+        var failingPdfInfo: com.example.model.PdfBookInfo? = null
+        try {
+            createSamplePdf(tempSci, pageCount = 4)
+            createSamplePdf(tempMath, pageCount = 4)
+            val splitter = PdfBookSplitter(context)
+            val repo = buildTestRepository(context, db)
+
+            // 1. Seed a valid existing book in G07 (SCI|P01) so we verify existing data survives a failed second import.
+            val sciPdfInfo = splitter.ingestBookPdf(Uri.fromFile(tempSci))
+            val sciDraft = BookIndexIntakeDraft(
+                sourceFileName = sciPdfInfo.fileName,
+                sourceSha256 = sciPdfInfo.sha256,
+                totalPdfPages = sciPdfInfo.totalPages,
+                bookTitle = "العلوم - الجزء الأول",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                subjectKey = "SCI",
+                subjectName = "العلوم",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "غلاف الجزء الأول",
+                partKey = "P01",
+                offset = 0,
+                units = listOf(
+                    BookIndexUnitDraft(
+                        unitKey = "unit_01",
+                        title = "الوحدة الأولى",
+                        partKey = "P01",
+                        assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                        assignmentSource = IndexAssignmentSource.REVIEWER,
+                        assignmentEvidence = "مؤكد",
+                        lessons = listOf(
+                            BookIndexLessonDraft(
+                                lessonKey = "lesson_01",
+                                title = "درس العلوم الأول",
+                                pdfPageStart = 1,
+                                pdfPageEnd = 4,
+                                assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                                assignmentSource = IndexAssignmentSource.REVIEWER
+                            )
+                        )
+                    )
+                ),
+                discoveryMethod = IndexDiscoveryMethod.AI_PROMPT,
+                reviewerConfirmed = true,
+                reviewerId = "reviewer_01"
+            )
+            val existingWorkspace = repo.approveBookIndexAndSplitWorkspace(sciDraft, sciPdfInfo)
+            val destDir = File(existingWorkspace.rootPath)
+            generatedRootDir = destDir
+            val dao = db.eduMiniDao()
+
+            // 2. Verify PdfBookSplitter itself fails cleanly mid-slicing at lesson 2 (invalid range 3..9 on 4-page PDF)
+            val mathPdfInfo = splitter.ingestBookPdf(Uri.fromFile(tempMath))
+            failingPdfInfo = mathPdfInfo
+            val partialStageDir = splitter.createStagingWorkspaceDir("midfail")
+            try {
+                val fakeBook = com.example.data.local.BookEntity(
+                    workspaceId = existingWorkspace.workspaceId,
+                    bookKey = "MATH|P01",
+                    title = "الرياضيات",
+                    subjectKey = "MATH",
+                    componentKey = null,
+                    relativePath = "workspace/G07/MATH/P01",
+                    lessonsCount = 2,
+                    sourceLayout = "SINGLE_PART_FILE",
+                    sourceLayoutEvidence = "اختبار",
+                    partKey = "P01",
+                    offset = 0,
+                    approvalStatus = "APPROVED",
+                    requiresReview = false,
+                    totalPdfPages = 4,
+                    sourceFileName = mathPdfInfo.fileName,
+                    sourceSha256 = mathPdfInfo.sha256,
+                    sourceReviewStatus = "VERIFIED"
+                )
+                val fakeUnits = listOf(
+                    com.example.data.local.WorkspaceUnitEntity(
+                        workspaceId = existingWorkspace.workspaceId,
+                        bookKey = "MATH|P01",
+                        unitKey = "unit_01",
+                        title = "الوحدة الأولى",
+                        partKey = "P01",
+                        sortOrder = 0,
+                        sourceIndexPath = "",
+                        assignmentStatus = "assigned",
+                        assignmentSource = "REVIEWER",
+                        assignmentEvidence = "اختبار"
+                    )
+                )
+                val fakeLessons = listOf(
+                    com.example.data.local.LessonEntity(
+                        workspaceId = existingWorkspace.workspaceId,
+                        grade = "G07",
+                        rootPath = partialStageDir.absolutePath,
+                        bookKey = "MATH|P01",
+                        bookTitle = "الرياضيات",
+                        subjectKey = "MATH",
+                        componentKey = null,
+                        unitKey = "unit_01",
+                        unitTitle = "الوحدة الأولى",
+                        lessonKey = "lesson_01",
+                        title = "الدرس الأول",
+                        partKey = "P01",
+                        pageRange = "1–2",
+                        pdfPath = null,
+                        pdfPageStart = 1,
+                        pdfPageEnd = 2,
+                        sortOrder = 0
+                    ),
+                    com.example.data.local.LessonEntity(
+                        workspaceId = existingWorkspace.workspaceId,
+                        grade = "G07",
+                        rootPath = partialStageDir.absolutePath,
+                        bookKey = "MATH|P01",
+                        bookTitle = "الرياضيات",
+                        subjectKey = "MATH",
+                        componentKey = null,
+                        unitKey = "unit_01",
+                        unitTitle = "الوحدة الأولى",
+                        lessonKey = "lesson_02",
+                        title = "الدرس الثاني المتجاوز",
+                        partKey = "P01",
+                        pageRange = "3–9",
+                        pdfPath = null,
+                        pdfPageStart = 3,
+                        pdfPageEnd = 9,
+                        sortOrder = 1
+                    )
+                )
+                val midSplitFailure = runCatching {
+                    splitter.splitApprovedBookFromDatabase(
+                        workspace = com.example.data.local.WorkspaceEntity(
+                            workspaceId = existingWorkspace.workspaceId,
+                            gradeKey = "G07",
+                            rootPath = destDir.absolutePath,
+                            title = existingWorkspace.title,
+                            filesCount = 0,
+                            warningsJson = "[]",
+                            importedAt = existingWorkspace.importedAt
+                        ),
+                        book = fakeBook,
+                        units = fakeUnits,
+                        lessons = fakeLessons,
+                        pdfInfo = mathPdfInfo,
+                        destDir = partialStageDir
+                    )
+                }
+                assertTrue(midSplitFailure.isFailure)
+                // Lesson 1 slice existed in isolated staging only before exception; live destDir was untouched.
+                assertTrue(File(partialStageDir, "workspace/G07/MATH/P01/units/unit_01/lesson_01.pdf").isFile)
+                assertFalse(File(destDir, "workspace/G07/MATH").exists())
+            } finally {
+                partialStageDir.deleteRecursively()
+            }
+
+            // 3. Trigger a blocking WorkspaceContractValidator error AFTER slicing in approveBookIndexAndSplitWorkspace
+            // ("lesson_01" and "intro_01" both resolve to lesson_01.pdf -> duplicate slice file contract error).
+            val contractFailingDraft = BookIndexIntakeDraft(
+                sourceFileName = mathPdfInfo.fileName,
+                sourceSha256 = mathPdfInfo.sha256,
+                totalPdfPages = mathPdfInfo.totalPages,
+                bookTitle = "الرياضيات - الجزء الأول",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                subjectKey = "MATH",
+                subjectName = "الرياضيات",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "غلاف الجزء الأول",
+                partKey = "P01",
+                offset = 0,
+                units = listOf(
+                    BookIndexUnitDraft(
+                        unitKey = "unit_01",
+                        title = "الوحدة الأولى",
+                        partKey = "P01",
+                        assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                        assignmentSource = IndexAssignmentSource.REVIEWER,
+                        assignmentEvidence = "مؤكد",
+                        lessons = listOf(
+                            BookIndexLessonDraft(
+                                lessonKey = "lesson_01",
+                                title = "الدرس الأول",
+                                pdfPageStart = 1,
+                                pdfPageEnd = 2,
+                                assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                                assignmentSource = IndexAssignmentSource.REVIEWER
+                            ),
+                            BookIndexLessonDraft(
+                                lessonKey = "intro_01",
+                                title = "الدرس التمهيدي",
+                                pdfPageStart = 3,
+                                pdfPageEnd = 4,
+                                assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                                assignmentSource = IndexAssignmentSource.REVIEWER
+                            )
+                        )
+                    )
+                ),
+                discoveryMethod = IndexDiscoveryMethod.AI_PROMPT,
+                reviewerConfirmed = true,
+                reviewerId = "reviewer_01"
+            )
+
+            val pipelineFailure = runCatching {
+                repo.approveBookIndexAndSplitWorkspace(contractFailingDraft, mathPdfInfo)
+            }
+            assertTrue(pipelineFailure.isFailure)
+            assertTrue(pipelineFailure.exceptionOrNull() is IllegalStateException)
+
+            // Room must still contain ONLY the existing SCI|P01 book — zero partial MATH|P01 records
+            val booksInRoom = dao.getBooksForWorkspaceSnapshot(existingWorkspace.workspaceId)
+            assertEquals(listOf("SCI|P01"), booksInRoom.map { it.bookKey })
+            assertTrue(dao.getWorkspaceUnitsForBookSnapshot(existingWorkspace.workspaceId, "MATH|P01").isEmpty())
+            assertTrue(dao.getLessonsForBookSnapshot(existingWorkspace.workspaceId, "MATH|P01").isEmpty())
+            assertEquals(null, dao.getWorkspaceIndexForBook(existingWorkspace.workspaceId, "MATH|P01"))
+
+            // Live destDir must NOT contain any MATH files, while SCI|P01 remains intact
+            assertFalse(File(destDir, "workspace/G07/MATH").exists())
+            assertTrue(File(destDir, "workspace/G07/SCI/P01/index.json").isFile)
+            assertTrue(File(destDir, "workspace/G07/SCI/P01/units/unit_01/lesson_01.pdf").isFile)
+
+            // Staging root must be clean and source staging PDF preserved for reviewer retry
+            val stagingRoot = File(context.filesDir, "edumini/staging")
+            assertTrue(stagingRoot.listFiles().orEmpty().isEmpty())
+            assertTrue(File(mathPdfInfo.storedPdfPath).isFile)
+        } finally {
+            failingPdfInfo?.let { PdfBookSplitter(context).discardIngestedBookPdf(it) }
+            generatedRootDir?.deleteRecursively()
+            tempSci.delete()
+            tempMath.delete()
+            db.close()
+        }
+    }
+
+    @Test
+    fun stage4And5_sourceSha256MismatchRejectsBeforeSlicingOrRoomCommit() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val tempSrc = File(context.cacheDir, "sha_mismatch_src_${System.currentTimeMillis()}.pdf")
+        var pdfInfo: com.example.model.PdfBookInfo? = null
+        try {
+            createSamplePdf(tempSrc, pageCount = 4)
+            val splitter = PdfBookSplitter(context)
+            val ingested = splitter.ingestBookPdf(Uri.fromFile(tempSrc))
+            pdfInfo = ingested
+
+            // Replace the stored staging PDF with a different 4-page PDF (same page count, altered SHA-256)
+            val storedFile = File(ingested.storedPdfPath)
+            PDDocument().use { doc ->
+                repeat(4) { idx ->
+                    val page = PDPage()
+                    doc.addPage(page)
+                    PDPageContentStream(doc, page).use { stream ->
+                        stream.beginText()
+                        stream.setFont(PDType1Font.HELVETICA, 12f)
+                        stream.newLineAtOffset(48f, 740f)
+                        stream.showText("Tampered content page ${idx + 1}")
+                        stream.endText()
+                    }
+                }
+                doc.save(storedFile)
+            }
+
+            val repo = buildTestRepository(context, db)
+            val draft = BookIndexIntakeDraft(
+                sourceFileName = ingested.fileName,
+                sourceSha256 = ingested.sha256,
+                totalPdfPages = ingested.totalPages,
+                bookTitle = "العلوم",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                subjectKey = "SCI",
+                subjectName = "العلوم",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "غلاف الجزء الأول",
+                partKey = "P01",
+                offset = 0,
+                units = listOf(
+                    BookIndexUnitDraft(
+                        unitKey = "unit_01",
+                        title = "الوحدة الأولى",
+                        partKey = "P01",
+                        assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                        assignmentSource = IndexAssignmentSource.REVIEWER,
+                        assignmentEvidence = "مؤكد",
+                        lessons = listOf(
+                            BookIndexLessonDraft(
+                                lessonKey = "lesson_01",
+                                title = "الدرس الأول",
+                                pdfPageStart = 1,
+                                pdfPageEnd = 4,
+                                assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                                assignmentSource = IndexAssignmentSource.REVIEWER
+                            )
+                        )
+                    )
+                ),
+                discoveryMethod = IndexDiscoveryMethod.AI_PROMPT,
+                reviewerConfirmed = true,
+                reviewerId = "reviewer_01"
+            )
+
+            val failure = runCatching {
+                repo.approveBookIndexAndSplitWorkspace(draft, ingested)
+            }
+            assertTrue(failure.isFailure)
+            assertTrue(failure.exceptionOrNull()?.message?.contains("SHA-256") == true)
+            assertEquals(0, db.eduMiniDao().observeAllWorkspaces().first().size)
+            assertTrue(File(context.filesDir, "edumini/staging").listFiles().orEmpty().isEmpty())
+            assertTrue(storedFile.isFile)
+        } finally {
+            pdfInfo?.let { PdfBookSplitter(context).discardIngestedBookPdf(it) }
             tempSrc.delete()
             db.close()
         }

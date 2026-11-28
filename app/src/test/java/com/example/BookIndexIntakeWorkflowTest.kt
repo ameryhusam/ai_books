@@ -168,4 +168,35 @@ class BookIndexIntakeWorkflowTest {
         assertFalse(draft.reviewerConfirmed)
     }
 
+    @Test
+    fun overlappingLessonPageRangesBlockApproval() {
+        val base = validDraft()
+        val overlappingDraft = base.copy(
+            units = listOf(
+                base.units.single().copy(
+                    lessons = listOf(
+                        BookIndexLessonDraft(
+                            lessonKey = "lesson_01",
+                            title = "الدرس الأول",
+                            printedPageStart = 1,
+                            printedPageEnd = 5,
+                            assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                            assignmentSource = IndexAssignmentSource.REVIEWER
+                        ),
+                        BookIndexLessonDraft(
+                            lessonKey = "lesson_02",
+                            title = "الدرس الثاني",
+                            printedPageStart = 4,
+                            printedPageEnd = 8,
+                            assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                            assignmentSource = IndexAssignmentSource.REVIEWER
+                        )
+                    )
+                )
+            )
+        )
+        assertFalse(overlappingDraft.canApprove())
+        assertTrue(overlappingDraft.validationErrors().any { it.contains("تداخل") })
+    }
+
 }

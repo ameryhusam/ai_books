@@ -549,14 +549,15 @@ class EduMiniRepository(
     }
 
     /**
-     * Stages 4 & 5:
-     * 1) Validates reviewer approval on [draft].
-     * 2) Persists the approved book, units, and lessons into Room FIRST.
-     * 3) Reads back the persisted Room records and serializes `index.json` (`edu.book_index.v2`)
-     *    and `book_manifest.json` (`edu.book_manifest.v2`) directly from Room.
-     * 4) Runs `PdfBookSplitter` against the approved Room-backed index (both `SINGLE_PART_FILE`
-     *    and `MERGED_PARTS_FILE`), updates Room with sliced paths/hashes, validates contracts,
-     *    and removes only the temporary staging PDF.
+     * Stages 4 & 5 (Atomic Staging → Validation → Live Promotion & Room Commit):
+     * 1) Validates reviewer approval on [draft] (including non-overlapping page ranges).
+     * 2) Builds Room entity projections in memory without mutating live Room or live `destDir`.
+     * 3) Serializes `index.json` (`edu.book_index.v2`) and `book_manifest.json` (`edu.book_manifest.v2`)
+     *    and runs `PdfBookSplitter` in an isolated staging directory.
+     * 4) Rejects any blocking `WorkspaceContractValidator` errors or review-required errors before
+     *    live promotion, Room commit, or discarding the staging PDF.
+     * 5) Atomically promotes book files into `destDir` (with backup/restore rollback on failure)
+     *    and persists Workspace, Book, Units, Lessons, and WorkspaceIndex in a single Room transaction.
      */
     suspend fun approveBookIndexAndSplitWorkspace(
         draft: com.example.data.workspace.BookIndexIntakeDraft,
@@ -583,26 +584,17 @@ class EduMiniRepository(
         val workspaceId = reusableLocalWorkspace?.workspaceId
             ?: "local-${identity.gradeKey.lowercase()}-${UUID.randomUUID().toString().take(6)}"
         val destDir = if (reusableLocalWorkspace != null && reusableLocalWorkspace.rootPath.isNotBlank()) {
-            File(reusableLocalWorkspace.rootPath).apply { mkdirs() }
+            File(reusableLocalWorkspace.rootPath)
         } else {
-            splitter.managedWorkspaceDir(workspaceId)
+            splitter.managedWorkspacePath(workspaceId)
         }
 
-        val canonicalBookDir = File(destDir, identity.canonicalBookRel).apply { mkdirs() }
-        val bookRootDir = File(destDir, identity.bookRootRel).apply { mkdirs() }
         val canonicalIndexRelPath = "${identity.canonicalBookRel}/index.json"
         val canonicalManifestRelPath = "${identity.canonicalBookRel}/book_manifest.json"
-        val canonicalIndexFile = File(destDir, canonicalIndexRelPath)
-        val canonicalManifestFile = File(destDir, canonicalManifestRelPath)
+        val finalCanonicalBookDir = File(destDir, identity.canonicalBookRel)
+        val finalCanonicalIndexFile = File(destDir, canonicalIndexRelPath)
+        val finalCanonicalManifestFile = File(destDir, canonicalManifestRelPath)
 
-        // Step 1 (Stage 4a): Persist approved index (Workspace, Book, Units, Lessons) to Room FIRST.
-        onProgress("حفظ الفهرس المعتمد في قاعدة البيانات (Room)", 24)
-        val initialBundle = com.example.data.workspace.RoomBookIndexProjection.toApprovedRoomEntities(
-            draft = approved,
-            workspaceId = workspaceId,
-            rootPath = destDir.absolutePath,
-            indexUriOrPath = canonicalIndexFile.absolutePath
-        )
         val gradeDisplay = com.example.data.workspace.BookMetadataMapper.gradeDisplayName(
             identity.gradeKey,
             approved.gradeName
@@ -610,7 +602,15 @@ class EduMiniRepository(
         val existingWarnings = reusableLocalWorkspace?.warningsJson?.let { raw ->
             runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
         }.orEmpty()
-        val initialWorkspaceEntity = WorkspaceEntity(
+
+        onProgress("تجهيز الفهرس المعتمد في بيئة مرحلية معزولة", 24)
+        val initialBundle = com.example.data.workspace.RoomBookIndexProjection.toApprovedRoomEntities(
+            draft = approved,
+            workspaceId = workspaceId,
+            rootPath = destDir.absolutePath,
+            indexUriOrPath = finalCanonicalIndexFile.absolutePath
+        )
+        val stagedWorkspace = WorkspaceEntity(
             workspaceId = workspaceId,
             gradeKey = identity.gradeKey,
             rootPath = destDir.absolutePath,
@@ -620,158 +620,212 @@ class EduMiniRepository(
             warningsJson = json.encodeToString(existingWarnings),
             importedAt = System.currentTimeMillis()
         )
-        dao.upsertApprovedBookCatalog(
-            workspace = initialWorkspaceEntity,
-            book = initialBundle.book,
-            units = initialBundle.units,
-            lessons = initialBundle.lessons
-        )
 
-        // Step 2 (Stage 4b): Read back persisted records from Room and generate index.json + book_manifest.json FROM Room.
-        onProgress("توليد index.json و book_manifest.json من قاعدة البيانات", 40)
-        val persistedWorkspace = dao.getWorkspaceByIdSnapshot(workspaceId)
-            ?: throw IllegalStateException("تعذر استرجاع مساحة العمل من Room بعد الحفظ.")
-        val persistedBook = dao.getBookSnapshot(workspaceId, initialBundle.identity.bookKey)
-            ?: throw IllegalStateException("تعذر استرجاع بيانات الكتاب من Room بعد الحفظ.")
-        val persistedUnits = dao.getWorkspaceUnitsForBookSnapshot(workspaceId, initialBundle.identity.bookKey)
-        val persistedLessons = dao.getLessonsForBookSnapshot(workspaceId, initialBundle.identity.bookKey)
+        val stagingDir = splitter.createStagingWorkspaceDir(workspaceId)
+        try {
+            val stagingCanonicalBookDir = File(stagingDir, identity.canonicalBookRel).apply { mkdirs() }
+            val stagingBookRootDir = File(stagingDir, identity.bookRootRel).apply { mkdirs() }
+            val stagingCanonicalIndexFile = File(stagingDir, canonicalIndexRelPath)
+            val stagingCanonicalManifestFile = File(stagingDir, canonicalManifestRelPath)
 
-        val sourcePdfFile = File(pdfInfo.storedPdfPath)
-        val coverFile = File(canonicalBookDir, "cover.png")
-        val coverSaved = splitter.renderBookCoverPng(sourcePdfFile, coverFile)
+            onProgress("توليد index.json و book_manifest.json في المساحة المرحلية", 40)
+            val sourcePdfFile = File(pdfInfo.storedPdfPath)
+            val stagingCoverFile = File(stagingCanonicalBookDir, "cover.png")
+            val coverSaved = splitter.renderBookCoverPng(sourcePdfFile, stagingCoverFile)
 
-        val canonicalIndexJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalIndexFromRoom(
-            workspace = persistedWorkspace,
-            book = persistedBook,
-            units = persistedUnits,
-            lessons = persistedLessons
-        )
-        canonicalIndexFile.parentFile?.mkdirs()
-        canonicalIndexFile.writeText(canonicalIndexJson, Charsets.UTF_8)
-        val canonicalIndexSha = sha256Full(canonicalIndexJson)
+            val canonicalIndexJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalIndexFromRoom(
+                workspace = stagedWorkspace,
+                book = initialBundle.book,
+                units = initialBundle.units,
+                lessons = initialBundle.lessons
+            )
+            stagingCanonicalIndexFile.parentFile?.mkdirs()
+            stagingCanonicalIndexFile.writeText(canonicalIndexJson, Charsets.UTF_8)
+            val canonicalIndexSha = sha256Full(canonicalIndexJson)
 
-        val partIndexHashes = linkedMapOf<String, String>()
-        val availableIndexHashes = linkedMapOf<String, String>()
-        availableIndexHashes[canonicalIndexRelPath.lowercase()] = canonicalIndexSha
+            val partIndexHashes = linkedMapOf<String, String>()
+            val availableIndexHashes = linkedMapOf<String, String>()
+            availableIndexHashes[canonicalIndexRelPath.lowercase()] = canonicalIndexSha
 
-        if (approved.sourceLayout == com.example.data.workspace.IndexSourceLayout.MERGED_PARTS_FILE) {
-            val presentParts = persistedUnits.mapNotNull { it.partKey?.uppercase() }.distinct()
-                .filter { it == "P01" || it == "P02" }
-            for (part in presentParts) {
-                val partUnits = persistedUnits.filter { it.partKey.equals(part, ignoreCase = true) }
-                if (partUnits.isEmpty()) continue
-                val partIndexJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalIndexFromRoom(
-                    workspace = persistedWorkspace,
-                    book = persistedBook,
-                    units = persistedUnits,
-                    lessons = persistedLessons,
-                    filterPartKey = part
-                )
-                val partIndexFile = File(bookRootDir, "$part/index.json").apply { parentFile?.mkdirs() }
-                partIndexFile.writeText(partIndexJson, Charsets.UTF_8)
-                val partSha = sha256Full(partIndexJson)
-                partIndexHashes["$part/index.json"] = partSha
-                availableIndexHashes["${identity.bookRootRel}/$part/index.json".lowercase()] = partSha
+            if (approved.sourceLayout == com.example.data.workspace.IndexSourceLayout.MERGED_PARTS_FILE) {
+                val presentParts = initialBundle.units.mapNotNull { it.partKey?.uppercase() }.distinct()
+                    .filter { it == "P01" || it == "P02" }
+                for (part in presentParts) {
+                    val partUnits = initialBundle.units.filter { it.partKey.equals(part, ignoreCase = true) }
+                    if (partUnits.isEmpty()) continue
+                    val partIndexJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalIndexFromRoom(
+                        workspace = stagedWorkspace,
+                        book = initialBundle.book,
+                        units = initialBundle.units,
+                        lessons = initialBundle.lessons,
+                        filterPartKey = part
+                    )
+                    val partIndexFile = File(stagingBookRootDir, "$part/index.json").apply { parentFile?.mkdirs() }
+                    partIndexFile.writeText(partIndexJson, Charsets.UTF_8)
+                    val partSha = sha256Full(partIndexJson)
+                    partIndexHashes["$part/index.json"] = partSha
+                    availableIndexHashes["${identity.bookRootRel}/$part/index.json".lowercase()] = partSha
+                }
             }
+
+            val manifestCanonicalPath = if (approved.sourceLayout == com.example.data.workspace.IndexSourceLayout.SINGLE_PART_FILE) {
+                "${initialBundle.book.partKey}/index.json"
+            } else {
+                "index.json"
+            }
+            val canonicalManifestJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalManifestFromRoom(
+                workspace = stagedWorkspace,
+                book = initialBundle.book,
+                canonicalIndexPath = manifestCanonicalPath,
+                canonicalIndexSha256 = canonicalIndexSha,
+                partIndexSha256ByRelativePath = partIndexHashes,
+                coverRelativePath = if (coverSaved) "cover.png" else null
+            )
+            stagingCanonicalManifestFile.parentFile?.mkdirs()
+            stagingCanonicalManifestFile.writeText(canonicalManifestJson, Charsets.UTF_8)
+            val canonicalManifestSha = sha256Full(canonicalManifestJson)
+
+            // Slice into isolated stagingDir while resolving Room entity paths to live destDir.
+            val splitResult = splitter.splitApprovedBookFromDatabase(
+                workspace = stagedWorkspace,
+                book = initialBundle.book,
+                units = initialBundle.units,
+                lessons = initialBundle.lessons,
+                pdfInfo = pdfInfo,
+                destDir = stagingDir,
+                finalRootDir = destDir,
+                onProgress = onProgress
+            )
+
+            onProgress("التحقق التعاقدي من المخرجات قبل التثبيت النهائي", 94)
+            val availableRelativePaths = stagingDir.walkTopDown()
+                .filter { it.isFile }
+                .map { stagingDir.toPath().relativize(it.toPath()).toString().replace('\\', '/') }
+                .toSet()
+            val contractCheck = com.example.data.workspace.WorkspaceContractValidator.validate(
+                indexRaw = canonicalIndexJson,
+                manifestRaw = canonicalManifestJson,
+                expectedGrade = identity.gradeKey,
+                expectedSubject = identity.subjectKey,
+                bookRelativePath = identity.canonicalBookRel,
+                availableRelativePaths = availableRelativePaths,
+                availableIndexSha256 = availableIndexHashes
+            )
+            val blockingContractErrors = (contractCheck.errors + contractCheck.reviewRequiredErrors).distinct()
+            if (blockingContractErrors.isNotEmpty()) {
+                throw IllegalStateException(
+                    "فشل التحقق التعاقدي من مخرجات الكتاب قبل الاعتماد:\n" +
+                        blockingContractErrors.joinToString("\n") { "• $it" }
+                )
+            }
+
+            val mergedWarnings = (splitResult.warnings + contractCheck.warnings).distinct()
+            val indexRecord = WorkspaceIndexEntity(
+                workspaceId = workspaceId,
+                bookKey = splitResult.updatedBook.bookKey,
+                indexUri = finalCanonicalIndexFile.absolutePath,
+                indexRelativePath = canonicalIndexRelPath,
+                manifestUri = finalCanonicalManifestFile.absolutePath,
+                manifestRelativePath = canonicalManifestRelPath,
+                indexSha256 = canonicalIndexSha,
+                manifestSha256 = canonicalManifestSha,
+                sourceSha256 = splitResult.updatedBook.sourceSha256,
+                indexSchemaVersion = "edu.book_index.v2",
+                manifestVersion = "edu.book_manifest.v2",
+                lastSyncedAt = System.currentTimeMillis()
+            )
+
+            // Promote staged book folder into destDir with backup/restore protection before committing Room.
+            onProgress("نقل الملفات المعتمدة وتثبيت قاعدة البيانات (Room)", 97)
+            val existedBeforePromotion = finalCanonicalBookDir.exists()
+            val backupBookDir = if (existedBeforePromotion) {
+                File(
+                    finalCanonicalBookDir.parentFile,
+                    ".backup_${finalCanonicalBookDir.name}_${UUID.randomUUID().toString().take(6)}"
+                )
+            } else null
+
+            if (backupBookDir != null) {
+                moveOrCopyDirectory(finalCanonicalBookDir, backupBookDir)
+            }
+
+            try {
+                finalCanonicalBookDir.parentFile?.mkdirs()
+                moveOrCopyDirectory(stagingCanonicalBookDir, finalCanonicalBookDir)
+
+                val actualFilesCount = destDir.walkTopDown().count { it.isFile }
+                val finalizedBookCount = (
+                    dao.getBooksForWorkspaceSnapshot(workspaceId).map { it.bookKey } +
+                        splitResult.updatedBook.bookKey
+                    ).distinct().size
+                val finalizedWorkspace = stagedWorkspace.copy(
+                    title = if (finalizedBookCount > 1) {
+                        "$gradeDisplay • $finalizedBookCount كتاب"
+                    } else {
+                        "$gradeDisplay • ${splitResult.updatedBook.title}"
+                    },
+                    filesCount = actualFilesCount,
+                    warningsJson = json.encodeToString(mergedWarnings),
+                    importedAt = System.currentTimeMillis()
+                )
+                dao.upsertApprovedBookCatalog(
+                    workspace = finalizedWorkspace,
+                    book = splitResult.updatedBook,
+                    units = initialBundle.units,
+                    lessons = splitResult.updatedLessons,
+                    indexEntity = indexRecord
+                )
+                backupBookDir?.deleteRecursively()
+
+                // Remove the temporary staging PDF copy ONLY after promotion & Room commit succeed.
+                splitter.discardIngestedBookPdf(pdfInfo)
+                onProgress("تم اعتماد الفهرس وتقطيع الكتاب بنجاح", 100)
+
+                val savedBooks = dao.getBooksForWorkspaceSnapshot(workspaceId).map { it.toModel() }
+                val savedLessons = dao.getLessonsForWorkspaceSnapshot(workspaceId).map { it.toModel(workspaceId) }
+                val savedUnits = dao.getWorkspaceUnitsForBookSnapshot(
+                    workspaceId,
+                    splitResult.updatedBook.bookKey
+                ).map { it.toModel() }
+
+                ImportedWorkspace(
+                    workspaceId = workspaceId,
+                    gradeKey = finalizedWorkspace.gradeKey,
+                    rootPath = finalizedWorkspace.rootPath,
+                    title = finalizedWorkspace.title,
+                    books = savedBooks,
+                    lessons = savedLessons,
+                    filesCount = finalizedWorkspace.filesCount,
+                    warnings = mergedWarnings,
+                    importedAt = finalizedWorkspace.importedAt,
+                    indexRecords = listOf(indexRecord.toModel()),
+                    units = savedUnits
+                )
+            } catch (commitError: Throwable) {
+                runCatching { finalCanonicalBookDir.deleteRecursively() }
+                if (backupBookDir != null && backupBookDir.exists()) {
+                    runCatching { moveOrCopyDirectory(backupBookDir, finalCanonicalBookDir) }
+                } else if (reusableLocalWorkspace == null && !existedBeforePromotion) {
+                    runCatching { destDir.deleteRecursively() }
+                }
+                throw commitError
+            }
+        } finally {
+            stagingDir.deleteRecursively()
         }
+    }
 
-        val manifestCanonicalPath = if (approved.sourceLayout == com.example.data.workspace.IndexSourceLayout.SINGLE_PART_FILE) {
-            "${persistedBook.partKey}/index.json"
-        } else {
-            "index.json"
+    private fun moveOrCopyDirectory(sourceDir: File, targetDir: File) {
+        require(sourceDir.exists()) { "المجلد المرحلي المصدر غير موجود: ${sourceDir.absolutePath}" }
+        targetDir.parentFile?.mkdirs()
+        if (targetDir.exists()) {
+            targetDir.deleteRecursively()
         }
-        val canonicalManifestJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalManifestFromRoom(
-            workspace = persistedWorkspace,
-            book = persistedBook,
-            canonicalIndexPath = manifestCanonicalPath,
-            canonicalIndexSha256 = canonicalIndexSha,
-            partIndexSha256ByRelativePath = partIndexHashes,
-            coverRelativePath = if (coverSaved) "cover.png" else null
-        )
-        canonicalManifestFile.parentFile?.mkdirs()
-        canonicalManifestFile.writeText(canonicalManifestJson, Charsets.UTF_8)
-        val canonicalManifestSha = sha256Full(canonicalManifestJson)
-
-        val indexRecord = WorkspaceIndexEntity(
-            workspaceId = workspaceId,
-            bookKey = persistedBook.bookKey,
-            indexUri = canonicalIndexFile.absolutePath,
-            indexRelativePath = canonicalIndexRelPath,
-            manifestUri = canonicalManifestFile.absolutePath,
-            manifestRelativePath = canonicalManifestRelPath,
-            indexSha256 = canonicalIndexSha,
-            manifestSha256 = canonicalManifestSha,
-            sourceSha256 = persistedBook.sourceSha256,
-            indexSchemaVersion = "edu.book_index.v2",
-            manifestVersion = "edu.book_manifest.v2",
-            lastSyncedAt = System.currentTimeMillis()
-        )
-        dao.insertWorkspaceIndexes(listOf(indexRecord))
-
-        // Step 3 (Stage 5): Run PdfBookSplitter from the Room-backed approved records.
-        val splitResult = splitter.splitApprovedBookFromDatabase(
-            workspace = persistedWorkspace,
-            book = persistedBook,
-            units = persistedUnits,
-            lessons = persistedLessons,
-            pdfInfo = pdfInfo,
-            destDir = destDir,
-            onProgress = onProgress
-        )
-
-        onProgress("التحقق النهائي وتحديث مسارات الدروس في Room", 95)
-        val availableRelativePaths = destDir.walkTopDown()
-            .filter { it.isFile }
-            .map { destDir.toPath().relativize(it.toPath()).toString().replace('\\', '/') }
-            .toSet()
-        val contractCheck = com.example.data.workspace.WorkspaceContractValidator.validate(
-            indexRaw = canonicalIndexJson,
-            manifestRaw = canonicalManifestJson,
-            expectedGrade = identity.gradeKey,
-            expectedSubject = identity.subjectKey,
-            bookRelativePath = identity.canonicalBookRel,
-            availableRelativePaths = availableRelativePaths,
-            availableIndexSha256 = availableIndexHashes
-        )
-        val mergedWarnings = (splitResult.warnings + contractCheck.warnings + contractCheck.errors + contractCheck.reviewRequiredErrors).distinct()
-        val totalBookFiles = (reusableLocalWorkspace?.filesCount ?: 0) +
-            splitResult.filesCount + 2 + partIndexHashes.size
-        val finalizedBookCount = (dao.getBooksForWorkspaceSnapshot(workspaceId).map { it.bookKey } + splitResult.updatedBook.bookKey)
-            .distinct().size
-        val finalizedWorkspace = persistedWorkspace.copy(
-            title = if (finalizedBookCount > 1) "$gradeDisplay • $finalizedBookCount كتاب" else "$gradeDisplay • ${splitResult.updatedBook.title}",
-            filesCount = totalBookFiles,
-            warningsJson = json.encodeToString(mergedWarnings),
-            importedAt = System.currentTimeMillis()
-        )
-        dao.upsertApprovedBookCatalog(
-            workspace = finalizedWorkspace,
-            book = splitResult.updatedBook,
-            units = persistedUnits,
-            lessons = splitResult.updatedLessons,
-            indexEntity = indexRecord
-        )
-
-        // Remove only the temporary staging PDF copy after slicing finishes.
-        splitter.discardIngestedBookPdf(pdfInfo)
-        onProgress("تم اعتماد الفهرس وتقطيع الكتاب بنجاح", 100)
-
-        val savedBooks = dao.getBooksForWorkspaceSnapshot(workspaceId).map { it.toModel() }
-        val savedLessons = dao.getLessonsForWorkspaceSnapshot(workspaceId).map { it.toModel(workspaceId) }
-        val savedUnits = persistedUnits.map { it.toModel() }
-        ImportedWorkspace(
-            workspaceId = workspaceId,
-            gradeKey = finalizedWorkspace.gradeKey,
-            rootPath = finalizedWorkspace.rootPath,
-            title = finalizedWorkspace.title,
-            books = savedBooks,
-            lessons = savedLessons,
-            filesCount = finalizedWorkspace.filesCount,
-            warnings = mergedWarnings,
-            importedAt = finalizedWorkspace.importedAt,
-            indexRecords = listOf(indexRecord.toModel()),
-            units = savedUnits
-        )
+        if (sourceDir.renameTo(targetDir)) return
+        check(sourceDir.copyRecursively(targetDir, overwrite = true)) {
+            "تعذر نسخ المجلد من ${sourceDir.absolutePath} إلى ${targetDir.absolutePath}"
+        }
+        sourceDir.deleteRecursively()
     }
 
     fun generateAutoSplits(totalPages: Int, pagesPerLesson: Int): List<LessonSplitDraft> {
