@@ -315,7 +315,7 @@ The active UI path is now:
 
 The review UI is already connected to the active application screen. If no AI provider/model is available or discovery fails, the workflow keeps the staged PDF and opens an editable manual draft; it does not silently approve or slice the file.
 
-### 13.2 Room-first approval and slicing
+### 13.2 Staged approval, Room commit and crash recovery
 
 The active approval path requires `BookIndexIntakeDraft.requireApproved()` and keeps the approved Room projection in memory while it generates the canonical index/manifest and slices all lesson files inside an isolated staging directory. It validates the staged contract before touching the active book directory. A durable approval-recovery journal is then written before the previous active directory is moved to backup. The staged book directory is promoted, its installed file tree is compared with the staged SHA-256 snapshot, the installed index and manifest hashes are rechecked, every lesson PDF path is verified, and the workspace contract is validated again against the installed files. Only then does one Room transaction persist the approved workspace/book/unit/lesson/index records. The repository reads the committed index back and verifies Room-to-file consistency before deleting the backup and temporary source PDF.
 
@@ -333,4 +333,4 @@ The AI-to-review-to-Room-to-slicing path is connected. However, the built-in det
 
 ### 13.5 Verification status
 
-This reconciliation is based on static source inspection and existing test definitions. No Android build, APK build, device run, or test suite execution is claimed by this section.
+This reconciliation is based on static source inspection and test definitions. The approval pipeline tests now include post-install PDF assertions and recovery scenarios for backup restoration, an interrupted first install, orphan staging, Room-committed cleanup, and invalid committed artifacts. These tests were added but not executed in this change. No Android build, APK build, device run, or test-suite pass is claimed.
