@@ -356,6 +356,61 @@ class EduMiniCoreTest {
     }
 
     @Test
+    fun missingAssignmentStatusWithExplicitPartKeyIsReviewableNotBlocking() {
+        val index = """
+            {
+              "gradeKey": "G04",
+              "subjectKey": "SCI",
+              "partKey": "P01",
+              "sourceLayout": "SINGLE_PART_FILE",
+              "approvalStatus": "APPROVED",
+              "units": [{
+                "unitKey": "unit_01",
+                "unitNumber": 1,
+                "title": "الوحدة الأولى",
+                "partKey": "P01",
+                "lessons": [{
+                  "lessonKey": "lesson_01",
+                  "lessonNumber": 1,
+                  "title": "الدرس الأول",
+                  "pdfPageStart": 1,
+                  "pdfPageEnd": 2,
+                  "sliceFile": {"workspaceUri": "workspace/G04/SCI/P01/units/unit_01/lesson_01.pdf"}
+                }]
+              }]
+            }
+        """.trimIndent()
+        val indexHash = MessageDigest.getInstance("SHA-256").digest(index.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val manifest = """
+            {
+              "manifestVersion": "edu.book_manifest.v1",
+              "gradeKey": "G04",
+              "subjectKey": "SCI",
+              "partKey": "P01",
+              "sourceLayout": "SINGLE_PART_FILE",
+              "sourceReviewStatus": "VERIFIED",
+              "sourceSha256": "${"a".repeat(64)}",
+              "indexSha256": "$indexHash"
+            }
+        """.trimIndent()
+
+        val result = com.example.data.workspace.WorkspaceContractValidator.validate(
+            indexRaw = index,
+            manifestRaw = manifest,
+            expectedGrade = "G04",
+            expectedSubject = "SCI",
+            bookRelativePath = "workspace/G04/SCI/P01",
+            availableRelativePaths = setOf("workspace/G04/SCI/P01/units/unit_01/lesson_01.pdf")
+        )
+
+        assertTrue(result.errors.isEmpty())
+        assertFalse(result.isValid)
+        assertTrue(result.isImportableWithReview)
+        assertTrue(result.reviewRequiredErrors.any { it.contains("assignmentStatus") })
+    }
+
+    @Test
     fun workspaceContractValidatorMarksMissingUnitAssignmentProvenanceForReview() {
         val index = """
             {
