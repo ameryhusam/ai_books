@@ -349,6 +349,14 @@ object WorkspaceContractValidator {
         val reviewErrors = errors.filter { message ->
             reviewMarkers.any { marker -> message.contains(marker, ignoreCase = true) } ||
                 (message.contains("partIndexes", ignoreCase = true) && message.contains("لا تطابق"))
+        }.toMutableList()
+        if (missingAssignmentUnits.isNotEmpty()) {
+            val preview = missingAssignmentUnits.take(3).joinToString("، ")
+            val suffix = if (missingAssignmentUnits.size > 3) " (+${missingAssignmentUnits.size - 3})" else ""
+            reviewErrors.add(
+                "[index.json → units].assignmentStatus مفقود في ${missingAssignmentUnits.size} وحدة " +
+                    "($preview$suffix)؛ تم الاحتفاظ بـ partKey الموجود دون اعتماد الإسناد، وتحتاج الوحدات إلى مراجعة."
+            )
         }
         val blockingErrors = errors.filterNot { it in reviewErrors }
         return WorkspaceContractValidation(
