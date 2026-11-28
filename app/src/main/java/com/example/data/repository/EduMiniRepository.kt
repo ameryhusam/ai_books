@@ -988,12 +988,13 @@ class EduMiniRepository(
                         ?: finalDir.walkTopDown().firstOrNull { it.isFile && it.name == "index.json" }
                     val manifestFile = File(finalDir, "book_manifest.json").takeIf { it.isFile }
                         ?: finalDir.walkTopDown().firstOrNull { it.isFile && it.name == "book_manifest.json" }
-                    check(indexFile != null && manifestFile != null &&
-                        sha256File(indexFile) == expectedIndexSha &&
-                        sha256File(manifestFile) == expectedManifestSha &&
-                        lessons.all { lesson -> lesson.pdfPath?.let { File(it).isFile && File(it).length() > 0L } == true }) {
-                        "Room يشير إلى الفهرس الجديد لكن الملفات المعتمدة غير مكتملة. حُفظت النسخة الاحتياطية وسجل الاستعادة دون حذفهما."
+                    check(indexFile != null && manifestFile != null) {
+                        "Room يشير إلى الفهرس الجديد لكن ملفات index/manifest غير موجودة. حُفظت النسخة الاحتياطية وسجل الاستعادة دون حذفهما."
                     }
+                    verifyInstalledBookFiles(
+                        finalDir, indexFile, manifestFile, expectedIndexSha, expectedManifestSha,
+                        lessons, snapshotFiles(finalDir)
+                    )
                     backupDir?.let { if (it.exists()) check(it.deleteRecursively()) }
                 } else {
                     if (backupDir?.exists() == true) {
