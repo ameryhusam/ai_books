@@ -1040,12 +1040,13 @@ class MainViewModel(
             try {
                 val refreshed = repository.bindDirectWorkspace(
                     rootUriOrPath = currentWorkspace.rootPath,
-                    gradeKey = currentWorkspace.gradeKey
-                ) { stage, percent ->
-                    _uiState.update {
-                        it.copy(workspaceOperation = WorkspaceOperationProgress("تحديث مساحة العمل", stage, percent))
+                    gradeKey = currentWorkspace.gradeKey,
+                    onProgress = { stage, percent ->
+                        _uiState.update {
+                            it.copy(workspaceOperation = WorkspaceOperationProgress("تحديث مساحة العمل", stage, percent))
+                        }
                     }
-                }
+                )
                 _studentDashboardState.value = StudentDashboardState()
                 _uiState.update { state ->
                     val nextBookKey = refreshed.books
