@@ -29,15 +29,6 @@ data class ProviderFormState(
     val quotaTimeZone: String = "Asia/Aden"
 )
 
-data class PdfSplitterUiState(
-    val pdfInfo: PdfBookInfo,
-    val gradeKey: String = "G04",
-    val subjectKey: String = "BOOK",
-    val bookTitle: String = pdfInfo.fileName.removeSuffix(".pdf"),
-    val pagesPerLesson: Int = 5,
-    val splits: List<LessonSplitDraft> = emptyList()
-)
-
 data class WorkspaceOperationProgress(
     val title: String,
     val stage: String,
