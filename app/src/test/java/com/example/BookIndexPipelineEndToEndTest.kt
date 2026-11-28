@@ -51,6 +51,8 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
 import java.security.MessageDigest
+import java.util.Properties
+import java.io.FileOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -1039,4 +1041,111 @@ class BookIndexPipelineEndToEndTest {
             db.close()
         }
     }
+    private fun writeApprovalRecoveryJournal(
+        context: Context,
+        workspaceId: String,
+        bookKey: String,
+        finalDir: File,
+        backupDir: File?,
+        stagingDir: File,
+        indexSha: String,
+        hadPrevious: Boolean
+    ): File {
+        val journalDir = File(context.filesDir, "edumini/approval-recovery").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val journal = File(journalDir, "approval_${workspaceId}_test.properties")
+        val properties = Properties().apply {
+            setProperty("workspaceId", workspaceId)
+            setProperty("bookKey", bookKey)
+            setProperty("finalDir", finalDir.absolutePath)
+            setProperty("backupDir", backupDir?.absolutePath.orEmpty())
+            setProperty("stagingDir", stagingDir.absolutePath)
+            setProperty("indexSha256", indexSha)
+            setProperty("manifestSha256", sha256Hex("manifest"))
+            setProperty("hadPrevious", hadPrevious.toString())
+            setProperty("phase", "PROMOTED")
+        }
+        FileOutputStream(journal).use { properties.store(it, "test recovery journal") }
+        return journal
+    }
+
+    @Test
+    fun startupRecoveryRestoresBackupWhenRoomWasNotCommitted() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = buildTestRepository(context, db)
+            val workspaceId = "recovery_backup_test"
+            val finalDir = File(context.filesDir, "edumini/workspaces/$workspaceId/book").apply { mkdirs() }
+            val backupDir = File(finalDir.parentFile, ".backup_book_test").apply { mkdirs() }
+            val stagingDir = File(context.filesDir, "edumini/staging/$workspaceId").apply { mkdirs() }
+            File(finalDir, "index.json").writeText("new-index")
+            File(backupDir, "index.json").writeText("old-index")
+            val journal = writeApprovalRecoveryJournal(
+                context, workspaceId, "SCI|P01", finalDir, backupDir, stagingDir,
+                sha256Hex("new-index"), hadPrevious = true
+            )
+
+            repo.recoverInterruptedBookApprovals()
+
+            assertEquals("old-index", File(finalDir, "index.json").readText())
+            assertFalse(backupDir.exists())
+            assertFalse(stagingDir.exists())
+            assertFalse(journal.exists())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun startupRecoveryRemovesUncommittedFirstInstall() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = buildTestRepository(context, db)
+            val workspaceId = "recovery_first_install_test"
+            val finalDir = File(context.filesDir, "edumini/workspaces/$workspaceId/book").apply { mkdirs() }
+            val stagingDir = File(context.filesDir, "edumini/staging/$workspaceId").apply { mkdirs() }
+            File(finalDir, "index.json").writeText("uncommitted-index")
+            val journal = writeApprovalRecoveryJournal(
+                context, workspaceId, "SCI|P01", finalDir, null, stagingDir,
+                sha256Hex("uncommitted-index"), hadPrevious = false
+            )
+
+            repo.recoverInterruptedBookApprovals()
+
+            assertFalse(finalDir.exists())
+            assertFalse(stagingDir.exists())
+            assertFalse(journal.exists())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun startupRecoveryRemovesOrphanStagingCreatedBeforeJournal() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = buildTestRepository(context, db)
+            val stagingRoot = File(context.filesDir, "edumini/staging").apply { mkdirs() }
+            val orphan = File(stagingRoot, "crashed_during_staging").apply { mkdirs() }
+            File(orphan, "partial.pdf").writeText("partial")
+
+            repo.recoverInterruptedBookApprovals()
+
+            assertFalse(orphan.exists())
+        } finally {
+            db.close()
+        }
+    }
+
 }
