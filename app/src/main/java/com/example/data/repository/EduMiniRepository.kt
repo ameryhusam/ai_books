@@ -85,6 +85,8 @@ import com.example.domain.quiz.LessonQuizSourcePolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -94,6 +96,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -108,6 +112,9 @@ import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import java.util.Properties
+import java.io.FileInputStream
+import java.io.FileOutputStream
 
 class EduMiniRepository(
     private val dao: EduMiniDao,
@@ -121,11 +128,16 @@ class EduMiniRepository(
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val approvalRecoveryMutex = Mutex()
+    @Volatile private var approvalRecoveryComplete = false
     val questionBankService = QuestionBankService(dao, json)
     private val _parentLinksVersion = MutableStateFlow(0L)
     val parentLinksVersion: StateFlow<Long> = _parentLinksVersion.asStateFlow()
 
-    val allWorkspaces: Flow<List<WorkspaceSummary>> = dao.observeAllWorkspaces().map { entities ->
+    val allWorkspaces: Flow<List<WorkspaceSummary>> = flow {
+        ensureApprovalRecovery()
+        emitAll(dao.observeAllWorkspaces())
+    }.map { entities ->
         entities.map { entity ->
             WorkspaceSummary(
                 workspaceId = entity.workspaceId,
@@ -162,7 +174,10 @@ class EduMiniRepository(
         } else {
             dao.observeWorkspaceById(selectedWorkspaceId)
         }
-        return workspaceEntityFlow.flatMapLatest { entity ->
+        return flow {
+            ensureApprovalRecovery()
+            emitAll(workspaceEntityFlow)
+        }.flatMapLatest { entity ->
             if (entity == null) {
                 flowOf(null)
             } else {
@@ -564,6 +579,7 @@ class EduMiniRepository(
         pdfInfo: PdfBookInfo,
         onProgress: (String, Int) -> Unit = { _, _ -> }
     ): ImportedWorkspace = withContext(Dispatchers.IO) {
+        ensureApprovalRecovery()
         val splitter = pdfBookSplitter
             ?: throw IllegalStateException("خدمة تقطيع PDF غير مهيأة في هذا السياق. تحقق من تمرير PdfBookSplitter عند إنشاء EduMiniRepository.")
         val approved = draft.requireApproved()
@@ -735,7 +751,8 @@ class EduMiniRepository(
                 lastSyncedAt = System.currentTimeMillis()
             )
 
-            // Promote staged book folder into destDir with backup/restore protection before committing Room.
+            // Persist recovery intent before touching the active directory. Startup recovery
+            // reconciles this journal against the Room index hash, not the last written phase.
             onProgress("نقل الملفات المعتمدة وتثبيت قاعدة البيانات (Room)", 97)
             val existedBeforePromotion = finalCanonicalBookDir.exists()
             val backupBookDir = if (existedBeforePromotion) {
@@ -744,14 +761,28 @@ class EduMiniRepository(
                     ".backup_${finalCanonicalBookDir.name}_${UUID.randomUUID().toString().take(6)}"
                 )
             } else null
-
-            if (backupBookDir != null) {
-                moveOrCopyDirectory(finalCanonicalBookDir, backupBookDir)
-            }
+            val approvalJournalFile = createApprovalJournalFile(workspaceId, splitResult.updatedBook.bookKey)
+            writeApprovalJournal(
+                approvalJournalFile, workspaceId, splitResult.updatedBook.bookKey,
+                finalCanonicalBookDir, backupBookDir, stagingDir,
+                canonicalIndexSha, canonicalManifestSha, existedBeforePromotion, "PREPARED"
+            )
 
             try {
+                if (backupBookDir != null) {
+                    moveOrCopyDirectory(finalCanonicalBookDir, backupBookDir)
+                    updateApprovalJournalPhase(approvalJournalFile, "BACKED_UP")
+                }
                 finalCanonicalBookDir.parentFile?.mkdirs()
                 moveOrCopyDirectory(stagingCanonicalBookDir, finalCanonicalBookDir)
+
+                val expectedBookFiles = snapshotFiles(finalCanonicalBookDir)
+                verifyInstalledBookFiles(
+                    finalCanonicalBookDir, finalCanonicalIndexFile, finalCanonicalManifestFile,
+                    canonicalIndexSha, canonicalManifestSha, splitResult.updatedLessons,
+                    expectedBookFiles
+                )
+                updateApprovalJournalPhase(approvalJournalFile, "PROMOTED")
 
                 val actualFilesCount = destDir.walkTopDown().count { it.isFile }
                 val finalizedBookCount = (
@@ -775,9 +806,28 @@ class EduMiniRepository(
                     lessons = splitResult.updatedLessons,
                     indexEntity = indexRecord
                 )
-                backupBookDir?.deleteRecursively()
+                updateApprovalJournalPhase(approvalJournalFile, "ROOM_COMMITTED")
+                val committedIndex = dao.getWorkspaceIndexForBook(workspaceId, splitResult.updatedBook.bookKey)
+                check(committedIndex?.indexSha256 == canonicalIndexSha) {
+                    "لم يثبت تطابق سجل Room مع بصمة الفهرس بعد الاعتماد."
+                }
+                verifyInstalledBookFiles(
+                    finalCanonicalBookDir, finalCanonicalIndexFile, finalCanonicalManifestFile,
+                    canonicalIndexSha, canonicalManifestSha,
+                    dao.getLessonsForBookSnapshot(workspaceId, splitResult.updatedBook.bookKey),
+                    snapshotFiles(finalCanonicalBookDir)
+                )
+                backupBookDir?.let { backup ->
+                    check(!backup.exists() || (backup.deleteRecursively() && !backup.exists())) {
+                        "تم اعتماد Room والملفات، لكن تعذر تنظيف النسخة الاحتياطية؛ ستتم معالجتها عند بدء التطبيق."
+                    }
+                }
+                updateApprovalJournalPhase(approvalJournalFile, "CLEANED")
+                check(approvalJournalFile.delete() || !approvalJournalFile.exists()) {
+                    "اكتمل الاعتماد، لكن تعذر حذف سجل الاستعادة؛ سيُنظف عند بدء التطبيق."
+                }
 
-                // Remove the temporary staging PDF copy ONLY after promotion & Room commit succeed.
+                // Remove the temporary staging PDF copy ONLY after installed files and Room agree.
                 splitter.discardIngestedBookPdf(pdfInfo)
                 onProgress("تم اعتماد الفهرس وتقطيع الكتاب بنجاح", 100)
 
@@ -802,16 +852,167 @@ class EduMiniRepository(
                     units = savedUnits
                 )
             } catch (commitError: Throwable) {
-                runCatching { finalCanonicalBookDir.deleteRecursively() }
-                if (backupBookDir != null && backupBookDir.exists()) {
-                    runCatching { moveOrCopyDirectory(backupBookDir, finalCanonicalBookDir) }
-                } else if (reusableLocalWorkspace == null && !existedBeforePromotion) {
-                    runCatching { destDir.deleteRecursively() }
+                val roomCommitted = runCatching {
+                    dao.getWorkspaceIndexForBook(workspaceId, splitResult.updatedBook.bookKey)?.indexSha256 == canonicalIndexSha
+                }.getOrDefault(false)
+                if (roomCommitted) {
+                    // Do not roll back files after Room committed. Keep the journal and backup
+                    // so startup recovery can verify/finish safely.
+                    runCatching { updateApprovalJournalPhase(approvalJournalFile, "ROOM_COMMITTED") }
+                } else {
+                    val rollback = runCatching {
+                        if (backupBookDir != null && backupBookDir.exists()) {
+                            if (finalCanonicalBookDir.exists()) {
+                                check(finalCanonicalBookDir.deleteRecursively() || !finalCanonicalBookDir.exists())
+                            }
+                            moveOrCopyDirectory(backupBookDir, finalCanonicalBookDir)
+                        } else if (!existedBeforePromotion && finalCanonicalBookDir.exists()) {
+                            finalCanonicalBookDir.deleteRecursively()
+                        }
+                        true
+                    }.getOrDefault(false)
+                    if (rollback) {
+                        runCatching { approvalJournalFile.delete() }
+                    }
                 }
                 throw commitError
             }
         } finally {
-            stagingDir.deleteRecursively()
+            // If a journal remains, preserve staging/backup material for startup recovery.
+            if (appContext?.let { File(it.filesDir, "edumini/approval-recovery").listFiles().orEmpty().none { file ->
+                    file.name.startsWith("approval_${workspaceId}_")
+                } } != false) {
+                stagingDir.deleteRecursively()
+            }
+        }
+    }
+
+    private fun createApprovalJournalFile(workspaceId: String, bookKey: String): File {
+        val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب لسجل استعادة اعتماد الكتاب.")
+        val dir = File(context.filesDir, "edumini/approval-recovery").apply { mkdirs() }
+        val safeId = sha256Full("$workspaceId|$bookKey").take(24)
+        return File(dir, "approval_${workspaceId}_$safeId.properties")
+    }
+
+    private fun writeApprovalJournal(
+        file: File, workspaceId: String, bookKey: String, finalDir: File, backupDir: File?,
+        stagingDir: File, indexSha: String, manifestSha: String, hadPrevious: Boolean, phase: String
+    ) {
+        val props = Properties().apply {
+            setProperty("workspaceId", workspaceId)
+            setProperty("bookKey", bookKey)
+            setProperty("finalDir", finalDir.absolutePath)
+            setProperty("backupDir", backupDir?.absolutePath.orEmpty())
+            setProperty("stagingDir", stagingDir.absolutePath)
+            setProperty("indexSha256", indexSha)
+            setProperty("manifestSha256", manifestSha)
+            setProperty("hadPrevious", hadPrevious.toString())
+            setProperty("phase", phase)
+        }
+        persistApprovalJournal(file, props)
+    }
+
+    private fun updateApprovalJournalPhase(file: File, phase: String) {
+        val props = Properties().apply { FileInputStream(file).use { load(it) } }
+        props.setProperty("phase", phase)
+        persistApprovalJournal(file, props)
+    }
+
+    private fun persistApprovalJournal(file: File, props: Properties) {
+        file.parentFile?.mkdirs()
+        val temp = File(file.parentFile, file.name + ".tmp")
+        FileOutputStream(temp).use { output ->
+            props.store(output, "ai_books book approval recovery journal")
+            output.fd.sync()
+        }
+        check(temp.renameTo(file)) { "تعذر حفظ سجل استعادة اعتماد الكتاب: ${file.name}" }
+    }
+
+    private suspend fun ensureApprovalRecovery() = approvalRecoveryMutex.withLock {
+        if (approvalRecoveryComplete) return@withLock
+        val context = appContext
+        if (context == null) {
+            approvalRecoveryComplete = true
+            return@withLock
+        }
+        val journalDir = File(context.filesDir, "edumini/approval-recovery")
+        journalDir.listFiles { file -> file.isFile && file.name.endsWith(".properties") }
+            .orEmpty().forEach { journal ->
+                val props = Properties().apply { FileInputStream(journal).use { load(it) } }
+                val workspaceId = props.getProperty("workspaceId").orEmpty()
+                val bookKey = props.getProperty("bookKey").orEmpty()
+                val finalDir = File(props.getProperty("finalDir").orEmpty())
+                val backupDir = props.getProperty("backupDir").orEmpty().takeIf { it.isNotBlank() }?.let(::File)
+                val stagingDir = File(props.getProperty("stagingDir").orEmpty())
+                val expectedIndexSha = props.getProperty("indexSha256").orEmpty()
+                val expectedManifestSha = props.getProperty("manifestSha256").orEmpty()
+                val hadPrevious = props.getProperty("hadPrevious", "false").toBoolean()
+                require(workspaceId.isNotBlank() && bookKey.isNotBlank() && finalDir.isAbsolute) {
+                    "سجل استعادة اعتماد الكتاب غير صالح: ${journal.name}"
+                }
+                val roomIndex = dao.getWorkspaceIndexForBook(workspaceId, bookKey)
+                if (roomIndex?.indexSha256 == expectedIndexSha) {
+                    val lessons = dao.getLessonsForBookSnapshot(workspaceId, bookKey)
+                    val indexFile = File(finalDir, "index.json").takeIf { it.isFile }
+                        ?: finalDir.walkTopDown().firstOrNull { it.isFile && it.name == "index.json" }
+                    val manifestFile = File(finalDir, "book_manifest.json").takeIf { it.isFile }
+                        ?: finalDir.walkTopDown().firstOrNull { it.isFile && it.name == "book_manifest.json" }
+                    check(indexFile != null && manifestFile != null &&
+                        sha256File(indexFile) == expectedIndexSha &&
+                        sha256File(manifestFile) == expectedManifestSha &&
+                        lessons.all { lesson -> lesson.pdfPath?.let { File(it).isFile && File(it).length() > 0L } == true }) {
+                        "Room يشير إلى الفهرس الجديد لكن الملفات المعتمدة غير مكتملة. حُفظت النسخة الاحتياطية وسجل الاستعادة دون حذفهما."
+                    }
+                    backupDir?.let { if (it.exists()) check(it.deleteRecursively()) }
+                } else {
+                    if (backupDir?.exists() == true) {
+                        if (finalDir.exists()) check(finalDir.deleteRecursively() || !finalDir.exists())
+                        moveOrCopyDirectory(backupDir, finalDir)
+                    } else if (!hadPrevious && finalDir.exists()) {
+                        val candidate = finalDir.walkTopDown().firstOrNull { it.isFile && it.name == "index.json" }
+                        if (candidate != null && sha256File(candidate) == expectedIndexSha) {
+                            check(finalDir.deleteRecursively())
+                        }
+                    }
+                }
+                if (stagingDir.exists()) stagingDir.deleteRecursively()
+                check(journal.delete() || !journal.exists()) { "تعذر حذف سجل الاستعادة: ${journal.name}" }
+            }
+        approvalRecoveryComplete = true
+    }
+
+    private fun snapshotFiles(root: File): Map<String, Pair<Long, String>> =
+        root.walkTopDown().filter { it.isFile }.associate { file ->
+            root.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/') to
+                (file.length() to sha256File(file))
+        }
+
+    private fun verifyInstalledBookFiles(
+        bookDir: File, indexFile: File, manifestFile: File, expectedIndexSha: String,
+        expectedManifestSha: String, lessons: List<LessonEntity>,
+        expectedFiles: Map<String, Pair<Long, String>>
+    ) {
+        check(bookDir.isDirectory && indexFile.isFile && manifestFile.isFile) {
+            "ملفات الفهرس أو manifest غير موجودة بعد التثبيت."
+        }
+        check(sha256File(indexFile) == expectedIndexSha && sha256File(manifestFile) == expectedManifestSha) {
+            "فشلت مطابقة SHA-256 للفهرس أو manifest بعد التثبيت."
+        }
+        check(snapshotFiles(bookDir) == expectedFiles) { "تغيرت ملفات الكتاب أثناء النقل إلى المساحة النشطة." }
+        val root = bookDir.canonicalFile
+        lessons.forEach { lesson ->
+            val pdf = lesson.pdfPath?.let(::File)
+                ?: throw IllegalStateException("مسار PDF مفقود للدرس ${lesson.title}.")
+            check(pdf.isFile && pdf.length() > 0L &&
+                pdf.canonicalPath.startsWith(root.path + File.separator)) {
+                "ملف PDF للدرس غير موجود أو خارج مجلد الكتاب: ${lesson.title}"
+            }
+            pdf.inputStream().use { input ->
+                val signature = ByteArray(5)
+                check(input.read(signature) == 5 && String(signature, Charsets.US_ASCII) == "%PDF-") {
+                    "ملف PDF للدرس غير قابل للقراءة أو تالف: ${lesson.title}"
+                }
+            }
         }
     }
 
