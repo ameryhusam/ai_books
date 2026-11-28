@@ -780,27 +780,6 @@ class EduMiniRepository(
         return splitter.generateAutoSplits(totalPages, pagesPerLesson)
     }
 
-    suspend fun createWorkspaceFromPdfSplits(
-        pdfInfo: PdfBookInfo,
-        gradeKey: String,
-        subjectKey: String,
-        bookTitle: String,
-        splits: List<LessonSplitDraft>
-    ): ImportedWorkspace {
-        val splitter = pdfBookSplitter
-            ?: throw IllegalStateException("خدمة تقطيع PDF غير مهيأة في هذا السياق. تحقق من تمرير PdfBookSplitter عند إنشاء EduMiniRepository.")
-        val workspace = splitter.buildWorkspaceFromSplits(
-            pdfInfo = pdfInfo,
-            gradeKey = gradeKey,
-            subjectKey = subjectKey,
-            bookTitle = bookTitle,
-            splits = splits
-        )
-        saveImportedWorkspace(workspace)
-        splitter.discardIngestedBookPdf(pdfInfo)
-        return workspace
-    }
-
     suspend fun saveImportedWorkspace(imported: ImportedWorkspace) {
         val graph = toWorkspaceCatalogGraph(imported)
         if (imported.indexRecords.isNotEmpty()) {
