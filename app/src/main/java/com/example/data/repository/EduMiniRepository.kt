@@ -991,11 +991,23 @@ class EduMiniRepository(
                         if (candidate != null && sha256File(candidate) == expectedIndexSha) {
                             check(finalDir.deleteRecursively())
                         }
+                    } else if (hadPrevious) {
+                        val oldIndex = finalDir.walkTopDown().firstOrNull { it.isFile && it.name == "index.json" }
+                        check(finalDir.isDirectory && oldIndex != null && sha256File(oldIndex) != expectedIndexSha) {
+                            "النسخة الاحتياطية مفقودة ولا يمكن إثبات بقاء النسخة السابقة؛ حُفظ سجل الاستعادة لإيقاف تحميل مساحة العمل بأمان."
+                        }
                     }
                 }
                 if (stagingDir.exists()) stagingDir.deleteRecursively()
                 check(journal.delete() || !journal.exists()) { "تعذر حذف سجل الاستعادة: ${journal.name}" }
             }
+        // A crash during staging occurs before a journal is created. At startup this directory
+        // is exclusively owned by PDF approval staging, so unreferenced remnants are safe to remove.
+        File(context.filesDir, "edumini/staging").listFiles().orEmpty().forEach { stale ->
+            if (stale.isDirectory) stale.deleteRecursively()
+        }
+        journalDir.listFiles { file -> file.isFile && file.name.endsWith(".tmp") }
+            .orEmpty().forEach { it.delete() }
         approvalRecoveryComplete = true
     }
 
