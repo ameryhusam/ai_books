@@ -568,8 +568,9 @@ class EduMiniRepository(
      *    and runs `PdfBookSplitter` in an isolated staging directory.
      * 4) Rejects any blocking `WorkspaceContractValidator` errors or review-required errors before
      *    live promotion, Room commit, or discarding the staging PDF.
-     * 5) Atomically promotes book files into `destDir` (with backup/restore rollback on failure)
-     *    and persists Workspace, Book, Units, Lessons, and WorkspaceIndex in a single Room transaction.
+     * 5) Promotes staged files with a durable recovery journal and backup/restore rollback,
+     *    verifies the installed file tree, then persists Workspace, Book, Units, Lessons, and
+     *    WorkspaceIndex in one Room transaction. Filesystem promotion and Room are not one ACID transaction.
      */
     suspend fun approveBookIndexAndSplitWorkspace(
         draft: com.example.data.workspace.BookIndexIntakeDraft,
