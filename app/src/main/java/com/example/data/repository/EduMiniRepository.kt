@@ -579,6 +579,9 @@ class EduMiniRepository(
     ): ImportedWorkspace = withContext(Dispatchers.IO) {
         ensureApprovalRecovery()
         approvalOperationMutex.withLock {
+        // Another approval may have completed or left a recovery journal while this request
+        // waited for the operation lock. Reconcile again while holding that lock.
+        recoverApprovalJournalUnderLock()
         val splitter = pdfBookSplitter
             ?: throw IllegalStateException("خدمة تقطيع PDF غير مهيأة في هذا السياق. تحقق من تمرير PdfBookSplitter عند إنشاء EduMiniRepository.")
         val approved = draft.requireApproved()
@@ -970,7 +973,10 @@ class EduMiniRepository(
     internal suspend fun recoverInterruptedBookApprovals() = ensureApprovalRecovery()
 
     private suspend fun ensureApprovalRecovery() = approvalOperationMutex.withLock {
-        withContext(Dispatchers.IO) {
+        recoverApprovalJournalUnderLock()
+    }
+
+    private suspend fun recoverApprovalJournalUnderLock() = withContext(Dispatchers.IO) {
         approvalRecoveryMutex.withLock recoveryLock@ {
         if (approvalRecoveryComplete) return@recoveryLock
         val context = appContext
@@ -1059,7 +1065,6 @@ class EduMiniRepository(
         journalDir.listFiles { file -> file.isFile && file.name.endsWith(".tmp") }
             .orEmpty().forEach { it.delete() }
         approvalRecoveryComplete = true
-        }
         }
     }
 
