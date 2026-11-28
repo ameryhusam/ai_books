@@ -301,11 +301,17 @@ class EduMiniRepository(
     suspend fun bindDirectWorkspace(
         rootUriOrPath: String,
         gradeKey: String,
-        onProgress: (String, Int) -> Unit = { _, _ -> }
+        onProgress: (String, Int) -> Unit = { _, _ -> },
+        allowReviewImport: Boolean = false
     ): ImportedWorkspace {
         val binder = directWorkspaceBinder
             ?: throw IllegalStateException("أداة ربط مساحة العمل المباشرة غير مهيأة")
-        val bound = binder.bindSingleGrade(rootUriOrPath, gradeKey, onProgress)
+        val bound = binder.bindSingleGrade(
+            rootUriOrPath = rootUriOrPath,
+            gradeKey = gradeKey,
+            onProgress = onProgress,
+            allowReviewImport = allowReviewImport
+        )
         val existingMatches = dao.observeAllWorkspaces().first().filter {
             it.gradeKey.equals(bound.workspace.gradeKey, ignoreCase = true)
         }
@@ -355,7 +361,8 @@ class EduMiniRepository(
     suspend fun bindDirectWorkspaces(
         rootUriOrPath: String,
         gradeKeys: List<String>,
-        onProgress: (String, Int) -> Unit = { _, _ -> }
+        onProgress: (String, Int) -> Unit = { _, _ -> },
+        allowReviewImport: Boolean = false
     ): List<ImportedWorkspace> {
         val cleanGrades = gradeKeys.map { it.trim().uppercase() }.filter { it.isNotBlank() }.distinct()
         if (cleanGrades.isEmpty()) return emptyList()
@@ -365,9 +372,14 @@ class EduMiniRepository(
             val basePercent = 10 + index * 80 / cleanGrades.size
             onProgress("بدء ربط الصف $gradeKey (${index + 1}/${cleanGrades.size})", basePercent)
             runCatching {
-                bindDirectWorkspace(rootUriOrPath, gradeKey) { stage, percent ->
-                    onProgress("$gradeKey: $stage", (basePercent + percent * 80 / cleanGrades.size / 100).coerceAtMost(95))
-                }
+                bindDirectWorkspace(
+                    rootUriOrPath = rootUriOrPath,
+                    gradeKey = gradeKey,
+                    onProgress = { stage, percent ->
+                        onProgress("$gradeKey: $stage", (basePercent + percent * 80 / cleanGrades.size / 100).coerceAtMost(95))
+                    },
+                    allowReviewImport = allowReviewImport
+                )
             }
                 .onSuccess { bound.add(it) }
                 .onFailure { err ->
