@@ -122,7 +122,8 @@ class DirectWorkspaceBinder(private val context: Context) {
     suspend fun bindSingleGrade(
         rootUriOrPath: String,
         gradeKey: String,
-        onProgress: (String, Int) -> Unit = { _, _ -> }
+        onProgress: (String, Int) -> Unit = { _, _ -> },
+        allowReviewImport: Boolean = false
     ): DirectBoundWorkspaceResult = withContext(Dispatchers.IO) {
         onProgress("قراءة ملفات الصف $gradeKey", 10)
         val isSaf = UriIO.isContentUri(rootUriOrPath)
@@ -210,9 +211,16 @@ class DirectWorkspaceBinder(private val context: Context) {
                 availableIndexSha256 = indexHashes(entries)
             )
             warnings.addAll(validation.warnings.map { "$bookRel: $it" })
-            if (!validation.isValid) {
+            if (validation.reviewRequiredErrors.isNotEmpty()) {
+                warnings.addAll(validation.reviewRequiredErrors.map { "$bookRel: مراجعة مطلوبة قبل الاعتماد: $it" })
+            }
+            if (validation.errors.isNotEmpty() ||
+                (validation.reviewRequiredErrors.isNotEmpty() && !allowReviewImport)
+            ) {
                 rejectionErrors.addAll(validation.errors.map { "$bookRel: $it" })
-                rejectionErrors.addAll(validation.reviewRequiredErrors.map { "$bookRel: $it" })
+                if (!allowReviewImport) {
+                    rejectionErrors.addAll(validation.reviewRequiredErrors.map { "$bookRel: $it" })
+                }
                 continue
             }
 
@@ -368,13 +376,22 @@ class DirectWorkspaceBinder(private val context: Context) {
                     coverPath = resolvedCoverEntry?.uriOrPath,
                     sourcePdfPath = resolvedBookPdfEntry?.uriOrPath,
                     subjectName = subjectName,
-                    approvalStatus = indexObj.str("approvalStatus").ifBlank { "LEGACY_UNVERIFIED" },
-                    requiresReview = !indexObj.str("approvalStatus").equals("APPROVED", ignoreCase = true) ||
+                    approvalStatus = if (validation.reviewRequiredErrors.isNotEmpty()) {
+                        "NEEDS_REVIEW"
+                    } else {
+                        indexObj.str("approvalStatus").ifBlank { "LEGACY_UNVERIFIED" }
+                    },
+                    requiresReview = validation.reviewRequiredErrors.isNotEmpty() ||
+                        !indexObj.str("approvalStatus").equals("APPROVED", ignoreCase = true) ||
                         indexObj.str("requiresReview").equals("true", ignoreCase = true),
-                    sourceReviewStatus = firstNonBlank(
-                        manifestObj?.str("sourceReviewStatus"),
-                        indexObj.str("sourceReviewStatus")
-                    ).ifBlank { "UNKNOWN" },
+                    sourceReviewStatus = if (validation.reviewRequiredErrors.isNotEmpty()) {
+                        "NEEDS_REVIEW"
+                    } else {
+                        firstNonBlank(
+                            manifestObj?.str("sourceReviewStatus"),
+                            indexObj.str("sourceReviewStatus")
+                        ).ifBlank { "UNKNOWN" }
+                    },
                     schemaVersion = firstNonBlank(
                         indexObj.str("schemaVersion"),
                         indexObj.str("indexSchemaVersion"),
@@ -589,9 +606,9 @@ class DirectWorkspaceBinder(private val context: Context) {
                 availableIndexSha256 = indexHashes(entries)
             )
             warnings.addAll(validation.warnings.map { "$bookLabel: $it" })
-            if (!validation.isValid) {
+            warnings.addAll(validation.reviewRequiredErrors.map { "$bookLabel: مراجعة مطلوبة قبل الاعتماد: $it" })
+            if (validation.errors.isNotEmpty()) {
                 rejectionErrors.addAll(validation.errors.map { "$bookLabel: $it" })
-                rejectionErrors.addAll(validation.reviewRequiredErrors.map { "$bookLabel: $it" })
                 return@forEach
             }
 
