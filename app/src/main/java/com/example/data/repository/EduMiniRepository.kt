@@ -991,8 +991,19 @@ class EduMiniRepository(
                 val expectedManifestSha = props.getProperty("manifestSha256").orEmpty()
                 val expectedPreviousBookSha = props.getProperty("previousBookSha256").orEmpty()
                 val hadPrevious = props.getProperty("hadPrevious", "false").toBoolean()
-                require(workspaceId.isNotBlank() && bookKey.isNotBlank() && finalDir.isAbsolute) {
+                require(workspaceId.isNotBlank() && bookKey.isNotBlank() &&
+                    finalDir.isAbsolute && finalDir.parentFile != null) {
                     "سجل استعادة اعتماد الكتاب غير صالح: ${journal.name}"
+                }
+                val stagingRoot = File(context.filesDir, "edumini/staging").canonicalPath + File.separator
+                require(stagingDir.canonicalPath.startsWith(stagingRoot)) {
+                    "مسار staging في سجل الاستعادة خارج مجلد staging المعتمد: ${journal.name}"
+                }
+                if (backupDir != null) {
+                    require(backupDir.name.startsWith(".backup_") &&
+                        backupDir.parentFile?.canonicalFile == finalDir.parentFile?.canonicalFile) {
+                        "مسار النسخة الاحتياطية في سجل الاستعادة غير متوافق مع مجلد الكتاب: ${journal.name}"
+                    }
                 }
                 val roomIndex = dao.getWorkspaceIndexForBook(workspaceId, bookKey)
                 if (roomIndex?.indexSha256 == expectedIndexSha) {
