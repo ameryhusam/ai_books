@@ -116,6 +116,7 @@ import com.example.data.packageimport.InteractivePackageImporter
 import com.example.data.repository.EduMiniRepository
 import com.example.data.security.ProviderStorage
 import com.example.data.workspace.DirectWorkspaceBinder
+import com.example.data.workspace.PdfBookSplitter
 import com.example.data.workspace.WorkspaceImporter
 import com.example.model.AppPage
 import com.example.model.AuthRoleCheckState
@@ -219,6 +220,7 @@ fun EduMiniApp(
                                     providerStorage = ProviderStorage(app),
                                     workspaceImporter = WorkspaceImporter(app),
                                     aiGenerationService = AiGenerationService(app),
+                                    pdfBookSplitter = PdfBookSplitter(app.applicationContext),
                                     interactivePackageImporter = InteractivePackageImporter(app),
                                     directWorkspaceBinder = DirectWorkspaceBinder(app),
                                     appContext = app
