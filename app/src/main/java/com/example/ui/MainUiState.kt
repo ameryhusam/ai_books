@@ -38,6 +38,12 @@ data class WorkspaceOperationProgress(
 data class BookIndexReviewUiState(
     val pdfInfo: PdfBookInfo,
     val draft: BookIndexIntakeDraft,
+    val selectedTemplateId: String = "ai_book_index_discovery",
+    val discoveryHints: String = "",
+    val tocPageStartInput: String = "",
+    val tocPageEndInput: String = "",
+    val preserveConfirmedOnRegenerate: Boolean = true,
+    val lastAuditReportPath: String? = null,
     val aiProviderLabel: String? = null,
     val aiModel: String? = null,
     val discoveryError: String? = null,

@@ -1075,6 +1075,11 @@ private fun AuthenticatedEduMiniContent(
                         progressStage = state.workspaceOperation?.stage ?: state.generationStage,
                         progressPercent = state.workspaceOperation?.percent ?: state.generationProgressPercent,
                         onUpdateDraft = viewModel::updateBookIndexDraft,
+                        onSelectTemplate = viewModel::selectBookIndexTemplate,
+                        onUpdateDiscoveryHints = viewModel::updateBookIndexDiscoveryHints,
+                        onUpdateTocPageRange = viewModel::updateBookIndexTocPageRange,
+                        onTogglePreserveConfirmed = viewModel::setPreserveConfirmedOnRegenerate,
+                        onRunSelectedTemplate = viewModel::runSelectedBookIndexTemplateDiscovery,
                         onRetryAiDiscovery = { viewModel.retryBookIndexAiDiscovery() },
                         onPopulateStarterUnits = { viewModel.populateStarterUnitsForReview() },
                         onPreviewPdf = {

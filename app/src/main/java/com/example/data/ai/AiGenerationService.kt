@@ -7,6 +7,10 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.util.Base64
 import com.example.data.workspace.UriIO
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.rendering.PDFRenderer
 import com.example.model.GeneratedResult
 import com.example.model.LessonRef
 import com.example.model.ProviderConfig
@@ -153,7 +157,8 @@ class AiGenerationService(
     suspend fun extractLessonPdfPageImagesBase64(
         pdfPath: String?,
         maxPages: Int = 4,
-        sampleAcrossDocument: Boolean = true
+        sampleAcrossDocument: Boolean = true,
+        pageRange: IntRange? = null
     ): List<String> = withContext(Dispatchers.IO) {
         require(!pdfPath.isNullOrBlank()) { "مسار PDF غير محدد" }
         require(maxPages > 0) { "عدد صفحات PDF المطلوب يجب أن يكون أكبر من صفر" }
@@ -169,26 +174,65 @@ class AiGenerationService(
         }
 
         val encodedPages = mutableListOf<String>()
-        descriptor.use { pfd ->
+        val nativePageCount = descriptor.use { pfd ->
             PdfRenderer(pfd).use { renderer ->
-                require(renderer.pageCount > 0) { "ملف PDF لا يحتوي صفحات" }
-                val selectedCount = renderer.pageCount.coerceAtMost(maxPages)
-                val selectedIndexes = if (!sampleAcrossDocument || selectedCount == 1) {
-                    (0 until selectedCount).toList()
-                } else {
-                    (0 until selectedCount).map { index ->
-                        (index.toLong() * (renderer.pageCount - 1) / (selectedCount - 1)).toInt()
-                    }.distinct()
+                val count = renderer.pageCount
+                if (count > 0) {
+                    val selectedIndexes = selectTargetPageIndices(
+                        totalPages = count,
+                        maxPages = maxPages,
+                        sampleAcrossDocument = sampleAcrossDocument,
+                        pageRange = pageRange
+                    )
+                    selectedIndexes.forEach { pageIndex ->
+                        renderer.openPage(pageIndex).use { page ->
+                            val scale = (1100f / page.width.coerceAtLeast(1)).coerceAtMost(1.6f)
+                            val width = (page.width * scale).toInt().coerceIn(400, 1400)
+                            val height = (page.height * scale).toInt().coerceIn(500, 1800)
+                            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                            try {
+                                bitmap.eraseColor(Color.WHITE)
+                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                val bytes = ByteArrayOutputStream().use { output ->
+                                    check(bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)) {
+                                        "تعذر ضغط صفحة PDF رقم ${pageIndex + 1}"
+                                    }
+                                    output.toByteArray()
+                                }
+                                encodedPages.add(Base64.encodeToString(bytes, Base64.NO_WRAP))
+                            } finally {
+                                bitmap.recycle()
+                            }
+                        }
+                    }
                 }
-                selectedIndexes.forEach { pageIndex ->
-                    renderer.openPage(pageIndex).use { page ->
-                        val scale = (1100f / page.width.coerceAtLeast(1)).coerceAtMost(1.6f)
-                        val width = (page.width * scale).toInt().coerceIn(400, 1400)
-                        val height = (page.height * scale).toInt().coerceIn(500, 1800)
-                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                count
+            }
+        }
+
+        if (nativePageCount <= 0) {
+            // Fallback to PDFBox rendering (supports JVM/Robolectric and PDFs where native PdfRenderer yields 0 pages)
+            context?.let { PDFBoxResourceLoader.init(it.applicationContext) }
+            val inputStream = if (context != null) {
+                UriIO.openInputStream(context, pdfPath)
+            } else {
+                File(pdfPath).takeIf { it.isFile }?.inputStream()
+            } ?: throw IllegalStateException("تعذر فتح ملف PDF للقراءة: $pdfPath")
+
+            inputStream.use { stream ->
+                PDDocument.load(stream, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+                    val totalPages = doc.numberOfPages
+                    require(totalPages > 0) { "ملف PDF لا يحتوي صفحات" }
+                    val selectedIndexes = selectTargetPageIndices(
+                        totalPages = totalPages,
+                        maxPages = maxPages,
+                        sampleAcrossDocument = sampleAcrossDocument,
+                        pageRange = pageRange
+                    )
+                    val pdfBoxRenderer = PDFRenderer(doc)
+                    selectedIndexes.forEach { pageIndex ->
+                        val bitmap = pdfBoxRenderer.renderImageWithDPI(pageIndex, 96f)
                         try {
-                            bitmap.eraseColor(Color.WHITE)
-                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             val bytes = ByteArrayOutputStream().use { output ->
                                 check(bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)) {
                                     "تعذر ضغط صفحة PDF رقم ${pageIndex + 1}"
@@ -205,6 +249,44 @@ class AiGenerationService(
         }
         check(encodedPages.isNotEmpty()) { "تعذر استخراج صور صفحات PDF" }
         encodedPages
+    }
+
+    internal fun selectTargetPageIndices(
+        totalPages: Int,
+        maxPages: Int,
+        sampleAcrossDocument: Boolean,
+        pageRange: IntRange?
+    ): List<Int> {
+        require(totalPages > 0) { "ملف PDF لا يحتوي صفحات" }
+        require(maxPages > 0) { "عدد صفحات PDF المطلوب يجب أن يكون أكبر من صفر" }
+        return if (pageRange != null) {
+            require(pageRange.first >= 1 && pageRange.last >= pageRange.first) {
+                "نطاق صفحات PDF غير صالح: ${pageRange.first}–${pageRange.last}"
+            }
+            require(pageRange.first <= totalPages) {
+                "بداية نطاق الصفحات (${pageRange.first}) تتجاوز عدد صفحات PDF ($totalPages)"
+            }
+            val startIdx = pageRange.first - 1
+            val endIdx = pageRange.last.coerceAtMost(totalPages) - 1
+            val rangeList = (startIdx..endIdx).toList()
+            if (rangeList.size <= maxPages || !sampleAcrossDocument) {
+                rangeList.take(maxPages)
+            } else {
+                (0 until maxPages).map { step ->
+                    val pos = (step.toLong() * (rangeList.size - 1) / (maxPages - 1)).toInt()
+                    rangeList[pos]
+                }.distinct()
+            }
+        } else {
+            val selectedCount = totalPages.coerceAtMost(maxPages)
+            if (!sampleAcrossDocument || selectedCount == 1) {
+                (0 until selectedCount).toList()
+            } else {
+                (0 until selectedCount).map { index ->
+                    (index.toLong() * (totalPages - 1) / (selectedCount - 1)).toInt()
+                }.distinct()
+            }
+        }
     }
 
     suspend fun sha256LessonPdf(pdfPath: String?): String = withContext(Dispatchers.IO) {

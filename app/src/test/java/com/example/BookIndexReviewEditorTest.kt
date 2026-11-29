@@ -172,4 +172,81 @@ class BookIndexReviewEditorTest {
         assertTrue(summary.overlappingRanges.isNotEmpty())
         assertNull(overlappingDraft.units[0].lessons[0].pdfPageStart)
     }
+
+    @Test
+    fun mergeDiscoveredProposal_preservesReviewerConfirmedUnitsLayoutAndOffset() {
+        val existingConfirmed = sampleDraft().let { d ->
+            val u1Confirmed = BookIndexDraftEditor.confirmUnitAndLessons(d, 0)
+            u1Confirmed.copy(
+                bookTitle = "العلوم المعتمد من المراجع",
+                offset = 4,
+                reviewerConfirmed = true
+            )
+        }
+        val incomingProposal = BookIndexIntakeDraft(
+            sourceFileName = "science_g06.pdf",
+            sourceSha256 = "a".repeat(64),
+            totalPdfPages = 20,
+            bookTitle = "عنوان مقترح من AI",
+            gradeKey = "G06",
+            gradeName = "الصف السادس الأساسي",
+            subjectKey = "SCI",
+            subjectName = "العلوم",
+            sourceLayout = IndexSourceLayout.UNKNOWN,
+            sourceLayoutEvidence = "",
+            partKey = null,
+            offset = 1,
+            selectedTemplateId = "ai_book_index_discovery",
+            units = listOf(
+                BookIndexUnitDraft(
+                    unitKey = "unit_01",
+                    title = "الوحدة الأولى",
+                    partKey = null,
+                    assignmentStatus = IndexAssignmentStatus.NEEDS_REVIEW,
+                    assignmentSource = IndexAssignmentSource.DEFAULT_PROPOSAL,
+                    lessons = listOf(
+                        BookIndexLessonDraft("lesson_01", "درس مكرر غير مؤكد", printedPageStart = 1, printedPageEnd = 2)
+                    )
+                ),
+                BookIndexUnitDraft(
+                    unitKey = "unit_03",
+                    title = "الوحدة الثالثة المكتشفة",
+                    partKey = null,
+                    proposedPartKey = "P02",
+                    assignmentStatus = IndexAssignmentStatus.NEEDS_REVIEW,
+                    assignmentSource = IndexAssignmentSource.INDEX_EVIDENCE,
+                    assignmentEvidence = "من الفهرس",
+                    lessons = listOf(
+                        BookIndexLessonDraft("lesson_01", "الضوء والصوت", printedPageStart = 13, printedPageEnd = 16)
+                    )
+                )
+            )
+        )
+
+        val merged = BookIndexDraftEditor.mergeDiscoveredProposal(
+            existing = existingConfirmed,
+            incoming = incomingProposal,
+            preserveConfirmedEdits = true
+        )
+
+        assertFalse(merged.reviewerConfirmed)
+        assertEquals("العلوم المعتمد من المراجع", merged.bookTitle)
+        assertEquals(4, merged.offset)
+        assertEquals(IndexSourceLayout.MERGED_PARTS_FILE, merged.sourceLayout)
+        assertEquals(3, merged.units.size)
+        // Confirmed unit_01 kept intact (2 lessons, ASSIGNED/REVIEWER) instead of replaced by unconfirmed proposal
+        assertEquals(2, merged.units[0].lessons.size)
+        assertEquals(IndexAssignmentSource.REVIEWER, merged.units[0].assignmentSource)
+        // Confirmed unit_02 kept and new unit_03 appended cleanly
+        assertEquals("الوحدة الثالثة المكتشفة", merged.units[2].title)
+
+        val overwritten = BookIndexDraftEditor.mergeDiscoveredProposal(
+            existing = existingConfirmed,
+            incoming = incomingProposal,
+            preserveConfirmedEdits = false
+        )
+        assertEquals("عنوان مقترح من AI", overwritten.bookTitle)
+        assertEquals(1, overwritten.offset)
+        assertEquals(2, overwritten.units.size)
+    }
 }

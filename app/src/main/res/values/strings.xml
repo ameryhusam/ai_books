@@ -132,6 +132,14 @@
     <string name="review_confirm_checkbox_label">أؤكد مراجعة بيانات الكتاب والوحدات والدروس والأجزاء وOffset واعتمادها للحفظ والتقطيع</string>
     <string name="review_approve_split_cta">اعتماد الفهرس في Room وتوليد الملفات وتقطيع PDF</string>
     <string name="review_approving_cta">جارٍ الحفظ في Room وتقطيع PDF...</string>
+    <string name="review_template_section_title">قالب استخراج الفهرس</string>
+    <string name="review_run_ai_template_cta">تشغيل اكتشاف AI</string>
+    <string name="review_run_local_template_cta">تحليل الفهرس محلياً</string>
+    <string name="review_toc_start_label">فهرس من ص PDF</string>
+    <string name="review_toc_end_label">إلى ص PDF</string>
+    <string name="review_discovery_hints_label">تلميح إضافي للاكتشاف (اختياري)</string>
+    <string name="review_preserve_confirmed_label">الاحتفاظ بالبنود المؤكدة عند إعادة الاكتشاف</string>
+    <string name="review_audit_saved_badge">تم حفظ سجل تدقيق الاكتشاف</string>
     <string name="ai_settings_default_provider_title">مزود الذكاء الاصطناعي الافتراضي</string>
     <string name="ai_settings_default_provider_sub">اختيار المزود الافتراضي يوجّه الطلبات الجديدة إليه دون حذف مفاتيح أو إعدادات المزود الآخر.</string>
     <string name="ai_settings_catalog_title">AI Model Catalog</string>

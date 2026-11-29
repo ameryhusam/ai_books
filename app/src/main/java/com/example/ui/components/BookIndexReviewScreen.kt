@@ -56,10 +56,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.text.input.KeyboardType
 import com.example.R
 import com.example.data.workspace.BookIndexDraftEditor
 import com.example.data.workspace.BookIndexIntakeDraft
+import com.example.data.workspace.BookIndexTemplate
 import com.example.data.workspace.IndexAssignmentStatus
+import com.example.data.workspace.IndexDiscoveryMethod
 import com.example.ui.BookIndexReviewUiState
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduGreen
@@ -85,6 +91,11 @@ fun BookIndexReviewScreen(
     progressStage: String? = null,
     progressPercent: Int? = null,
     onUpdateDraft: ((BookIndexIntakeDraft) -> BookIndexIntakeDraft) -> Unit,
+    onSelectTemplate: (String) -> Unit = {},
+    onUpdateDiscoveryHints: (String) -> Unit = {},
+    onUpdateTocPageRange: (String, String) -> Unit = { _, _ -> },
+    onTogglePreserveConfirmed: (Boolean) -> Unit = {},
+    onRunSelectedTemplate: (() -> Unit)? = null,
     onRetryAiDiscovery: () -> Unit,
     onPopulateStarterUnits: () -> Unit,
     onPreviewPdf: () -> Unit,
@@ -221,6 +232,11 @@ fun BookIndexReviewScreen(
                             draft = draft,
                             isBusy = isBusy,
                             onPreviewPdf = onPreviewPdf,
+                            onSelectTemplate = onSelectTemplate,
+                            onUpdateDiscoveryHints = onUpdateDiscoveryHints,
+                            onUpdateTocPageRange = onUpdateTocPageRange,
+                            onTogglePreserveConfirmed = onTogglePreserveConfirmed,
+                            onRunSelectedTemplate = onRunSelectedTemplate,
                             onRetryAiDiscovery = onRetryAiDiscovery,
                             onPopulateStarterUnits = onPopulateStarterUnits
                         )
@@ -318,6 +334,11 @@ fun BookIndexReviewScreen(
                                 draft = draft,
                                 isBusy = isBusy,
                                 onPreviewPdf = onPreviewPdf,
+                                onSelectTemplate = onSelectTemplate,
+                                onUpdateDiscoveryHints = onUpdateDiscoveryHints,
+                                onUpdateTocPageRange = onUpdateTocPageRange,
+                                onTogglePreserveConfirmed = onTogglePreserveConfirmed,
+                                onRunSelectedTemplate = onRunSelectedTemplate,
                                 onRetryAiDiscovery = onRetryAiDiscovery,
                                 onPopulateStarterUnits = onPopulateStarterUnits
                             )
@@ -477,10 +498,127 @@ private fun ReviewQuickToolsPanel(
     draft: BookIndexIntakeDraft,
     isBusy: Boolean,
     onPreviewPdf: () -> Unit,
+    onSelectTemplate: (String) -> Unit,
+    onUpdateDiscoveryHints: (String) -> Unit,
+    onUpdateTocPageRange: (String, String) -> Unit,
+    onTogglePreserveConfirmed: (Boolean) -> Unit,
+    onRunSelectedTemplate: (() -> Unit)?,
     onRetryAiDiscovery: () -> Unit,
     onPopulateStarterUnits: () -> Unit
 ) {
+    val activeTemplate = remember(state.selectedTemplateId, draft.selectedTemplateId) {
+        val targetId = state.selectedTemplateId.ifBlank { draft.selectedTemplateId }
+        BookIndexTemplate.BUILT_INS.firstOrNull { it.id == targetId }
+            ?: BookIndexTemplate.BUILT_INS.last()
+    }
+    val isAiTemplate = activeTemplate.discoveryMethod == IndexDiscoveryMethod.AI_PROMPT
+
     EduPanel(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.review_template_section_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = EduInk,
+            fontWeight = FontWeight.Bold
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            BookIndexTemplate.BUILT_INS.forEach { template ->
+                EduPill(
+                    text = template.title,
+                    active = template.id == activeTemplate.id,
+                    onClick = { if (!isBusy && !state.isDiscovering) onSelectTemplate(template.id) },
+                    testTag = "review_template_pill_${template.id}"
+                )
+            }
+        }
+        Text(
+            text = activeTemplate.description,
+            style = MaterialTheme.typography.bodySmall,
+            color = EduMuted
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = state.tocPageStartInput,
+                onValueChange = { start -> onUpdateTocPageRange(start, state.tocPageEndInput) },
+                label = { Text(stringResource(R.string.review_toc_start_label), style = MaterialTheme.typography.labelSmall, color = EduMuted) },
+                placeholder = { Text("1", style = MaterialTheme.typography.bodySmall, color = EduMuted) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = RoundedCornerShape(10.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = EduWhite,
+                    unfocusedContainerColor = EduWhite,
+                    focusedBorderColor = EduGreen,
+                    unfocusedBorderColor = EduLine,
+                    focusedTextColor = EduInk,
+                    unfocusedTextColor = EduInk
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("review_toc_start_input")
+            )
+            OutlinedTextField(
+                value = state.tocPageEndInput,
+                onValueChange = { end -> onUpdateTocPageRange(state.tocPageStartInput, end) },
+                label = { Text(stringResource(R.string.review_toc_end_label), style = MaterialTheme.typography.labelSmall, color = EduMuted) },
+                placeholder = { Text("${state.pdfInfo.totalPages}", style = MaterialTheme.typography.bodySmall, color = EduMuted) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = RoundedCornerShape(10.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = EduWhite,
+                    unfocusedContainerColor = EduWhite,
+                    focusedBorderColor = EduGreen,
+                    unfocusedBorderColor = EduLine,
+                    focusedTextColor = EduInk,
+                    unfocusedTextColor = EduInk
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("review_toc_end_input")
+            )
+        }
+
+        if (isAiTemplate) {
+            ReviewTextField(
+                label = stringResource(R.string.review_discovery_hints_label),
+                value = state.discoveryHints,
+                onValueChange = onUpdateDiscoveryHints,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("review_discovery_hints_input")
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .clickable(enabled = !isBusy && !state.isDiscovering) {
+                    onTogglePreserveConfirmed(!state.preserveConfirmedOnRegenerate)
+                },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(
+                checked = state.preserveConfirmedOnRegenerate,
+                onCheckedChange = { if (!isBusy && !state.isDiscovering) onTogglePreserveConfirmed(it) },
+                colors = CheckboxDefaults.colors(checkedColor = EduGreen),
+                modifier = Modifier.testTag("review_preserve_confirmed_checkbox")
+            )
+            Text(
+                text = stringResource(R.string.review_preserve_confirmed_label),
+                style = MaterialTheme.typography.bodySmall,
+                color = EduInk
+            )
+        }
+
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -505,22 +643,29 @@ private fun ReviewQuickToolsPanel(
                 Text(stringResource(R.string.review_preview_pdf_cta), color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
             }
             OutlinedButton(
-                onClick = onRetryAiDiscovery,
+                onClick = { onRunSelectedTemplate?.invoke() ?: onRetryAiDiscovery() },
                 enabled = !isBusy && !state.isDiscovering,
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, EduGreen),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .testTag("review_retry_ai_button")
+                    .testTag("review_run_template_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Refresh,
+                    imageVector = if (isAiTemplate) Icons.Rounded.Refresh else Icons.Rounded.AutoAwesome,
                     contentDescription = null,
                     tint = EduGreenDark,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.review_retry_ai_cta), color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    text = stringResource(
+                        if (isAiTemplate) R.string.review_run_ai_template_cta
+                        else R.string.review_run_local_template_cta
+                    ),
+                    color = EduGreenDark,
+                    style = MaterialTheme.typography.labelMedium
+                )
             }
             OutlinedButton(
                 onClick = onPopulateStarterUnits,
@@ -541,12 +686,52 @@ private fun ReviewQuickToolsPanel(
                 Text(stringResource(R.string.review_starter_split_cta), color = EduInk, style = MaterialTheme.typography.labelMedium)
             }
         }
+        if (state.lastAuditReportPath != null) {
+            Text(
+                text = "• ${stringResource(R.string.review_audit_saved_badge)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = EduGreenDark,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.testTag("review_audit_badge")
+            )
+        }
+        if (state.discoveryValidationIssues.isNotEmpty()) {
+            Surface(
+                color = EduOrange.copy(alpha = 0.10f),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("review_discovery_validation_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = "ملاحظات التحقق من مخطط الاستجابة (${state.discoveryValidationIssues.size})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EduInk,
+                        fontWeight = FontWeight.Bold
+                    )
+                    state.discoveryValidationIssues.take(5).forEach { issue ->
+                        Text(
+                            text = "• $issue",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduInk
+                        )
+                    }
+                }
+            }
+        }
         if (state.discoveryError != null) {
             Surface(
                 color = EduOrange.copy(alpha = 0.12f),
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.45f)),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("review_discovery_error_card")
             ) {
                 Row(
                     modifier = Modifier.padding(10.dp),

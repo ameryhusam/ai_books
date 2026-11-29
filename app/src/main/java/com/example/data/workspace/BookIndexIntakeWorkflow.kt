@@ -1,6 +1,7 @@
 package com.example.data.workspace
 
 import com.example.model.PdfBookInfo
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -189,6 +190,28 @@ object BookIndexPromptTemplate {
     val responseSchemaJson: String
         get() = RoomBookIndexProjection.buildDiscoveryResponseSchemaJson()
 }
+
+@Serializable
+data class BookIndexDiscoveryAuditRecord(
+    val recordId: String,
+    val createdAt: String,
+    val templateId: String,
+    val templateVersion: Int,
+    val discoveryMethod: String,
+    val sourceFileName: String,
+    val sourceSha256: String,
+    val totalPdfPages: Int,
+    val tocPageRange: String? = null,
+    val providerLabel: String = "",
+    val model: String = "",
+    val promptHash: String = "",
+    val responseSchemaHash: String = "",
+    val requestFingerprint: String = "",
+    val rawResponse: String = "",
+    val validationIssues: List<String> = emptyList(),
+    val parseSuccess: Boolean = false,
+    val parseError: String? = null
+)
 
 /**
  * Converts provider output into the app-owned review draft. AI output is never approved here.

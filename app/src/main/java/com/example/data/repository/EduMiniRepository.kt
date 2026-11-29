@@ -113,6 +113,9 @@ import java.util.UUID
 import java.util.Properties
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
+import com.tom_roush.pdfbox.pdmodel.PDDocument
 
 class EduMiniRepository(
     private val dao: EduMiniDao,
@@ -457,12 +460,23 @@ class EduMiniRepository(
         selectedProfileId: String,
         catalogModels: List<com.example.data.ai.AiModelDefinition> = emptyList(),
         extraInstructions: String = "",
+        tocPageRange: IntRange? = null,
+        templateId: String = "ai_book_index_discovery",
         onProgress: (Int, String) -> Unit = { _, _ -> }
     ): GeneratedResult {
         require(pdfInfo.storedPdfPath.isNotBlank()) { "مسار ملف PDF غير محدد." }
         require(selectedModelId.isNotBlank()) { "يجب اختيار نموذج AI لاكتشاف الفهرس." }
         require(providers.any { it.id == selectedProfileId && it.provider == selectedProvider }) {
             "مفتاح API المحدد غير موجود أو لا ينتمي إلى المزود المختار."
+        }
+        val clampedTocRange = tocPageRange?.let { range ->
+            require(range.first >= 1 && range.last >= range.first && range.last <= pdfInfo.totalPages) {
+                "نطاق صفحات الفهرس (${range.first}–${range.last}) يجب أن يكون ضمن 1..${pdfInfo.totalPages}."
+            }
+            require((range.last - range.first + 1) <= 20) {
+                "نطاق صفحات الفهرس لاكتشاف الذكاء الاصطناعي يجب ألا يتجاوز 20 صفحة في الطلب الواحد."
+            }
+            range
         }
         val context = appContext ?: throw IllegalStateException("سياق التطبيق غير متاح لقراءة قالب اكتشاف الفهرس.")
         onProgress(8, "قراءة قالب اكتشاف الفهرس")
@@ -471,22 +485,42 @@ class EduMiniRepository(
         require(promptTemplate.isNotBlank()) { "قالب اكتشاف الفهرس فارغ." }
 
         onProgress(18, "فحص ملف PDF وتجهيز المرفقات")
-        // Gemini receives the complete PDF when it fits the native request limit.
-        // OpenAI-compatible endpoints receive rendered page images; the shared executor
-        // selects the attachment representation supported by the active provider.
-        val nativePdf = runCatching {
-            aiGenerationService.extractLessonPdfBase64(pdfInfo.storedPdfPath, maxBytes = 18 * 1024 * 1024)
-        }.getOrNull()
-        val pageImages = if (selectedProvider == ProviderType.OPENAI_COMPATIBLE || nativePdf == null) {
-            aiGenerationService.extractLessonPdfPageImagesBase64(
-                pdfPath = pdfInfo.storedPdfPath,
-                maxPages = 20,
-                sampleAcrossDocument = false
-            )
+        // Gemini receives the complete PDF when no specific TOC page range is targeted and it fits 18 MiB.
+        // When a TOC page range is specified, or for OpenAI-compatible endpoints / oversized PDFs,
+        // render targeted JPEG pages so back-of-book TOCs beyond page 20 are inspected directly.
+        val nativePdf = if (clampedTocRange == null) {
+            runCatching {
+                aiGenerationService.extractLessonPdfBase64(pdfInfo.storedPdfPath, maxBytes = 18 * 1024 * 1024)
+            }.getOrNull()
+        } else null
+        val pageImages = if (selectedProvider == ProviderType.OPENAI_COMPATIBLE || nativePdf == null || clampedTocRange != null) {
+            runCatching {
+                aiGenerationService.extractLessonPdfPageImagesBase64(
+                    pdfPath = pdfInfo.storedPdfPath,
+                    maxPages = 20,
+                    sampleAcrossDocument = false,
+                    pageRange = clampedTocRange
+                )
+            }.getOrDefault(emptyList())
         } else emptyList()
-        require(nativePdf != null || pageImages.isNotEmpty()) {
+        val effectiveNativePdf = nativePdf ?: if (pageImages.isEmpty()) {
+            runCatching {
+                aiGenerationService.extractLessonPdfBase64(pdfInfo.storedPdfPath, maxBytes = 18 * 1024 * 1024)
+            }.getOrNull()
+        } else null
+        require(effectiveNativePdf != null || pageImages.isNotEmpty()) {
             "تعذر تجهيز صفحات PDF لإرسالها إلى نموذج الذكاء الاصطناعي."
         }
+
+        val targetedEmbeddedText = if (clampedTocRange != null) {
+            runCatching {
+                com.example.data.workspace.PdfTextExtractor(context)
+                    .extract(File(pdfInfo.storedPdfPath), clampedTocRange.first, clampedTocRange.last)
+                    .text
+                    .trim()
+                    .take(6_000)
+            }.getOrDefault("")
+        } else ""
 
         val schema = BookIndexPromptTemplate.responseSchemaJson
         val catalogSource = catalogModels.ifEmpty { providerStorage.loadModelCatalog() }
@@ -519,6 +553,14 @@ class EduMiniRepository(
             append("Default printed-to-physical page offset: 1. The user may edit it.\n")
             append("If a physical PDF page is not directly verified, set pdfPageStart/pdfPageEnd to 0 and preserve printed page values separately.\n")
             append("Never mark the result approved. Keep uncertain source layout and unit part assignments in review.\n")
+            if (clampedTocRange != null) {
+                append("\n## Target Table of Contents PDF Page Range\n")
+                append("Focus on physical PDF pages ${clampedTocRange.first}..${clampedTocRange.last} for the table of contents and unit/lesson index.\n")
+                if (targetedEmbeddedText.isNotBlank()) {
+                    append("\n### Extracted Text From Selected TOC Pages (for reference alongside images)\n")
+                    append(targetedEmbeddedText).append("\n")
+                }
+            }
             if (extraInstructions.isNotBlank()) {
                 append("\n## Reviewer Discovery Hint\n").append(extraInstructions.trim()).append("\n")
             }
@@ -526,7 +568,14 @@ class EduMiniRepository(
         }
         val schemaHash = sha256Full(schema)
         val requestFingerprint = sha256Full(
-            listOf(pdfInfo.sha256, selectedProvider.id, selectedModelId, schemaHash, prompt).joinToString("|")
+            listOf(
+                pdfInfo.sha256,
+                selectedProvider.id,
+                selectedModelId,
+                schemaHash,
+                clampedTocRange?.let { "${it.first}-${it.last}" }.orEmpty(),
+                prompt
+            ).joinToString("|")
         )
         onProgress(42, "إرسال ملف PDF وقالب الفهرس إلى مزود الذكاء الاصطناعي")
         val result = executeAiTask(
@@ -540,10 +589,10 @@ class EduMiniRepository(
                 requestedProfileId = selectedProfileId,
                 modelFallbackIds = modelFallbackIds,
                 pdfPageImagesBase64 = pageImages,
-                pdfDocumentBase64 = nativePdf?.base64,
+                pdfDocumentBase64 = effectiveNativePdf?.base64,
                 responseSchemaJson = schema,
                 responseFormat = "json",
-                templateId = "ai_book_index_discovery",
+                templateId = templateId.ifBlank { "ai_book_index_discovery" },
                 templateVersion = 1,
                 responseSchemaHash = schemaHash,
                 requestFingerprint = requestFingerprint,
@@ -558,6 +607,67 @@ class EduMiniRepository(
             responseSchemaJson = schema,
             validationIssues = issues
         )
+    }
+
+    /**
+     * Runs the built-in deterministic template adapter (`table_of_contents` / `standard_units_lessons`)
+     * against the staged PDF without fabricating units/lessons, and persists a discovery audit record.
+     */
+    suspend fun runDeterministicTocIndexDiscovery(
+        pdfInfo: PdfBookInfo,
+        templateId: String,
+        tocPageRange: IntRange? = null,
+        reviewerId: String? = null
+    ): Pair<com.example.data.workspace.DeterministicTocParseResult, String?> = withContext(Dispatchers.IO) {
+        val context = appContext ?: throw IllegalStateException("سياق التطبيق غير متاح لتحليل الفهرس محلياً.")
+        val result = com.example.data.workspace.DeterministicTocIndexParser.extractFromPdf(
+            context = context,
+            pdfInfo = pdfInfo,
+            templateId = templateId,
+            tocPageRange = tocPageRange,
+            reviewerId = reviewerId
+        )
+        val rangeLabel = (tocPageRange ?: result.scannedPageRange)?.let { "${it.first}-${it.last}" }
+        val auditPath = saveBookIndexDiscoveryAudit(
+            com.example.data.workspace.BookIndexDiscoveryAuditRecord(
+                recordId = "audit-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}",
+                createdAt = Instant.now().toString(),
+                templateId = templateId,
+                templateVersion = 1,
+                discoveryMethod = result.draft.discoveryMethod.name,
+                sourceFileName = pdfInfo.fileName,
+                sourceSha256 = pdfInfo.sha256,
+                totalPdfPages = pdfInfo.totalPages,
+                tocPageRange = rangeLabel,
+                providerLabel = "local_deterministic_parser",
+                model = result.extractionMethod,
+                promptHash = sha256Full(templateId),
+                responseSchemaHash = sha256Full(BookIndexPromptTemplate.responseSchemaJson),
+                requestFingerprint = sha256Full("${pdfInfo.sha256}|$templateId|${rangeLabel.orEmpty()}"),
+                rawResponse = result.draft.reviewNotes,
+                validationIssues = listOfNotNull(result.warning),
+                parseSuccess = result.extractedLessonsCount > 0,
+                parseError = result.warning
+            )
+        )
+        result to auditPath
+    }
+
+    /**
+     * Persists a discovery audit record (prompt/schema hashes, source PDF hash, provider/model,
+     * raw response, validation issues) in app-owned storage for reproducibility.
+     */
+    suspend fun saveBookIndexDiscoveryAudit(
+        record: com.example.data.workspace.BookIndexDiscoveryAuditRecord
+    ): String? = withContext(Dispatchers.IO) {
+        val context = appContext ?: return@withContext null
+        runCatching {
+            val dir = File(context.filesDir, "edumini/discovery_reports").apply { mkdirs() }
+            val safeSha = record.sourceSha256.take(12).ifBlank { "unknown" }
+            val outFile = File(dir, "discovery_${safeSha}_${System.currentTimeMillis()}.json")
+            outFile.writeText(json.encodeToString(record), Charsets.UTF_8)
+            outFile.absolutePath
+        }.getOrNull()
     }
 
     /**
@@ -786,7 +896,8 @@ class EduMiniRepository(
                     canonicalIndexSha, canonicalManifestSha, splitResult.updatedLessons,
                     expectedBookFiles
                 )
-                val installedRelativePaths = destDir.walkTopDown().filter { it.isFile }
+                val installedRelativePaths = destDir.walkTopDown()
+                    .filter { it.isFile && !isBackupEntry(destDir, it) }
                     .map { destDir.toPath().relativize(it.toPath()).toString().replace(File.separatorChar, '/') }
                     .toSet()
                 val installedContract = com.example.data.workspace.WorkspaceContractValidator.validate(
@@ -804,7 +915,7 @@ class EduMiniRepository(
                 }
                 updateApprovalJournalPhase(approvalJournalFile, "PROMOTED")
 
-                val actualFilesCount = destDir.walkTopDown().count { it.isFile }
+                val actualFilesCount = destDir.walkTopDown().count { it.isFile && !isBackupEntry(destDir, it) }
                 val finalizedBookCount = (
                     dao.getBooksForWorkspaceSnapshot(workspaceId).map { it.bookKey } +
                         splitResult.updatedBook.bookKey
@@ -899,6 +1010,9 @@ class EduMiniRepository(
                             }
                         } else if (!existedBeforePromotion && finalCanonicalBookDir.exists()) {
                             check(finalCanonicalBookDir.deleteRecursively() || !finalCanonicalBookDir.exists())
+                            if (reusableLocalWorkspace == null && destDir.walkTopDown().none { it.isFile }) {
+                                runCatching { destDir.deleteRecursively() }
+                            }
                         } else if (existedBeforePromotion) {
                             check(finalCanonicalBookDir.isDirectory &&
                                 directoryFingerprint(finalCanonicalBookDir) == previousBookSha) {
@@ -1096,6 +1210,7 @@ class EduMiniRepository(
         }
         check(snapshotFiles(bookDir) == expectedFiles) { "تغيرت ملفات الكتاب أثناء النقل إلى المساحة النشطة." }
         val root = bookDir.canonicalFile
+        appContext?.let { PDFBoxResourceLoader.init(it.applicationContext) }
         lessons.forEach { lesson ->
             val pdf = lesson.pdfPath?.let(::File)
                 ?: throw IllegalStateException("مسار PDF مفقود للدرس ${lesson.title}.")
@@ -1109,8 +1224,34 @@ class EduMiniRepository(
                     "ملف PDF للدرس غير قابل للقراءة أو تالف: ${lesson.title}"
                 }
             }
+            if (appContext != null) {
+                val actualPages = runCatching {
+                    PDDocument.load(pdf, MemoryUsageSetting.setupTempFileOnly()).use { it.numberOfPages }
+                }.getOrElse { err ->
+                    throw IllegalStateException(
+                        "تعذر قراءة بنية PDF للدرس ${lesson.title}: ${err.message ?: "ملف تالف"}",
+                        err
+                    )
+                }
+                val startPage = lesson.pdfPageStart
+                val endPage = lesson.pdfPageEnd
+                if (startPage != null && endPage != null && endPage >= startPage) {
+                    val expectedPages = endPage - startPage + 1
+                    check(actualPages == expectedPages) {
+                        "عدد صفحات ملف PDF للدرس ${lesson.title} لا يطابق الفهرس (المتوقع $expectedPages، الفعلي $actualPages)."
+                    }
+                } else {
+                    check(actualPages > 0) { "ملف PDF للدرس ${lesson.title} لا يحتوي أي صفحات." }
+                }
+            }
         }
     }
+
+    private fun isBackupEntry(root: File, candidate: File): Boolean =
+        runCatching {
+            val rel = root.toPath().relativize(candidate.toPath())
+            (0 until rel.nameCount).any { idx -> rel.getName(idx).toString().startsWith(".backup_") }
+        }.getOrDefault(false)
 
     private fun moveOrCopyDirectory(sourceDir: File, targetDir: File) {
         require(sourceDir.isDirectory) {

@@ -339,4 +339,132 @@ object BookIndexDraftEditor {
         mutable[lessonIndex] = transform(mutable[lessonIndex])
         return updateUnit(draft, unitIndex) { current -> current.copy(lessons = mutable) }
     }
+
+    /**
+     * Merges a newly discovered [incoming] proposal with the reviewer's [existing] draft without
+     * silently overwriting confirmed metadata, custom offset, or reviewer-assigned units/lessons.
+     */
+    fun mergeDiscoveredProposal(
+        existing: BookIndexIntakeDraft,
+        incoming: BookIndexIntakeDraft,
+        preserveConfirmedEdits: Boolean = true
+    ): BookIndexIntakeDraft {
+        val resolvedReviewerId = existing.reviewerId?.takeIf { it.isNotBlank() } ?: incoming.reviewerId
+        if (!preserveConfirmedEdits) {
+            return incoming.copy(
+                reviewerConfirmed = false,
+                reviewerId = resolvedReviewerId
+            )
+        }
+
+        val defaultStem = existing.sourceFileName
+            .removeSuffix(".pdf")
+            .removeSuffix(".PDF")
+            .trim()
+        val hasCustomBookTitle = existing.bookTitle.isNotBlank() &&
+            existing.bookTitle.trim() != defaultStem
+        val hasConfirmedStructure = existing.reviewerConfirmed ||
+            existing.units.any { it.assignmentSource == IndexAssignmentSource.REVIEWER }
+
+        val mergedTitle = if (hasCustomBookTitle || incoming.bookTitle.isBlank()) {
+            existing.bookTitle.ifBlank { incoming.bookTitle }
+        } else {
+            incoming.bookTitle
+        }
+
+        val keepExistingIdentity = hasConfirmedStructure ||
+            (existing.gradeKey.isNotBlank() && existing.subjectKey.isNotBlank() &&
+                BookMetadataMapper.isValidBookIdentity(existing.gradeKey, existing.subjectKey, existing.componentKey) &&
+                incoming.subjectKey.isBlank())
+
+        val mergedGradeKey = when {
+            keepExistingIdentity && existing.gradeKey.isNotBlank() -> existing.gradeKey
+            incoming.gradeKey.isNotBlank() -> incoming.gradeKey
+            else -> existing.gradeKey
+        }
+        val mergedGradeName = when {
+            keepExistingIdentity && existing.gradeName.isNotBlank() -> existing.gradeName
+            incoming.gradeName.isNotBlank() -> incoming.gradeName
+            else -> existing.gradeName
+        }
+        val mergedSubjectKey = when {
+            keepExistingIdentity && existing.subjectKey.isNotBlank() -> existing.subjectKey
+            incoming.subjectKey.isNotBlank() -> incoming.subjectKey
+            else -> existing.subjectKey
+        }
+        val mergedSubjectName = when {
+            keepExistingIdentity && existing.subjectName.isNotBlank() -> existing.subjectName
+            incoming.subjectName.isNotBlank() -> incoming.subjectName
+            else -> existing.subjectName
+        }
+        val mergedComponentKey = when {
+            keepExistingIdentity && !existing.componentKey.isNullOrBlank() -> existing.componentKey
+            !incoming.componentKey.isNullOrBlank() -> incoming.componentKey
+            else -> existing.componentKey
+        }
+
+        val keepExistingLayout = existing.sourceLayout != IndexSourceLayout.UNKNOWN &&
+            existing.sourceLayoutEvidence.isNotBlank()
+        val mergedLayout = if (keepExistingLayout) existing.sourceLayout else incoming.sourceLayout
+        val mergedPartKey = if (keepExistingLayout) existing.partKey else (incoming.partKey ?: existing.partKey)
+        val mergedLayoutEvidence = if (keepExistingLayout) existing.sourceLayoutEvidence else incoming.sourceLayoutEvidence
+
+        val mergedOffset = if (existing.offset != 1) existing.offset else incoming.offset
+
+        val confirmedUnits = existing.units.filter { unit ->
+            (unit.assignmentStatus == IndexAssignmentStatus.ASSIGNED &&
+                (unit.assignmentSource == IndexAssignmentSource.REVIEWER || existing.reviewerConfirmed)) ||
+                unit.lessons.any {
+                    it.assignmentStatus == IndexAssignmentStatus.ASSIGNED &&
+                        it.assignmentSource == IndexAssignmentSource.REVIEWER
+                }
+        }
+        val mergedUnits = if (confirmedUnits.isEmpty()) {
+            incoming.units.ifEmpty { existing.units }
+        } else if (incoming.units.isEmpty()) {
+            existing.units
+        } else {
+            val result = confirmedUnits.toMutableList()
+            val takenKeys = confirmedUnits.map { it.unitKey }.toMutableSet()
+            incoming.units.forEach { candidate ->
+                val sameTitleAlreadyConfirmed = confirmedUnits.any {
+                    it.title.trim().equals(candidate.title.trim(), ignoreCase = true)
+                }
+                if (!sameTitleAlreadyConfirmed) {
+                    var uniqueKey = candidate.unitKey
+                    var suffix = 2
+                    while (uniqueKey in takenKeys) {
+                        uniqueKey = "${candidate.unitKey}_$suffix"
+                        suffix++
+                    }
+                    takenKeys += uniqueKey
+                    result += candidate.copy(unitKey = uniqueKey)
+                }
+            }
+            result
+        }
+
+        val mergedNotes = listOf(incoming.reviewNotes, existing.reviewNotes)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString("\n")
+
+        return incoming.copy(
+            bookTitle = mergedTitle,
+            gradeKey = mergedGradeKey,
+            gradeName = mergedGradeName,
+            subjectKey = mergedSubjectKey,
+            subjectName = mergedSubjectName,
+            componentKey = mergedComponentKey,
+            sourceLayout = mergedLayout,
+            sourceLayoutEvidence = mergedLayoutEvidence,
+            partKey = mergedPartKey,
+            offset = mergedOffset,
+            units = mergedUnits,
+            reviewerConfirmed = false,
+            reviewerId = resolvedReviewerId,
+            reviewNotes = mergedNotes
+        )
+    }
 }

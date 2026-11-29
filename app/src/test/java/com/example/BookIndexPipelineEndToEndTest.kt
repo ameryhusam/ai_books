@@ -1296,4 +1296,311 @@ class BookIndexPipelineEndToEndTest {
         }
     }
 
+    @Test
+    fun stage4And5_reapprovalExcludesBackupFromFilesCountAndPreservesBookOnFailure() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val tempV1 = File(context.cacheDir, "reapprove_v1_${System.currentTimeMillis()}.pdf")
+        val tempV2 = File(context.cacheDir, "reapprove_v2_${System.currentTimeMillis()}.pdf")
+        var generatedRootDir: File? = null
+        var failingPdfInfo: com.example.model.PdfBookInfo? = null
+        try {
+            createSamplePdf(tempV1, pageCount = 4)
+            createSamplePdf(tempV2, pageCount = 4)
+            val splitter = PdfBookSplitter(context)
+            val repo = buildTestRepository(context, db)
+
+            // 1. First approval of G07 SCI|P01
+            val pdfV1 = splitter.ingestBookPdf(Uri.fromFile(tempV1))
+            val draftV1 = BookIndexIntakeDraft(
+                sourceFileName = pdfV1.fileName,
+                sourceSha256 = pdfV1.sha256,
+                totalPdfPages = pdfV1.totalPages,
+                bookTitle = "العلوم - الإصدار الأول",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                subjectKey = "SCI",
+                subjectName = "العلوم",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "غلاف الجزء الأول",
+                partKey = "P01",
+                offset = 0,
+                units = listOf(
+                    BookIndexUnitDraft(
+                        unitKey = "unit_01",
+                        title = "الوحدة الأولى",
+                        partKey = "P01",
+                        assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                        assignmentSource = IndexAssignmentSource.REVIEWER,
+                        assignmentEvidence = "مؤكد",
+                        lessons = listOf(
+                            BookIndexLessonDraft(
+                                lessonKey = "lesson_01",
+                                title = "درس أول",
+                                pdfPageStart = 1,
+                                pdfPageEnd = 4,
+                                assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                                assignmentSource = IndexAssignmentSource.REVIEWER
+                            )
+                        )
+                    )
+                ),
+                discoveryMethod = IndexDiscoveryMethod.AI_PROMPT,
+                reviewerConfirmed = true,
+                reviewerId = "reviewer_01"
+            )
+            val wsV1 = repo.approveBookIndexAndSplitWorkspace(draftV1, pdfV1)
+            val destDir = File(wsV1.rootPath)
+            generatedRootDir = destDir
+
+            // 2. Re-approve the same book (SCI|P01) with 2 lessons; backup dir must NOT inflate filesCount
+            val pdfV2 = splitter.ingestBookPdf(Uri.fromFile(tempV2))
+            val draftV2 = draftV1.copy(
+                sourceFileName = pdfV2.fileName,
+                sourceSha256 = pdfV2.sha256,
+                totalPdfPages = pdfV2.totalPages,
+                bookTitle = "العلوم - الإصدار الثاني",
+                units = listOf(
+                    draftV1.units.single().copy(
+                        lessons = listOf(
+                            BookIndexLessonDraft(
+                                lessonKey = "lesson_01",
+                                title = "درس أول محدث",
+                                pdfPageStart = 1,
+                                pdfPageEnd = 2,
+                                assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                                assignmentSource = IndexAssignmentSource.REVIEWER
+                            ),
+                            BookIndexLessonDraft(
+                                lessonKey = "lesson_02",
+                                title = "درس ثانٍ محدث",
+                                pdfPageStart = 3,
+                                pdfPageEnd = 4,
+                                assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                                assignmentSource = IndexAssignmentSource.REVIEWER
+                            )
+                        )
+                    )
+                )
+            )
+            val wsV2 = repo.approveBookIndexAndSplitWorkspace(draftV2, pdfV2)
+            val actualOnDiskCount = destDir.walkTopDown().count { it.isFile }
+            assertEquals(actualOnDiskCount, wsV2.filesCount)
+            assertTrue(destDir.walkTopDown().none { it.name.startsWith(".backup_") })
+            assertEquals("العلوم - الإصدار الثاني", wsV2.books.single().title)
+            assertEquals(2, wsV2.lessons.size)
+
+            // 3. Failed re-approval attempt must leave الإصدار الثاني intact in Room & disk
+            val pdfBad = splitter.ingestBookPdf(Uri.fromFile(tempV1))
+            failingPdfInfo = pdfBad
+            val badDraft = draftV1.copy(
+                sourceFileName = pdfBad.fileName,
+                sourceSha256 = pdfBad.sha256,
+                totalPdfPages = pdfBad.totalPages,
+                bookTitle = "إصدار فاشل",
+                units = listOf(
+                    draftV1.units.single().copy(
+                        lessons = listOf(
+                            BookIndexLessonDraft(
+                                lessonKey = "lesson_01",
+                                title = "درس 1",
+                                pdfPageStart = 1,
+                                pdfPageEnd = 2,
+                                assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                                assignmentSource = IndexAssignmentSource.REVIEWER
+                            ),
+                            BookIndexLessonDraft(
+                                lessonKey = "intro_01",
+                                title = "درس متصادم",
+                                pdfPageStart = 3,
+                                pdfPageEnd = 4,
+                                assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                                assignmentSource = IndexAssignmentSource.REVIEWER
+                            )
+                        )
+                    )
+                )
+            )
+            val failure = runCatching { repo.approveBookIndexAndSplitWorkspace(badDraft, pdfBad) }
+            assertTrue(failure.isFailure)
+
+            val persistedBook = db.eduMiniDao().getBookSnapshot(wsV2.workspaceId, "SCI|P01")
+            assertNotNull(persistedBook)
+            assertEquals("العلوم - الإصدار الثاني", persistedBook!!.title)
+            assertEquals(2, db.eduMiniDao().getLessonsForBookSnapshot(wsV2.workspaceId, "SCI|P01").size)
+            assertTrue(File(pdfBad.storedPdfPath).isFile)
+        } finally {
+            failingPdfInfo?.let { PdfBookSplitter(context).discardIngestedBookPdf(it) }
+            generatedRootDir?.deleteRecursively()
+            tempV1.delete()
+            tempV2.delete()
+            db.close()
+        }
+    }
+
+    @Test
+    fun stage1And2_deterministicTocBackOfBookDiscoveryPersistsAuditAndPreservesConfirmedEdits() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val tempSrc = File(context.cacheDir, "back_toc_${System.currentTimeMillis()}.pdf")
+        try {
+            PDFBoxResourceLoader.init(context)
+            PDDocument().use { document ->
+                for (pageIndex in 1..24) {
+                    val page = PDPage()
+                    document.addPage(page)
+                    PDPageContentStream(document, page).use { stream ->
+                        stream.beginText()
+                        stream.setFont(PDType1Font.HELVETICA, 11f)
+                        stream.newLineAtOffset(48f, 740f)
+                        if (pageIndex == 23) {
+                            stream.showText("Table of Contents")
+                            stream.newLineAtOffset(0f, -18f)
+                            stream.showText("Unit 1: Motion and Forces")
+                            stream.newLineAtOffset(0f, -18f)
+                            stream.showText("Lesson 1: Speed .... 2-8")
+                            stream.newLineAtOffset(0f, -18f)
+                            stream.showText("Lesson 2: Velocity .... 9-16")
+                        } else {
+                            stream.showText("Textbook body page $pageIndex")
+                        }
+                        stream.endText()
+                    }
+                }
+                document.save(tempSrc)
+            }
+
+            val repo = buildTestRepository(context, db)
+            val nullSync = FirestoreSyncRepository(db = null, auth = null)
+            val vm = MainViewModel(
+                repository = repo,
+                firestoreSync = nullSync,
+                currentUserId = "toc_reviewer",
+                isCloudAuthenticated = false,
+                analyticsTracker = AnalyticsTracker(context)
+            )
+
+            vm.startBookPdfDiscoveryIntake(Uri.fromFile(tempSrc))
+            val deadline = System.currentTimeMillis() + 10_000L
+            while (System.currentTimeMillis() < deadline &&
+                vm.uiState.value.bookIndexReview == null &&
+                vm.uiState.value.alert == null
+            ) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(40)
+            }
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+            val review = vm.uiState.value.bookIndexReview
+            assertNotNull(review)
+            assertEquals("table_of_contents", review!!.selectedTemplateId)
+            assertEquals(1, review.draft.units.size)
+            assertEquals(2, review.draft.units.single().lessons.size)
+            assertEquals(2, review.draft.units.single().lessons[0].printedPageStart)
+            assertEquals(8, review.draft.units.single().lessons[0].printedPageEnd)
+            assertFalse(review.draft.reviewerConfirmed)
+            assertNotNull(review.lastAuditReportPath)
+            val auditFile = File(review.lastAuditReportPath!!)
+            assertTrue(auditFile.isFile)
+            val auditJson = json.parseToJsonElement(auditFile.readText()).jsonObject
+            assertEquals(review.pdfInfo.sha256, auditJson["sourceSha256"]?.jsonPrimitive?.content)
+            assertEquals("table_of_contents", auditJson["templateId"]?.jsonPrimitive?.content)
+
+            // Reviewer confirms Unit 1 with P01 and custom offset = 2, then re-runs deterministic template
+            vm.updateBookIndexDraft { draft ->
+                val confirmed = com.example.data.workspace.BookIndexDraftEditor.confirmUnitAndLessons(
+                    com.example.data.workspace.BookIndexDraftEditor.setOffset(draft, 2),
+                    0
+                )
+                confirmed.copy(
+                    sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                    partKey = "P01",
+                    sourceLayoutEvidence = "تحقق المراجع من الغلاف"
+                )
+            }
+            vm.selectBookIndexTemplate("standard_units_lessons")
+            vm.updateBookIndexTocPageRange("23", "23")
+            vm.setPreserveConfirmedOnRegenerate(true)
+            vm.runSelectedBookIndexTemplateDiscovery()
+
+            val rerunDeadline = System.currentTimeMillis() + 8_000L
+            while (System.currentTimeMillis() < rerunDeadline && vm.uiState.value.isBusy) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(40)
+            }
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+            val afterRerun = vm.uiState.value.bookIndexReview!!
+            assertEquals("standard_units_lessons", afterRerun.selectedTemplateId)
+            assertEquals(2, afterRerun.draft.offset)
+            assertEquals(IndexSourceLayout.SINGLE_PART_FILE, afterRerun.draft.sourceLayout)
+            assertEquals(IndexAssignmentSource.REVIEWER, afterRerun.draft.units.single().assignmentSource)
+            assertEquals(IndexAssignmentStatus.ASSIGNED, afterRerun.draft.units.single().assignmentStatus)
+
+            vm.dismissBookIndexReview()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        } finally {
+            tempSrc.delete()
+            db.close()
+        }
+    }
+
+    @Test
+    fun stage1And2_targetedPageRangeImagesAndRangeValidationWorkForPagesBeyond20() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val tempSrc = File(context.cacheDir, "range_pages_${System.currentTimeMillis()}.pdf")
+        try {
+            createSamplePdf(tempSrc, pageCount = 25)
+            val service = AiGenerationService(context)
+            val targetedImages = service.extractLessonPdfPageImagesBase64(
+                pdfPath = tempSrc.absolutePath,
+                maxPages = 20,
+                sampleAcrossDocument = false,
+                pageRange = 22..24
+            )
+            assertEquals(3, targetedImages.size)
+
+            val repo = buildTestRepository(context, db)
+            val vm = MainViewModel(
+                repository = repo,
+                firestoreSync = FirestoreSyncRepository(db = null, auth = null),
+                currentUserId = "range_tester",
+                isCloudAuthenticated = false,
+                analyticsTracker = AnalyticsTracker(context)
+            )
+            vm.startBookPdfDiscoveryIntake(Uri.fromFile(tempSrc))
+            val deadline = System.currentTimeMillis() + 8_000L
+            while (System.currentTimeMillis() < deadline && vm.uiState.value.bookIndexReview == null) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(40)
+            }
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+            val initialReview = vm.uiState.value.bookIndexReview!!
+            // Plain text PDF with no TOC must start with UNKNOWN layout and empty subjectKey (never silently ARAB/SINGLE_PART_FILE)
+            assertEquals(IndexSourceLayout.UNKNOWN, initialReview.draft.sourceLayout)
+            assertEquals("", initialReview.draft.subjectKey)
+            assertTrue(initialReview.draft.units.isEmpty())
+
+            // Out-of-bounds range must show a validation error instead of running discovery
+            vm.updateBookIndexTocPageRange("24", "30")
+            vm.runSelectedBookIndexTemplateDiscovery()
+            val errorMsg = vm.uiState.value.bookIndexReview?.discoveryError.orEmpty()
+            assertTrue(errorMsg.contains("1..25"))
+
+            vm.dismissBookIndexReview()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        } finally {
+            tempSrc.delete()
+            db.close()
+        }
+    }
+
 }

@@ -19,8 +19,12 @@ import com.example.data.repository.LearningProgressAnalytics
 import com.example.data.repository.LessonSequenceGate
 import com.example.data.repository.QuestionBankEngine
 import com.example.data.workspace.BookIndexAiResponseParser
+import com.example.data.workspace.BookIndexDiscoveryAuditRecord
+import com.example.data.workspace.BookIndexDraftEditor
 import com.example.data.workspace.BookIndexIntakeDraft
 import com.example.data.workspace.BookIndexLessonDraft
+import com.example.data.workspace.BookIndexPromptTemplate
+import com.example.data.workspace.BookIndexTemplate
 import com.example.data.workspace.BookIndexUnitDraft
 import com.example.data.workspace.IndexAssignmentSource
 import com.example.data.workspace.IndexAssignmentStatus
@@ -1234,15 +1238,70 @@ class MainViewModel(
                 val resolvedAiTarget = resolveIndexDiscoveryAiTarget(snapshot)
 
                 if (resolvedAiTarget == null) {
-                    val manualDraft = buildEmptyManualDraft(pdfInfo, defaultReviewer)
+                    val (tocResult, auditPath) = runCatching {
+                        repository.runDeterministicTocIndexDiscovery(
+                            pdfInfo = pdfInfo,
+                            templateId = "table_of_contents",
+                            tocPageRange = null,
+                            reviewerId = defaultReviewer
+                        )
+                    }.getOrElse {
+                        val fallback = buildEmptyManualDraft(pdfInfo, defaultReviewer)
+                        _uiState.update {
+                            it.copy(
+                                bookIndexReview = BookIndexReviewUiState(
+                                    pdfInfo = pdfInfo,
+                                    draft = fallback,
+                                    selectedTemplateId = "table_of_contents",
+                                    discoveryError = "لا يوجد مزود AI مفعّل حالياً، وتعذر التحليل المحلي (${it.bookIndexReview?.discoveryError ?: "أدخل الفهرس يدوياً"})."
+                                ),
+                                toastMessage = "تم استيراد ${pdfInfo.fileName} (${pdfInfo.totalPages} صفحة) للمراجعة اليدوية"
+                            )
+                        }
+                        return@launch
+                    }
+
+                    val initialDraft = if (tocResult.extractedLessonsCount > 0) {
+                        tocResult.draft
+                    } else {
+                        buildEmptyManualDraft(pdfInfo, defaultReviewer).copy(
+                            gradeKey = tocResult.draft.gradeKey.ifBlank {
+                                _uiState.value.workspace?.gradeKey
+                                    ?: _uiState.value.activeLearner.enrolledGradeKey.orEmpty()
+                            },
+                            gradeName = tocResult.draft.gradeName.ifBlank {
+                                com.example.data.workspace.BookMetadataMapper.gradeDisplayName(
+                                    _uiState.value.workspace?.gradeKey
+                                        ?: _uiState.value.activeLearner.enrolledGradeKey
+                                ).orEmpty()
+                            },
+                            subjectKey = tocResult.draft.subjectKey,
+                            subjectName = tocResult.draft.subjectName,
+                            componentKey = tocResult.draft.componentKey,
+                            sourceLayout = tocResult.draft.sourceLayout,
+                            sourceLayoutEvidence = tocResult.draft.sourceLayoutEvidence,
+                            partKey = tocResult.draft.partKey,
+                            reviewNotes = tocResult.draft.reviewNotes,
+                            selectedTemplateId = "table_of_contents"
+                        )
+                    }
+                    val noAiNote = if (tocResult.extractedLessonsCount > 0) {
+                        "لا يوجد مزود AI مفعّل؛ تم استخراج ${tocResult.extractedUnitsCount} وحدة و${tocResult.extractedLessonsCount} درساً عبر قالب فهرس المحتويات المحلي للمراجعة."
+                    } else {
+                        "لا يوجد مزود AI ومفتاح API مفعّل حالياً${tocResult.warning?.let { " — $it" } ?: "؛ يمكنك إدخال الفهرس يدوياً أو تحديد صفحات الفهرس أو تفعيل مفتاح AI من الإعدادات."}"
+                    }
                     _uiState.update {
                         it.copy(
                             bookIndexReview = BookIndexReviewUiState(
                                 pdfInfo = pdfInfo,
-                                draft = manualDraft,
-                                discoveryError = "لا يوجد مزود AI ومفتاح API مفعّل حالياً؛ يمكنك إدخال بيانات الفهرس يدوياً أو إضافة مفتاح من الإعدادات ثم إعادة الاكتشاف."
+                                draft = initialDraft,
+                                selectedTemplateId = "table_of_contents",
+                                lastAuditReportPath = auditPath,
+                                aiProviderLabel = "محلل الفهرس المحلي",
+                                aiModel = tocResult.extractionMethod,
+                                discoveryError = noAiNote
                             ),
-                            toastMessage = "تم استيراد ${pdfInfo.fileName} (${pdfInfo.totalPages} صفحة) للمراجعة اليدوية"
+                            toastMessage = "تم استيراد ${pdfInfo.fileName} (${pdfInfo.totalPages} صفحة) للمراجعة"
                         )
                     }
                     return@launch
@@ -1253,7 +1312,9 @@ class MainViewModel(
                     providerType = resolvedAiTarget.first,
                     modelId = resolvedAiTarget.second,
                     profileId = resolvedAiTarget.third,
-                    defaultReviewer = defaultReviewer
+                    defaultReviewer = defaultReviewer,
+                    templateId = "ai_book_index_discovery",
+                    preserveConfirmedEdits = false
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -1267,15 +1328,202 @@ class MainViewModel(
         }
     }
 
-    fun retryBookIndexAiDiscovery(extraInstructions: String = "") {
+    fun selectBookIndexTemplate(templateId: String) {
+        val template = BookIndexTemplate.BUILT_INS.firstOrNull { it.id == templateId } ?: return
+        _uiState.update { state ->
+            val current = state.bookIndexReview ?: return@update state
+            state.copy(
+                bookIndexReview = current.copy(
+                    selectedTemplateId = template.id,
+                    draft = current.draft.copy(selectedTemplateId = template.id)
+                )
+            )
+        }
+    }
+
+    fun updateBookIndexDiscoveryHints(hints: String) {
+        _uiState.update { state ->
+            val current = state.bookIndexReview ?: return@update state
+            state.copy(bookIndexReview = current.copy(discoveryHints = hints))
+        }
+    }
+
+    fun updateBookIndexTocPageRange(startRaw: String, endRaw: String) {
+        _uiState.update { state ->
+            val current = state.bookIndexReview ?: return@update state
+            val cleanStart = startRaw.filter { it.isDigit() }.take(4)
+            val cleanEnd = endRaw.filter { it.isDigit() }.take(4)
+            state.copy(
+                bookIndexReview = current.copy(
+                    tocPageStartInput = cleanStart,
+                    tocPageEndInput = cleanEnd
+                )
+            )
+        }
+    }
+
+    fun setPreserveConfirmedOnRegenerate(preserve: Boolean) {
+        _uiState.update { state ->
+            val current = state.bookIndexReview ?: return@update state
+            state.copy(bookIndexReview = current.copy(preserveConfirmedOnRegenerate = preserve))
+        }
+    }
+
+    fun runSelectedBookIndexTemplateDiscovery() {
+        val current = _uiState.value.bookIndexReview ?: return
+        val template = BookIndexTemplate.BUILT_INS.firstOrNull { it.id == current.selectedTemplateId }
+            ?: BookIndexTemplate.BUILT_INS.last()
+        val parsedRangeResult = parseTocPageRangeInputs(
+            startRaw = current.tocPageStartInput,
+            endRaw = current.tocPageEndInput,
+            totalPages = current.pdfInfo.totalPages,
+            maxPagesForAi = if (template.discoveryMethod == IndexDiscoveryMethod.AI_PROMPT) 20 else null
+        )
+        if (parsedRangeResult.isFailure) {
+            _uiState.update {
+                it.copy(
+                    bookIndexReview = current.copy(
+                        discoveryError = parsedRangeResult.exceptionOrNull()?.message
+                    )
+                )
+            }
+            return
+        }
+        val tocPageRange = parsedRangeResult.getOrNull()
+
+        if (template.discoveryMethod == IndexDiscoveryMethod.AI_PROMPT) {
+            retryBookIndexAiDiscovery(
+                extraInstructions = current.discoveryHints,
+                tocPageRange = tocPageRange,
+                preserveConfirmed = current.preserveConfirmedOnRegenerate,
+                templateId = template.id
+            )
+            return
+        }
+
+        val reviewerId = current.draft.reviewerId?.takeIf { it.isNotBlank() } ?: resolveReviewerIdentity()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    bookIndexReview = current.copy(isDiscovering = true, discoveryError = null),
+                    workspaceOperation = WorkspaceOperationProgress(
+                        title = "تحليل الفهرس بالقالب المحلي",
+                        stage = "استخراج وتحليل ${template.title}...",
+                        percent = 40
+                    )
+                )
+            }
+            try {
+                val (tocResult, auditPath) = repository.runDeterministicTocIndexDiscovery(
+                    pdfInfo = current.pdfInfo,
+                    templateId = template.id,
+                    tocPageRange = tocPageRange,
+                    reviewerId = reviewerId
+                )
+                _uiState.update { state ->
+                    val latest = state.bookIndexReview ?: return@update state
+                    val mergedDraft = BookIndexDraftEditor.mergeDiscoveredProposal(
+                        existing = latest.draft,
+                        incoming = tocResult.draft,
+                        preserveConfirmedEdits = latest.preserveConfirmedOnRegenerate
+                    ).copy(
+                        selectedTemplateId = template.id,
+                        discoveryMethod = IndexDiscoveryMethod.BUILT_IN_TEMPLATE
+                    )
+                    state.copy(
+                        bookIndexReview = latest.copy(
+                            draft = mergedDraft,
+                            selectedTemplateId = template.id,
+                            lastAuditReportPath = auditPath,
+                            aiProviderLabel = "محلل القالب المحلي",
+                            aiModel = tocResult.extractionMethod,
+                            discoveryValidationIssues = emptyList(),
+                            discoveryError = tocResult.warning,
+                            isDiscovering = false
+                        ),
+                        toastMessage = if (tocResult.extractedLessonsCount > 0) {
+                            "تم استخراج ${tocResult.extractedUnitsCount} وحدة و${tocResult.extractedLessonsCount} درساً للمراجعة"
+                        } else {
+                            "لم يُعثر على فهرس نصي في النطاق المحدد"
+                        }
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { state ->
+                    val latest = state.bookIndexReview ?: return@update state
+                    state.copy(
+                        bookIndexReview = latest.copy(
+                            discoveryError = e.message ?: "تعذر تشغيل قالب تحليل الفهرس المحلي.",
+                            isDiscovering = false
+                        )
+                    )
+                }
+            } finally {
+                _uiState.update { state ->
+                    state.copy(
+                        isBusy = false,
+                        workspaceOperation = null,
+                        bookIndexReview = state.bookIndexReview?.copy(isDiscovering = false)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun parseTocPageRangeInputs(
+        startRaw: String,
+        endRaw: String,
+        totalPages: Int,
+        maxPagesForAi: Int?
+    ): Result<IntRange?> {
+        val sTrim = startRaw.trim()
+        val eTrim = endRaw.trim()
+        if (sTrim.isEmpty() && eTrim.isEmpty()) return Result.success(null)
+        val start = sTrim.toIntOrNull()
+            ?: return Result.failure(IllegalArgumentException("أدخل رقم صفحة بداية الفهرس (1..$totalPages)."))
+        val end = eTrim.ifEmpty { sTrim }.toIntOrNull()
+            ?: return Result.failure(IllegalArgumentException("أدخل رقم صفحة نهاية الفهرس بشكل صحيح."))
+        if (start < 1 || end < start || end > totalPages) {
+            return Result.failure(
+                IllegalArgumentException("نطاق صفحات الفهرس ($start–$end) يجب أن يكون ضمن 1..$totalPages.")
+            )
+        }
+        if (maxPagesForAi != null && (end - start + 1) > maxPagesForAi) {
+            return Result.failure(
+                IllegalArgumentException("نطاق صفحات الفهرس للذكاء الاصطناعي يجب ألا يتجاوز $maxPagesForAi صفحة في الطلب الواحد.")
+            )
+        }
+        return Result.success(start..end)
+    }
+
+    fun retryBookIndexAiDiscovery(
+        extraInstructions: String = _uiState.value.bookIndexReview?.discoveryHints.orEmpty(),
+        tocPageRange: IntRange? = null,
+        preserveConfirmed: Boolean = _uiState.value.bookIndexReview?.preserveConfirmedOnRegenerate ?: true,
+        templateId: String = "ai_book_index_discovery"
+    ) {
         val current = _uiState.value.bookIndexReview ?: return
         val snapshot = _uiState.value
+        val resolvedRange = tocPageRange ?: parseTocPageRangeInputs(
+            startRaw = current.tocPageStartInput,
+            endRaw = current.tocPageEndInput,
+            totalPages = current.pdfInfo.totalPages,
+            maxPagesForAi = 20
+        ).getOrElse { err ->
+            _uiState.update {
+                it.copy(bookIndexReview = current.copy(discoveryError = err.message))
+            }
+            return
+        }
         val resolvedAiTarget = resolveIndexDiscoveryAiTarget(snapshot)
         if (resolvedAiTarget == null) {
             _uiState.update {
                 it.copy(
                     bookIndexReview = current.copy(
-                        discoveryError = "لا يوجد مزود AI أو مفتاح API مفعّل لإعادة الاكتشاف. أضف مفتاحاً من الإعدادات أولاً."
+                        discoveryError = "لا يوجد مزود AI أو مفتاح API مفعّل لإعادة الاكتشاف. أضف مفتاحاً من الإعدادات أولاً أو استخدم قالب الفهرس المحلي."
                     )
                 )
             }
@@ -1300,7 +1548,10 @@ class MainViewModel(
                     modelId = resolvedAiTarget.second,
                     profileId = resolvedAiTarget.third,
                     defaultReviewer = current.draft.reviewerId ?: resolveReviewerIdentity(),
-                    extraInstructions = extraInstructions
+                    extraInstructions = extraInstructions,
+                    tocPageRange = resolvedRange,
+                    preserveConfirmedEdits = preserveConfirmed,
+                    templateId = templateId
                 )
             } finally {
                 _uiState.update { state ->
@@ -1320,9 +1571,13 @@ class MainViewModel(
         modelId: String,
         profileId: String,
         defaultReviewer: String,
-        extraInstructions: String = ""
+        extraInstructions: String = "",
+        tocPageRange: IntRange? = null,
+        preserveConfirmedEdits: Boolean = true,
+        templateId: String = "ai_book_index_discovery"
     ) {
         val snapshot = _uiState.value
+        val existingReview = snapshot.bookIndexReview
         val discoveryOutcome = runCatching {
             repository.discoverBookIndexFromPdf(
                 pdfInfo = pdfInfo,
@@ -1332,6 +1587,8 @@ class MainViewModel(
                 selectedProfileId = profileId,
                 catalogModels = snapshot.aiModelCatalog,
                 extraInstructions = extraInstructions,
+                tocPageRange = tocPageRange,
+                templateId = templateId,
                 onProgress = { pct, stage ->
                     _uiState.update { state ->
                         state.copy(
@@ -1347,14 +1604,19 @@ class MainViewModel(
         }
         if (discoveryOutcome.isFailure) {
             val errMsg = discoveryOutcome.exceptionOrNull()?.message ?: "تعذر إتمام الاكتشاف بالذكاء الاصطناعي"
-            val fallbackDraft = _uiState.value.bookIndexReview?.draft
+            val fallbackDraft = existingReview?.draft
                 ?: buildEmptyManualDraft(pdfInfo, defaultReviewer)
             _uiState.update {
                 it.copy(
-                    bookIndexReview = BookIndexReviewUiState(
+                    bookIndexReview = (existingReview ?: BookIndexReviewUiState(
+                        pdfInfo = pdfInfo,
+                        draft = fallbackDraft
+                    )).copy(
                         pdfInfo = pdfInfo,
                         draft = fallbackDraft,
-                        discoveryError = "تعذر الاكتشاف التلقائي: $errMsg — يمكنك تعديل الفهرس يدوياً والمراجعة قبل الاعتماد."
+                        selectedTemplateId = templateId,
+                        discoveryError = "تعذر الاكتشاف التلقائي: $errMsg — يمكنك استخدام «قالب تحليل فهرس المحتويات» أو التعديل يدوياً قبل الاعتماد.",
+                        isDiscovering = false
                     )
                 )
             }
@@ -1366,42 +1628,90 @@ class MainViewModel(
             BookIndexAiResponseParser.parse(generated.text, pdfInfo)
         }.map { draft ->
             draft.copy(
+                selectedTemplateId = templateId,
                 reviewerId = draft.reviewerId ?: defaultReviewer,
                 reviewerConfirmed = false
             )
         }
+        val auditRecord = BookIndexDiscoveryAuditRecord(
+            recordId = "audit-${System.currentTimeMillis()}-${java.util.UUID.randomUUID().toString().take(6)}",
+            createdAt = java.time.Instant.now().toString(),
+            templateId = generated.templateId.ifBlank { templateId },
+            templateVersion = generated.templateVersion,
+            discoveryMethod = IndexDiscoveryMethod.AI_PROMPT.name,
+            sourceFileName = pdfInfo.fileName,
+            sourceSha256 = pdfInfo.sha256,
+            totalPdfPages = pdfInfo.totalPages,
+            tocPageRange = tocPageRange?.let { "${it.first}-${it.last}" },
+            providerLabel = generated.providerLabel,
+            model = generated.model,
+            promptHash = generated.promptUsed.takeIf { it.isNotBlank() }?.let {
+                com.example.data.workspace.RoomBookIndexProjection.sha256Hex(it)
+            }.orEmpty(),
+            responseSchemaHash = generated.responseSchemaHash.ifBlank {
+                com.example.data.workspace.RoomBookIndexProjection.sha256Hex(BookIndexPromptTemplate.responseSchemaJson)
+            },
+            requestFingerprint = generated.requestFingerprint,
+            rawResponse = generated.text,
+            validationIssues = generated.validationIssues,
+            parseSuccess = parsed.isSuccess,
+            parseError = parsed.exceptionOrNull()?.message
+        )
+        val auditPath = repository.saveBookIndexDiscoveryAudit(auditRecord)
 
         if (parsed.isSuccess) {
+            val parsedDraft = parsed.getOrThrow()
+            val finalDraft = if (existingReview != null) {
+                BookIndexDraftEditor.mergeDiscoveredProposal(
+                    existing = existingReview.draft,
+                    incoming = parsedDraft,
+                    preserveConfirmedEdits = preserveConfirmedEdits
+                )
+            } else {
+                parsedDraft
+            }
             _uiState.update {
                 it.copy(
                     providers = repository.loadProviders(),
-                    bookIndexReview = BookIndexReviewUiState(
+                    bookIndexReview = (existingReview ?: BookIndexReviewUiState(
                         pdfInfo = pdfInfo,
-                        draft = parsed.getOrThrow(),
+                        draft = finalDraft
+                    )).copy(
+                        pdfInfo = pdfInfo,
+                        draft = finalDraft,
+                        selectedTemplateId = templateId,
+                        lastAuditReportPath = auditPath,
                         aiProviderLabel = generated.providerLabel,
                         aiModel = generated.model,
                         discoveryValidationIssues = generated.validationIssues,
-                        discoveryError = null
+                        discoveryError = null,
+                        isDiscovering = false
                     ),
                     toastMessage = "تم استلام مسودة الفهرس للمراجعة"
                 )
             }
         } else {
             val parseError = parsed.exceptionOrNull()?.message ?: "استجابة JSON غير مكتملة"
-            val fallbackDraft = _uiState.value.bookIndexReview?.draft
+            val fallbackDraft = existingReview?.draft
                 ?: buildEmptyManualDraft(pdfInfo, defaultReviewer)
             _uiState.update {
                 it.copy(
                     providers = repository.loadProviders(),
-                    bookIndexReview = BookIndexReviewUiState(
+                    bookIndexReview = (existingReview ?: BookIndexReviewUiState(
+                        pdfInfo = pdfInfo,
+                        draft = fallbackDraft
+                    )).copy(
                         pdfInfo = pdfInfo,
                         draft = fallbackDraft.copy(
                             reviewNotes = (fallbackDraft.reviewNotes + "\n" + generated.text.take(400)).trim()
                         ),
+                        selectedTemplateId = templateId,
+                        lastAuditReportPath = auditPath,
                         aiProviderLabel = generated.providerLabel,
                         aiModel = generated.model,
                         discoveryValidationIssues = generated.validationIssues,
-                        discoveryError = "تعذر تحليل مخرجات AI ($parseError)؛ أُنشئت مسودة قابلة للتحرير اليدوي."
+                        discoveryError = "تعذر تحليل مخرجات AI ($parseError)؛ أُنشئت مسودة قابلة للتحرير اليدوي.",
+                        isDiscovering = false
                     )
                 )
             }
@@ -1558,7 +1868,7 @@ class MainViewModel(
     private fun buildEmptyManualDraft(pdfInfo: PdfBookInfo, reviewerId: String): BookIndexIntakeDraft {
         val defaultGrade = _uiState.value.workspace?.gradeKey
             ?: _uiState.value.activeLearner.enrolledGradeKey?.takeIf { it.isNotBlank() }
-            ?: "G04"
+            ?: ""
         return BookIndexIntakeDraft(
             sourceFileName = pdfInfo.fileName,
             sourceSha256 = pdfInfo.sha256,
@@ -1566,12 +1876,13 @@ class MainViewModel(
             bookTitle = pdfInfo.fileName.removeSuffix(".pdf").removeSuffix(".PDF"),
             gradeKey = defaultGrade,
             gradeName = com.example.data.workspace.BookMetadataMapper.gradeDisplayName(defaultGrade).orEmpty(),
-            subjectKey = "ARAB",
-            subjectName = com.example.data.workspace.BookMetadataMapper.subjectDisplayName("ARAB").orEmpty(),
-            sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+            subjectKey = "",
+            subjectName = "",
+            sourceLayout = IndexSourceLayout.UNKNOWN,
             sourceLayoutEvidence = "",
-            partKey = "P01",
+            partKey = null,
             offset = 1,
+            selectedTemplateId = "table_of_contents",
             discoveryMethod = IndexDiscoveryMethod.MANUAL,
             units = emptyList(),
             reviewerConfirmed = false,
