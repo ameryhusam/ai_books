@@ -123,73 +123,16 @@ The inspected code confirms some foundations, but not the complete extraction wo
 - It also accounts for a possible `.extraction.json` sidecar when reporting existing split files.
 - Writing the expected `sourceTextPath` into the index does not itself create the extracted TXT file. A missing sidecar must remain an absent optional artifact, not be treated as an extraction success.
 
-**Current text extraction in Indexer2**
-- `server/index.ts` contains `extractPdfText()`, which reads the embedded PDF text layer page by page using PDF.js.
-- It adds physical PDF page markers and stops at a default maximum of 80,000 characters.
-- `readLessonSources()` calls it for a resolved lesson PDF and also reads/Base64-encodes that PDF for Indexer2's own server-side AI workflow.
-- This function does not perform OCR for image-only pages, does not itself create a durable `.txt` sidecar, and does not expose a complete per-page extraction-quality/truncation contract.
-- It does not apply the lesson's `pdfPageStart`/`pdfPageEnd` values itself. In the intended post-segmentation workflow, it should receive the already sliced lesson PDF; it must not silently be given a whole-book PDF and assumed to know lesson boundaries.
+**Lesson source preparation**
 
-**Current Android workspace reading**
-- `LessonRef` has an optional `sourceTextPath`.
-- `StudentStudyDialog` reads the referenced text file when it exists and can fall back to sibling `.txt`/`.md` files for displaying lesson content.
-- This proves that the workspace can carry and display an extracted text sidecar. It does not prove that Generation Studio consumes that file.
+Generation tasks consume an explicitly resolved lesson source. For legacy workspaces this may be the validated lesson PDF referenced by the lesson record. For image-backed Workspaces, the source adapter resolves the approved lesson image range and can provide either the selected page images directly or one PDF assembled from exactly those images in source order.
 
-**Current Generation Studio behavior**
-- The Studio currently exposes an editable `sourceText` field and a PDF-attachment checkbox.
-- The PDF checkbox defaults to enabled.
-- The generation path uses the text entered/provided in `sourceText`; it does not currently load `lesson.sourceTextPath` as the default generation text source.
-- If source text is present while PDF attachment remains enabled, the current request can send both the text and the PDF/page images.
-- If source text is empty but PDF attachment is enabled, the request can still proceed using the PDF.
-- Therefore the current UI is not yet the required mutually exclusive `PDF` / `EXTRACTED_TEXT` source selector, and it does not automatically fall back from a missing TXT sidecar to a selected PDF mode. This is a concrete implementation gap, not merely a documentation issue.
+The adapter validates that every requested page exists and is readable. It does not infer lesson boundaries from a whole-book source, silently omit pages, or substitute another lesson. A generated PDF is a request attachment unless the existing product contract explicitly requires it to be retained. The original image archive and canonical index remain unchanged.
 
-### 3.4 User-facing source selection and default behavior
-
-The user-facing source choice must be independent of provider transport and prompt-template response schemas.
-
-Use exactly these conceptual choices:
-
-| Choice | Definition | Availability |
-|---|---|---|
-| `PDF` | Send the segmented lesson PDF as the source input alongside the prompt. | Always the default when a valid lesson PDF exists. |
-| `EXTRACTED_TEXT` | Send the extracted lesson text file (`sourceTextPath`) as text alongside the prompt. | Offer only when the referenced text file exists, is readable and passes basic completeness checks. |
-
-Required behavior:
-
-- **PDF is the default source mode**, including when a TXT sidecar exists, unless the user explicitly selects `EXTRACTED_TEXT`.
-- If the TXT file is absent, empty, unreadable or invalid, disable `EXTRACTED_TEXT` and use PDF. Do not show an empty text option or submit a blank source.
-- If the TXT file exists, show the user that it is the extracted lesson text and allow the user to choose it.
-- Choosing `EXTRACTED_TEXT` sends the text file content and does not attach PDF/image pages in the same request.
-- Choosing `PDF` sends the lesson PDF and does not also send the TXT content by default.
-- Keep manually entered supplementary instructions separate from the source artifact. If manual source editing is retained, label it as an explicit override/edited source, not as if it were the canonical extracted TXT file.
-- If neither a valid PDF nor a valid extracted text file exists, block generation and explain what is missing.
-- Record the selected mode and the actual source artifact/hash in the draft provenance and request fingerprint.
-
-The current Room field `source_attachment_mode` is stored on the template, but the user's source choice is request-specific. Do not let a prompt template silently force PDF versus text. Treat the existing field as a legacy provider-attachment setting during migration; introduce a request-level source mode and deprecate the template-level source choice deliberately rather than overloading one field with two meanings.
-
-### 3.5 Provider transport for the selected source
-
-Provider differences are transport details, not differences in the meaning of the user's choice.
-
-| User-selected source | Gemini transport | OpenAI-compatible transport |
-|---|---|---|
-| `PDF` | Prefer the original segmented lesson PDF as an `application/pdf` input part when supported by the selected model/profile. | Render pages from the segmented lesson PDF as image input parts for vision-capable endpoints. Do not assume universal native-PDF support across compatible endpoints. |
-| `EXTRACTED_TEXT` | Send the TXT content as text with the prompt. | Send the TXT content as text with the prompt. |
-
-Current Android provider transport:
-- Gemini supports the original PDF as `application/pdf` inline data in `pdf_native` mode, and rendered JPEG page images in `rendered_pages` mode.
-- OpenAI-compatible requests currently use rendered JPEG page images when PDF attachment is enabled.
-- The OpenAI-compatible renderer currently samples up to four pages distributed across the referenced PDF. This is not equivalent to sending every page and must not be described as full-document delivery.
-- The current PDF attachment limit for the native Gemini path is 18 MiB.
-- When the lesson reference points to a correctly segmented lesson PDF, the entire lesson PDF is the intended input. If it points to a whole-book PDF, the current native Gemini path can attach the whole book; this must be prevented by workspace validation or corrected before dispatch.
-
-**Terminology:** rendered JPEG pages are images sent *to the model as source input*. They are not images returned by the model. Generated image output is a separate response modality and task contract.
-
-Printed page numbers and physical PDF page numbers are different coordinate systems. Since this stage runs after segmentation, the lesson PDF itself should be the bounded source. Retain the original book page range only as metadata; do not re-slice the lesson PDF using printed page numbers.
 
 ### 3.6 Extraction artifact contract
 
-Indexer2 should own the canonical extraction implementation and expose its result to the workspace/Android importer through a stable, versioned artifact contract. Do not implement a second competing PDF-to-text algorithm inside Generation Studio.
+Source extraction and attachment preparation must remain a feature-owned adapter with an explicit, versioned contract. Generation Studio consumes the prepared lesson source; it must not infer page boundaries or create a competing source-of-truth index.
 
 The extraction metadata should include at least:
 
@@ -624,7 +567,7 @@ Question generation is intentionally different from general prompt templates:
 - Application-owned persistence metadata (workspace/grade/book/unit/lesson IDs, generated question ID, fingerprint, timestamps, review state, draft/template provenance and index hash) is never requested from the model.
 - The strict parser decodes JSON into `QuestionContentPayload`, maps it to the app-owned `QuestionItem`, and `QuestionBankService` maps that model into `QuestionEntity`; `options` is encoded into the Room `options_json` column. The database remains the persistence authority.
 - For `TaskType.QUESTIONS`, the runtime ignores template-level `responseSchemaJson` and `responseMappingJson`. Template instructions remain editable, but the schema and field mapping are application-owned and cannot drift independently.
-- The prompt preview, Indexer2 question schema reference, built-in question template, provider request and strict parser all use QuestionResponseContract.schemaJson.
+- The prompt preview, built-in question template, provider request and strict parser all use QuestionResponseContract.schemaJson.
 - Current limitation: QuestionResponseContract generates the schema from QuestionContentPayload.serializer().descriptor. The payload mirrors model-authored fields persisted by QuestionEntity, but it is not directly derived from Room's exported database schema. This is an interim single-contract implementation, not completion of the database-first requirement.
 - Required target: derive the AI-writable question projection, JSON Schema and decoder/mapping from the current Room schema/model metadata through section 16. Exclude IDs, workspace/lesson foreign keys, fingerprints, timestamps, review flags and provenance.
 - Before insertion, the feature validates JSON shape, supported enums, non-empty prompt/answer, option/answer consistency, exact requested count, exact per-type distribution, selected difficulty and within-batch duplicates. Invalid batches are rejected; invalid rows are not silently dropped.
