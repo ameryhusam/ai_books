@@ -4942,10 +4942,18 @@ class EduMiniCoreTest {
             val book = bound.workspace.books.single()
             assertEquals("ENG", book.subjectKey)
             assertEquals("COURSE", book.componentKey)
-            assertTrue(book.bookKey.endsWith("|P01"))
+            assertEquals("2026", book.editionKey)
+            assertEquals("G07|2026|ENG|COURSE|P01", book.bookKey)
+            assertEquals("G07/2026/ENG/COURSE/P01", book.relativePath)
             assertEquals("اللغة الإنجليزية", book.subjectName)
             assertEquals(1, bound.workspace.lessons.size)
             assertNotNull(bound.workspace.lessons.single().pdfPath)
+
+            // Selecting the grade folder itself must preserve the full canonical identity.
+            val gradeRootBound = binder.bindSingleGrade(File(rootDir, "G07").absolutePath, "G07")
+            assertEquals(book.bookKey, gradeRootBound.workspace.books.single().bookKey)
+            assertEquals(book.relativePath, gradeRootBound.workspace.books.single().relativePath)
+            assertNotNull(gradeRootBound.workspace.lessons.single().pdfPath)
         } finally {
             rootDir.deleteRecursively()
         }
@@ -4963,12 +4971,12 @@ class EduMiniCoreTest {
         }
         try {
             fun createValidBook(grade: String, subject: String, title: String) {
-                val bookDir = File(rootDir, "workspace/$grade/$subject").apply { mkdirs() }
+                val bookDir = File(rootDir, "$grade/2026/$subject/P01").apply { mkdirs() }
                 File(bookDir, "book_manifest.json").writeText(
-                    """{"title":"$title","gradeKey":"$grade","subjectKey":"$subject"}"""
+                    """{"title":"$title","gradeKey":"$grade","editionKey":"2026","subjectKey":"$subject","partKey":"P01"}"""
                 )
                 File(bookDir, "index.json").writeText(
-                    """{"gradeKey":"$grade","subjectKey":"$subject","units":[{"unitKey":"unit_01","title":"الوحدة 1","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonKey":"lesson_01","title":"الدرس 1"}]}]}"""
+                    """{"gradeKey":"$grade","editionKey":"2026","subjectKey":"$subject","partKey":"P01","units":[{"unitKey":"unit_01","title":"الوحدة 1","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonKey":"lesson_01","title":"الدرس 1"}]}]}"""
                 )
             }
             createValidBook("G04", "ARAB", "العربية 4")
