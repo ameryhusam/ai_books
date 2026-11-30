@@ -289,7 +289,7 @@ editionKey = "2026",
 
             // 2. Verify Room references resolve to the promoted files and validate their bytes.
             val dao = db.eduMiniDao()
-            val persistedBook = dao.getBookSnapshot(workspace.workspaceId, "SCI|P01")
+            val persistedBook = dao.getBookSnapshot(workspace.workspaceId, "G07|2026|SCI|BASE|P01")
             assertNotNull(persistedBook)
             assertEquals("APPROVED", persistedBook!!.approvalStatus)
             assertFalse(persistedBook.requiresReview)
@@ -298,11 +298,11 @@ editionKey = "2026",
             assertEquals(2, persistedBook.offset)
             assertEquals("VERIFIED", persistedBook.sourceReviewStatus)
 
-            val persistedUnits = dao.getWorkspaceUnitsForBookSnapshot(workspace.workspaceId, "SCI|P01")
+            val persistedUnits = dao.getWorkspaceUnitsForBookSnapshot(workspace.workspaceId, "G07|2026|SCI|BASE|P01")
             assertEquals(1, persistedUnits.size)
             assertEquals("assigned", persistedUnits.single().assignmentStatus)
 
-            val persistedLessons = dao.getLessonsForBookSnapshot(workspace.workspaceId, "SCI|P01")
+            val persistedLessons = dao.getLessonsForBookSnapshot(workspace.workspaceId, "G07|2026|SCI|BASE|P01")
                 .sortedBy { it.sortOrder }
             assertEquals(2, persistedLessons.size)
             assertEquals(3, persistedLessons[0].pdfPageStart)
@@ -341,7 +341,7 @@ editionKey = "2026",
             assertEquals("P01/index.json", manifestObj["canonicalIndexPath"]?.jsonPrimitive?.content)
             assertEquals(sha256Hex(indexRaw), manifestObj["canonicalIndexSha256"]?.jsonPrimitive?.content)
 
-            val indexRecord = dao.getWorkspaceIndexForBook(workspace.workspaceId, "SCI|P01")
+            val indexRecord = dao.getWorkspaceIndexForBook(workspace.workspaceId, "G07|2026|SCI|BASE|P01")
             assertNotNull(indexRecord)
             assertEquals(sha256Hex(indexRaw), indexRecord!!.indexSha256)
             assertEquals(sha256Hex(manifestRaw), indexRecord.manifestSha256)
@@ -723,7 +723,7 @@ editionKey = "2026",
 
             assertEquals(null, vm.uiState.value.alert)
             assertEquals(null, vm.uiState.value.bookIndexReview)
-            assertEquals("MATH|P01", vm.uiState.value.selectedBookKey)
+            assertEquals("G07|2026|MATH|BASE|P01", vm.uiState.value.selectedBookKey)
             assertEquals("G05", vm.uiState.value.activeLearner.enrolledGradeKey)
 
             val wsId = vm.uiState.value.selectedWorkspaceId
@@ -829,7 +829,7 @@ editionKey = "2026",
                 val fakeUnits = listOf(
                     com.example.data.local.WorkspaceUnitEntity(
                         workspaceId = existingWorkspace.workspaceId,
-                        bookKey = "MATH|P01",
+                        bookKey = "G07|2026|MATH|BASE|P01",
                         unitKey = "unit_01",
                         title = "الوحدة الأولى",
                         partKey = "P01",
@@ -845,7 +845,7 @@ editionKey = "2026",
                         workspaceId = existingWorkspace.workspaceId,
                         grade = "G07",
                         rootPath = partialStageDir.absolutePath,
-                        bookKey = "MATH|P01",
+                        bookKey = "G07|2026|MATH|BASE|P01",
                         bookTitle = "الرياضيات",
                         subjectKey = "MATH",
                         componentKey = null,
@@ -864,7 +864,7 @@ editionKey = "2026",
                         workspaceId = existingWorkspace.workspaceId,
                         grade = "G07",
                         rootPath = partialStageDir.absolutePath,
-                        bookKey = "MATH|P01",
+                        bookKey = "G07|2026|MATH|BASE|P01",
                         bookTitle = "الرياضيات",
                         subjectKey = "MATH",
                         componentKey = null,
@@ -963,10 +963,10 @@ editionKey = "2026",
 
             // Room must still contain ONLY the existing SCI|P01 book — zero partial MATH|P01 records
             val booksInRoom = dao.getBooksForWorkspaceSnapshot(existingWorkspace.workspaceId)
-            assertEquals(listOf("SCI|P01"), booksInRoom.map { it.bookKey })
-            assertTrue(dao.getWorkspaceUnitsForBookSnapshot(existingWorkspace.workspaceId, "MATH|P01").isEmpty())
-            assertTrue(dao.getLessonsForBookSnapshot(existingWorkspace.workspaceId, "MATH|P01").isEmpty())
-            assertEquals(null, dao.getWorkspaceIndexForBook(existingWorkspace.workspaceId, "MATH|P01"))
+            assertEquals(listOf("G07|2026|SCI|BASE|P01"), booksInRoom.map { it.bookKey })
+            assertTrue(dao.getWorkspaceUnitsForBookSnapshot(existingWorkspace.workspaceId, "G07|2026|MATH|BASE|P01").isEmpty())
+            assertTrue(dao.getLessonsForBookSnapshot(existingWorkspace.workspaceId, "G07|2026|MATH|BASE|P01").isEmpty())
+            assertEquals(null, dao.getWorkspaceIndexForBook(existingWorkspace.workspaceId, "G07|2026|MATH|BASE|P01"))
 
             // Live destDir must NOT contain any MATH files, while SCI|P01 remains intact
             assertFalse(File(destDir, "G07/2026/MATH").exists())
@@ -1128,7 +1128,7 @@ editionKey = "2026",
             File(finalDir, "index.json").writeText("new-index")
             File(backupDir, "index.json").writeText("old-index")
             val journal = writeApprovalRecoveryJournal(
-                context, workspaceId, "SCI|P01", finalDir, backupDir, stagingDir,
+                context, workspaceId, "G07|2026|SCI|BASE|P01", finalDir, backupDir, stagingDir,
                 sha256Hex("new-index"), hadPrevious = true
             )
 
@@ -1156,7 +1156,7 @@ editionKey = "2026",
             val stagingDir = File(context.filesDir, "edumini/staging/$workspaceId").apply { mkdirs() }
             File(finalDir, "index.json").writeText("uncommitted-index")
             val journal = writeApprovalRecoveryJournal(
-                context, workspaceId, "SCI|P01", finalDir, null, stagingDir,
+                context, workspaceId, "G07|2026|SCI|BASE|P01", finalDir, null, stagingDir,
                 sha256Hex("uncommitted-index"), hadPrevious = false
             )
 
@@ -1200,7 +1200,7 @@ editionKey = "2026",
             val repo = buildTestRepository(context, db)
             val dao = db.eduMiniDao()
             val workspaceId = "recovery_room_committed_test"
-            val bookKey = "SCI|P01"
+            val bookKey = "G07|2026|SCI|BASE|P01"
             val finalDir = File(context.filesDir, "edumini/workspaces/$workspaceId/book").apply { mkdirs() }
             val backupDir = File(finalDir.parentFile, ".backup_book_test").apply { mkdirs() }
             val stagingDir = File(context.filesDir, "edumini/staging/$workspaceId").apply { mkdirs() }
@@ -1253,7 +1253,7 @@ editionKey = "2026",
             val repo = buildTestRepository(context, db)
             val dao = db.eduMiniDao()
             val workspaceId = "recovery_invalid_committed_test"
-            val bookKey = "SCI|P01"
+            val bookKey = "G07|2026|SCI|BASE|P01"
             val finalDir = File(context.filesDir, "edumini/workspaces/$workspaceId/book").apply { mkdirs() }
             val backupDir = File(finalDir.parentFile, ".backup_book_test").apply { mkdirs() }
             val stagingDir = File(context.filesDir, "edumini/staging/$workspaceId").apply { mkdirs() }
@@ -1309,7 +1309,7 @@ editionKey = "2026",
             val stagingDir = File(context.filesDir, "edumini/staging/$workspaceId").apply { mkdirs() }
             File(backupDir, "index.json").writeText("old-index")
             val journal = writeApprovalRecoveryJournal(
-                context, workspaceId, "SCI|P01", finalDir, backupDir, stagingDir,
+                context, workspaceId, "G07|2026|SCI|BASE|P01", finalDir, backupDir, stagingDir,
                 sha256Hex("new-index"), hadPrevious = true
             )
 
@@ -1455,10 +1455,10 @@ editionKey = "2026",
             val failure = runCatching { repo.approveBookIndexAndSplitWorkspace(badDraft, pdfBad) }
             assertTrue(failure.isFailure)
 
-            val persistedBook = db.eduMiniDao().getBookSnapshot(wsV2.workspaceId, "SCI|P01")
+            val persistedBook = db.eduMiniDao().getBookSnapshot(wsV2.workspaceId, "G07|2026|SCI|BASE|P01")
             assertNotNull(persistedBook)
             assertEquals("العلوم - الإصدار الثاني", persistedBook!!.title)
-            assertEquals(2, db.eduMiniDao().getLessonsForBookSnapshot(wsV2.workspaceId, "SCI|P01").size)
+            assertEquals(2, db.eduMiniDao().getLessonsForBookSnapshot(wsV2.workspaceId, "G07|2026|SCI|BASE|P01").size)
             assertTrue(File(pdfBad.storedPdfPath).isFile)
         } finally {
             failingPdfInfo?.let { PdfBookSplitter(context).discardIngestedBookPdf(it) }
