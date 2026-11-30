@@ -18,20 +18,20 @@ data class CurriculumCatalogEntryEntity(
     @ColumnInfo(name = "catalog_key") val catalogKey: String,
     @ColumnInfo(name = "canonical_name") val canonicalName: String,
     @ColumnInfo(name = "display_name") val displayName: String,
-    @ColumnInfo(name = "is_enabled") val isEnabled: Boolean = true,
-    @ColumnInfo(name = "is_built_in") val isBuiltIn: Boolean = true
+    @ColumnInfo(name = "is_enabled", defaultValue = "1") val isEnabled: Boolean = true,
+    @ColumnInfo(name = "is_built_in", defaultValue = "1") val isBuiltIn: Boolean = true
 )
 
 @Entity(
     tableName = "curriculum_catalog_aliases",
     primaryKeys = ["kind", "normalized_alias"],
-    indices = [androidx.room.Index(value = ["kind", "target_key"])]
+    indices = [androidx.room.Index(name = "idx_curriculum_alias_target", value = ["kind", "target_key"])]
 )
 data class CurriculumCatalogAliasEntity(
     @ColumnInfo(name = "kind") val kind: String,
     @ColumnInfo(name = "normalized_alias") val normalizedAlias: String,
     @ColumnInfo(name = "target_key") val targetKey: String,
-    @ColumnInfo(name = "is_built_in") val isBuiltIn: Boolean = false
+    @ColumnInfo(name = "is_built_in", defaultValue = "0") val isBuiltIn: Boolean = false
 )
 
 @Dao
