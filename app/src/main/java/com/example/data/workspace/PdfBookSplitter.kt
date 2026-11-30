@@ -190,12 +190,17 @@ class PdfBookSplitter(private val context: Context) {
             sourceLayout = layout,
             partKey = book.partKey
         )
-        val bookRootDir = File(destDir, identity.bookRootRel).apply { mkdirs() }
-        val canonicalBookDir = File(destDir, identity.canonicalBookRel).apply { mkdirs() }
-        val finalBookRootDir = File(finalRootDir, identity.bookRootRel)
-        val finalCanonicalBookDir = File(finalRootDir, identity.canonicalBookRel)
+        val roomBookRelativePath = requireNotNull(
+            WorkspacePathContract.normalizeRelativePath(book.relativePath)
+        ) { "مسار الكتاب النسبي المخزن في Room غير صالح: ${book.relativePath}" }
+        require(roomBookRelativePath == identity.canonicalBookRel) {
+            "مسار الكتاب في Room لا يطابق الهوية المعتمدة: $roomBookRelativePath != ${identity.canonicalBookRel}"
+        }
+        val bookRootDir = File(destDir, roomBookRelativePath).apply { mkdirs() }
+        val finalBookRootDir = File(finalRootDir, roomBookRelativePath)
 
-        val imagesDir = File(canonicalBookDir, "images").apply { mkdirs() }
+        val imagesRelativeDir = RoomBookIndexProjection.coverImageRelativePath(book).substringBeforeLast('/')
+        val imagesDir = File(destDir, imagesRelativeDir).apply { mkdirs() }
         val (existingCover, generatedPageImagesCount) =
             renderBookImages(sourcePdf, imagesDir, actualPageCount)
 
@@ -329,7 +334,7 @@ class PdfBookSplitter(private val context: Context) {
         }
 
         val finalCoverPath = if (existingCover != null) {
-            File(finalCanonicalBookDir, "images/cover.png").absolutePath
+            File(finalRootDir, RoomBookIndexProjection.coverImageRelativePath(book)).absolutePath
         } else {
             book.coverPath
         }
