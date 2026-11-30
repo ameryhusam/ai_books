@@ -195,9 +195,9 @@ class PdfBookSplitter(private val context: Context) {
         val finalBookRootDir = File(finalRootDir, identity.bookRootRel)
         val finalCanonicalBookDir = File(finalRootDir, identity.canonicalBookRel)
 
-        val coverFile = File(canonicalBookDir, "cover.png")
-        val existingCover = coverFile.takeIf { it.isFile && it.length() > 0L }
-            ?: if (renderBookCoverPng(sourcePdf, coverFile)) coverFile else null
+        val imagesDir = File(canonicalBookDir, "images").apply { mkdirs() }
+        val (existingCover, generatedPageImagesCount) =
+            renderBookImages(sourcePdf, imagesDir, actualPageCount)
 
         val unitSortByKey = units.sortedBy { it.sortOrder }
             .mapIndexed { index, unit -> unit.unitKey to index }
@@ -205,7 +205,7 @@ class PdfBookSplitter(private val context: Context) {
         val unitPartByKey = units.associate { it.unitKey to (it.partKey ?: "") }
         val warnings = mutableListOf<String>()
         val updatedLessons = mutableListOf<com.example.data.local.LessonEntity>()
-        var generatedFilesCount = if (existingCover != null) 1 else 0
+        var generatedFilesCount = generatedPageImagesCount + if (existingCover != null) 1 else 0
 
         val sortedLessons = lessons.sortedWith(
             compareBy<com.example.data.local.LessonEntity> { unitSortByKey[it.unitKey] ?: Int.MAX_VALUE }
@@ -329,7 +329,7 @@ class PdfBookSplitter(private val context: Context) {
         }
 
         val finalCoverPath = if (existingCover != null) {
-            File(finalCanonicalBookDir, "cover.png").absolutePath
+            File(finalCanonicalBookDir, "images/cover.png").absolutePath
         } else {
             book.coverPath
         }
@@ -346,6 +346,84 @@ class PdfBookSplitter(private val context: Context) {
         )
     }
 
+
+    /**
+     * Materializes the source PDF as page images under the Room-derived canonical book path.
+     * PDF page 1 is the optional cover; PDF page 2 is always images/1.png.
+     * Missing cover output never shifts the numbered page sequence.
+     */
+    private fun renderBookImages(
+        sourcePdf: File,
+        imagesDir: File,
+        totalPdfPages: Int
+    ): Pair<File?, Int> {
+        imagesDir.mkdirs()
+        imagesDir.listFiles()
+            ?.filter { it.isFile && it.extension.equals("png", ignoreCase = true) }
+            ?.forEach { file ->
+                check(file.delete()) { "تعذر استبدال صورة Workspace القديمة: ${file.name}" }
+            }
+
+        val numbering = PdfImageNumbering()
+        val coverFile = File(imagesDir, "cover.png")
+        var cover: File? = null
+        var generatedCount = 0
+
+        ParcelFileDescriptor.open(sourcePdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                require(renderer.pageCount == totalPdfPages) {
+                    "عدد صفحات PDF تغير أثناء إنشاء صور الكتاب"
+                }
+
+                if (renderer.pageCount >= 1 && renderRendererPage(renderer, 1, coverFile, 640)) {
+                    cover = coverFile
+                    generatedCount++
+                } else {
+                    coverFile.delete()
+                }
+
+                numbering.numberedPdfPages(totalPdfPages).forEach { pdfPage ->
+                    val imageNumber = requireNotNull(numbering.imageSequenceForPdfPage(pdfPage))
+                    val imageFile = File(imagesDir, "$imageNumber.png")
+                    check(renderRendererPage(renderer, pdfPage, imageFile, 1600)) {
+                        "فشل إنشاء صورة صفحة PDF رقم $pdfPage: ${imageFile.name}"
+                    }
+                    generatedCount++
+                }
+            }
+        }
+        return cover to generatedCount
+    }
+
+    private fun renderRendererPage(
+        renderer: PdfRenderer,
+        pdfPageNumber: Int,
+        outputFile: File,
+        targetWidthPx: Int
+    ): Boolean = runCatching {
+        require(pdfPageNumber in 1..renderer.pageCount)
+        outputFile.parentFile?.mkdirs()
+        renderer.openPage(pdfPageNumber - 1).use { page ->
+            val scale = (targetWidthPx.toFloat() / page.width.coerceAtLeast(1))
+                .coerceIn(0.5f, 2.5f)
+            val width = (page.width * scale).toInt().coerceAtLeast(1)
+            val height = (page.height * scale).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(Color.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                FileOutputStream(outputFile).use { stream ->
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                        "تعذر ضغط صورة الصفحة إلى PNG"
+                    }
+                    stream.flush()
+                }
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        outputFile.isFile && outputFile.length() > 0L
+    }.getOrDefault(false)
 
     private fun renderCoverPng(sourcePdf: File, outCoverFile: File): Boolean {
         return runCatching {
