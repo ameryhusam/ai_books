@@ -1,0 +1,55 @@
+package com.example.data.local
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import android.content.Context
+import com.example.data.workspace.WorkspacePathContract
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class CurriculumCatalogRoomTest {
+    @Test fun seedsDefaultsAndPreservesOverridesAndAliasesAcrossReopen() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "curriculum-catalog-test-${'$'}{System.nanoTime()}.db"
+        try {
+            var db = Room.databaseBuilder(context, EduMiniDatabase::class.java, databaseName)
+                .addCallback(CurriculumCatalogSeedCallback())
+                .allowMainThreadQueries()
+                .build()
+            val dao = db.curriculumCatalogDao()
+            assertEquals("الرياضيات", dao.getEntry("SUBJECT", "MATH")?.canonicalName)
+            assertEquals("الرياضيات", dao.getEntry("SUBJECT", "MATH")?.displayName)
+            dao.updateDisplayName("SUBJECT", "MATH", "الرياضيات (مخصص)")
+            dao.setEnabled("SUBJECT", "MATH", false)
+            dao.putAlias(CurriculumCatalogAliasEntity("SUBJECT", "SCIENCE", "SCI"))
+            db.close()
+
+            db = Room.databaseBuilder(context, EduMiniDatabase::class.java, databaseName)
+                .addCallback(CurriculumCatalogSeedCallback())
+                .allowMainThreadQueries()
+                .build()
+            val reopenedDao = db.curriculumCatalogDao()
+            val math = reopenedDao.getEntry("SUBJECT", "MATH")!!
+            assertEquals("الرياضيات", math.canonicalName)
+            assertEquals("الرياضيات (مخصص)", math.displayName)
+            assertFalse(math.isEnabled)
+            assertTrue(reopenedDao.getAliases("SUBJECT").any { it.normalizedAlias == "SCIENCE" && it.targetKey == "SCI" })
+
+            val resolved = CurriculumCatalogPathResolver(reopenedDao).parse("G07/ED2026/SCIENCE/P01")
+            assertTrue(resolved is WorkspacePathContract.ParseResult.Resolved)
+            val disabled = CurriculumCatalogPathResolver(reopenedDao).parse("G07/ED2026/MATH/P01")
+            assertTrue(disabled is WorkspacePathContract.ParseResult.NeedsMapping)
+            db.close()
+        } finally {
+            context.deleteDatabase(databaseName)
+        }
+    }
+}
