@@ -1028,6 +1028,9 @@ private fun AuthenticatedEduMiniContent(
                     val hasNextLesson = currentIdx >= 0 && currentIdx + 1 < allLessons.size
                     StudentStudyDialog(
                         lesson = studyLesson,
+                        bookRelativePath = state.workspace?.books
+                            ?.firstOrNull { it.bookKey == studyLesson.bookKey }
+                            ?.relativePath,
                         drafts = lessonDrafts,
                         packages = lessonPackages,
                         lessonQuestions = lessonQuestions,
