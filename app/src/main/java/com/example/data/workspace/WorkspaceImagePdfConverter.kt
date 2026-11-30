@@ -30,53 +30,56 @@ object WorkspaceImagePdfConverter {
         require(imageRelativePaths.isNotEmpty()) { "لا توجد صور صفحات لتحويلها إلى PDF." }
         require(maxPageWidthPx >= 320 && maxPageHeightPx >= 420) { "أبعاد صفحة PDF غير مناسبة." }
 
-        PdfDocument().use { document ->
-            imageRelativePaths.forEachIndexed { index, relativePath ->
-                val input = openWorkspaceImage(context, workspaceRoot, relativePath)
-                    ?: throw IllegalStateException("صورة الصفحة غير موجودة: $relativePath")
-                val bytes = input.use { it.readBytes() }
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                require(bounds.outWidth > 0 && bounds.outHeight > 0) {
-                    "ملف صورة الصفحة تالف: $relativePath"
-                }
-                val sample = generateSequence(1) { it * 2 }
-                    .takeWhile {
-                        bounds.outWidth / it > maxPageWidthPx ||
-                            bounds.outHeight / it > maxPageHeightPx
+        val document = PdfDocument()
+        try {
+                imageRelativePaths.forEachIndexed { index, relativePath ->
+                    val input = openWorkspaceImage(context, workspaceRoot, relativePath)
+                        ?: throw IllegalStateException("صورة الصفحة غير موجودة: $relativePath")
+                    val bytes = input.use { it.readBytes() }
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+                        "ملف صورة الصفحة تالف: $relativePath"
                     }
-                    .lastOrNull() ?: 1
-                val bitmap = BitmapFactory.decodeByteArray(
-                    bytes,
-                    0,
-                    bytes.size,
-                    BitmapFactory.Options().apply {
-                        inSampleSize = sample
-                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    val sample = generateSequence(1) { it * 2 }
+                        .takeWhile {
+                            bounds.outWidth / it > maxPageWidthPx ||
+                                bounds.outHeight / it > maxPageHeightPx
+                        }
+                        .lastOrNull() ?: 1
+                    val bitmap = BitmapFactory.decodeByteArray(
+                        bytes,
+                        0,
+                        bytes.size,
+                        BitmapFactory.Options().apply {
+                            inSampleSize = sample
+                            inPreferredConfig = Bitmap.Config.ARGB_8888
+                        }
+                    ) ?: throw IllegalStateException("تعذر فك ترميز صورة الصفحة: $relativePath")
+    
+                    try {
+                        val pageInfo = PdfDocument.PageInfo.Builder(
+                            bitmap.width.coerceAtLeast(1),
+                            bitmap.height.coerceAtLeast(1),
+                            index + 1
+                        ).create()
+                        val page = document.startPage(pageInfo)
+                        page.canvas.drawColor(Color.WHITE)
+                        page.canvas.drawBitmap(
+                            bitmap,
+                            null,
+                            Rect(0, 0, pageInfo.pageWidth, pageInfo.pageHeight),
+                            Paint(Paint.FILTER_BITMAP_FLAG)
+                        )
+                        document.finishPage(page)
+                    } finally {
+                        bitmap.recycle()
                     }
-                ) ?: throw IllegalStateException("تعذر فك ترميز صورة الصفحة: $relativePath")
-
-                try {
-                    val pageInfo = PdfDocument.PageInfo.Builder(
-                        bitmap.width.coerceAtLeast(1),
-                        bitmap.height.coerceAtLeast(1),
-                        index + 1
-                    ).create()
-                    val page = document.startPage(pageInfo)
-                    page.canvas.drawColor(Color.WHITE)
-                    page.canvas.drawBitmap(
-                        bitmap,
-                        null,
-                        Rect(0, 0, pageInfo.pageWidth, pageInfo.pageHeight),
-                        Paint(Paint.FILTER_BITMAP_FLAG)
-                    )
-                    document.finishPage(page)
-                } finally {
-                    bitmap.recycle()
                 }
-            }
-            document.writeTo(outputStream)
-            outputStream.flush()
+                document.writeTo(outputStream)
+                outputStream.flush()
+        } finally {
+            document.close()
         }
     }
 
