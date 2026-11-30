@@ -4,6 +4,8 @@ Offline-first Android educational application for preparing curriculum workspace
 
 ## Workspace and book lifecycle
 
+> **Implementation status:** The sections below define the target Workspace/indexing contract tracked in [Issue #13](https://github.com/ameryhusam/ai_books/issues/13). They are not a claim that every image-import, image-viewer, selected-page indexing, or lesson-source attachment UI is already implemented. Check the issue and implementation reports for completion status.
+
 A book Workspace is an image-backed source archive. It can be imported from a folder/archive or linked from user-selected storage. Workspace registration and image browsing do not require an AI index, a book manifest, or lesson PDFs.
 
 Canonical logical layout:
