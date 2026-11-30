@@ -935,9 +935,9 @@ class EduMiniCoreTest {
             assertEquals(2, parsed.extractedLessonsCount)
 
             val confirmed = com.example.data.workspace.BookIndexDraftEditor.confirmAllUnitsAndLessons(parsed.draft)
-                .copy(reviewerConfirmed = true, reviewerId = "core_tester")
+                .copy(editionKey = "2026", reviewerConfirmed = true, reviewerId = "core_tester")
             val destDir = File(context.filesDir, "edumini/workspaces/core-ws-g05").apply { mkdirs() }
-            val indexPath = File(destDir, "workspace/G05/SCI/P01/index.json").absolutePath
+            val indexPath = File(destDir, "G05/2026/SCI/P01/index.json").absolutePath
             val workspaceEntity = WorkspaceEntity(
                 workspaceId = "core-ws-g05",
                 gradeKey = "G05",
@@ -1605,8 +1605,8 @@ class EduMiniCoreTest {
             mapOf(
                 "G04/2026/ARAB/BOTH/book_manifest.json" to """{"title":"العربية 4"}""",
                 "G04/2026/ARAB/BOTH/index.json" to """{"units":[{"unitKey":"u1","title":"و1","lessons":[{"lessonKey":"l1","title":"درس 4"}]}]}""",
-                "workspace/G05/SCI/book_manifest.json" to """{"title":"العلوم 5"}""",
-                "workspace/G05/SCI/index.json" to """{"units":[{"unitKey":"u1","title":"و1","lessons":[{"lessonKey":"l1","title":"درس 5"}]}]}"""
+                "G05/2026/SCI/P01/book_manifest.json" to """{"title":"العلوم 5"}""",
+                "G05/2026/SCI/P01/index.json" to """{"units":[{"unitKey":"u1","title":"و1","lessons":[{"lessonKey":"l1","title":"درس 5"}]}]}"""
             )
         )
 
@@ -1646,7 +1646,7 @@ class EduMiniCoreTest {
                   "title":"الدرس الأول",
                   "pdfPageStart":1,
                   "pdfPageEnd":2,
-                  "sliceFile":{"workspaceUri":"workspace/G05/SCI/P01/units/unit_01/lesson_01.pdf"}
+                  "sliceFile":{"workspaceUri":"G05/2026/SCI/BOTH/P01/units/unit_01/lesson_01.pdf"}
                 }]
               }]
             }
@@ -1665,10 +1665,10 @@ class EduMiniCoreTest {
         """.trimIndent()
         val zipBytes = createTestZip(
             mapOf(
-                "manifest.json" to """{"artifacts":[{"path":"workspace/G05/SCI/index.json","sha256":"${"c".repeat(64)}"}]}""",
-                "workspace/G05/SCI/book_manifest.json" to manifestRaw,
-                "workspace/G05/SCI/index.json" to indexRaw,
-                "workspace/G05/SCI/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 lesson"
+                "manifest.json" to """{"artifacts":[{"path":"G05/2026/SCI/P01/index.json","sha256":"${"c".repeat(64)}"}]}""",
+                "G05/2026/SCI/P01/book_manifest.json" to manifestRaw,
+                "G05/2026/SCI/P01/index.json" to indexRaw,
+                "G05/2026/SCI/BOTH/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 lesson"
             )
         )
 
@@ -1715,8 +1715,8 @@ class EduMiniCoreTest {
             val existing = repo.createClassroom("G05", "الصف الخامس")
             val zipBytes = createTestZip(
                 mapOf(
-                    "workspace/G05/SCI/book_manifest.json" to """{"title":"العلوم 5"}""",
-                    "workspace/G05/SCI/index.json" to """{"units":[{"unitKey":"u1","title":"الوحدة الأولى","lessons":[{"lessonKey":"l1","title":"الدرس الأول"}]}]}""",
+                    "G05/2026/SCI/P01/book_manifest.json" to """{"title":"العلوم 5"}""",
+                    "G05/2026/SCI/P01/index.json" to """{"units":[{"unitKey":"u1","title":"الوحدة الأولى","lessons":[{"lessonKey":"l1","title":"الدرس الأول"}]}]}""",
                     "G06/2026/MATH/P01/book_manifest.json" to """{"title":"الرياضيات 6"}""",
                     "G06/2026/MATH/P01/index.json" to """{"units":[{"unitKey":"u2","title":"الوحدة الثانية","lessons":[{"lessonKey":"l2","title":"الدرس الثاني"}]}]}"""
                 )
