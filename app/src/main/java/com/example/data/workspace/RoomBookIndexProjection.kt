@@ -619,6 +619,24 @@ object RoomBookIndexProjection {
         return "$safeBookPath/images/cover.png"
     }
 
+    /**
+     * Resolves a lesson's physical PDF page range to the stable Workspace image paths.
+     * The optional PDF cover page is excluded because it is not part of the numbered
+     * page-image sequence. No image rows or stored per-page paths are required.
+     */
+    fun lessonPageImageRelativePaths(
+        bookRelativePath: String,
+        pdfPageStart: Int?,
+        pdfPageEnd: Int?
+    ): List<String> {
+        val start = pdfPageStart ?: return emptyList()
+        val end = pdfPageEnd ?: return emptyList()
+        require(start > 0 && end >= start) {
+            "نطاق صفحات PDF للدرس غير صالح: $start..$end"
+        }
+        return (start..end).mapNotNull { pageImageRelativePath(bookRelativePath, it) }
+    }
+
     fun unitFolderKey(unitKey: String, index: Int): String {
         val clean = unitKey.trim()
         if (clean.isBlank()) return "unit_${(index + 1).toString().padStart(2, '0')}"
