@@ -744,6 +744,8 @@ private fun AuthenticatedEduMiniContent(
                                             onSelectBook = viewModel::selectBook,
                                             onPreviewBookCover = viewModel::openBookCoverPreview,
                                             onOpenLesson = viewModel::selectLessonAndOpenStudio,
+                                            onOpenBookInStudio = viewModel::openBookInStudio,
+                                            onDeleteBook = viewModel::deleteBookFromWorkspace,
                                             onOpenStudentStudy = viewModel::openStudentStudy,
                                             onPreviewPdf = viewModel::openPdfPreview,
                                             onOpenGlobalSearch = viewModel::openGlobalSearch,

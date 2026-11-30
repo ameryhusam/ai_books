@@ -995,6 +995,44 @@ interface EduMiniDao {
     @Query("DELETE FROM teacher_notes WHERE workspace_id = :workspaceId")
     suspend fun deleteNotesByWorkspace(workspaceId: String)
 
+    @Query("DELETE FROM books WHERE workspaceId = :workspaceId AND bookKey = :bookKey")
+    suspend fun deleteBookByKey(workspaceId: String, bookKey: String)
+
+    @Query("DELETE FROM workspace_indexes WHERE workspace_id = :workspaceId AND book_key = :bookKey")
+    suspend fun deleteWorkspaceIndexForBook(workspaceId: String, bookKey: String)
+
+    @Query("DELETE FROM generation_drafts WHERE workspace_id = :workspaceId AND book_key = :bookKey")
+    suspend fun deleteDraftsForBook(workspaceId: String, bookKey: String)
+
+    @Query("DELETE FROM lesson_texts WHERE workspace_id = :workspaceId AND book_key = :bookKey")
+    suspend fun deleteLessonTextsForBook(workspaceId: String, bookKey: String)
+
+    @Query("DELETE FROM interactive_packages WHERE workspace_id = :workspaceId AND book_key = :bookKey")
+    suspend fun deletePackagesForBook(workspaceId: String, bookKey: String)
+
+    @Query("DELETE FROM lesson_progress WHERE workspace_id = :workspaceId AND book_key = :bookKey")
+    suspend fun deleteProgressForBook(workspaceId: String, bookKey: String)
+
+    @Query("DELETE FROM questions WHERE workspace_id = :workspaceId AND book_key = :bookKey")
+    suspend fun deleteQuestionsForBook(workspaceId: String, bookKey: String)
+
+    @Query("DELETE FROM teacher_notes WHERE workspace_id = :workspaceId AND book_key = :bookKey")
+    suspend fun deleteNotesForBook(workspaceId: String, bookKey: String)
+
+    @Transaction
+    suspend fun deleteBookGraph(workspaceId: String, bookKey: String) {
+        deleteBookByKey(workspaceId, bookKey)
+        deleteLessonsForBook(workspaceId, bookKey)
+        deleteWorkspaceIndexForBook(workspaceId, bookKey)
+        deleteWorkspaceUnitsForBook(workspaceId, bookKey)
+        deleteLessonTextsForBook(workspaceId, bookKey)
+        deleteDraftsForBook(workspaceId, bookKey)
+        deletePackagesForBook(workspaceId, bookKey)
+        deleteProgressForBook(workspaceId, bookKey)
+        deleteQuestionsForBook(workspaceId, bookKey)
+        deleteNotesForBook(workspaceId, bookKey)
+    }
+
     @Transaction
     suspend fun deleteWorkspaceGraph(workspaceId: String) {
         deleteWorkspaceById(workspaceId)

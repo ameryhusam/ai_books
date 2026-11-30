@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,34 +15,29 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.FolderZip
-import androidx.compose.material.icons.outlined.MenuBook
-import androidx.compose.material.icons.outlined.Preview
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -50,8 +46,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,9 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -85,9 +77,9 @@ import com.example.model.LessonContentReadiness
 import com.example.model.LessonProgress
 import com.example.model.LessonRef
 import com.example.model.SyncUiState
-import com.example.model.WorkspaceSummary
 import com.example.model.UserRole
-import com.example.ui.components.BookContentProgressCard
+import com.example.model.WorkspaceSummary
+import com.example.ui.StudioGenerationMode
 import com.example.ui.components.EduPanel
 import com.example.ui.components.EduPill
 import com.example.ui.components.EduYellowButton
@@ -99,9 +91,12 @@ import com.example.ui.theme.EduGreenDark
 import com.example.ui.theme.EduHeroKicker
 import com.example.ui.theme.EduHeroSub
 import com.example.ui.theme.EduInk
+import com.example.ui.theme.EduLilac
 import com.example.ui.theme.EduLine
+import com.example.ui.theme.EduMint
 import com.example.ui.theme.EduMuted
 import com.example.ui.theme.EduOrange
+import com.example.ui.theme.EduPurple
 import com.example.ui.theme.EduRed
 import com.example.ui.theme.EduWhite
 
@@ -112,7 +107,7 @@ fun LibraryScreen(
     workspaces: List<WorkspaceSummary>,
     selectedBookKey: String,
     selectedLesson: LessonRef?,
-    activeProvidersCount: Int,
+    activeProvidersCount: Int = 0,
     hasActiveAiProvider: Boolean = activeProvidersCount > 0,
     isBusy: Boolean = false,
     diskUsageBytes: Long = 0L,
@@ -130,6 +125,8 @@ fun LibraryScreen(
     onSelectBook: (String) -> Unit,
     onPreviewBookCover: (BookRef) -> Unit = {},
     onOpenLesson: (LessonRef) -> Unit,
+    onOpenBookInStudio: (String, StudioGenerationMode) -> Unit = { _, _ -> },
+    onDeleteBook: (BookRef) -> Unit = {},
     onOpenStudentStudy: (LessonRef) -> Unit = {},
     onPreviewPdf: (String, String, String?) -> Unit = { _, _, _ -> },
     onOpenGlobalSearch: () -> Unit = {},
@@ -139,6 +136,33 @@ fun LibraryScreen(
     modifier: Modifier = Modifier
 ) {
     var confirmDeleteWorkspace by remember { mutableStateOf(false) }
+    var toolsExpanded by remember(workspace?.workspaceId, workspace?.warnings?.size) {
+        mutableStateOf(workspace?.warnings?.isNotEmpty() == true)
+    }
+
+    val books = workspace?.books.orEmpty()
+    val lessons = workspace?.lessons.orEmpty()
+    val pdfReadyLessonsCount = remember(lessons) { lessons.count { !it.pdfPath.isNullOrBlank() } }
+    val reviewNeededBooks = remember(books) {
+        books.filter { it.requiresReview || !it.approvalStatus.equals("APPROVED", ignoreCase = true) }
+    }
+    val overallReadinessPercent = remember(bookContentProgress) {
+        if (bookContentProgress.isEmpty()) {
+            0
+        } else {
+            val weighted = bookContentProgress.sumOf { it.readinessPercent * it.totalLessons.coerceAtLeast(1) }
+            val weightSum = bookContentProgress.sumOf { it.totalLessons.coerceAtLeast(1) }.coerceAtLeast(1)
+            (weighted / weightSum).coerceIn(0, 100)
+        }
+    }
+    val readyBooksCount = remember(bookContentProgress) {
+        bookContentProgress.count { it.readinessPercent >= 100 }
+    }
+    val priorityIncompleteBook = remember(bookContentProgress) {
+        bookContentProgress
+            .filter { it.totalLessons > 0 && it.readinessPercent < 100 }
+            .minByOrNull { it.readinessPercent }
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -151,9 +175,13 @@ fun LibraryScreen(
             contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item(key = "hero") {
-                LibraryHeroCard(
-                    onBindDirectFolder = onBindDirectFolder
+            item(key = "library_command_header") {
+                LibraryCommandHeader(
+                    workspace = workspace,
+                    workspaces = workspaces,
+                    onBindDirectFolder = onBindDirectFolder,
+                    onSelectWorkspace = onSelectWorkspace,
+                    onOpenGlobalSearch = onOpenGlobalSearch
                 )
             }
 
@@ -163,327 +191,61 @@ fun LibraryScreen(
                     hasActiveAiProvider = hasActiveAiProvider,
                     activeGradeKey = workspace?.gradeKey,
                     isBusy = isBusy,
+                    compact = true,
                     onPickPdf = onPickStandalonePdf,
                     cardTestTag = "library_local_pdf_picker_card",
                     ctaTestTag = "open_standalone_pdf_button"
                 )
             }
 
-            item(key = "stats") {
+            item(key = "library_kpis") {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("library_kpi_row"),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    StatCard(
-                        value = workspace?.gradeKey ?: "—",
-                        label = stringResource(R.string.stat_grade_label),
-                        modifier = Modifier.weight(1f)
+                    LibraryKpiCard(
+                        value = books.size.toString(),
+                        label = "الكتب",
+                        sublabel = if (reviewNeededBooks.isNotEmpty()) {
+                            "${reviewNeededBooks.size} للمراجعة"
+                        } else if (books.isNotEmpty()) {
+                            "${books.size} معتمد"
+                        } else {
+                            workspace?.gradeKey ?: "—"
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("library_kpi_books")
                     )
-                    StatCard(
-                        value = (workspace?.lessons?.size ?: 0).toString(),
+                    LibraryKpiCard(
+                        value = lessons.size.toString(),
                         label = stringResource(R.string.stat_lessons_label),
-                        modifier = Modifier.weight(1f)
+                        sublabel = "$pdfReadyLessonsCount بملف PDF",
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("library_kpi_lessons")
                     )
-                    StatCard(
-                        value = activeProvidersCount.toString(),
-                        label = stringResource(R.string.stat_active_api_label),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            item(key = "cloud_sync_bar") {
-                EduPanel(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CloudDone,
-                                contentDescription = null,
-                                tint = EduGreenDark,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.cloud_sync_heading),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = EduInk
-                                )
-                                val statusText = when {
-                                    cloudDraftsState is SyncUiState.Error -> cloudDraftsState.message
-                                    cloudDraftsState is SyncUiState.Success && cloudProgressState is SyncUiState.Success ->
-                                        "${cloudDraftsState.data.size} مسودة • ${cloudProgressState.data.size} تقدم محفوظ سحابياً"
-                                    else -> "جارٍ المزامنة مع Firestore..."
-                                }
-                                Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (cloudDraftsState is SyncUiState.Error) EduRed else EduMuted
-                                )
-                            }
-                        }
-                        if (workspace != null) {
-                            TextButton(
-                                onClick = onSyncWorkspaceToCloud,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("library_sync_cloud_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CloudSync,
-                                    contentDescription = null,
-                                    tint = EduGreenDark,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("مزامنة", color = EduGreenDark, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (workspace != null && bookContentProgress.isNotEmpty()) {
-                item(key = "admin_book_content_progress") {
-                    BookContentProgressCard(
-                        bookContentProgress = bookContentProgress,
-                        selectedBookKey = selectedBookKey,
-                        onSelectBook = onSelectBook
+                    LibraryKpiCard(
+                        value = "$overallReadinessPercent%",
+                        label = "جاهزية المحتوى",
+                        sublabel = if (books.isNotEmpty()) "$readyBooksCount/${books.size} مكتمل" else "بانتظار كتاب",
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("library_kpi_readiness")
                     )
                 }
             }
 
-            if (workspaces.isNotEmpty()) {
-                item(key = "workspace_switcher") {
-                    EduPanel(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "الصفوف الدراسية المرتبطة (${workspaces.size})",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = EduInk
-                            )
-                            TextButton(
-                                onClick = onBindDirectFolder,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("add_more_grades_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = null,
-                                    tint = EduGreenDark,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("إضافة صف", color = EduGreenDark, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            workspaces.forEach { ws ->
-                                EduPill(
-                                    text = ws.title,
-                                    active = ws.workspaceId == workspace?.workspaceId,
-                                    onClick = { onSelectWorkspace(ws.workspaceId) },
-                                    testTag = "ws_pill_${ws.workspaceId}"
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-
-
-            if (workspace != null) {
-                item(key = "workspace_summary") {
-                    val diskLabel = remember(diskUsageBytes) {
-                        val mb = diskUsageBytes / (1024.0 * 1024.0)
-                        if (mb >= 1.0) String.format("%.1f MB", mb) else "${(diskUsageBytes / 1024L).coerceAtLeast(1L)} KB"
-                    }
-                    EduPanel(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.current_workspace_heading),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = EduInk
-                                )
-                                Text(
-                                    text = workspace.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = EduInk
-                                )
-                                val isDirectWorkspace = remember(workspace.workspaceId, workspace.rootPath) {
-                                    workspace.workspaceId.startsWith("direct-") || UriIO.isContentUri(workspace.rootPath)
-                                }
-                                Text(
-                                    text = if (isDirectWorkspace) {
-                                        "${workspace.gradeKey} • ${workspace.books.size} كتاب • ${workspace.lessons.size} درس • ${workspace.filesCount} ملف • ربط مباشر محلي (بدون نسخ)"
-                                    } else {
-                                        "${workspace.gradeKey} • ${workspace.filesCount} ملف • الحجم على القرص: $diskLabel"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = EduMuted
-                                )
-                            }
-                            Row {
-                                IconButton(
-                                    onClick = onOpenGlobalSearch,
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("library_global_search_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = "بحث شامل",
-                                        tint = EduGreenDark
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { confirmDeleteWorkspace = true },
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("delete_workspace_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.DeleteOutline,
-                                        contentDescription = "حذف مساحة العمل",
-                                        tint = EduRed
-                                    )
-                                }
-                            }
-                        }
-                        if (workspace.workspaceId.startsWith("direct-") || UriIO.isContentUri(workspace.rootPath)) {
-                            OutlinedButton(
-                                onClick = onRefreshIndex,
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, EduGreen),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("refresh_workspace_index_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = null,
-                                    tint = EduGreenDark,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "مزامنة الفهرس من مساحة التخزين",
-                                    color = EduGreenDark,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
-                        if (workspace.warnings.isNotEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = EduOrange.copy(alpha = 0.14f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.WarningAmber,
-                                        contentDescription = null,
-                                        tint = EduOrange,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = workspace.warnings.joinToString("\n"),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = EduInk
-                                    )
-                                }
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = onExportWorkspace,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, EduGreen),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .testTag("export_workspace_zip_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FileDownload,
-                                contentDescription = null,
-                                tint = EduGreenDark,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "تصدير حزمة مساحة العمل القديمة (ZIP)",
-                                color = EduGreenDark,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onExportBackupJson,
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, EduLine),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("export_backup_json_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Backup,
-                                    contentDescription = null,
-                                    tint = EduInk,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("نسخ احتياطي JSON", color = EduInk, style = MaterialTheme.typography.labelMedium)
-                            }
-                            OutlinedButton(
-                                onClick = onRestoreBackupJson,
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, EduLine),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("restore_backup_json_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Restore,
-                                    contentDescription = null,
-                                    tint = EduGreenDark,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("استعادة JSON", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                    }
+            if (workspace != null && books.isNotEmpty()) {
+                item(key = "priority_next_action") {
+                    LibraryPriorityActionCard(
+                        reviewNeededBooks = reviewNeededBooks,
+                        priorityIncompleteBook = priorityIncompleteBook,
+                        onSelectBook = onSelectBook,
+                        onOpenBookInStudio = onOpenBookInStudio
+                    )
                 }
             }
 
@@ -497,8 +259,27 @@ fun LibraryScreen(
                     onSelectBook = onSelectBook,
                     onPreviewBookCover = onPreviewBookCover,
                     onOpenLessonInStudio = onOpenLesson,
+                    onOpenBookInStudio = onOpenBookInStudio,
+                    onDeleteBook = onDeleteBook,
                     onOpenStudentStudy = onOpenStudentStudy,
                     onPreviewPdf = onPreviewPdf
+                )
+            }
+
+            item(key = "workspace_tools_drawer") {
+                WorkspaceMaintenanceDrawer(
+                    workspace = workspace,
+                    diskUsageBytes = diskUsageBytes,
+                    cloudDraftsState = cloudDraftsState,
+                    cloudProgressState = cloudProgressState,
+                    expanded = toolsExpanded,
+                    onToggleExpanded = { toolsExpanded = !toolsExpanded },
+                    onSyncWorkspaceToCloud = onSyncWorkspaceToCloud,
+                    onRefreshIndex = onRefreshIndex,
+                    onExportBackupJson = onExportBackupJson,
+                    onRestoreBackupJson = onRestoreBackupJson,
+                    onExportWorkspace = onExportWorkspace,
+                    onRequestDeleteWorkspace = { confirmDeleteWorkspace = true }
                 )
             }
         }
@@ -523,7 +304,8 @@ fun LibraryScreen(
                     onClick = {
                         confirmDeleteWorkspace = false
                         onDeleteWorkspace(workspace.workspaceId, workspace.rootPath)
-                    }
+                    },
+                    modifier = Modifier.testTag("confirm_delete_workspace_button")
                 ) {
                     Text("حذف نهائي", color = EduRed, fontWeight = FontWeight.Bold)
                 }
@@ -537,12 +319,19 @@ fun LibraryScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LibraryHeroCard(
-    onBindDirectFolder: () -> Unit
+private fun LibraryCommandHeader(
+    workspace: ImportedWorkspace?,
+    workspaces: List<WorkspaceSummary>,
+    onBindDirectFolder: () -> Unit,
+    onSelectWorkspace: (String) -> Unit,
+    onOpenGlobalSearch: () -> Unit
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("library_command_header"),
         shape = RoundedCornerShape(22.dp),
         color = EduGreen
     ) {
@@ -551,7 +340,7 @@ private fun LibraryHeroCard(
                 painter = painterResource(id = R.drawable.img_library_banner),
                 contentDescription = stringResource(R.string.cd_hero_banner),
                 contentScale = ContentScale.Crop,
-                alpha = 0.28f,
+                alpha = 0.24f,
                 modifier = Modifier.matchParentSize()
             )
             Box(
@@ -560,8 +349,8 @@ private fun LibraryHeroCard(
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                EduGreenDark.copy(alpha = 0.35f),
-                                EduGreen.copy(alpha = 0.88f)
+                                EduGreenDark.copy(alpha = 0.48f),
+                                EduGreen.copy(alpha = 0.90f)
                             )
                         )
                     )
@@ -569,25 +358,113 @@ private fun LibraryHeroCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.hero_kicker),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = EduHeroKicker
-                )
-                Text(
-                    text = stringResource(R.string.hero_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = EduWhite
-                )
-                Text(
-                    text = stringResource(R.string.hero_sub),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = EduHeroSub
-                )
-                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = "LIBRARY • BOOK & INDEX OPERATIONS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduHeroKicker
+                        )
+                        Text(
+                            text = "إدارة المكتبة والكتب",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = EduWhite,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = workspace?.let { "${it.title} • ${it.gradeKey}" }
+                                ?: "اربط مجلد صف أو استورد كتاب PDF لتجهيز الفهارس والدروس",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduHeroSub,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (workspace != null) {
+                        IconButton(
+                            onClick = onOpenGlobalSearch,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("library_global_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "بحث شامل في المكتبة",
+                                tint = EduWhite
+                            )
+                        }
+                    }
+                }
+
+                if (workspaces.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        workspaces.forEach { ws ->
+                            val active = ws.workspaceId == workspace?.workspaceId
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (active) EduWhite else EduGreenDark.copy(alpha = 0.52f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (active) EduWhite else EduWhite.copy(alpha = 0.35f)
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { onSelectWorkspace(ws.workspaceId) }
+                                    .testTag("ws_pill_${ws.workspaceId}")
+                            ) {
+                                Text(
+                                    text = ws.title,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = if (active) EduGreenDark else EduWhite,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = EduGreenDark.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, EduWhite.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable(onClick = onBindDirectFolder)
+                                .testTag("add_more_grades_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = EduWhite,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "إضافة صف",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = EduWhite,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
                 EduYellowButton(
                     text = stringResource(R.string.bind_direct_folder_cta),
                     onClick = onBindDirectFolder,
@@ -599,15 +476,479 @@ private fun LibraryHeroCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StatCard(
+private fun LibraryPriorityActionCard(
+    reviewNeededBooks: List<BookRef>,
+    priorityIncompleteBook: BookContentProgressSummary?,
+    onSelectBook: (String) -> Unit,
+    onOpenBookInStudio: (String, StudioGenerationMode) -> Unit
+) {
+    val firstReviewBook = reviewNeededBooks.firstOrNull()
+    when {
+        firstReviewBook != null -> {
+            EduPanel(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("library_priority_action_card"),
+                containerColor = EduOrange.copy(alpha = 0.08f),
+                borderColor = EduOrange.copy(alpha = 0.45f)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WarningAmber,
+                        contentDescription = null,
+                        tint = EduOrange,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "أولوية العمل: كتب تحتاج مراجعة الفهرس (${reviewNeededBooks.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = EduInk,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "ابدأ بالتحقق من «${firstReviewBook.title}» وتأكيد نطاقات الصفحات قبل إنتاج الدروس.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduMuted
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = { onSelectBook(firstReviewBook.bookKey) },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, EduOrange),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("library_priority_review_button")
+                ) {
+                    Text(
+                        text = "الانتقال إلى «${firstReviewBook.title}»",
+                        color = EduInk,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        priorityIncompleteBook != null -> {
+            val remainingLessons = (priorityIncompleteBook.totalLessons - priorityIncompleteBook.lessonsReadyForStudentsCount)
+                .coerceAtLeast(1)
+            EduPanel(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("library_priority_action_card"),
+                containerColor = EduLilac.copy(alpha = 0.36f),
+                borderColor = EduPurple.copy(alpha = 0.35f)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = EduPurple,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "أولوية العمل الحالية: ${priorityIncompleteBook.book.title}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = EduInk,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "الجاهزية الحالية ${priorityIncompleteBook.readinessPercent}% • متبقٍ نحو $remainingLessons درس بحاجة لتوليد أو نشر.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduMuted
+                        )
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            onOpenBookInStudio(
+                                priorityIncompleteBook.book.bookKey,
+                                StudioGenerationMode.BULK_FULL_CONTENT
+                            )
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EduGreen,
+                            contentColor = EduWhite
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("library_priority_studio_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("استكمال المحتوى في Studio", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onOpenBookInStudio(
+                                priorityIncompleteBook.book.bookKey,
+                                StudioGenerationMode.BULK_QUESTIONS
+                            )
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("library_priority_questions_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Quiz,
+                            contentDescription = null,
+                            tint = EduPurple,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("توليد بنك الأسئلة", color = EduPurple, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        else -> {
+            EduPanel(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("library_priority_action_card"),
+                containerColor = EduMint.copy(alpha = 0.42f),
+                borderColor = EduGreen.copy(alpha = 0.45f)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = EduGreenDark,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "جميع كتب الصف جاهزة للنشر والتعلّم",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = EduGreenDark,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "يمكنك فتح أي درس في Studio لتحديث مسودة أو نشر حزمة تفاعلية جديدة.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduMuted
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceMaintenanceDrawer(
+    workspace: ImportedWorkspace?,
+    diskUsageBytes: Long,
+    cloudDraftsState: SyncUiState<List<CloudDraft>>,
+    cloudProgressState: SyncUiState<List<LessonProgress>>,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    onSyncWorkspaceToCloud: () -> Unit,
+    onRefreshIndex: () -> Unit,
+    onExportBackupJson: () -> Unit,
+    onRestoreBackupJson: () -> Unit,
+    onExportWorkspace: () -> Unit,
+    onRequestDeleteWorkspace: () -> Unit
+) {
+    val cloudStatusText = when {
+        cloudDraftsState is SyncUiState.Error -> cloudDraftsState.message
+        cloudDraftsState is SyncUiState.Success && cloudProgressState is SyncUiState.Success ->
+            "${cloudDraftsState.data.size} مسودة • ${cloudProgressState.data.size} تقدم محفوظ سحابياً"
+        else -> "جارٍ المزامنة مع Firestore..."
+    }
+
+    EduPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("workspace_tools_drawer")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CloudDone,
+                    contentDescription = null,
+                    tint = EduGreenDark,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = stringResource(R.string.cloud_sync_heading),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EduInk
+                    )
+                    Text(
+                        text = cloudStatusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (cloudDraftsState is SyncUiState.Error) EduRed else EduMuted
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (workspace != null) {
+                    TextButton(
+                        onClick = onSyncWorkspaceToCloud,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("library_sync_cloud_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudSync,
+                            contentDescription = null,
+                            tint = EduGreenDark,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("مزامنة", color = EduGreenDark, fontWeight = FontWeight.Bold)
+                    }
+                }
+                IconButton(
+                    onClick = onToggleExpanded,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("library_tools_toggle_button")
+                ) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (expanded) "إخفاء أدوات الصيانة والنسخ الاحتياطي" else "إظهار أدوات الصيانة والنسخ الاحتياطي",
+                        tint = EduInk
+                    )
+                }
+            }
+        }
+
+        if (workspace != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onToggleExpanded)
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = null,
+                    tint = EduMuted,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = if (expanded) "إخفاء أدوات مساحة العمل والنسخ الاحتياطي" else "أدوات مساحة العمل والنسخ الاحتياطي (${workspace.filesCount} ملف)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = EduMuted
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = expanded && workspace != null) {
+            if (workspace != null) {
+                val isDirectWorkspace = remember(workspace.workspaceId, workspace.rootPath) {
+                    workspace.workspaceId.startsWith("direct-") || UriIO.isContentUri(workspace.rootPath)
+                }
+                val diskLabel = remember(diskUsageBytes) {
+                    val mb = diskUsageBytes / (1024.0 * 1024.0)
+                    if (mb >= 1.0) String.format("%.1f MB", mb) else "${(diskUsageBytes / 1024L).coerceAtLeast(1L)} KB"
+                }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (isDirectWorkspace) {
+                            "${workspace.title} • ربط مباشر محلي (بدون نسخ) • ${workspace.filesCount} ملف"
+                        } else {
+                            "${workspace.title} • ${workspace.filesCount} ملف • الحجم على القرص: $diskLabel"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduMuted
+                    )
+
+                    if (workspace.warnings.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = EduOrange.copy(alpha = 0.14f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = EduOrange,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = workspace.warnings.joinToString("\n"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EduInk
+                                )
+                            }
+                        }
+                    }
+
+                    if (isDirectWorkspace) {
+                        OutlinedButton(
+                            onClick = onRefreshIndex,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, EduGreen),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("refresh_workspace_index_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                tint = EduGreenDark,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "مزامنة الفهرس من مساحة التخزين",
+                                color = EduGreenDark,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onExportBackupJson,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, EduLine),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("export_backup_json_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Backup,
+                                contentDescription = null,
+                                tint = EduInk,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("نسخ احتياطي JSON", color = EduInk, style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = onRestoreBackupJson,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, EduLine),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("restore_backup_json_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Restore,
+                                contentDescription = null,
+                                tint = EduGreenDark,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("استعادة JSON", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onExportWorkspace,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, EduGreen),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("export_workspace_zip_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FileDownload,
+                                contentDescription = null,
+                                tint = EduGreenDark,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "تصدير ZIP",
+                                color = EduGreenDark,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onRequestDeleteWorkspace,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, EduRed.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("delete_workspace_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = "حذف مساحة العمل",
+                                tint = EduRed,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("حذف الصف", color = EduRed, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryKpiCard(
     value: String,
     label: String,
+    sublabel: String,
     modifier: Modifier = Modifier
 ) {
     EduPanel(
         modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 14.dp)
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
     ) {
         Text(
             text = value,
@@ -622,9 +963,21 @@ private fun StatCard(
         )
         Text(
             text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = EduInk,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            text = sublabel,
             style = MaterialTheme.typography.bodySmall,
             color = EduMuted,
             textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth()
         )
     }

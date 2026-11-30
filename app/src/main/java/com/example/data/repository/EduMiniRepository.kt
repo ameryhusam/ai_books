@@ -430,6 +430,29 @@ class EduMiniRepository(
         }
     }
 
+    suspend fun deleteBookFromWorkspace(
+        workspaceId: String,
+        bookKey: String,
+        bookRelativePath: String,
+        rootPath: String
+    ) = withContext(Dispatchers.IO) {
+        dao.deleteBookGraph(workspaceId, bookKey)
+        if (rootPath.isNotBlank() && bookRelativePath.isNotBlank() && !UriIO.isContentUri(rootPath)) {
+            val rootDir = File(rootPath)
+            val rootCanonical = rootDir.canonicalPath.replace('\\', '/')
+            if (rootCanonical.contains("/edumini/workspaces/")) {
+                val cleanRel = bookRelativePath.trim().trimStart('/').replace('\\', '/')
+                if (cleanRel.isNotBlank() && !cleanRel.contains("..")) {
+                    val bookDir = File(rootDir, cleanRel)
+                    val bookCanonical = bookDir.canonicalPath.replace('\\', '/')
+                    if (bookCanonical.startsWith("$rootCanonical/") && bookDir.exists()) {
+                        runCatching { bookDir.deleteRecursively() }
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun computeWorkspaceDiskBytes(rootPath: String): Long = withContext(Dispatchers.IO) {
         if (rootPath.isBlank() || UriIO.isContentUri(rootPath)) return@withContext 0L
         val dir = File(rootPath)

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Preview
@@ -36,6 +37,10 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -71,6 +76,7 @@ import com.example.model.ImportedWorkspace
 import com.example.model.LessonContentReadiness
 import com.example.model.LessonRef
 import com.example.model.LibraryPartFilter
+import com.example.ui.StudioGenerationMode
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduBlue
 import com.example.ui.theme.EduFieldBg
@@ -83,6 +89,7 @@ import com.example.ui.theme.EduMint
 import com.example.ui.theme.EduMuted
 import com.example.ui.theme.EduOrange
 import com.example.ui.theme.EduPurple
+import com.example.ui.theme.EduRed
 import com.example.ui.theme.EduWhite
 
 private data class LibraryUnitBranch(
@@ -112,6 +119,8 @@ fun LibraryBookTreeView(
     onSelectBook: (String) -> Unit,
     onPreviewBookCover: (BookRef) -> Unit,
     onOpenLessonInStudio: (LessonRef) -> Unit,
+    onOpenBookInStudio: (String, StudioGenerationMode) -> Unit = { _, _ -> },
+    onDeleteBook: ((BookRef) -> Unit)? = null,
     onOpenStudentStudy: (LessonRef) -> Unit,
     onPreviewPdf: (String, String, String?) -> Unit,
     modifier: Modifier = Modifier
@@ -119,6 +128,7 @@ fun LibraryBookTreeView(
     val haptic = LocalHapticFeedback.current
     var searchQuery by remember { mutableStateOf("") }
     var partFilter by remember { mutableStateOf(LibraryPartFilter.ALL) }
+    var pendingDeleteBook by remember { mutableStateOf<BookRef?>(null) }
     var expandedBookKeys by remember(workspace?.workspaceId, selectedBookKey) {
         mutableStateOf(
             setOfNotNull(
@@ -142,16 +152,24 @@ fun LibraryBookTreeView(
         val lessonsByBook = workspace.lessons.groupBy { it.bookKey }
 
         workspace.books.mapNotNull { book ->
+            val bookNeedsReview = book.requiresReview || !book.approvalStatus.equals("APPROVED", ignoreCase = true)
+            if (partFilter == LibraryPartFilter.NEEDS_REVIEW && !bookNeedsReview) {
+                return@mapNotNull null
+            }
             val rawLessons = lessonsByBook[book.bookKey].orEmpty()
             val matchingLessons = rawLessons.filter { lesson ->
+                val readiness = lessonReadiness[Triple(lesson.bookKey, lesson.unitKey, lesson.lessonKey)]
                 val matchesPart = when (partFilter) {
                     LibraryPartFilter.ALL -> true
                     LibraryPartFilter.P01 -> lesson.partKey.equals("P01", ignoreCase = true)
                     LibraryPartFilter.P02 -> lesson.partKey.equals("P02", ignoreCase = true)
                     LibraryPartFilter.WITH_PDF -> !lesson.pdfPath.isNullOrBlank()
+                    LibraryPartFilter.NEEDS_COMPLETION -> (readiness?.readinessPercent ?: 0) < 100
+                    LibraryPartFilter.NEEDS_REVIEW -> true
                 }
                 val matchesQuery = q.isEmpty() ||
                     book.title.contains(q, ignoreCase = true) ||
+                    (book.subjectName?.contains(q, ignoreCase = true) == true) ||
                     lesson.title.contains(q, ignoreCase = true) ||
                     lesson.unitTitle.contains(q, ignoreCase = true) ||
                     lesson.lessonKey.contains(q, ignoreCase = true)
@@ -159,7 +177,11 @@ fun LibraryBookTreeView(
             }
 
             if ((q.isNotEmpty() || partFilter != LibraryPartFilter.ALL) && matchingLessons.isEmpty()) {
-                return@mapNotNull null
+                val bookLevelOnlyMatch = partFilter == LibraryPartFilter.NEEDS_REVIEW && bookNeedsReview &&
+                    (q.isEmpty() || book.title.contains(q, ignoreCase = true))
+                if (!bookLevelOnlyMatch) {
+                    return@mapNotNull null
+                }
             }
 
             val units = matchingLessons
@@ -446,6 +468,46 @@ fun LibraryBookTreeView(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
+                                    val needsReview = book.requiresReview || !book.approvalStatus.equals("APPROVED", ignoreCase = true)
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (needsReview) EduOrange.copy(alpha = 0.16f) else EduMint
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (needsReview) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle,
+                                                contentDescription = null,
+                                                tint = if (needsReview) EduOrange else EduGreenDark,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                            Text(
+                                                text = if (needsReview) "يحتاج مراجعة" else "فهرس معتمد",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (needsReview) EduOrange else EduGreenDark,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                    val partBadgeLabel = when {
+                                        book.sourceLayout.equals("MERGED_PARTS_FILE", ignoreCase = true) ||
+                                            book.partKey.equals("BOTH", ignoreCase = true) -> "ملف مدمج (P01+P02)"
+                                        !book.partKey.isNullOrBlank() -> book.partKey
+                                        else -> null
+                                    }
+                                    if (!partBadgeLabel.isNullOrBlank()) {
+                                        Surface(shape = RoundedCornerShape(8.dp), color = EduFieldBg) {
+                                            Text(
+                                                text = partBadgeLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduInk,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
                                     if (book.coverPath != null) {
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
@@ -497,6 +559,21 @@ fun LibraryBookTreeView(
                                     modifier = Modifier.size(19.dp)
                                 )
                             }
+                            if (onDeleteBook != null) {
+                                IconButton(
+                                    onClick = { pendingDeleteBook = book },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("book_delete_${book.bookKey}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = "حذف الكتاب من المكتبة",
+                                        tint = EduRed,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = {
                                     expandedBookKeys = if (isBookExpanded) {
@@ -514,6 +591,97 @@ fun LibraryBookTreeView(
                                     contentDescription = if (isBookExpanded) "طي وحدات الكتاب" else "فتح وحدات الكتاب",
                                     tint = EduGreenDark
                                 )
+                            }
+                        }
+
+                        // Direct Book -> Studio Authoring Actions (non-duplicated single handoff)
+                        if ((isBookExpanded || isBookSelected) && branch.matchingLessonsCount > 0) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Button(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onOpenBookInStudio(book.bookKey, StudioGenerationMode.SINGLE_LESSON)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = EduGreen,
+                                        contentColor = EduWhite
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("book_open_studio_${book.bookKey}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = if (readinessPercent < 100) "فتح الدرس الناقص في Studio" else "فتح في Studio",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onOpenBookInStudio(book.bookKey, StudioGenerationMode.BULK_QUESTIONS)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.55f)),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("book_bulk_questions_${book.bookKey}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Quiz,
+                                        contentDescription = null,
+                                        tint = EduPurple,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "توليد أسئلة الكتاب",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = EduPurple,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                if (readinessPercent < 100) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onOpenBookInStudio(book.bookKey, StudioGenerationMode.BULK_FULL_CONTENT)
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, EduGreenDark.copy(alpha = 0.5f)),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("book_bulk_full_${book.bookKey}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = EduGreenDark,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = "استكمال كامل المحتوى",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = EduGreenDark,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -665,6 +833,40 @@ fun LibraryBookTreeView(
                 }
             }
         }
+    }
+
+    pendingDeleteBook?.let { targetBook ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteBook = null },
+            containerColor = EduWhite,
+            title = {
+                Text("حذف كتاب «${targetBook.title}»؟", style = MaterialTheme.typography.titleMedium, color = EduInk)
+            },
+            text = {
+                Text(
+                    text = "سيتم حذف فهرس هذا الكتاب ودروسه ومسوداته وأسئلته من قاعدة البيانات المحلية دون التأثير على بقية كتب الصف.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = EduInk
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val bookToDelete = targetBook
+                        pendingDeleteBook = null
+                        onDeleteBook?.invoke(bookToDelete)
+                    },
+                    modifier = Modifier.testTag("confirm_delete_book_button")
+                ) {
+                    Text("حذف الكتاب", color = EduRed, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteBook = null }) {
+                    Text("إلغاء", color = EduMuted)
+                }
+            }
+        )
     }
 }
 

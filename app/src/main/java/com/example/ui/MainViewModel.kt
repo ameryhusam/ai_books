@@ -1169,6 +1169,43 @@ class MainViewModel(
                 selectedLesson = lesson,
                 selectedBookKey = lesson.bookKey,
                 packageSourcePages = lesson.pageRange.orEmpty(),
+                studioGenerationMode = StudioGenerationMode.SINGLE_LESSON,
+                page = AppPage.STUDIO
+            )
+        }
+    }
+
+    fun openBookInStudio(
+        bookKey: String,
+        mode: StudioGenerationMode = StudioGenerationMode.SINGLE_LESSON,
+        operation: StudioGenerationOperation = StudioGenerationOperation.GENERATE
+    ) {
+        val state = _uiState.value
+        val workspace = state.workspace ?: return
+        val targetBook = workspace.books.firstOrNull { it.bookKey == bookKey }
+        val bookLessons = workspace.lessons
+            .filter {
+                if (targetBook != null) {
+                    it.bookKey == bookKey ||
+                        (it.subjectKey == targetBook.subjectKey && it.componentKey == targetBook.componentKey)
+                } else {
+                    it.bookKey == bookKey
+                }
+            }
+            .sortedWith(compareBy<LessonRef> { it.sortOrder }.thenBy { it.bookKey }.thenBy { it.unitKey }.thenBy { it.lessonKey })
+        val readinessMap = lessonContentReadiness.value
+        val bestLesson = bookLessons.firstOrNull { lesson ->
+            val readiness = readinessMap[Triple(lesson.bookKey, lesson.unitKey, lesson.lessonKey)]
+            readiness == null || readiness.readinessPercent < 100
+        } ?: bookLessons.firstOrNull()
+
+        _uiState.update { current ->
+            current.clearActiveDraftContext().copy(
+                selectedBookKey = bookKey,
+                selectedLesson = bestLesson ?: current.selectedLesson,
+                packageSourcePages = bestLesson?.pageRange.orEmpty(),
+                studioGenerationMode = mode,
+                studioGenerationOperation = operation,
                 page = AppPage.STUDIO
             )
         }
@@ -3789,6 +3826,38 @@ class MainViewModel(
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(alert = AlertMessage("تعذر الحذف", e.message ?: "حدث خطأ أثناء حذف مساحة العمل"))
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun deleteBookFromWorkspace(book: BookRef) {
+        val workspace = _uiState.value.workspace ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            try {
+                repository.deleteBookFromWorkspace(
+                    workspaceId = workspace.workspaceId,
+                    bookKey = book.bookKey,
+                    bookRelativePath = book.relativePath,
+                    rootPath = workspace.rootPath
+                )
+                val updatedDiskBytes = repository.computeWorkspaceDiskBytes(workspace.rootPath)
+                _uiState.update { state ->
+                    val deletingSelectedBook = state.selectedBookKey == book.bookKey
+                    val deletingSelectedLesson = state.selectedLesson?.bookKey == book.bookKey
+                    state.copy(
+                        activeWorkspaceDiskBytes = updatedDiskBytes,
+                        selectedBookKey = if (deletingSelectedBook) "" else state.selectedBookKey,
+                        selectedLesson = if (deletingSelectedLesson) null else state.selectedLesson,
+                        toastMessage = "تمت إزالة كتاب «${book.title}» من المكتبة."
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(alert = AlertMessage("تعذر حذف الكتاب", e.message ?: "حدث خطأ أثناء حذف الكتاب"))
                 }
             } finally {
                 _uiState.update { it.copy(isBusy = false) }

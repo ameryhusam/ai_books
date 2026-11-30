@@ -1,0 +1,354 @@
+package com.example.ui
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.unit.LayoutDirection
+import com.example.model.BookContentProgressSummary
+import com.example.model.BookContentReadinessStatus
+import com.example.model.BookRef
+import com.example.model.ImportedWorkspace
+import com.example.model.LessonContentReadiness
+import com.example.model.LessonRef
+import com.example.model.QuestionDifficulty
+import com.example.model.QuestionType
+import com.example.model.SyncUiState
+import com.example.model.TaskType
+import com.example.model.WorkspaceSummary
+import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.StudioScreen
+import com.example.ui.theme.EduMiniTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class LibraryStudioIntegrationUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun sampleBooks(): List<BookRef> = listOf(
+        BookRef(
+            bookKey = "SCI_P01",
+            title = "العلوم",
+            subjectKey = "SCI",
+            relativePath = "books/SCI_P01",
+            lessonsCount = 2,
+            subjectName = "العلوم",
+            approvalStatus = "APPROVED",
+            requiresReview = false,
+            sourceLayout = "MERGED_PARTS_FILE",
+            partKey = "BOTH"
+        ),
+        BookRef(
+            bookKey = "MATH_P01",
+            title = "الرياضيات",
+            subjectKey = "MATH",
+            relativePath = "books/MATH_P01",
+            lessonsCount = 1,
+            subjectName = "الرياضيات",
+            approvalStatus = "DRAFT",
+            requiresReview = true,
+            sourceLayout = "SINGLE_PART_FILE",
+            partKey = "P01"
+        )
+    )
+
+    private fun sampleLessons(): List<LessonRef> = listOf(
+        LessonRef(
+            grade = "G07",
+            rootPath = "",
+            bookKey = "SCI_P01",
+            bookTitle = "العلوم",
+            subjectKey = "SCI",
+            unitKey = "unit_01",
+            unitTitle = "الوحدة الأولى",
+            lessonKey = "lesson_01",
+            title = "الخلايا والكائنات",
+            partKey = "P01",
+            pageRange = "10-16",
+            pdfPath = "/tmp/l1.pdf",
+            sortOrder = 1
+        ),
+        LessonRef(
+            grade = "G07",
+            rootPath = "",
+            bookKey = "SCI_P01",
+            bookTitle = "العلوم",
+            subjectKey = "SCI",
+            unitKey = "unit_02",
+            unitTitle = "الوحدة الثانية",
+            lessonKey = "lesson_02",
+            title = "الطاقة والحركة",
+            partKey = "P02",
+            pageRange = "17-22",
+            pdfPath = "/tmp/l2.pdf",
+            sortOrder = 2
+        ),
+        LessonRef(
+            grade = "G07",
+            rootPath = "",
+            bookKey = "MATH_P01",
+            bookTitle = "الرياضيات",
+            subjectKey = "MATH",
+            unitKey = "unit_01",
+            unitTitle = "الأعداد الصحيحة",
+            lessonKey = "lesson_01",
+            title = "الجمع والطرح",
+            partKey = "P01",
+            pageRange = "5-9",
+            pdfPath = null,
+            sortOrder = 1
+        )
+    )
+
+    private fun sampleWorkspace(books: List<BookRef> = sampleBooks()): ImportedWorkspace = ImportedWorkspace(
+        workspaceId = "ws-g07",
+        gradeKey = "G07",
+        rootPath = "",
+        title = "الصف السابع",
+        filesCount = 12,
+        books = books,
+        lessons = sampleLessons().filter { lesson -> books.any { it.bookKey == lesson.bookKey } },
+        warnings = emptyList(),
+        importedAt = 100L
+    )
+
+    private fun sampleProgress(books: List<BookRef> = sampleBooks()): List<BookContentProgressSummary> = books.map { b ->
+        BookContentProgressSummary(
+            book = b,
+            totalLessons = b.lessonsCount,
+            lessonsWithTextCount = if (b.bookKey == "SCI_P01") 1 else 0,
+            lessonsWithApprovedExplanationCount = if (b.bookKey == "SCI_P01") 1 else 0,
+            lessonsWithInteractiveLessonCount = 0,
+            lessonsWithBookQuestionsCount = 0,
+            lessonsWithAiQuestionsCount = 0,
+            lessonsWithPublishedActivitiesCount = 0,
+            totalDraftsCount = if (b.bookKey == "SCI_P01") 1 else 0,
+            approvedDraftsCount = if (b.bookKey == "SCI_P01") 1 else 0,
+            bookQuestionsCount = 0,
+            reviewedBookQuestionsCount = 0,
+            aiQuestionsCount = 0,
+            reviewedAiQuestionsCount = 0,
+            publishedPackagesCount = 0,
+            readinessPercent = if (b.bookKey == "SCI_P01") 35 else 0,
+            status = BookContentReadinessStatus.IN_PROGRESS,
+            lessonsReadyForStudentsCount = if (b.bookKey == "SCI_P01") 1 else 0
+        )
+    }
+
+    @Test
+    fun libraryScreenShowsBookKpis_avoidsAdminCardDuplication_andPrioritizesReviewOrStudio() {
+        val approvedOnlyBooks = listOf(sampleBooks().first())
+        val workspace = sampleWorkspace(approvedOnlyBooks)
+        val progress = sampleProgress(approvedOnlyBooks)
+        var capturedBookKey = ""
+        var capturedMode: StudioGenerationMode? = null
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    LibraryScreen(
+                        workspace = workspace,
+                        workspaces = listOf(WorkspaceSummary("ws-g07", "G07", "الصف السابع", 1, 2, 100L)),
+                        selectedBookKey = "SCI_P01",
+                        selectedLesson = null,
+                        activeProvidersCount = 1,
+                        bookContentProgress = progress,
+                        cloudDraftsState = SyncUiState.Success(emptyList()),
+                        cloudProgressState = SyncUiState.Success(emptyList()),
+                        onSelectWorkspace = {},
+                        onSelectBook = {},
+                        onOpenLesson = {},
+                        onOpenBookInStudio = { key, mode ->
+                            capturedBookKey = key
+                            capturedMode = mode
+                        }
+                    )
+                }
+            }
+        }
+
+        // Library KPIs replace unrelated "API فعال", and Admin's BookContentProgressCard is not duplicated
+        composeRule.onNodeWithTag("library_kpi_books").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_kpi_lessons").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_kpi_readiness").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("admin_book_content_progress_card").assertCountEquals(0)
+        composeRule.onAllNodesWithText("API فعال").assertCountEquals(0)
+
+        // Priority card triggers direct Studio handoff in BULK_FULL_CONTENT mode
+        composeRule.onNodeWithTag("library_priority_studio_button").assertIsDisplayed().performClick()
+        assertEquals("SCI_P01", capturedBookKey)
+        assertEquals(StudioGenerationMode.BULK_FULL_CONTENT, capturedMode)
+
+        // Maintenance tools stay collapsed by default until toggled, while Sync remains accessible
+        composeRule.onAllNodesWithTag("delete_workspace_button").assertCountEquals(0)
+        composeRule.onNodeWithTag("library_sync_cloud_button").assertExists()
+    }
+
+    @Test
+    fun libraryBookTreeFiltersNeedsReview_triggersBookToStudio_andConfirmsDelete() {
+        val workspace = sampleWorkspace()
+        val progress = sampleProgress()
+        var openedBookKey = ""
+        var openedMode: StudioGenerationMode? = null
+        var deletedBook: BookRef? = null
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    LibraryScreen(
+                        workspace = workspace,
+                        workspaces = listOf(WorkspaceSummary("ws-g07", "G07", "الصف السابع", 2, 3, 100L)),
+                        selectedBookKey = "SCI_P01",
+                        selectedLesson = null,
+                        activeProvidersCount = 1,
+                        bookContentProgress = progress,
+                        lessonContentReadiness = mapOf(
+                            Triple("SCI_P01", "unit_01", "lesson_01") to LessonContentReadiness(
+                                lesson = sampleLessons().first(),
+                                hasLessonText = true,
+                                hasApprovedExplanation = true,
+                                hasInteractiveLesson = false,
+                                bookQuestionsCount = 0,
+                                reviewedBookQuestionsCount = 0,
+                                aiQuestionsCount = 0,
+                                reviewedAiQuestionsCount = 0,
+                                publishedActivitiesCount = 0,
+                                draftsCount = 1,
+                                approvedDraftsCount = 1,
+                                readinessPercent = 50
+                            )
+                        ),
+                        cloudDraftsState = SyncUiState.Success(emptyList()),
+                        cloudProgressState = SyncUiState.Success(emptyList()),
+                        onSelectWorkspace = {},
+                        onSelectBook = {},
+                        onOpenLesson = {},
+                        onOpenBookInStudio = { key, mode ->
+                            openedBookKey = key
+                            openedMode = mode
+                        },
+                        onDeleteBook = { deletedBook = it }
+                    )
+                }
+            }
+        }
+
+        // Priority banner highlights MATH_P01 since requiresReview = true
+        composeRule.onNodeWithTag("library_priority_review_button").assertIsDisplayed()
+
+        // Selected book SCI_P01 exposes direct Studio handoff buttons
+        composeRule.onNodeWithTag("book_bulk_questions_SCI_P01").performClick()
+        assertEquals("SCI_P01", openedBookKey)
+        assertEquals(StudioGenerationMode.BULK_QUESTIONS, openedMode)
+
+        // Filter NEEDS_REVIEW keeps MATH_P01 and hides SCI_P01
+        composeRule.onNodeWithTag("library_filter_NEEDS_REVIEW").performClick()
+        composeRule.onAllNodesWithTag("tree_book_node_SCI_P01").assertCountEquals(0)
+        composeRule.onNodeWithTag("tree_book_node_MATH_P01").assertIsDisplayed()
+
+        // Single-book delete opens confirmation dialog and confirms callback
+        composeRule.onNodeWithTag("book_delete_MATH_P01").performClick()
+        composeRule.onNodeWithTag("confirm_delete_book_button").assertIsDisplayed().performClick()
+        assertEquals("MATH_P01", deletedBook?.bookKey)
+    }
+
+    @Test
+    fun studioScreenAdaptsTab0BetweenSingleLessonAndBulkModes() {
+        val books = sampleBooks()
+        val lessons = sampleLessons()
+        var mode by mutableStateOf(StudioGenerationMode.SINGLE_LESSON)
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    StudioScreen(
+                        selectedLesson = lessons.first(),
+                        workspaceBooks = books,
+                        selectedBookKey = "SCI_P01",
+                        studioGenerationMode = mode,
+                        onStudioGenerationModeChange = { mode = it },
+                        workspaceLessons = lessons,
+                        task = TaskType.EXPLANATION,
+                        questionCount = 5,
+                        selectedQuestionTypeIds = QuestionType.DEFAULT_GENERATION_IDS,
+                        questionLanguage = "العربية",
+                        questionStyle = "متنوعة",
+                        questionDifficulty = QuestionDifficulty.MEDIUM,
+                        attachPdfPages = true,
+                        sourceText = "",
+                        extraInstructions = "",
+                        generatedResult = "",
+                        packageSourcePages = "",
+                        lessonDrafts = emptyList(),
+                        lessonPackages = emptyList(),
+                        isBusy = false,
+                        onBackToLibrary = {},
+                        onSelectTask = {},
+                        onQuestionCountChange = {},
+                        onQuestionTypesChange = {},
+                        onQuestionLanguageChange = {},
+                        onQuestionStyleChange = {},
+                        onQuestionDifficultyChange = {},
+                        onToggleAttachPdfPages = {},
+                        onSourceChange = {},
+                        onExtraChange = {},
+                        onGeneratedResultChange = {},
+                        onPackageSourcePagesChange = {},
+                        onGenerate = {},
+                        onSaveEditedDraft = {},
+                        onSaveToQuestionBank = {},
+                        onApproveDraft = {},
+                        onLoadDraft = {},
+                        onDeleteDraft = {},
+                        onPickInteractivePackage = {},
+                        onPreviewPackage = { _, _ -> },
+                        onPublishPackage = {},
+                        onDeletePackage = {}
+                    )
+                }
+            }
+        }
+
+        // Single-lesson mode renders task carousel pills and source input
+        composeRule.onNodeWithTag("studio_mode_single_lesson").assertIsDisplayed()
+        composeRule.onNodeWithTag("task_pill_explanation").assertIsDisplayed()
+        composeRule.onNodeWithTag("source_input").assertExists()
+
+        // Switch to BULK_QUESTIONS: hides single-lesson task pills & raw source box, shows bulk questions panel
+        composeRule.onNodeWithTag("studio_mode_bulk_questions").performClick()
+        composeRule.waitForIdle()
+        assertEquals(StudioGenerationMode.BULK_QUESTIONS, mode)
+        composeRule.onNodeWithTag("studio_bulk_questions_panel").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("task_pill_explanation").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("source_input").assertCountEquals(0)
+        composeRule.onNodeWithTag("question_count_10").assertExists()
+
+        // Switch to BULK_FULL_CONTENT: shows full curriculum pipeline panel
+        composeRule.onNodeWithTag("studio_mode_bulk_full_content").performClick()
+        composeRule.waitForIdle()
+        assertEquals(StudioGenerationMode.BULK_FULL_CONTENT, mode)
+        composeRule.onNodeWithTag("studio_bulk_full_panel").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("studio_bulk_questions_panel").assertCountEquals(0)
+        assertTrue(true)
+    }
+}

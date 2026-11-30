@@ -733,6 +733,7 @@ private fun StudioWorkbench(
                             onSelectBook = onSelectBulkBook
                         )
 
+                        if (studioGenerationMode == StudioGenerationMode.SINGLE_LESSON) {
                         // Task Blueprint Carousel
                         EduPanel(modifier = Modifier.fillMaxWidth()) {
                             Row(
@@ -1158,53 +1159,198 @@ private fun StudioWorkbench(
                                 }
                             }
 
-                            EduYellowButton(
-                                text = if (isBusy) {
-                                    stringResource(R.string.studio_generating_cta)
-                                } else {
-                                    when (studioGenerationMode) {
-                                        StudioGenerationMode.SINGLE_LESSON -> when (studioGenerationOperation) {
-                                            StudioGenerationOperation.GENERATE -> "توليد محتوى الدرس"
-                                            StudioGenerationOperation.UPDATE -> "تحديث محتوى الدرس"
-                                            StudioGenerationOperation.REVIEW -> "مراجعة محتوى الدرس"
-                                        }
-                                        StudioGenerationMode.BULK_QUESTIONS -> "بدء توليد بنك الأسئلة للمادة"
-                                        StudioGenerationMode.BULK_FULL_CONTENT -> "بدء توليد كامل محتوى المادة"
-                                    }
-                                },
-                                onClick = {
+                            StudioGenerateActionButtons(
+                                mode = studioGenerationMode,
+                                operation = studioGenerationOperation,
+                                isBusy = isBusy,
+                                onGenerate = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onGenerate()
                                 },
-                                enabled = !isBusy,
-                                icon = Icons.Rounded.AutoAwesome,
-                                testTag = "generate_button",
-                                modifier = Modifier.padding(top = 4.dp)
+                                onCancelGeneration = onCancelGeneration
                             )
-                            if (isBusy) {
-                                OutlinedButton(
-                                    onClick = onCancelGeneration,
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, EduRed),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("cancel_generation_button")
+                        }
+                        } else if (studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS) {
+                            EduPanel(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("studio_bulk_questions_panel")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Stop,
-                                        contentDescription = null,
-                                        tint = EduRed,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "إيقاف التوليد الحالي",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = EduRed,
-                                        fontWeight = FontWeight.Bold
+                                        text = "مسار توليد بنك الأسئلة للمادة",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = EduInk
                                     )
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = EduLilac,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(onClick = onOpenPromptSourcesDialog)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Terminal, contentDescription = null, tint = EduPurple, modifier = Modifier.size(14.dp))
+                                            Text(
+                                                text = "مصادر البرومبت",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduPurple,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
                                 }
+                                Text(
+                                    text = "يقرأ النظام نص كل درس محفوظ أو ملف PDF الخاص به تلقائياً، ويستخرج المفاهيم عند الحاجة لربط الأسئلة بها، ثم يحفظ مسودة بنك الأسئلة لكل درس.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EduMuted
+                                )
+                                Text(
+                                    text = stringResource(R.string.studio_question_count_label),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = EduInk
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    listOf(3, 5, 10, 15, 20).forEach { count ->
+                                        EduPill(
+                                            text = "$count أسئلة",
+                                            active = questionCount == count,
+                                            onClick = { onQuestionCountChange(count) },
+                                            testTag = "question_count_$count"
+                                        )
+                                    }
+                                }
+                                QuestionGenerationOptions(
+                                    questionCount = questionCount,
+                                    selectedQuestionTypeIds = selectedQuestionTypeIds,
+                                    questionLanguage = questionLanguage,
+                                    questionDifficulty = questionDifficulty,
+                                    onQuestionCountChange = onQuestionCountChange,
+                                    onQuestionTypesChange = onQuestionTypesChange,
+                                    onQuestionLanguageChange = onQuestionLanguageChange,
+                                    onQuestionDifficultyChange = onQuestionDifficultyChange,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                StudioGenerateActionButtons(
+                                    mode = studioGenerationMode,
+                                    operation = studioGenerationOperation,
+                                    isBusy = isBusy,
+                                    onGenerate = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onGenerate()
+                                    },
+                                    onCancelGeneration = onCancelGeneration
+                                )
+                            }
+                        } else {
+                            EduPanel(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("studio_bulk_full_panel")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "مسار تجهيز كامل محتوى المادة",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = EduInk
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = EduLilac,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(onClick = onOpenPromptSourcesDialog)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Terminal, contentDescription = null, tint = EduPurple, modifier = Modifier.size(14.dp))
+                                            Text(
+                                                text = "مصادر البرومبت",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduPurple,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = "يشغّل خط الإنتاج الآلي لجميع دروس المادة المحددة اعتماداً على PDF/النص المحفوظ لكل درس، ويحفظ جميع المخرجات كمسودات للمراجعة:",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EduMuted
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(
+                                        "نص الدرس والمفاهيم",
+                                        "الأهداف والمفردات",
+                                        "الشرح والملخص والأمثلة",
+                                        "أسئلة الكتاب وبنك AI",
+                                        "الدرس والأنشطة التفاعلية",
+                                        "التقييم والتقوية"
+                                    ).forEach { stage ->
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = EduMint.copy(alpha = 0.55f),
+                                            border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.25f))
+                                        ) {
+                                            Text(
+                                                text = stage,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduGreenDark,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = "عدد الأسئلة لخطوة بنك الأسئلة: $questionCount أسئلة",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = EduInk
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    listOf(3, 5, 10, 15, 20).forEach { count ->
+                                        EduPill(
+                                            text = "$count أسئلة",
+                                            active = questionCount == count,
+                                            onClick = { onQuestionCountChange(count) },
+                                            testTag = "question_count_$count"
+                                        )
+                                    }
+                                }
+                                StudioGenerateActionButtons(
+                                    mode = studioGenerationMode,
+                                    operation = studioGenerationOperation,
+                                    isBusy = isBusy,
+                                    onGenerate = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onGenerate()
+                                    },
+                                    onCancelGeneration = onCancelGeneration
+                                )
                             }
                         }
 
@@ -2250,6 +2396,62 @@ private fun InteractiveActivityFormattedPreview(activity: InteractiveActivityMod
 }
 
 @Composable
+private fun StudioGenerateActionButtons(
+    mode: StudioGenerationMode,
+    operation: StudioGenerationOperation,
+    isBusy: Boolean,
+    onGenerate: () -> Unit,
+    onCancelGeneration: () -> Unit
+) {
+    EduYellowButton(
+        text = if (isBusy) {
+            stringResource(R.string.studio_generating_cta)
+        } else {
+            when (mode) {
+                StudioGenerationMode.SINGLE_LESSON -> when (operation) {
+                    StudioGenerationOperation.GENERATE -> "توليد محتوى الدرس"
+                    StudioGenerationOperation.UPDATE -> "تحديث محتوى الدرس"
+                    StudioGenerationOperation.REVIEW -> "مراجعة محتوى الدرس"
+                }
+                StudioGenerationMode.BULK_QUESTIONS -> "بدء توليد بنك الأسئلة للمادة"
+                StudioGenerationMode.BULK_FULL_CONTENT -> "بدء توليد كامل محتوى المادة"
+            }
+        },
+        onClick = onGenerate,
+        enabled = !isBusy,
+        icon = Icons.Rounded.AutoAwesome,
+        testTag = "generate_button",
+        modifier = Modifier.padding(top = 4.dp)
+    )
+    if (isBusy) {
+        OutlinedButton(
+            onClick = onCancelGeneration,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, EduRed),
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("cancel_generation_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Stop,
+                contentDescription = null,
+                tint = EduRed,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "إيقاف التوليد الحالي",
+                style = MaterialTheme.typography.labelLarge,
+                color = EduRed,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun StudioGenerationControlPanel(
     mode: StudioGenerationMode,
     operation: StudioGenerationOperation,
@@ -2265,79 +2467,112 @@ private fun StudioGenerationControlPanel(
     val lessonCount = selectedBook?.let { selected ->
         lessons.count { it.subjectKey == selected.subjectKey && it.componentKey == selected.componentKey }
     } ?: 0
+
     EduPanel(modifier = Modifier.fillMaxWidth()) {
-        Text("طريقة التوليد", style = MaterialTheme.typography.titleMedium, color = EduInk)
-        Text(
-            "اختر نطاق العمل. جميع الأنماط تستخدم مسار الذكاء الاصطناعي نفسه وتحفظ النتائج كمسودات.",
-            style = MaterialTheme.typography.bodySmall,
-            color = EduMuted
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            StudioModeChoice(
-                title = "محتوى درس واحد",
-                description = "احتفظ بالتوليد الفردي الحالي واختر نوع المحتوى من قائمة المهام أدناه.",
-                selected = mode == StudioGenerationMode.SINGLE_LESSON,
-                onClick = { onModeChange(StudioGenerationMode.SINGLE_LESSON) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("نطاق التوليد والعملية", style = MaterialTheme.typography.titleSmall, color = EduInk)
+            if (mode != StudioGenerationMode.SINGLE_LESSON && selectedBook != null) {
+                Surface(shape = RoundedCornerShape(8.dp), color = EduMint) {
+                    Text(
+                        text = "$lessonCount درس",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EduGreenDark,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            EduPill(
+                text = "درس واحد",
+                active = mode == StudioGenerationMode.SINGLE_LESSON,
+                onClick = { onModeChange(StudioGenerationMode.SINGLE_LESSON) },
+                testTag = "studio_mode_single_lesson"
             )
-            StudioModeChoice(
-                title = "بنك أسئلة لجميع دروس المادة",
-                description = "ينشئ بنك الأسئلة لكل درس، ويستخرج المفاهيم داخلياً عند الحاجة لربط الأسئلة بها.",
-                selected = mode == StudioGenerationMode.BULK_QUESTIONS,
-                onClick = { onModeChange(StudioGenerationMode.BULK_QUESTIONS) }
+            EduPill(
+                text = "بنك أسئلة المادة",
+                active = mode == StudioGenerationMode.BULK_QUESTIONS,
+                onClick = { onModeChange(StudioGenerationMode.BULK_QUESTIONS) },
+                testTag = "studio_mode_bulk_questions"
             )
-            StudioModeChoice(
-                title = "كامل محتوى المادة",
-                description = "يجهّز النص والمفاهيم والأهداف وأسئلة المصدر وبنك AI والشرح التفاعلي والأنشطة والتقييم والتقوية.",
-                selected = mode == StudioGenerationMode.BULK_FULL_CONTENT,
-                onClick = { onModeChange(StudioGenerationMode.BULK_FULL_CONTENT) }
+            EduPill(
+                text = "كامل المادة",
+                active = mode == StudioGenerationMode.BULK_FULL_CONTENT,
+                onClick = { onModeChange(StudioGenerationMode.BULK_FULL_CONTENT) },
+                testTag = "studio_mode_bulk_full_content"
             )
         }
+
         if (mode != StudioGenerationMode.SINGLE_LESSON) {
-            Text("المادة المستهدفة", style = MaterialTheme.typography.labelLarge, color = EduInk)
+            Text("الكتاب / المادة المستهدفة", style = MaterialTheme.typography.labelMedium, color = EduInk)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 items(subjectBooks, key = { it.subjectKey + "|" + it.componentKey.orEmpty() }) { book ->
+                    val active = selectedBook?.subjectKey == book.subjectKey &&
+                        selectedBook.componentKey == book.componentKey
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (selectedBook?.subjectKey == book.subjectKey && selectedBook?.componentKey == book.componentKey) EduMint else EduFieldBg,
-                        border = BorderStroke(1.dp, if (selectedBook?.subjectKey == book.subjectKey && selectedBook?.componentKey == book.componentKey) EduGreen else EduLine),
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { onSelectBook(book.bookKey) }
+                        color = if (active) EduMint else EduFieldBg,
+                        border = BorderStroke(1.dp, if (active) EduGreen else EduLine),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .minimumInteractiveComponentSize()
+                            .clickable { onSelectBook(book.bookKey) }
                     ) {
                         Text(
-                            book.subjectName?.takeIf { it.isNotBlank() } ?: book.title,
+                            text = book.subjectName?.takeIf { it.isNotBlank() } ?: book.title,
                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (selectedBook?.subjectKey == book.subjectKey && selectedBook?.componentKey == book.componentKey) EduGreenDark else EduInk
+                            color = if (active) EduGreenDark else EduInk
                         )
                     }
                 }
             }
-            Text(
-                text = if (selectedBook != null) {
-                    (selectedBook.subjectName?.takeIf { it.isNotBlank() } ?: selectedBook.title) + " • " + lessonCount + " درس"
-                } else {
-                    "اختر مادة من القائمة أعلاه"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = EduMuted
-            )
         }
-        Text("العملية", style = MaterialTheme.typography.labelLarge, color = EduInk)
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            StudioModeChoiceCompact("إنشاء", operation == StudioGenerationOperation.GENERATE) {
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            StudioModeChoiceCompact(
+                label = "إنشاء",
+                selected = operation == StudioGenerationOperation.GENERATE,
+                modifier = Modifier.weight(1f),
+                testTag = "studio_op_generate"
+            ) {
                 onOperationChange(StudioGenerationOperation.GENERATE)
             }
-            StudioModeChoiceCompact("تحديث", operation == StudioGenerationOperation.UPDATE) {
+            StudioModeChoiceCompact(
+                label = "تحديث",
+                selected = operation == StudioGenerationOperation.UPDATE,
+                modifier = Modifier.weight(1f),
+                testTag = "studio_op_update"
+            ) {
                 onOperationChange(StudioGenerationOperation.UPDATE)
             }
-            StudioModeChoiceCompact("مراجعة", operation == StudioGenerationOperation.REVIEW) {
+            StudioModeChoiceCompact(
+                label = "مراجعة",
+                selected = operation == StudioGenerationOperation.REVIEW,
+                modifier = Modifier.weight(1f),
+                testTag = "studio_op_review"
+            ) {
                 onOperationChange(StudioGenerationOperation.REVIEW)
             }
         }
+
         Text(
             text = when (operation) {
-                StudioGenerationOperation.GENERATE -> "الإنشاء يتجاوز العناصر التي لها مسودة سابقة؛ استخدم التحديث لإنشاء إصدار جديد."
-                StudioGenerationOperation.UPDATE -> "التحديث يستخدم المحتوى السابق كسياق ويحفظ إصداراً جديداً دون حذف النسخة القديمة."
-                StudioGenerationOperation.REVIEW -> "المراجعة تنتج تقرير تدقيق منفصلاً ولا تعدّل المحتوى الذي تتم مراجعته."
+                StudioGenerationOperation.GENERATE -> "الإنشاء يحفظ مسودة جديدة، ويتجاوز العناصر المكتملة في الدفعات."
+                StudioGenerationOperation.UPDATE -> "التحديث يطوّر المسودة السابقة بإصدار جديد دون حذف القديم."
+                StudioGenerationOperation.REVIEW -> "المراجعة تُنشئ تقرير تدقيق منفصلاً دون تعديل المحتوى الأصلي."
             },
             style = MaterialTheme.typography.bodySmall,
             color = EduMuted
@@ -2346,39 +2581,34 @@ private fun StudioGenerationControlPanel(
 }
 
 @Composable
-private fun StudioModeChoice(
-    title: String,
-    description: String,
+private fun StudioModeChoiceCompact(
+    label: String,
     selected: Boolean,
+    modifier: Modifier = Modifier,
+    testTag: String = "",
     onClick: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) EduMint else EduFieldBg,
-        border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) EduGreen else EduLine),
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
-    ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = if (selected) EduGreenDark else EduInk)
-            Text(description, style = MaterialTheme.typography.bodySmall, color = EduMuted)
-        }
-    }
-}
-
-@Composable
-private fun StudioModeChoiceCompact(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(9.dp),
+        shape = RoundedCornerShape(10.dp),
         color = if (selected) EduGreen else EduFieldBg,
         border = BorderStroke(1.dp, if (selected) EduGreen else EduLine),
-        modifier = Modifier.clip(RoundedCornerShape(9.dp)).clickable(onClick = onClick)
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick)
+            .let { if (testTag.isNotBlank()) it.testTag(testTag) else it }
     ) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) EduWhite else EduInk
-        )
+        Box(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) EduWhite else EduInk
+            )
+        }
     }
 }
 
