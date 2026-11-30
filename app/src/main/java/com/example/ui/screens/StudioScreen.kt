@@ -108,6 +108,7 @@ import com.example.model.DraftStatus
 import com.example.model.InteractivePackageRecord
 import com.example.model.InteractiveActivityModel
 import com.example.data.repository.InteractiveActivityParser
+import com.example.data.workspace.RoomBookIndexProjection
 import com.example.data.repository.QuestionBankEngine
 import com.example.model.QuestionContentPayload
 import com.example.model.LessonRef
@@ -121,7 +122,7 @@ import com.example.ui.components.EduMarkdownReader
 import com.example.ui.components.EduPanel
 import com.example.ui.components.EduPill
 import com.example.ui.components.EduYellowButton
-import com.example.ui.components.LessonPdfViewer
+import com.example.ui.components.LessonPageImageViewer
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduBlue
 import com.example.ui.theme.EduFieldBg
@@ -218,6 +219,9 @@ fun StudioScreen(
     val activeBook = remember(workspaceBooks, selectedLesson) {
         workspaceBooks.firstOrNull { it.bookKey == selectedLesson?.bookKey }
     }
+    val selectedLessonImagePaths = remember(activeBook, selectedLesson) {
+        resolveLessonImagePaths(activeBook, selectedLesson)
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val useSplitPane = maxWidth >= 840.dp && selectedLesson != null
@@ -236,20 +240,13 @@ fun StudioScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     StudioBackLink(onBackToLibrary = onBackToLibrary)
-                    LessonPdfViewer(
-                        pdfPath = selectedLesson?.pdfPath,
-                        title = selectedLesson?.title ?: stringResource(R.string.studio_pdf_viewer_title),
-                        maxHeightDp = 520,
-                        onOpenFullscreen = selectedLesson?.pdfPath?.takeIf { it.isNotBlank() }?.let { pdf ->
-                            {
-                                onPreviewPdf(
-                                    pdf,
-                                    selectedLesson.title,
-                                    "${selectedLesson.bookTitle} • ${selectedLesson.unitTitle}"
-                                )
-                            }
-                        }
-                    )
+                    if (selectedLesson != null && selectedLessonImagePaths.isNotEmpty()) {
+                        LessonPageImageViewer(
+                            workspaceRoot = selectedLesson.rootPath,
+                            imageRelativePaths = selectedLessonImagePaths,
+                            title = selectedLesson.title
+                        )
+                    }
                     if (activeBook?.coverPath != null || activeBook?.sourcePdfPath != null) {
                         StudioBookQuickReferenceCard(
                             book = activeBook,
@@ -1784,20 +1781,16 @@ private fun StudioWorkbench(
 
                     else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (showInlinePdf && selectedLesson != null) {
-                            LessonPdfViewer(
-                                pdfPath = selectedLesson.pdfPath,
-                                title = stringResource(R.string.studio_pdf_viewer_title),
-                                maxHeightDp = 320,
-                                onOpenFullscreen = selectedLesson.pdfPath?.takeIf { it.isNotBlank() }?.let { pdf ->
-                                    {
-                                        onPreviewPdf(
-                                            pdf,
-                                            selectedLesson.title,
-                                            "${selectedLesson.bookTitle} • ${selectedLesson.unitTitle}"
-                                        )
-                                    }
-                                }
-                            )
+                            val lessonImagePaths = remember(activeBook, selectedLesson) {
+                                resolveLessonImagePaths(activeBook, selectedLesson)
+                            }
+                            if (lessonImagePaths.isNotEmpty()) {
+                                LessonPageImageViewer(
+                                    workspaceRoot = selectedLesson.rootPath,
+                                    imageRelativePaths = lessonImagePaths,
+                                    title = selectedLesson.title
+                                )
+                            }
                         }
 
                         if (selectedLesson != null) {
@@ -2876,4 +2869,19 @@ private fun InteractivePackageVersionCard(
             }
         }
     }
+}
+
+
+private fun resolveLessonImagePaths(
+    book: BookRef?,
+    lesson: LessonRef?
+): List<String> {
+    if (book == null || lesson == null) return emptyList()
+    return runCatching {
+        RoomBookIndexProjection.lessonPageImageRelativePaths(
+            bookRelativePath = book.relativePath,
+            pdfPageStart = lesson.pdfPageStart,
+            pdfPageEnd = lesson.pdfPageEnd
+        )
+    }.getOrDefault(emptyList())
 }
