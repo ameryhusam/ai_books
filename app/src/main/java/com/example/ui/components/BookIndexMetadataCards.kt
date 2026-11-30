@@ -379,7 +379,7 @@ fun BookMetadataReviewCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "تنبيه: التركيبة (${draft.gradeKey} / ${draft.subjectKey}${draft.componentKey?.let { " / $it" } ?: ""}) غير متوافقة مع كتالوج Indexer2 القياسي؛ تحقق قبل الاعتماد.",
+                    text = "تنبيه: التركيبة (${draft.gradeKey} / ${draft.subjectKey}${draft.componentKey?.let { " / $it" } ?: ""}) غير متوافقة مع كتالوج المناهج المعتمد؛ تحقق قبل الاعتماد.",
                     style = MaterialTheme.typography.bodySmall,
                     color = EduOrange
                 )
