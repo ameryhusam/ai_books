@@ -63,6 +63,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.repository.EduMiniRepository
 import com.example.data.repository.QuestionBankEngine
 import com.example.data.repository.InteractiveLessonParser
+import com.example.data.workspace.RoomBookIndexProjection
 import com.example.domain.quiz.LessonQuizSourcePolicy
 import com.example.model.DraftRecord
 import com.example.model.DraftStatus
@@ -91,6 +92,7 @@ import com.example.ui.theme.EduYellow
 @Composable
 fun StudentStudyDialog(
     lesson: LessonRef,
+    bookRelativePath: String? = null,
     drafts: List<DraftRecord>,
     packages: List<InteractivePackageRecord>,
     lessonQuestions: List<QuestionItem>,
@@ -149,9 +151,19 @@ fun StudentStudyDialog(
     // Published activity packages are supplementary learning activities, not the lesson explanation.
     val publishedActivitiesPkg = remember(packages) { packages.firstOrNull { it.publishedForStudents } }
     val hasInteractive = interactiveLesson != null
+    val lessonImagePaths = remember(bookRelativePath, lesson.pdfPageStart, lesson.pdfPageEnd) {
+        val bookPath = bookRelativePath?.takeIf { it.isNotBlank() }
+        if (bookPath == null) emptyList() else runCatching {
+            RoomBookIndexProjection.lessonPageImageRelativePaths(
+                bookRelativePath = bookPath,
+                pdfPageStart = lesson.pdfPageStart,
+                pdfPageEnd = lesson.pdfPageEnd
+            )
+        }.getOrDefault(emptyList())
+    }
     // Without a PDF, start directly in the published interactive lesson when available.
-    var activeTab by remember(lesson.lessonKey, lesson.bookKey, lesson.unitKey, lesson.pdfPath, hasInteractive) {
-        mutableIntStateOf(initialStudentStudyTab(hasPdf = !lesson.pdfPath.isNullOrBlank()))
+    var activeTab by remember(lesson.lessonKey, lesson.bookKey, lesson.unitKey, lessonImagePaths, hasInteractive) {
+        mutableIntStateOf(initialStudentStudyTab(hasPdf = lessonImagePaths.isNotEmpty()))
     }
     var interactiveCompletedXp by remember(lesson.lessonKey) { mutableStateOf<Int?>(null) }
 
@@ -203,7 +215,7 @@ fun StudentStudyDialog(
 
                 // Compact horizontal 4-step study bar: القراءة <-> التفاعلي <-> الشرح <-> الاختبار
                 val studySteps = buildList {
-                    if (!lesson.pdfPath.isNullOrBlank()) {
+                    if (lessonImagePaths.isNotEmpty()) {
                         add(0 to Triple("ملف PDF", Icons.Rounded.PictureAsPdf, null))
                     }
                     add(1 to Triple("الدرس التفاعلي", Icons.Rounded.Code, if (hasInteractive) "متاح" else null))
@@ -279,7 +291,7 @@ fun StudentStudyDialog(
                 ) {
                     when (activeTab) {
                         0 -> {
-                            val hasPdf = !lesson.pdfPath.isNullOrBlank()
+                            val hasPdf = lessonImagePaths.isNotEmpty()
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -288,10 +300,10 @@ fun StudentStudyDialog(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 if (hasPdf) {
-                                    LessonPdfViewer(
-                                        pdfPath = lesson.pdfPath,
-                                        title = lesson.title,
-                                        maxHeightDp = 500
+                                    LessonPageImageViewer(
+                                        workspaceRoot = lesson.rootPath,
+                                        imageRelativePaths = lessonImagePaths,
+                                        title = lesson.title
                                     )
                                 } else {
                                     EduPanel(modifier = Modifier.fillMaxWidth()) {
@@ -358,7 +370,7 @@ fun StudentStudyDialog(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        if (!lesson.pdfPath.isNullOrBlank()) {
+                                        if (lessonImagePaths.isNotEmpty()) {
                                             OutlinedButton(
                                                 onClick = { activeTab = 0 },
                                                 shape = RoundedCornerShape(10.dp),
