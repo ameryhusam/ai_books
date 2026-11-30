@@ -49,6 +49,9 @@ object WorkspacePathContract {
         val grade = resolve("GRADE", segments[0], BookMetadataMapper::normalizeGradeKey)
             ?: return ParseResult.NeedsMapping(segments[0], 0)
         val edition = segments[1]
+        if (!EDITION_KEY.matches(edition)) {
+            return ParseResult.Invalid("Edition key must contain only portable letters, numbers, underscores or hyphens")
+        }
         val subject = resolve("SUBJECT", segments[2], BookMetadataMapper::normalizeSubjectKey)
             ?: return ParseResult.NeedsMapping(segments[2], 2)
         val part = segments.last().uppercase(Locale.ROOT)
@@ -65,6 +68,14 @@ object WorkspacePathContract {
             return ParseResult.Invalid("The grade, subject and optional component combination is not supported")
         }
 
+        // Store a canonical path, not the alias spelling used by the source folder.
+        val canonicalSegments = buildList {
+            add(grade)
+            add(edition)
+            add(subject)
+            component?.let(::add)
+            add(part)
+        }
         return ParseResult.Resolved(
             ResolvedPath(
                 gradeKey = grade,
@@ -72,7 +83,7 @@ object WorkspacePathContract {
                 subjectKey = subject,
                 componentKey = component,
                 partKey = part,
-                normalizedRelativePath = normalized
+                normalizedRelativePath = canonicalSegments.joinToString("/")
             )
         )
     }
@@ -84,11 +95,21 @@ object WorkspacePathContract {
             value.contains("://")
         ) return null
         val parts = value.split('/')
-        if (parts.any { it.isBlank() || it == "." || it == ".." }) return null
-        if (parts.any { it.any { ch -> ch.code < 32 } }) return null
+        if (parts.any { segment ->
+                segment.isBlank() ||
+                    segment != segment.trim() ||
+                    segment == "." ||
+                    segment == ".." ||
+                    segment.endsWith(".") ||
+                    segment.endsWith(" ") ||
+                    segment.any { ch ->
+                        ch.code < 32 || ch in setOf('<', '>', ':', '"', '|', '?', '*', '\\u0000')
+                    }
+            }) return null
         return parts.joinToString("/")
     }
 
+    private val EDITION_KEY = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
     val SUPPORTED_PART_KEYS = setOf("P01", "P02", "BOTH")
 }
 
