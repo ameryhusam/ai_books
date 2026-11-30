@@ -66,8 +66,13 @@ fun LessonPageImageViewer(
         }
         val decoded = withContext(Dispatchers.IO) {
             runCatching {
-                val stream = if (workspaceRoot.startsWith("safroot::")) {
-                    val uri = DirectWorkspaceBinder.resolveSafPackageAssetUri(context, workspaceRoot, relative)
+                val safRoot = when {
+                    workspaceRoot.startsWith("safroot::") -> workspaceRoot
+                    UriIO.isTreeUri(workspaceRoot) -> "safroot::$workspaceRoot::"
+                    else -> null
+                }
+                val stream = if (safRoot != null) {
+                    val uri = DirectWorkspaceBinder.resolveSafPackageAssetUri(context, safRoot, relative)
                         ?: error("تعذر العثور على صورة الصفحة.")
                     context.contentResolver.openInputStream(uri)
                 } else {
