@@ -1670,7 +1670,9 @@ class EduMiniCoreTest {
                 "manifest.json" to """{"artifacts":[{"path":"G05/2026/SCI/BOTH/index.json","sha256":"${"c".repeat(64)}"}]}""",
                 "G05/2026/SCI/BOTH/book_manifest.json" to manifestRaw,
                 "G05/2026/SCI/BOTH/index.json" to indexRaw,
-                "G05/2026/SCI/BOTH/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 lesson"
+                "G05/2026/SCI/BOTH/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 lesson",
+                // PDF page 2 maps to the first numbered Workspace page image.
+                "G05/2026/SCI/BOTH/images/1.png" to "test-image-bytes"
             )
         )
 
