@@ -3084,10 +3084,11 @@ class EduMiniCoreTest {
     @Test
     fun subjectMilestoneBadgesReflectPerBookCompletionThresholds() {
         val book = BookRef(
-            bookKey = "SCI",
+            bookKey = "G04|2026|SCI|BASE|BOTH",
+            editionKey = "2026",
             title = "العلوم",
             subjectKey = "SCI",
-            relativePath = "SCI",
+            relativePath = "G04/2026/SCI/BOTH",
             lessonsCount = 4,
             subjectName = "العلوم"
         )
