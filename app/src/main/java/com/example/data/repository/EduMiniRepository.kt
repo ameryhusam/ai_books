@@ -1555,28 +1555,24 @@ class EduMiniRepository(
                 )
             }
             ?: DEFAULT_PROMPT_TEMPLATES.firstOrNull { it.task == task }
-        onProgress(18, "تجهيز ملف PDF الأصلي")
-        val attachmentMode = activeTemplate?.sourceAttachmentMode ?: "pdf_native"
+        onProgress(18, "تجهيز صور صفحات الدرس من مساحة العمل")
+        val attachmentMode = activeTemplate?.sourceAttachmentMode ?: "workspace_images"
         val shouldAttachSource = attachPdfPages && attachmentMode != "none"
-        val pdfPayload = if (shouldAttachSource && attachmentMode == "pdf_native" &&
-            selectedProvider == ProviderType.GEMINI &&
-            !lesson.pdfPath.isNullOrBlank()
-        ) {
-            aiGenerationService.extractLessonPdfBase64(lesson.pdfPath)
-        } else null
-        // OpenAI-compatible chat endpoints do not share a universal native-PDF contract.
-        // Rendered page images are retained as a compatibility fallback for those providers.
-        val needsRenderedPages = shouldAttachSource &&
-            !lesson.pdfPath.isNullOrBlank() && (
-                attachmentMode == "rendered_pages" ||
-                    selectedProvider == ProviderType.OPENAI_COMPATIBLE
-                )
-        val pageImages = if (needsRenderedPages) {
-            aiGenerationService.extractLessonPdfPageImagesBase64(lesson.pdfPath)
+        val book = dao.getBooksForWorkspaceSnapshot(workspaceId.ifBlank { lesson.workspaceId })
+            .firstOrNull { it.bookKey == lesson.bookKey }
+        // Lesson source attachments are read from the canonical image workspace for every provider.
+        // The original intake PDF is not a persisted lesson dependency.
+        val pageImages = if (shouldAttachSource && book != null) {
+            aiGenerationService.extractWorkspaceLessonPageImagesBase64(
+                workspaceRoot = lesson.rootPath,
+                bookRelativePath = book.relativePath,
+                pdfPageStart = lesson.pdfPageStart,
+                pdfPageEnd = lesson.pdfPageEnd
+            )
         } else emptyList()
-        onProgress(32, "تجهيز المرفقات ومخطط الاستجابة")
-        require(effectiveSource.isNotBlank() || pdfPayload != null || pageImages.isNotEmpty()) {
-            "لم يتم تجهيز نص أو ملف PDF صالح؛ تحقق من مسار ملف الدرس ثم أعد المحاولة."
+        onProgress(32, "تجهيز مرفقات الصور ومخطط الاستجابة")
+        require(effectiveSource.isNotBlank() || pageImages.isNotEmpty()) {
+            "لم يتم تجهيز نص أو صور صفحات صالحة؛ تحقق من ارتباط صور الدرس في مساحة العمل ثم أعد المحاولة."
         }
         // Question JSON is derived from the canonical question-content contract, not a second editable template schema.
         val responseSchema = when (task) {
@@ -1611,9 +1607,7 @@ class EduMiniRepository(
         }
         val schemaHash = sha256Full(responseSchema)
         val mappingHash = sha256Full(responseMapping)
-        val pdfHash = pdfPayload?.sha256 ?: if (shouldAttachSource && !lesson.pdfPath.isNullOrBlank()) {
-            aiGenerationService.sha256LessonPdf(lesson.pdfPath)
-        } else ""
+        val pdfHash = if (shouldAttachSource) book?.sourceSha256.orEmpty() else ""
         val requestSeed = listOf(
             activeTemplate?.id.orEmpty(),
             activeTemplate?.version?.toString().orEmpty(),
@@ -1664,7 +1658,7 @@ class EduMiniRepository(
                 questionCount = questionCount,
                 questionTypeIds = questionTypeIds,
                 questionLanguage = questionLanguage,
-                attachedPdfPagesCount = if (pdfPayload != null) 1 else pageImages.size,
+                attachedPdfPagesCount = pageImages.size,
                 questionStyleHint = questionStyleHint,
                 difficultyHint = difficultyHint,
                 responseSchemaJson = responseSchema,
@@ -1683,7 +1677,7 @@ class EduMiniRepository(
                 requestedProfileId = selectedProfileId,
                 modelFallbackIds = modelFallbackIds,
                 pdfPageImagesBase64 = pageImages,
-                pdfDocumentBase64 = pdfPayload?.base64,
+                pdfDocumentBase64 = null,
                 responseSchemaJson = responseSchema,
                 responseFormat = responseFormat,
                 templateId = activeTemplate?.id.orEmpty(),
