@@ -721,6 +721,7 @@ class EduMiniRepository(
         onProgress("التحقق من هوية الكتاب ومساحة العمل", 10)
         val identity = com.example.data.workspace.RoomBookIndexProjection.canonicalBookIdentity(
             gradeKey = approved.gradeKey,
+            editionKey = approved.editionKey,
             subjectKey = approved.subjectKey,
             componentKey = approved.componentKey,
             sourceLayout = approved.sourceLayout,
@@ -818,11 +819,7 @@ class EduMiniRepository(
                 }
             }
 
-            val manifestCanonicalPath = if (approved.sourceLayout == com.example.data.workspace.IndexSourceLayout.SINGLE_PART_FILE) {
-                "${initialBundle.book.partKey}/index.json"
-            } else {
-                "index.json"
-            }
+            val manifestCanonicalPath = "index.json"
             val canonicalManifestJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalManifestFromRoom(
                 workspace = stagedWorkspace,
                 book = initialBundle.book,
@@ -857,6 +854,7 @@ class EduMiniRepository(
                 manifestRaw = canonicalManifestJson,
                 expectedGrade = identity.gradeKey,
                 expectedSubject = identity.subjectKey,
+                expectedEdition = identity.editionKey,
                 bookRelativePath = identity.canonicalBookRel,
                 availableRelativePaths = availableRelativePaths,
                 availableIndexSha256 = availableIndexHashes
@@ -927,6 +925,7 @@ class EduMiniRepository(
                     manifestRaw = canonicalManifestJson,
                     expectedGrade = identity.gradeKey,
                     expectedSubject = identity.subjectKey,
+                expectedEdition = identity.editionKey,
                     bookRelativePath = identity.canonicalBookRel,
                     availableRelativePaths = installedRelativePaths,
                     availableIndexSha256 = availableIndexHashes
@@ -1355,6 +1354,9 @@ class EduMiniRepository(
             BookEntity(
                 workspaceId = imported.workspaceId,
                 bookKey = book.bookKey,
+                editionKey = requireNotNull(com.example.data.workspace.WorkspacePathContract.normalizeEditionYear(book.editionKey)) {
+                    "كتاب مستورد بلا سنة طبعة صالحة: ${book.relativePath}"
+                },
                 title = book.title,
                 subjectKey = book.subjectKey,
                 componentKey = book.componentKey,
@@ -3934,6 +3936,7 @@ class EduMiniRepository(
 
     private fun BookEntity.toModel() = BookRef(
         bookKey = bookKey,
+        editionKey = editionKey,
         title = title,
         subjectKey = subjectKey,
         componentKey = componentKey,
