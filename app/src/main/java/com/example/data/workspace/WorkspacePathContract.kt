@@ -23,7 +23,12 @@ object WorkspacePathContract {
         data class Invalid(val reason: String) : ParseResult
     }
 
-    fun parse(relativePath: String): ParseResult {
+    data class CatalogSnapshot(
+        val aliasesByKind: Map<String, Map<String, String>> = emptyMap(),
+        val enabledKeysByKind: Map<String, Set<String>> = emptyMap()
+    )
+
+    fun parse(relativePath: String, catalog: CatalogSnapshot? = null): ParseResult {
         val normalized = normalizeRelativePath(relativePath)
             ?: return ParseResult.Invalid("Workspace path must be a safe relative path")
         val segments = normalized.split('/')
@@ -31,10 +36,18 @@ object WorkspacePathContract {
             return ParseResult.Invalid("Expected grade/edition/subject/[component/]part")
         }
 
-        val grade = BookMetadataMapper.normalizeGradeKey(segments[0])
+        fun resolve(kind: String, raw: String, normalize: (String?) -> String?): String? {
+            val canonical = normalize(raw)
+                ?: catalog?.aliasesByKind?.get(kind)?.get(raw.trim().uppercase())?.let(normalize)
+                ?: return null
+            if (catalog != null && canonical !in catalog.enabledKeysByKind[kind].orEmpty()) return null
+            return canonical
+        }
+
+        val grade = resolve("GRADE", segments[0], BookMetadataMapper::normalizeGradeKey)
             ?: return ParseResult.NeedsMapping(segments[0], 0)
         val edition = segments[1]
-        val subject = BookMetadataMapper.normalizeSubjectKey(segments[2])
+        val subject = resolve("SUBJECT", segments[2], BookMetadataMapper::normalizeSubjectKey)
             ?: return ParseResult.NeedsMapping(segments[2], 2)
         val part = segments.last().uppercase()
         if (part !in SUPPORTED_PART_KEYS) {
@@ -42,7 +55,7 @@ object WorkspacePathContract {
         }
 
         val component = if (segments.size == 5) {
-            BookMetadataMapper.normalizeComponentKey(segments[3])
+            resolve("COMPONENT", segments[3], BookMetadataMapper::normalizeComponentKey)
                 ?: return ParseResult.NeedsMapping(segments[3], 3)
         } else null
 
