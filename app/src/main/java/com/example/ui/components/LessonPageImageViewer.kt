@@ -2,6 +2,8 @@ package com.example.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,8 +39,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.workspace.DirectWorkspaceBinder
 import com.example.data.workspace.UriIO
+import com.example.data.workspace.WorkspaceImagePdfConverter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -52,6 +58,32 @@ fun LessonPageImageViewer(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    var exportMessage by remember(workspaceRoot, imageRelativePaths) { mutableStateOf<String?>(null) }
+    val pdfExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { destination ->
+        if (destination != null) {
+            coroutineScope.launch {
+                val result = runCatching {
+                    val output = context.contentResolver.openOutputStream(destination)
+                        ?: error("تعذر فتح ملف PDF الناتج للكتابة.")
+                    output.use {
+                        WorkspaceImagePdfConverter.writePdf(
+                            context = context,
+                            workspaceRoot = workspaceRoot,
+                            imageRelativePaths = imageRelativePaths,
+                            outputStream = it
+                        )
+                    }
+                }
+                exportMessage = result.fold(
+                    onSuccess = { "تم تصدير صفحات الدرس إلى PDF." },
+                    onFailure = { "تعذر تصدير PDF: ${it.message ?: "خطأ غير معروف"}" }
+                )
+            }
+        }
+    }
     var pageIndex by remember(workspaceRoot, imageRelativePaths) { mutableIntStateOf(0) }
     var bitmap by remember(workspaceRoot, imageRelativePaths, pageIndex) { mutableStateOf<Bitmap?>(null) }
     var errorText by remember(workspaceRoot, imageRelativePaths, pageIndex) { mutableStateOf<String?>(null) }
@@ -118,9 +150,25 @@ fun LessonPageImageViewer(
                     Icon(Icons.Outlined.Image, contentDescription = null)
                     Text(title, style = MaterialTheme.typography.titleSmall)
                 }
-                if (imageRelativePaths.isNotEmpty()) {
-                    Text("${pageIndex + 1} / ${imageRelativePaths.size}", style = MaterialTheme.typography.labelMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (imageRelativePaths.isNotEmpty()) {
+                        Text("${pageIndex + 1} / ${imageRelativePaths.size}", style = MaterialTheme.typography.labelMedium)
+                        TextButton(
+                            onClick = {
+                                val safeName = title.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                                    .take(80).ifBlank { "lesson" } + ".pdf"
+                                exportMessage = null
+                                pdfExportLauncher.launch(safeName)
+                            },
+                            modifier = Modifier.testTag("lesson_images_export_pdf")
+                        ) {
+                            Text("تصدير PDF")
+                        }
+                    }
                 }
+            }
+            exportMessage?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             }
             Surface(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 620.dp),
