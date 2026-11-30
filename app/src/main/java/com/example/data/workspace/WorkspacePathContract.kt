@@ -16,7 +16,10 @@ object WorkspacePathContract {
         val subjectKey: String,
         val componentKey: String?,
         val partKey: String,
-        val normalizedRelativePath: String
+        /** Normalized spelling that still points to the actual source folder on disk. */
+        val normalizedRelativePath: String,
+        /** Canonical catalog path used for logical identity and comparisons. */
+        val canonicalRelativePath: String
     )
 
     sealed interface ParseResult {
@@ -83,7 +86,8 @@ object WorkspacePathContract {
                 subjectKey = subject,
                 componentKey = component,
                 partKey = part,
-                normalizedRelativePath = canonicalSegments.joinToString("/")
+                normalizedRelativePath = normalized,
+                canonicalRelativePath = canonicalSegments.joinToString("/")
             )
         )
     }
