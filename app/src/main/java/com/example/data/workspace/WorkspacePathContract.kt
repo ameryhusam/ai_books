@@ -163,11 +163,13 @@ data class PdfImageNumbering(
 
     fun isValidForPdf(totalPdfPages: Int): Boolean =
         totalPdfPages >= 1 &&
-            firstNumberedPdfPage <= totalPdfPages &&
+            (firstNumberedPdfPage <= totalPdfPages ||
+                (totalPdfPages == 1 && coverPdfPage == 1)) &&
             (coverPdfPage == null || coverPdfPage <= totalPdfPages)
 
     fun numberedPdfPages(totalPdfPages: Int): List<Int> {
         require(isValidForPdf(totalPdfPages)) { "Numbering settings are outside the source PDF page range" }
+        if (firstNumberedPdfPage > totalPdfPages) return emptyList()
         return (firstNumberedPdfPage..totalPdfPages).filter { it != coverPdfPage }
     }
 }
