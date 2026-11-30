@@ -39,6 +39,8 @@ on:
       - 'app/src/test/java/com/example/data/workspace/**'
       - 'app/src/test/java/com/example/BookIndexIntakeWorkflowTest.kt'
       - 'app/src/test/java/com/example/EduMiniCoreTest.kt'
+      - 'app/src/test/java/com/example/BookIndexPipelineEndToEndTest.kt'
+      - 'app/src/test/java/com/example/data/local/CurriculumCatalogRoomTest.kt'
       - 'app/src/test/java/com/example/domain/progress/**'
       - 'app/src/test/java/com/example/data/repository/LessonSourceTextRepositoryTest.kt'
       - 'app/src/test/java/com/example/ui/components/StudentStudyPresentationPolicyTest.kt'
@@ -75,6 +77,9 @@ jobs:
         run: >-
           gradle :app:testDebugUnitTest
           --tests com.example.data.workspace.WorkspaceContractValidatorTest
+          --tests com.example.data.workspace.WorkspacePathContractTest
+          --tests com.example.data.local.CurriculumCatalogRoomTest
+          --tests com.example.BookIndexPipelineEndToEndTest
           --tests com.example.BookIndexIntakeWorkflowTest
           --tests com.example.PdfImageWorkspacePathTest
           --tests com.example.GenerationDraftTaskIsolationTest
