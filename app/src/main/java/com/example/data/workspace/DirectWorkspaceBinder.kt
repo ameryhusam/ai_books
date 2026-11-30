@@ -271,6 +271,7 @@ class DirectWorkspaceBinder(private val context: Context) {
                 entryMap,
                 *buildList {
                     if (manifestCover != null) add(joinRel(bookRel, manifestCover))
+                    add(joinRel(bookRel, "images/cover.png"))
                     add(joinRel(bookRel, "cover.png"))
                     add(joinRel(bookRel, "cover.jpg"))
                     add(joinRel(bookRel, "cover.jpeg"))
@@ -282,20 +283,6 @@ class DirectWorkspaceBinder(private val context: Context) {
                     }
                 }.toTypedArray()
             )
-
-            val resolvedBookPdfEntry = firstExisting(
-                entryMap,
-                joinRel(bookRel, "book.pdf"),
-                joinRel(bookRel, "${slot.subjectKey.lowercase()}.pdf"),
-                joinRel(bookRel, "P01/book.pdf"),
-                joinRel(bookRel, "source.pdf")
-            ) ?: entries.firstOrNull { entry ->
-                val relLower = entry.relativePath.lowercase()
-                val prefixLower = if (bookRel.isBlank()) "" else "${bookRel.lowercase()}/"
-                (prefixLower.isEmpty() || relLower.startsWith(prefixLower)) &&
-                    relLower.endsWith(".pdf") &&
-                    !relLower.contains("/units/")
-            }
 
             val parsedLessons = runCatching {
                 parseLessonsForBook(
@@ -317,19 +304,22 @@ class DirectWorkspaceBinder(private val context: Context) {
                 continue
             }
 
-            val missingLessonPdfs = parsedLessons.filter { it.pdfPath.isNullOrBlank() }
-            val unreadableLessonPdfs = parsedLessons.filter { lesson ->
-                !lesson.pdfPath.isNullOrBlank() && !hasPdfHeaderOrExists(lesson.pdfPath)
+            val missingLessonImages = parsedLessons.filter { lesson ->
+                val imagePaths = RoomBookIndexProjection.lessonPageImageRelativePaths(
+                    bookRelativePath = slot.bookRelPath,
+                    pdfPageStart = lesson.pdfPageStart,
+                    pdfPageEnd = lesson.pdfPageEnd
+                )
+                imagePaths.isEmpty() || imagePaths.any { relative ->
+                    firstExisting(entryMap, relative) == null
+                }
             }
-            if (validation.canonicalContract && (missingLessonPdfs.isNotEmpty() || unreadableLessonPdfs.isNotEmpty())) {
-                val sampleBad = (missingLessonPdfs + unreadableLessonPdfs).take(2).joinToString("، ") {
+            if (validation.canonicalContract && missingLessonImages.isNotEmpty()) {
+                val sampleBad = missingLessonImages.take(2).joinToString("، ") {
                     "${it.unitKey}/${it.lessonKey} (${it.title})"
                 }
-                rejectionErrors.add("$bookRel: تعذر فتح أو مطابقة ملفات PDF لبعض الدروس [$sampleBad]؛ تحقق من مسار P01/P02 أو sliceFile.workspaceUri.")
+                rejectionErrors.add("$bookRel: صور صفحات بعض الدروس مفقودة أو غير مكتملة [$sampleBad].")
                 continue
-            }
-            unreadableLessonPdfs.forEach { lesson ->
-                warnings.add("$bookRel: ملف PDF غير قابل للفتح للدرس ${lesson.title}.")
             }
 
             val syncTimestamp = System.currentTimeMillis()
@@ -380,7 +370,7 @@ class DirectWorkspaceBinder(private val context: Context) {
                     relativePath = slot.physicalBookRelPath.ifBlank { slot.bookKey },
                     lessonsCount = parsedLessons.size,
                     coverPath = resolvedCoverEntry?.uriOrPath,
-                    sourcePdfPath = resolvedBookPdfEntry?.uriOrPath,
+                    sourcePdfPath = null,
                     subjectName = subjectName,
                     approvalStatus = if (validation.reviewRequiredErrors.isNotEmpty()) {
                         "NEEDS_REVIEW"
@@ -960,77 +950,6 @@ class DirectWorkspaceBinder(private val context: Context) {
                     if (num >= 0) num.toString().padStart(2, '0') else "-1"
                 }
 
-                val bookEntries = if (bookRel.isBlank()) {
-                    entries
-                } else {
-                    val bookPrefix = "${bookRel.trim('/').lowercase()}/"
-                    entries.filter { it.relativePath.lowercase().startsWith(bookPrefix) }
-                }
-
-                val linkedPdf = firstNonBlank(
-                    (l["sliceFile"] as? JsonObject)?.str("workspaceUri"),
-                    (l["sliceFile"] as? JsonObject)?.str("relativePath"),
-                    l.str("pdfPath"),
-                    l.str("path"),
-                    l.str("filePath")
-                ).trim()
-                    .replace('\\', '/')
-                    .removePrefix("./")
-                    .trimStart('/')
-                    .takeIf { it.isNotBlank() && !it.split('/').contains("..") }
-                    .orEmpty()
-                val pdfCandidates = WorkspaceContractValidator.lessonPdfCandidates(
-                    lesson = l,
-                    unit = u,
-                    lessonPart = p,
-                    bookRelativePath = bookRel,
-                    expectedGrade = grade,
-                    expectedSubject = subjectKey
-                )
-                val matchedPdf = firstExisting(entryMap, *pdfCandidates.toTypedArray())
-                    ?: if (linkedPdf.isNotBlank()) {
-                        val normLinked = linkedPdf.lowercase()
-                        bookEntries.firstOrNull { entry ->
-                            val eRel = entry.relativePath.lowercase()
-                            eRel == normLinked || eRel.endsWith("/$normLinked")
-                        }
-                    } else null
-
-                val explicitTextRel = l.str("sourceTextPath").trim().replace('\\', '/')
-                    .removePrefix("./")
-                    .trimStart('/')
-                    .takeIf { it.isNotBlank() && !it.split('/').contains("..") }
-                val txtCandidates = buildList {
-                    if (explicitTextRel != null) {
-                        add(explicitTextRel)
-                        if (bookRel.isNotBlank()) add(joinRel(bookRel, explicitTextRel))
-                    }
-                    if (p == "P01" || p == "P02") {
-                        add(joinRel(bookRel, "$p/units/$unitFolderKey/lesson_$lessonNumStr.txt"))
-                        add(joinRel(bookRel, "$p/units/$unitFolderKey/lesson_$lessonNumStr.md"))
-                        add(joinRel(bookRel, "$p/units/$unitFolderKey/$lk.txt"))
-                        add(joinRel(bookRel, "$p/units/$unitFolderKey/$lk.md"))
-                    }
-                    add(joinRel(bookRel, "P01/units/$unitFolderKey/lesson_$lessonNumStr.txt"))
-                    add(joinRel(bookRel, "P01/units/$unitFolderKey/lesson_$lessonNumStr.md"))
-                    add(joinRel(bookRel, "P02/units/$unitFolderKey/lesson_$lessonNumStr.txt"))
-                    add(joinRel(bookRel, "P02/units/$unitFolderKey/lesson_$lessonNumStr.md"))
-                    add(joinRel(bookRel, "units/$unitFolderKey/lesson_$lessonNumStr.txt"))
-                    add(joinRel(bookRel, "units/$unitFolderKey/lesson_$lessonNumStr.md"))
-                    add(joinRel(bookRel, "units/$unitFolderKey/$lk.txt"))
-                    add(joinRel(bookRel, "units/$unitFolderKey/$lk.md"))
-                }
-                val matchedTxt = firstExisting(entryMap, *txtCandidates.toTypedArray())
-                    ?: bookEntries.firstOrNull { entry ->
-                        val lower = entry.relativePath.lowercase()
-                        val matchesPart = p.isBlank() || lower.contains("/${p.lowercase()}/") || !lower.contains("/p0")
-                        matchesPart &&
-                            (lower.endsWith(".txt") || lower.endsWith(".md")) &&
-                            lower.contains("/$unitFolderKey/", ignoreCase = true) &&
-                            (lower.contains("/$lk.", ignoreCase = true) ||
-                                (lessonNumStr != "-1" && lower.contains("lesson_$lessonNumStr.", ignoreCase = true)))
-                    }
-
                 val explicitHtmlRel = firstNonBlank(l.str("interactivePath"), l.str("htmlPath"))
                     .trim()
                     .replace('\\', '/')
@@ -1082,9 +1001,9 @@ class DirectWorkspaceBinder(private val context: Context) {
                         title = lt,
                         partKey = p.ifBlank { null },
                         pageRange = pageRange,
-                        pdfPath = matchedPdf?.uriOrPath,
+                        pdfPath = null,
                         workspaceId = workspaceId,
-                        sourceTextPath = matchedTxt?.uriOrPath,
+                        sourceTextPath = null,
                         interactivePath = matchedHtml?.uriOrPath,
                         printedPageRange = printedPageRange,
                         printedPageStart = printedStartPage.toIntOrNull(),
