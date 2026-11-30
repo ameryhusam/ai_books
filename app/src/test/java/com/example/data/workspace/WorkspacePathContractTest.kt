@@ -29,6 +29,26 @@ class WorkspacePathContractTest {
         assertNull(result.value.componentKey)
     }
 
+    @Test fun explicitAliasesResolveOnlyToEnabledCanonicalKeys() {
+        val snapshot = WorkspacePathContract.CatalogSnapshot(
+            aliasesByKind = mapOf("SUBJECT" to mapOf("SCIENCE" to "SCI")),
+            enabledKeysByKind = mapOf(
+                "GRADE" to setOf("G07"),
+                "SUBJECT" to setOf("SCI"),
+                "COMPONENT" to emptySet()
+            )
+        )
+        val result = WorkspacePathContract.parse("G07/ED2026/SCIENCE/P01", snapshot)
+        assertTrue(result is WorkspacePathContract.ParseResult.Resolved)
+        assertEquals("SCI", (result as WorkspacePathContract.ParseResult.Resolved).value.subjectKey)
+    }
+
+    @Test fun disabledCatalogEntryCannotResolve() {
+        val snapshot = WorkspacePathContract.CatalogSnapshot(
+            enabledKeysByKind = mapOf("GRADE" to emptySet(), "SUBJECT" to setOf("SCI"), "COMPONENT" to emptySet())
+        )
+        assertTrue(WorkspacePathContract.parse("G07/ED2026/SCI/P01", snapshot) is WorkspacePathContract.ParseResult.NeedsMapping)
+    }
     @Test fun unknownComponentRequiresMappingRatherThanGuessing() {
         val result = WorkspacePathContract.parse("G07/ED2026/ENG/UNKNOWN/P01")
         assertTrue(result is WorkspacePathContract.ParseResult.NeedsMapping)
