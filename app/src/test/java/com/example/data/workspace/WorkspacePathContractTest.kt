@@ -54,7 +54,8 @@ class WorkspacePathContractTest {
         )
         val resolved = WorkspacePathContract.parse("G07/ED2026/SCIENCE/P01", snapshot)
             as WorkspacePathContract.ParseResult.Resolved
-        assertEquals("G07/ED2026/SCI/P01", resolved.value.normalizedRelativePath)
+        assertEquals("G07/ED2026/SCIENCE/P01", resolved.value.normalizedRelativePath)
+        assertEquals("G07/ED2026/SCI/P01", resolved.value.canonicalRelativePath)
     }
 
     @Test fun rejectsUnsafeEditionAndNonPortablePathCharacters() {
@@ -67,7 +68,8 @@ class WorkspacePathContractTest {
         val resolved = WorkspacePathContract.parse("G07/ed2026/ARAB/P01")
             as WorkspacePathContract.ParseResult.Resolved
         assertEquals("ED2026", resolved.value.editionKey)
-        assertEquals("G07/ED2026/ARAB/P01", resolved.value.normalizedRelativePath)
+        assertEquals("G07/ed2026/ARAB/P01", resolved.value.normalizedRelativePath)
+        assertEquals("G07/ED2026/ARAB/P01", resolved.value.canonicalRelativePath)
     }
 
     @Test fun rejectsReservedCrossPlatformPathNames() {
