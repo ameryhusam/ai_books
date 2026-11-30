@@ -1061,6 +1061,7 @@ class EduMiniCoreTest {
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
                     relativePath = "G04/2026/ARAB/BOTH",
+                    partKey = "BOTH",
                     lessonsCount = 2
                 )
             ),
@@ -1163,6 +1164,7 @@ class EduMiniCoreTest {
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
                     relativePath = "G04/2026/ARAB/BOTH",
+                    partKey = "BOTH",
                     lessonsCount = 2
                 )
             ),
@@ -1221,6 +1223,7 @@ class EduMiniCoreTest {
             title = "لغتي العربية",
             subjectKey = "ARAB",
             relativePath = "G04/2026/ARAB/BOTH",
+                    partKey = "BOTH",
             lessonsCount = 3
         )
         val book2 = BookRef(
@@ -1229,6 +1232,7 @@ class EduMiniCoreTest {
             title = "العلوم",
             subjectKey = "SCI",
             relativePath = "G04/2026/SCI/BOTH",
+            partKey = "BOTH",
             lessonsCount = 2
         )
         val lessons = listOf(
@@ -1377,6 +1381,7 @@ class EduMiniCoreTest {
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
                     relativePath = "G04/2026/ARAB/BOTH",
+                    partKey = "BOTH",
                     lessonsCount = 1
                 )
             ),
@@ -1885,6 +1890,7 @@ class EduMiniCoreTest {
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
                     relativePath = "G04/2026/ARAB/BOTH",
+                    partKey = "BOTH",
                     lessonsCount = 1
                 )
             ),
@@ -2490,7 +2496,7 @@ class EduMiniCoreTest {
             gradeKey = "G04",
             rootPath = "/tmp/$wsId",
             title = "اختبار بوابة الإكمال",
-            books = listOf(BookRef(bookKey = "G04|2026|ARAB|BASE|BOTH", editionKey = "2026", title = "لغتي", subjectKey = "ARAB", componentKey = null, relativePath = "G04/2026/ARAB/BOTH", lessonsCount = 1)),
+            books = listOf(BookRef(bookKey = "G04|2026|ARAB|BASE|BOTH", editionKey = "2026", title = "لغتي", subjectKey = "ARAB", componentKey = null, relativePath = "G04/2026/ARAB/BOTH", partKey = "BOTH", lessonsCount = 1)),
             lessons = listOf(lesson),
             filesCount = 1,
             warnings = emptyList()
@@ -2625,7 +2631,7 @@ class EduMiniCoreTest {
                 gradeKey = "G04",
                 rootPath = wsDir.absolutePath,
                 title = "تصدير SHA256",
-                books = listOf(BookRef(bookKey = "G04|2026|ARAB|BASE|BOTH", editionKey = "2026", title = "كتاب الاختبار", subjectKey = "ARAB", componentKey = null, relativePath = "G04/2026/ARAB/BOTH", lessonsCount = 1)),
+                books = listOf(BookRef(bookKey = "G04|2026|ARAB|BASE|BOTH", editionKey = "2026", title = "كتاب الاختبار", subjectKey = "ARAB", componentKey = null, relativePath = "G04/2026/ARAB/BOTH", partKey = "BOTH", lessonsCount = 1)),
                 lessons = listOf(sampleLesson().copy(rootPath = wsDir.absolutePath, workspaceId = "ws-export")),
                 filesCount = 1,
                 warnings = emptyList()
@@ -2699,6 +2705,7 @@ class EduMiniCoreTest {
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
                     relativePath = "G04/2026/ARAB/BOTH",
+                    partKey = "BOTH",
                     lessonsCount = 3
                 )
             ),
@@ -2794,6 +2801,7 @@ class EduMiniCoreTest {
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
                     relativePath = "G04/2026/ARAB/BOTH",
+                    partKey = "BOTH",
                     lessonsCount = 1
                 )
             ),
@@ -3089,6 +3097,7 @@ class EduMiniCoreTest {
             title = "العلوم",
             subjectKey = "SCI",
             relativePath = "G04/2026/SCI/BOTH",
+            partKey = "BOTH",
             lessonsCount = 4,
             subjectName = "العلوم"
         )
