@@ -238,7 +238,8 @@ data class BookRef(
     val offset: Int = 1,
     val totalPdfPages: Int = 0,
     val sourceFileName: String? = null,
-    val sourceSha256: String? = null
+    val sourceSha256: String? = null,
+    val editionKey: String = ""
 )
 
 data class LessonRef(
