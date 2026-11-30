@@ -40,6 +40,7 @@ import com.example.data.workspace.BookIndexCoverageSummary
 import com.example.data.workspace.BookIndexDraftEditor
 import com.example.data.workspace.BookIndexIntakeDraft
 import com.example.data.workspace.BookMetadataMapper
+import com.example.data.workspace.WorkspacePathContract
 import com.example.data.workspace.IndexSourceLayout
 import com.example.ui.theme.EduGreen
 import com.example.ui.theme.EduGreenDark
@@ -227,6 +228,17 @@ fun BookMetadataReviewCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("review_book_title_input")
+        )
+        ReviewTextField(
+            label = "سنة الطبعة (4 أرقام)",
+            value = draft.editionKey,
+            onValueChange = { raw ->
+                val normalized = WorkspacePathContract.normalizeEditionDigits(raw)
+                onUpdateDraft { it.copy(editionKey = normalized, reviewerConfirmed = false) }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("review_edition_year_input")
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
