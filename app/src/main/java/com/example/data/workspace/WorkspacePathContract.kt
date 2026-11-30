@@ -1,0 +1,112 @@
+package com.example.data.workspace
+
+/**
+ * Canonical relative Workspace path contract:
+ * gradeKey/editionKey/subjectKey/[componentKey/]partKey
+ *
+ * The parser never invents curriculum keys. Unknown optional component segments
+ * are returned for explicit administrator mapping.
+ */
+object WorkspacePathContract {
+    data class ResolvedPath(
+        val gradeKey: String,
+        val editionKey: String,
+        val subjectKey: String,
+        val componentKey: String?,
+        val partKey: String,
+        val normalizedRelativePath: String
+    )
+
+    sealed interface ParseResult {
+        data class Resolved(val value: ResolvedPath) : ParseResult
+        data class NeedsMapping(val segment: String, val segmentIndex: Int) : ParseResult
+        data class Invalid(val reason: String) : ParseResult
+    }
+
+    fun parse(relativePath: String): ParseResult {
+        val normalized = normalizeRelativePath(relativePath)
+            ?: return ParseResult.Invalid("Workspace path must be a safe relative path")
+        val segments = normalized.split('/')
+        if (segments.size !in 4..5) {
+            return ParseResult.Invalid("Expected grade/edition/subject/[component/]part")
+        }
+
+        val grade = BookMetadataMapper.normalizeGradeKey(segments[0])
+            ?: return ParseResult.NeedsMapping(segments[0], 0)
+        val edition = segments[1]
+        val subject = BookMetadataMapper.normalizeSubjectKey(segments[2])
+            ?: return ParseResult.NeedsMapping(segments[2], 2)
+        val part = segments.last().uppercase()
+        if (part !in SUPPORTED_PART_KEYS) {
+            return ParseResult.NeedsMapping(segments.last(), segments.lastIndex)
+        }
+
+        val component = if (segments.size == 5) {
+            BookMetadataMapper.normalizeComponentKey(segments[3])
+                ?: return ParseResult.NeedsMapping(segments[3], 3)
+        } else null
+
+        if (!BookMetadataMapper.isValidBookIdentity(grade, subject, component)) {
+            return ParseResult.Invalid("The grade, subject and optional component combination is not supported")
+        }
+
+        return ParseResult.Resolved(
+            ResolvedPath(
+                gradeKey = grade,
+                editionKey = edition,
+                subjectKey = subject,
+                componentKey = component,
+                partKey = part,
+                normalizedRelativePath = normalized
+            )
+        )
+    }
+
+    fun normalizeRelativePath(raw: String): String? {
+        val value = raw.trim().replace('\\', '/')
+        if (value.isEmpty() || value.startsWith('/') ||
+            Regex("^[A-Za-z]:/").containsMatchIn(value) ||
+            value.contains("://")
+        ) return null
+        val parts = value.split('/')
+        if (parts.any { it.isBlank() || it == "." || it == ".." }) return null
+        if (parts.any { it.any { ch -> ch.code < 32 } }) return null
+        return parts.joinToString("/")
+    }
+
+    val SUPPORTED_PART_KEYS = setOf("P01", "P02", "BOTH")
+}
+
+/**
+ * Maps source-PDF page positions to contiguous image names (1.png, 2.png...).
+ *
+ * The cover is a separate preview asset and is never emitted as a numbered page.
+ * Defaults reflect the common source layout: PDF page 1 is cover, PDF page 2 is 1.png.
+ */
+data class PdfImageNumbering(
+    val firstNumberedPdfPage: Int = 2,
+    val coverPdfPage: Int? = 1
+) {
+    init {
+        require(firstNumberedPdfPage >= 1) { "First numbered PDF page must be >= 1" }
+        require(coverPdfPage == null || coverPdfPage >= 1) { "Cover PDF page must be >= 1" }
+    }
+
+    fun imageSequenceForPdfPage(pdfPage: Int): Int? {
+        require(pdfPage >= 1) { "PDF page must be >= 1" }
+        if (pdfPage < firstNumberedPdfPage || pdfPage == coverPdfPage) return null
+        val excludedCoverBeforePage =
+            if (coverPdfPage != null && coverPdfPage >= firstNumberedPdfPage && coverPdfPage < pdfPage) 1 else 0
+        return pdfPage - firstNumberedPdfPage + 1 - excludedCoverBeforePage
+    }
+
+    fun isValidForPdf(totalPdfPages: Int): Boolean =
+        totalPdfPages >= 1 &&
+            firstNumberedPdfPage <= totalPdfPages &&
+            (coverPdfPage == null || coverPdfPage <= totalPdfPages)
+
+    fun numberedPdfPages(totalPdfPages: Int): List<Int> {
+        require(isValidForPdf(totalPdfPages)) { "Numbering settings are outside the source PDF page range" }
+        return (firstNumberedPdfPage..totalPdfPages).filter { it != coverPdfPage }
+    }
+}
