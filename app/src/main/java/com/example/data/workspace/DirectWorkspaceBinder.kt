@@ -610,7 +610,7 @@ class DirectWorkspaceBinder(private val context: Context) {
                 expectedSubject = slot.subjectKey,
                 bookRelativePath = slot.bookRelPath,
                 expectedEdition = slot.editionKey,
-                availableRelativePaths = contextualEntries.map { it.relativePath }.toSet()
+                availableRelativePaths = contextualEntries.map { it.relativePath }.toSet(),
                 availableIndexSha256 = indexHashes(contextualEntries)
             )
             warnings.addAll(validation.warnings.map { "$bookLabel: $it" })
