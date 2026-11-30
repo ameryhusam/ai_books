@@ -43,6 +43,33 @@ class WorkspacePathContractTest {
         assertEquals("SCI", (result as WorkspacePathContract.ParseResult.Resolved).value.subjectKey)
     }
 
+    @Test fun aliasPathIsReturnedInCanonicalForm() {
+        val snapshot = WorkspacePathContract.CatalogSnapshot(
+            aliasesByKind = mapOf("SUBJECT" to mapOf("SCIENCE" to "SCI")),
+            enabledKeysByKind = mapOf(
+                "GRADE" to setOf("G07"),
+                "SUBJECT" to setOf("SCI"),
+                "COMPONENT" to emptySet()
+            )
+        )
+        val resolved = WorkspacePathContract.parse("G07/ED2026/SCIENCE/P01", snapshot)
+            as WorkspacePathContract.ParseResult.Resolved
+        assertEquals("G07/ED2026/SCI/P01", resolved.value.normalizedRelativePath)
+    }
+
+    @Test fun rejectsUnsafeEditionAndNonPortablePathCharacters() {
+        assertTrue(WorkspacePathContract.parse("G07/../SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
+        assertTrue(WorkspacePathContract.parse("G07/ED:2026/SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
+        assertTrue(WorkspacePathContract.parse("G07/ED2026/SCI?/P01") is WorkspacePathContract.ParseResult.Invalid)
+    }
+
+    @Test fun rejectsComponentThatDoesNotBelongToSubject() {
+        assertTrue(
+            WorkspacePathContract.parse("G07/ED2026/ARAB/COURSE/P01")
+                is WorkspacePathContract.ParseResult.Invalid
+        )
+    }
+
     @Test fun disabledCatalogEntryCannotResolve() {
         val snapshot = WorkspacePathContract.CatalogSnapshot(
             enabledKeysByKind = mapOf("GRADE" to emptySet(), "SUBJECT" to setOf("SCI"), "COMPONENT" to emptySet())
