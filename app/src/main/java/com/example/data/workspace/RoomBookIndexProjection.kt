@@ -593,6 +593,32 @@ object RoomBookIndexProjection {
         return prettyJson.encodeToString(manifest)
     }
 
+    /**
+     * Resolves a source PDF page to its image path using only the canonical book path
+     * already persisted in Room. No per-page/per-image Room rows are required.
+     * PDF page 1 is the separate cover; PDF page 2 maps to images/1.png.
+     */
+    fun pageImageRelativePath(book: BookEntity, pdfPageNumber: Int): String? =
+        pageImageRelativePath(book.relativePath, pdfPageNumber)
+
+    fun pageImageRelativePath(bookRelativePath: String, pdfPageNumber: Int): String? {
+        val imageNumber = PdfImageNumbering().imageSequenceForPdfPage(pdfPageNumber) ?: return null
+        val safeBookPath = requireNotNull(WorkspacePathContract.normalizeRelativePath(bookRelativePath)) {
+            "مسار الكتاب النسبي المخزن في Room غير صالح: $bookRelativePath"
+        }
+        return "$safeBookPath/images/$imageNumber.png"
+    }
+
+    fun coverImageRelativePath(book: BookEntity): String =
+        coverImageRelativePath(book.relativePath)
+
+    fun coverImageRelativePath(bookRelativePath: String): String {
+        val safeBookPath = requireNotNull(WorkspacePathContract.normalizeRelativePath(bookRelativePath)) {
+            "مسار الكتاب النسبي المخزن في Room غير صالح: $bookRelativePath"
+        }
+        return "$safeBookPath/images/cover.png"
+    }
+
     fun unitFolderKey(unitKey: String, index: Int): String {
         val clean = unitKey.trim()
         if (clean.isBlank()) return "unit_${(index + 1).toString().padStart(2, '0')}"
