@@ -105,8 +105,8 @@ object WorkspaceContractValidator {
         validateIdentityField(manifest, "subjectKey", expectedSubject, "book_manifest.json", errors)
         validateIdentityField(index, "subjectKey", expectedSubject, "index.json", errors)
         expectedEdition?.let { edition ->
-            validateIdentityField(manifest, "editionKey", edition, "book_manifest.json", errors, required = canonical)
-            validateIdentityField(index, "editionKey", edition, "index.json", errors, required = canonical)
+            validateIdentityField(manifest, "editionKey", edition, "book_manifest.json", errors, required = strictProvenance)
+            validateIdentityField(index, "editionKey", edition, "index.json", errors, required = strictProvenance)
             val parsedPath = WorkspacePathContract.parse(bookRelativePath)
                 as? WorkspacePathContract.ParseResult.Resolved
             if (parsedPath == null || parsedPath.value.editionKey != edition) {
