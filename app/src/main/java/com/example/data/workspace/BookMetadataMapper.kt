@@ -3,15 +3,15 @@ package com.example.data.workspace
 import java.util.Locale
 
 /**
- * Canonical Indexer2 curriculum metadata catalog.
+ * Canonical curriculum catalog curriculum metadata catalog.
  *
  * Keys are identifiers, not display labels. Unknown keys are never guessed,
  * normalized from arbitrary text, or replaced with a default subject/grade.
- * Update this catalog only when the Indexer2 detection rules or a canonical
+ * Update this catalog only when the curriculum catalog detection rules or a canonical
  * template establish a new key.
  */
 object BookMetadataMapper {
-    const val CATALOG_VERSION = "indexer2-curriculum-catalog.v2"
+    const val CATALOG_VERSION = "curriculum-catalog.v3"
 
     data class BookDisplayMetadata(
         val gradeKey: String?,
@@ -52,13 +52,14 @@ object BookMetadataMapper {
         "SCI" to "العلوم"
     )
 
-    // These component keys are evidenced by Indexer2 detection rules and/or
+    // These component keys are evidenced by curriculum catalog detection rules and/or
     // canonical template filenames. No display-only or legacy aliases are admitted.
     private val components = linkedMapOf(
         "GEO" to "الجغرافيا",
         "HIST" to "التاريخ",
         "TARBIA" to "التربية الوطنية",
-        "COURSE" to "كتاب الطالب (Course)"
+        "COURSE" to "كتاب الطالب (Course)",
+        "WORKBOOK" to "كتاب الأنشطة (Workbook)"
     )
 
     private val basicGrades = (1..9).map { "G%02d".format(Locale.ROOT, it) }.toSet()
@@ -116,7 +117,7 @@ object BookMetadataMapper {
         if (subject == "SCI" && grade !in basicGrades) return false
         if (subject in setOf("BIO", "CHEM", "PHYS") && grade !in secondaryGrades) return false
         if (component in setOf("GEO", "HIST", "TARBIA") && subject != "SOC") return false
-        if (component == "COURSE" && subject != "ENG") return false
+        if (component in setOf("COURSE", "WORKBOOK") && subject != "ENG") return false
         return true
     }
 
