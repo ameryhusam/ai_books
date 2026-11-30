@@ -84,7 +84,8 @@ data class BookIndexIntakeDraft(
     val units: List<BookIndexUnitDraft> = emptyList(),
     val reviewerConfirmed: Boolean = false,
     val reviewerId: String? = null,
-    val reviewNotes: String = ""
+    val reviewNotes: String = "",
+    val editionKey: String = ""
 ) {
     fun physicalStartPage(lesson: BookIndexLessonDraft): Int? =
         lesson.pdfPageStart ?: lesson.printedPageStart?.plus(offset)
@@ -101,6 +102,9 @@ data class BookIndexIntakeDraft(
         }
         if (bookTitle.isBlank()) add("عنوان الكتاب مطلوب")
         if (gradeKey.isBlank()) add("مفتاح الصف مطلوب")
+        if (WorkspacePathContract.normalizeEditionYear(editionKey) == null) {
+            add("سنة الطبعة مطلوبة ويجب أن تكون أربعة أرقام، مثل 2026")
+        }
         if (subjectKey.isBlank()) add("مفتاح المادة مطلوب")
         if (subjectName.isBlank()) add("اسم المادة مطلوب")
         if (sourceLayout == IndexSourceLayout.UNKNOWN) add("يجب تحديد بنية المصدر: جزء مستقل أم ملف مدمج")
@@ -308,6 +312,7 @@ object BookIndexAiResponseParser {
             bookTitle = root.text("bookTitle"),
             gradeKey = root.text("gradeKey"),
             gradeName = root.text("gradeName"),
+            editionKey = "",
             subjectKey = root.text("subjectKey"),
             subjectName = root.text("subjectName"),
             componentKey = root.text("componentKey").ifBlank { null },
