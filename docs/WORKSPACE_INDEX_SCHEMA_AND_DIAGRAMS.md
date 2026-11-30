@@ -2,195 +2,164 @@
 
 ## 1. Contract overview
 
-ai_books owns indexing, approval, slicing, and Workspace production. Room on the administrator device is the canonical store for the approved index. Student devices receive a grade-scoped content package containing lesson files and binding metadata; they do not receive the administrator's full database.
+Room is the canonical source for the approved curriculum index and stable book/unit/lesson identities. Workspace stores source files, generated derivatives, and portable relative-path metadata. A Workspace can be registered and browsed before an index exists.
 
-Logical book root:
+The lifecycle is intentionally separated:
 
-`workspace/<gradeKey>/<subjectKey>[/<componentKey>]/`
-
-The root path establishes curriculum context. Index placement and manifest metadata establish whether the package is an independent single-part source or one merged source.
-
-## 2. Supported layouts
-
-### 2.1 Independent PDF for P01
-
-```text
-workspace/G07/ENG/COURSE/
-  P01/
-    index.json
-    book_manifest.json
-    cover.png
-    units/
-      unit_01/lesson_01.pdf
+```mermaid
+flowchart TD
+  A[Receive or create image archive] --> B[Register or link Workspace]
+  B --> C[Browse images and select TOC pages]
+  C --> D[AI index discovery]
+  D --> E[Review and approve index in Room]
+  E --> F[Assign image ranges to lessons]
+  F --> G[Optional lesson PDF derivative]
+  F --> H[Optional lesson source attachments]
+  H --> I[Existing AI Generation flow]
+  G --> J[Existing learner viewer when PDF is required]
 ```
 
-P02 uses the corresponding `P02/` folder. The index is local to the part. The part-local manifest identifies the independent PDF and its own `sourceSha256`. There is no canonical root index for this independent-source layout.
+No stage should be made a prerequisite for an earlier independent stage.
 
-### 2.2 One merged PDF for P01 and P02
-
-```text
-workspace/G07/ENG/COURSE/
-  index.json
-  book_manifest.json
-  cover.png
-  P01/
-    index.json
-    cover.png
-    units/...
-  P02/
-    index.json
-    cover.png
-    units/...
-```
-
-There is one source PDF, one source identity, one root canonical index and one root manifest. Part indexes are derived filtered views. They do not create additional book identities.
-
-### 2.3 Merged source with uncertain assignment
+## 2. Canonical directory layout
 
 ```text
-workspace/G07/ENG/COURSE/
-  index.json                 # review draft; not approved for slicing
-  book_manifest.json         # sourceLayout remains MERGED_PARTS_FILE
-  manual_review/
-    part_assignment_review.json
+<workspace-root>/
+  <gradeKey>/
+    <editionKey>/
+      <subjectKey>/
+        [<componentKey>/]
+          <partKey>/
+            cover.png
+            1.png
+            2.png
+            ...
 ```
 
-The index records unresolved unit assignments and any suggested P01 value separately. A suggestion is not an assignment. No approved P01/P02 index view or lesson slice may be produced for unresolved units.
-
-## 3. Source layout versus part assignment
-
-These are independent dimensions.
-
-| Field | Meaning | Examples |
+| Segment | Required? | Meaning |
 |---|---|---|
-| `sourceLayout` | Physical source PDF layout | `SINGLE_PART_FILE`, `MERGED_PARTS_FILE` |
-| template `partKey` | Declared source-level part for a standalone PDF or BOTH for merged | `P01`, `P02`, `BOTH` |
-| unit `partKey` | Confirmed part assignment of one unit | `P01`, `P02`, `unknown` |
-| `assignmentStatus` | Whether unit assignment is confirmed | `ASSIGNED`, `NEEDS_REVIEW` |
-| `proposedPartKey` | Suggested value requiring explicit confirmation | `P01` |
-| `assignmentEvidence` | Why/how the assignment was made | TOC evidence, explicit extraction, reviewer decision, confirmed proposal |
+| gradeKey | Yes | Stable grade identity |
+| editionKey | Yes | Textbook edition, not academic year |
+| subjectKey | Yes | Stable subject identity |
+| componentKey | Optional | Only for subjects that define components |
+| partKey | Yes | P01, P02, or BOTH |
 
-A merged source remains merged even when the TOC does not identify unit parts. Do not set `SINGLE_PART_FILE` as a fallback for unclear assignment.
+Arabic does not have a COURSE component. Do not synthesize component folders. Unknown path segments must be explicitly mapped by an administrator.
 
-## 4. Authority and index roles
+## 3. Source archive semantics
 
-- An independent source's part-local `index.json` is its canonical index.
-- A merged source's root `index.json` is its canonical index.
-- Merged `P01/index.json` and `P02/index.json` are derived views.
-- A part index must not be imported twice when the root merged index is present.
-- A manifest belongs beside the canonical index it describes: part-local for an independent source; root-level for a merged source.
+- `cover.png` is a preview asset and is not numbered as a source page.
+- Page images are `1.png`, `2.png`, … without zero padding.
+- PNG is the default; JPEG is allowed only as an explicitly supported input/option.
+- Preserve image readability, Arabic diacritics, tables, diagrams, and orientation.
+- A source archive under BOTH is one merged source. Do not duplicate its images into P01/P02.
+- Do not store page images as Room BLOBs or create a Room row/entity per page.
 
-## 5. Book-level index fields
+Three page coordinate systems must remain distinct:
 
-The current app-owned index contract declares:
-- identity/display: `templateId`, `templateName`, `title`, `displayName`, optional `gradeName`, `subjectName`, `componentName`;
-- canonical keys: `gradeKey`, `subjectKey`, optional `componentKey`;
-- source: `partKey`, `sourceLayout`, `sourceReviewStatus`, `sourceMetadata`;
-- review/approval: `approvalStatus`, `requiresReview`, `reviewReason`;
-- unit collection: `units[]`.
+| Coordinate | Meaning |
+|---|---|
+| Image sequence | Image position in the Workspace archive |
+| Printed page | Number printed in the textbook/TOC |
+| Derivative PDF page | Position inside an assembled lesson PDF |
 
-The current `Unit` type includes:
-- `partKey`: confirmed value or `unknown`;
-- `assignmentStatus`: `assigned` or `need_review`;
-- `proposedPartKey`: optional suggestion, not authoritative;
-- `assignmentSource`: `INDEX_EVIDENCE`, `REVIEWER`, `DEFAULT_PROPOSAL`, or `LEGACY_UNVERIFIED`;
-- `assignmentEvidence`: provenance/evidence description.
+An image sequence is not a printed page number. Do not apply a printed-page offset to image sequence values.
 
-The extraction schema accepts these fields. The target intake UI must create any P01 proposal only for unresolved units in a source already confirmed as merged, display it as unconfirmed, and keep `partKey=unknown` and `assignmentStatus=need_review` until the user confirms P01 or selects P02.
+## 4. Room registration and catalog identity
 
-## 6. Lesson fields and file references
+Room stores the minimum source registration metadata required to resolve the archive, including stable grade, edition, subject, optional component, source part, and normalized relative Workspace path, plus only fields justified by the audited current schema.
 
-A lesson contains source numbering, title, printed page range, optional physical PDF page range, and optional descriptive metadata.
+The catalog is seeded idempotently. Built-in keys remain stable; administrator display overrides and aliases survive restart and upgrades. Display labels never replace keys. Unknown/ambiguous folder names require review and cannot generate arbitrary keys.
 
-`sliceFile.workspaceUri` is the preferred explicit path to the generated lesson PDF. It is workspace-relative and must resolve from the selected workspace root. The consumer must not prepend the part or unit path again when this URI is already present.
+A manifest or index may be generated later for export/compatibility, but neither is required to register or browse an image-only Workspace. Neither becomes a second editable source of truth.
 
-The canonical slicing rule is: physical PDF page = printed page + offset when physical page values are not already known. Explicit pdfPageStart / pdfPageEnd values are physical positions and must not receive offset again. Keep printed and physical page values separate, apply offset exactly once, and cover the mapping with tests. The current fixed-page splitter does not yet implement this complete mapping.
+## 5. Index ownership and approval
 
-## 7. Manifest contract
+The approved index is persisted in Room. An index export is a transport/backup projection.
 
-The canonical manifest writer must emit `edu.book_manifest.v2` with:
-- `manifestVersion`, `gradeKey`, `subjectKey`, `componentKey`, `partKey`, `sourceLayout`, `sourceReviewStatus`;
-- `sourceFileName` and `sourceSha256`;
-- `canonicalIndexPath` and `canonicalIndexSha256`;
-- `indexSha256` as a compatibility alias for the canonical index hash;
-- `partIndexes`, containing each derived part-index path and its own SHA-256;
-- lesson/unit counts, offset, cover paths and legacy `partIndexPaths`.
+AI discovery uses explicitly selected TOC/index images, including non-contiguous selections. It must not attach the full archive, an original full-book PDF, or an arbitrary first-N pages as an implicit fallback. If more evidence is needed, the user selects more images.
 
-For an independent source, the canonical index path is `P01/index.json` or `P02/index.json`, and the manifest is beside that index. For a merged source, the canonical index path is root `index.json`; derived part indexes are optional filtered views.
+The discovery response is parsed into an editable draft. The Workspace/catalog identity cannot be overwritten by AI. Application-owned IDs, paths, hashes, and approval state are added by the app. Only explicit reviewer approval promotes the draft to canonical Room records.
 
-Hashes are calculated from the exact serialized bytes written to each file. Never compare one index file against another file's hash.
-### 7.1 Book manifest versus student package manifest
+## 6. Unit and lesson model
 
-These manifests have separate scopes and must not be merged:
+Use stable unit/lesson identities. Array position is not identity. A unit's academic part assignment is separate from the source archive's part:
 
-- `book_manifest.json` is the companion provenance/validation manifest for one canonical book index and its source PDF. It describes the book source layout, source identity, canonical index location, and hashes. Its current version identifier is `edu.book_manifest.v2`.
-- `package_manifest.json` belongs to a grade-scoped student distribution ZIP. It describes the package identity/version, included books and lesson assets, package-relative paths, sizes, and hashes. It is not a replacement for the book manifest and is not the administrator's full backup.
+- source P01 or P02 may contain one part;
+- source BOTH contains both parts in one archive;
+- each unit from BOTH receives a confirmed P01/P02 assignment based on evidence or reviewer action;
+- unresolved/proposed assignments remain review state.
 
-The `sourceFileName` and `sourceSha256` in a book manifest describe the source PDF used to create the index/slices. They do not require the original source PDF to be included in a student package. The student package carries the approved lesson PDFs and required learner assets.
+Keep the existing lesson/index model wherever possible. For the first implementation, a lesson may reference one contiguous image range:
 
-### 7.2 Manifest v2 validation baseline
+```text
+pageStart = 12
+pageEnd   = 18
+```
 
-The current Android `WorkspaceContractValidator` confirms these implementation requirements for a canonical v2 source:
+The range indexes source images, not printed page numbers. Multiple disjoint ranges are out of scope unless the existing model already supports them. Do not add a page table.
 
-- `manifestVersion` equals `edu.book_manifest.v2`;
-- `gradeKey` and `subjectKey` agree with the canonical index and selected curriculum location;
-- `sourceLayout` is `SINGLE_PART_FILE` or `MERGED_PARTS_FILE`, and agrees between manifest and index;
-- `sourceReviewStatus` is `VERIFIED`, while the index has `approvalStatus=APPROVED` and does not require review;
-- `sourceSha256` and `indexSha256` are valid 64-character hexadecimal SHA-256 values; `indexSha256` is checked against the exact current index bytes;
-- when canonical index metadata is supplied, `canonicalIndexPath` and `canonicalIndexSha256` must describe the correct root/part index and its bytes;
-- each optional `partIndexes[]` item has a safe relative `path` and its own `sha256`, and the referenced file must exist and match;
-- strict v2 source metadata requires `sourceMetadata.sourceRequiresReview=false` and non-empty `sourceMetadata.partEvidence`;
-- units and lessons must have stable keys, confirmed part assignments, and valid physical PDF page ranges; unresolved assignments block canonical validation.
+## 7. Optional lesson PDF
 
-For a standalone source, `partKey` must agree between manifest and index (`P01` or `P02`), and the canonical index is part-local. For a merged source, the source-level `partKey` is `BOTH`, the canonical index is the root `index.json`, and P01/P02 indexes are derived views.
+A lesson PDF may be assembled from exactly the lesson's assigned images, in source order, when required by the existing learner viewer. It is a derivative, not the source archive or canonical index. Store a normalized relative path and link it to the stable lesson identity. Validate page count, order, readability, and hash.
 
-Compatibility note: the validator still accepts older manifests in a warning/legacy path. Do not silently upgrade a legacy manifest to v2 by filling guessed provenance. Generate v2 only when the source evidence and hashes are available.
+PDF generation is not required for Workspace registration, image browsing, or index discovery. A failure must not remove source images or an approved index. Preserve the current PDF viewer behavior until an image-based viewer is verified.
 
-The validator currently enforces a subset of the documented manifest fields; this is an implementation contract, not yet a standalone machine-readable JSON Schema. Before treating the format as frozen, add a versioned JSON Schema and golden fixtures for both standalone and merged layouts, then verify the Android writer, validator and importer against the same fixtures.
+Legacy PDF/index/manifest workspaces remain readable during the compatibility period. Their source-PDF physical page numbers and printed textbook page numbers remain separate; apply legacy offsets only once when deriving physical PDF positions.
 
-## 8. Identity and key rules
+## 8. Lesson-page source attachments for AI Generation
 
-- Canonical identity keys are grade, subject and optional component.
-- A display name from the index may be shown to the user; it never replaces a canonical key.
-- Duplicate unit numbers in P01 and P02 are allowed when the part context distinguishes them.
-- Array position is not identity.
-- A derived part view is not a separate source identity.
+An explicit lesson explanation/content or question-generation request may use the lesson's approved image range in either of two forms:
 
-## 9. Validation invariants
+1. Attach the selected page images directly, in source order.
+2. Assemble those exact pages into one PDF and attach that single PDF.
 
-1. Source layout and index placement must be compatible.
-2. Manifest and canonical index identity must agree.
-3. Each declared index hash must match that file's exact bytes.
-4. A standalone source must contain one valid canonical part index and its companion manifest.
-5. A merged source must contain one root canonical index and manifest; derived indexes are optional but must match the declared filtered units and hashes.
-6. Unresolved merged unit assignments block approval and slicing.
-7. Every lesson path must resolve safely and identify a readable PDF.
-8. The consumer must bind a merged root index once and ignore its derived indexes as independent books.
+Both forms are source attachments to the existing AI Generation workflow. The feature that resolves/assembles source pages must not replace the existing task prompt, response schema, provider configuration, response parsing, validation, review, persistence, or question-bank approval behavior.
 
-## 10. Grade package distribution contract
+The combined PDF is a request artifact unless the existing product contract separately requires retention. It must not overwrite source images or become a second canonical lesson file. Do not silently omit pages when attachment limits are reached. Return a source-preparation error with a clear action.
 
-The package is a **content delivery artifact per grade**, not a database backup. It is generated from approved Room records and contains only the grade's published curriculum metadata, stable book/unit/lesson keys, lesson PDFs, required HTML/interactive resources, and a manifest with relative paths, sizes, hashes, package ID, and schema version. The canonical index remains in Room; the package metadata is a transport/binding projection and must not become a second editable index source.
+## 9. Manifest and package semantics
 
-The student device imports the ZIP into app-managed local storage, validates it before activation, and creates/updates the local Room catalog using stable identities. Its lesson viewer resolves each lesson file from the imported package by lesson identity and validated relative path. No absolute path or content URI from the administrator device is portable.
+Keep these concepts distinct:
 
-Do not include the administrator's full database, private AI drafts, provider credentials, unrelated grades, or learner performance records. Student attempts, scores, progress, and assessment history are learner data and travel in the opposite direction through a separately authenticated/synchronized data flow. Offline learning must continue when no network is available; pending performance events can be synchronized later.
+- A book-level manifest, when present, describes one source archive/index projection and integrity metadata.
+- A grade package manifest describes a portable student content package and its included files.
+- Room remains canonical for the approved index.
+- A package or manifest is not a second editable index.
 
-A package update must preserve learner progress for unchanged stable lesson identities. Removed or changed lessons must be handled by an explicit versioning/retention policy; never silently reset or orphan progress. The package importer must stage, validate hashes and required assets, and activate atomically.
+A portable package includes the image archive and minimum metadata needed to restore stable identities and relative paths. SAF URIs and absolute paths from the source device are not portable. A receiving device imports the assets or asks the user to relink an external folder.
 
+Student content packages remain separate from administrator full backups and learner-progress data. Re-import/update must preserve stable identities and progress for unchanged lessons.
 
-## 11. Book upload, discovery and reviewer approval
+## 10. Validation invariants
 
-The book upload workflow is part of the Android application and reuses the existing index algorithm principles. It is not a separate external indexing dependency.
+1. A valid image-only Workspace can be registered without index, manifest, source PDF, lesson PDF, or AI output.
+2. Optional component presence is determined by the catalog; no synthetic COURSE is inserted.
+3. P01/P02/BOTH source semantics are preserved; BOTH images are not duplicated.
+4. Paths are normalized, relative, and constrained to the Workspace root.
+5. cover.png never shifts source image sequence.
+6. Image sequence, printed page, and derivative PDF page remain distinct.
+7. AI index requests attach only selected images.
+8. AI output cannot replace Workspace identity or bypass reviewer approval.
+9. Lesson ranges resolve to readable images in source order.
+10. Lesson PDF and AI request PDF are derivatives and cannot mutate the source archive.
+11. Existing Generation Studio response handling remains unchanged.
+12. Legacy workspace/PDF reading remains available during migration.
 
-The upload review model is BookIndexIntakeDraft (app-owned Kotlin contract). It carries grade/subject names and stable keys, book title, source hash/page count/layout/part, selected template, discovery method, offset, units, lessons, printed and physical PDF pages, assignment provenance, and explicit reviewer confirmation.
+## 11. Test fixtures and validation sequence
 
-The user-facing sequence is: select PDF → inspect metadata and TOC → propose grade/subject/template → extract units and lessons → display all fields for direct editing → confirm source layout and unit-part assignment → explicitly confirm the complete draft → approve canonical index → slice lessons → validate and write the v2 manifest. AI extraction and built-in parsing both populate the same draft; neither can bypass reviewer confirmation.
+Maintain fixtures for:
+- no-component subject;
+- optional component subject;
+- standalone P01 and P02;
+- merged BOTH;
+- image-only archive without index/manifest/PDF;
+- cover plus numbered pages;
+- missing, duplicate, corrupt, and unsupported images;
+- unknown/ambiguous path segment;
+- non-contiguous TOC image selection;
+- lesson direct-image attachment;
+- one combined lesson PDF attachment;
+- legacy index/manifest/lesson-PDF package.
 
-Offset is applied once only when deriving physical PDF pages from printed page numbers. Explicit pdfPageStart / pdfPageEnd values are already physical PDF positions and must not be offset again. A unit's partKey is not inferred from unit order alone. Unresolved assignment or source layout blocks approval and slicing.
-
-
-## 11. Intake implementation status
-
-The Android project now has a shared BookIndexIntakeDraft contract and validation rules in BookIndexIntakeWorkflow.kt. It captures grade/subject display names and stable keys, source layout and part, selected template and discovery method, offset, unit/lesson names, printed and physical page values, assignment evidence and reviewer confirmation. The current PDF splitter emits provisional draft artifacts and no longer assigns P01 to every lesson. Reusable prompt resources are stored under app/src/main/assets/prompts/book_indexing and referenced through BookIndexPromptRegistry.
-
-The upload screen is not yet wired to this contract. Automatic TOC/grade/subject extraction, AI PDF-page attachment, deterministic parser selection, editing/confirmation UI, and the canonical v2 serializer/manifest/slicing path remain to be integrated. The workflow described in this document is the target contract; those UI and end-to-end steps are not claimed as complete.
+Run focused catalog/path/import/viewer/index/lesson-attachment tests first. Run Room migration tests only if schema changes are justified by the audit. Run the full suite and Android build after the focused integration tests pass.

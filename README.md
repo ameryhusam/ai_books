@@ -1,60 +1,79 @@
 # Edu Mini (Android Kotlin + Jetpack Compose)
 
-Offline-first Android educational content preparation app built natively with Kotlin, Jetpack Compose, and Material 3. It manages curriculum workspaces, lesson resources, question banks, AI-assisted learning content, and learner progress on Android devices.
+Offline-first Android educational application for preparing curriculum workspaces, reviewing book indexes, authoring lesson content, managing question banks, and tracking learner progress.
 
-## Features
+## Workspace and book lifecycle
 
-- **Workspace Import & Export**: Imports prepared grade ZIP workspaces through Android Storage Access Framework, validates archive paths and size limits, discovers grade folders, and reads canonical `index.json` and `book_manifest.json` metadata.
-- **Library & Lesson Navigation**: Browses imported grades, books, subjects, parts, units, lessons, page ranges, and available lesson PDFs.
-- **PDF Source Handling**: Imports a selected PDF into the app's managed workspace, validates that it is readable and has pages, records source metadata and SHA-256, previews the source, and provides the PDF splitting engine for producing lesson-level PDFs from supplied page ranges.
-- **Book Index Intake Contracts**: Defines book/unit/lesson draft data, printed-page and physical-PDF-page coordinates, offset conversion, validation of page ranges, and an explicit approval gate before a reviewed index can be treated as approved. The AI index-discovery prompt asset and intake contracts are present; the complete upload → AI discovery → review UI → approved-index persistence → PDF-splitting workflow is not yet connected end to end.
-- **Generation Studio**: Selects lesson tasks (including concept extraction, source questions, interactive lessons, activities, assessment, review and remediation), prepares source material and prompts, and uses one shared AI execution service with an explicitly selected Gemini or OpenAI-compatible provider/model; the app selects and rotates that provider's API keys automatically. Provider-specific transport is internal to the service; task-specific parsing, validation, persistence, and presentation remain with the calling feature.
-- **Question Bank**: Generates structured question content using an application-owned response contract derived from Kotlin serialization, validates the complete response before persistence, and maps accepted content to the existing Room entities.
-- **AI Provider API Keys & Test**: Manages multiple Gemini API keys and multiple OpenAI-compatible API keys independently. Keys are stored encrypted with Android Keystore AES-GCM and receive generated aliases such as `GEMINI_API_KEY_1` and `OPENAI_API_KEY_1`. On confirmed quota exhaustion or invalid credentials, generation can move to another enabled key of the same provider. Model selection and model fallback candidates are resolved separately from the provider model catalogue; changing a model does not require adding or editing an API key. The connection test uses the provider's enabled default model and displays the complete text response.
-- **Learning Progress & Cloud Sync**: Stores application learning data locally with Room and supports Firebase Authentication and per-user Firestore synchronization under the configured security rules.
+> **Implementation status:** The sections below define the target Workspace/indexing contract tracked in [Issue #13](https://github.com/ameryhusam/ai_books/issues/13). They are not a claim that every image-import, image-viewer, selected-page indexing, or lesson-source attachment UI is already implemented. Check the issue and implementation reports for completion status.
 
-## Generation Studio task isolation
+A book Workspace is an image-backed source archive. It can be imported from a folder/archive or linked from user-selected storage. Workspace registration and image browsing do not require an AI index, a book manifest, or lesson PDFs.
 
-Generation outputs are retained as task-specific drafts. `QUESTIONS` creates AI-generated question drafts. `SOURCE_QUESTIONS` imports verbatim book questions into the bank with `BOOK_EXTRACTED` provenance; those rows remain unreviewed until the teacher verifies the answer key. Learner quizzes exclude unreviewed rows and legacy interactive checkpoint rows. Interactive activities are parsed as structured JSON for approval and publishing; ordinary numbered lesson prose is not treated as an activity. Publishing is deferred until an explicit approval/publish action.
+Canonical logical layout:
 
-Draft version numbers are scoped by workspace, book, unit, lesson, and task. The Studio shows drafts for the selected task, clears the active editor context when the task or lesson changes, and exposes the saved lesson-text source actions. The learner view displays the lesson PDF when available; if no PDF exists, it opens an approved `INTERACTIVE_LESSON` draft. Raw lesson source text is reserved for teacher/Studio preparation and is never displayed to learners. If neither PDF nor an approved interactive lesson exists, the learner sees a preparation message. Published `EDUCATIONAL_ACTIVITIES` packages are displayed separately under «أنشطة تعليمية» and do not replace the lesson explanation. Approved book questions are linked into the lesson by Question Bank IDs and retain `BOOK_EXTRACTED` provenance.
-Interactive checkpoint rows (`q-int-*`) are recorded lazily when a learner answers a checkpoint, not pre-inserted when a package is generated. They are tagged with `source_type = INTERACTIVE_CHECKPOINT` and excluded from the official question-bank view and end-of-lesson quizzes, while their attempts remain available to concept-mastery analytics. The `q-int-*` ID prefix is retained as a compatibility fallback for legacy checkpoint rows. Room migration 18→19 adds `source_type`; existing rows remain `LEGACY_UNKNOWN` because their origin cannot be inferred safely.
+```text
+<workspace-root>/
+  <gradeKey>/
+    <editionKey>/
+      <subjectKey>/
+        [<componentKey>/]
+          <partKey>/
+            cover.png
+            1.png
+            2.png
+            ...
+```
 
-## Generation Studio pipeline and prompt quality
+- `componentKey` is optional. Subjects without components (including Arabic) must not receive a synthetic `COURSE` folder.
+- `partKey` identifies the source archive location: `P01`, `P02`, or `BOTH`. A merged source remains under `BOTH`; its images are not duplicated into P01/P02.
+- `editionKey` identifies the book edition and is distinct from the academic year.
+- `cover.png` is a preview asset. Numbered images start at `1.png`, without zero padding.
+- Image sequence numbers are not printed textbook page numbers.
+- Room stores canonical curriculum/index data and the minimum source registration metadata. Page images remain files; there is no Room row or BLOB per page.
 
-The Studio now exposes three execution modes over one shared AI provider path: single-lesson content, bulk question-bank generation for a selected subject, and full subject-content generation. Each mode supports create, update and review operations. Bulk artifacts are saved as `DRAFT` and are not approved or published automatically.
+## Independent preparation stages
 
-New task types and prompt assets are wired for concept extraction, source-question extraction, explanatory interactive lessons, educational activities, assessments, content review, remediation resources and learner reports. `EDUCATIONAL_ACTIVITIES` is the unified task for practice, experiments, simulations and games; the former persisted `interactive` task ID is mapped to it for backward compatibility. `INTERACTIVE_LESSON` remains a separate complete explanatory lesson. Question-bank JSON is displayed as readable question content rather than an editable raw JSON document.
+1. **Register Workspace:** import or link the image archive, resolve its path segments against the curriculum catalog, validate files, and register the source. This works without an index or lesson PDFs.
+2. **Browse and select pages:** preview the cover and source images; select non-contiguous pages where required, such as `1, 4-6, 12, 15-18`.
+3. **Discover the book index:** send only explicitly selected index images to the shared AI execution service. The result is an editable draft; the user reviews and approves it before canonical index records are persisted in Room.
+4. **Assign lesson ranges:** after index approval, assign a contiguous image-sequence range to each lesson in the first implementation. Keep image sequence, printed page numbers, and any derivative-PDF page numbers distinct.
+5. **Prepare lesson sources:** when a lesson-generation task is requested, resolve the approved lesson range and supply its pages to the existing AI Generation flow either as individual image attachments or as one PDF assembled from exactly those pages.
+6. **Optional lesson PDF:** a lesson PDF may also be generated as a durable viewer derivative when required by the current learner-viewer contract. It is not a prerequisite for Workspace registration or index discovery.
+7. **Export and restore:** package image assets and the minimum portable metadata, preserving stable identities and relative paths. External SAF URIs are not portable between devices.
 
-Important boundaries: concepts are not yet normalized into stable relational IDs; source questions, assessment instruments and remediation resources remain draft artifacts; a durable batch-job table and typed field-level JSON editors are still pending; the explanatory interactive-lesson renderer does not yet execute diagram/3D blocks or manage glTF assets. See [Generation Studio bulk pipeline and prompt audit](docs/GENERATION_STUDIO_BULK_PIPELINE_AND_PROMPT_AUDIT.md) for details.
+## Lesson content generation
 
-## Book PDF indexing status
+Lesson explanation/content and question generation can use the same approved lesson-page source. The source-preparation adapter supports two attachment forms:
 
-The PDF intake and splitting building blocks are not the same as a completed index-to-split user flow. The current implementation includes the intake draft/validation contract and PDF ingestion/splitting components, but the following integration work remains before claiming full automatic indexing:
+- the selected page images attached directly; or
+- one PDF assembled in source order from exactly the lesson's assigned pages.
 
-1. Connect PDF upload to the book-index discovery request in the shared AI service.
-2. Parse and validate the AI response into the book-index intake draft.
-3. Present the discovered book metadata, parts, units, lessons, and page ranges for user review.
-4. Apply the configured offset to printed page numbers exactly once when physical PDF page numbers are not already supplied.
-5. Persist the user-approved canonical index and only then invoke the PDF splitter.
-6. Verify the generated lesson PDFs and their links to the approved curriculum records.
+Both modes feed the existing task-specific AI Generation/Generation Studio workflow. Existing task types, prompts, response schemas, validation, provider/model/key handling, retry behavior, draft/review lifecycle, and question-bank approval rules remain owned by the current implementation. This Workspace work adds source resolution and attachment preparation; it does not introduce a parallel generation service or rewrite the working Studio pipeline. Generation remains an explicit action, not an automatic side effect of indexing or page assignment.
 
-The source PDF must remain intact; temporary working copies may be cleaned up only after successful processing. The printed page number in the book, the physical page number in the original PDF, and the local page number inside a split lesson PDF are distinct coordinate systems.
+## Curriculum identity and catalog
 
-## Recent Generation Studio task reports
+Stable keys (`gradeKey`, `editionKey`, `subjectKey`, optional `componentKey`) define identity; translated display names do not. Built-in grade/subject/component catalog entries are seeded idempotently. Administrator display-name overrides and aliases must survive restarts and upgrades. Unknown path segments require explicit mapping/review; import must not invent keys.
 
-- [Post-merge technical audit](docs/GENERATION_STUDIO_MAIN_BRANCH_AUDIT_2026-11-28.md)
-- [Task-by-task completion report](docs/GENERATION_STUDIO_TASK_REPORT_2026-11-28.md)
+## AI execution boundary
 
-## Build & Test
+The shared AI execution service transports a feature-prepared prompt, attachments, and expected response configuration, then returns provider output and execution metadata. The calling feature owns parsing, contract/domain validation, review, and persistence. Index discovery uses an index-specific prompt/response projection; lesson explanation and question generation retain their existing task-specific contracts and processing.
+
+## Generation Studio
+
+Generation Studio continues to support its existing task-specific draft and review lifecycle. Question generation, lesson authoring, interactive activities, assessment, review, and remediation remain separate feature tasks. Generated content is not written into official question-bank records before the existing validation and approval requirements are satisfied.
+
+## Build and test
 
 - Build debug APK: `gradle assembleDebug`
 - Run unit tests: `gradle :app:testDebugUnitTest`
-- Run Firestore Security Rules unit tests (with Firebase Emulator): `node --test firestore.test.js`
+- Run Firestore Security Rules tests (with Firebase Emulator): `node --test firestore.test.js`
+
+Run focused tests for the changed module first. Run the full unit suite and Android build after the related stages are integrated; do not use repeated APK builds as the feedback loop for small documentation or unit-level changes.
 
 ## Architecture and learner content contracts
 
-- [Architecture refactoring report](docs/ARCHITECTURE_REFACTORING_REPORT.md)
+- [Book indexing and Workspace lifecycle](docs/BOOK_INDEXING_ALGORITHM.md)
+- [Curriculum metadata catalog](docs/CURRICULUM_METADATA_CATALOG.md)
+- [Workspace structure and schema](docs/WORKSPACE_INDEX_SCHEMA_AND_DIAGRAMS.md)
+- [Workspace binding and import contract](docs/WORKSPACE_BINDING_AND_IMPORT_CONTRACT.md)
+- [Generation Studio provider API](docs/GENERATION_STUDIO_PROVIDER_API.md)
 - [Learner content delivery contract](docs/LEARNER_CONTENT_DELIVERY_CONTRACT.md)
-- [Issue #9 — Clean Architecture boundaries](https://github.com/ameryhusam/ai_books/issues/9)
-- [Issue #10 — Complete interactive lesson and no-PDF fallback](https://github.com/ameryhusam/ai_books/issues/10)
