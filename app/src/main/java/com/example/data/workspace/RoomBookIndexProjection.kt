@@ -207,50 +207,72 @@ object RoomBookIndexProjection {
      */
     fun canonicalBookIdentity(
         gradeKey: String,
+        editionKey: String,
         subjectKey: String,
         componentKey: String?,
         sourceLayout: IndexSourceLayout,
         partKey: String?
     ): BookIdentityPath {
-        val cleanGrade = (BookMetadataMapper.normalizeGradeKey(gradeKey) ?: gradeKey.trim().uppercase(Locale.ROOT))
-            .ifBlank { "G04" }
-        val cleanSubject = (BookMetadataMapper.normalizeSubjectKey(subjectKey)
-            ?: subjectKey.trim().uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9_-]"), ""))
-            .ifBlank { "BOOK" }
-        val cleanComponent = componentKey?.trim()?.uppercase(Locale.ROOT)
-            ?.replace(Regex("[^A-Z0-9_-]"), "")
-            ?.takeIf { it.isNotBlank() && it != "NONE" }
-
-        val bookRootRel = buildString {
-            append("workspace/")
-            append(cleanGrade)
-            append("/")
-            append(cleanSubject)
-            if (cleanComponent != null) {
-                append("/")
-                append(cleanComponent)
+        val cleanGrade = requireNotNull(BookMetadataMapper.normalizeGradeKey(gradeKey)) {
+            "مفتاح الصف غير صالح: $gradeKey"
+        }
+        val cleanEdition = requireNotNull(WorkspacePathContract.normalizeEditionYear(editionKey)) {
+            "سنة الطبعة يجب أن تتكون من أربعة أرقام، مثل 2026"
+        }
+        val cleanSubject = requireNotNull(BookMetadataMapper.normalizeSubjectKey(subjectKey)) {
+            "مفتاح المادة غير صالح: $subjectKey"
+        }
+        val rawComponent = componentKey?.trim().orEmpty()
+        val cleanComponent = when {
+            rawComponent.isBlank() || rawComponent.equals("NONE", ignoreCase = true) -> null
+            else -> requireNotNull(BookMetadataMapper.normalizeComponentKey(rawComponent)) {
+                "مفتاح المكوّن غير صالح: $componentKey"
             }
         }
-        val cleanPart = partKey?.trim()?.uppercase(Locale.ROOT)
-        val isSinglePart = sourceLayout == IndexSourceLayout.SINGLE_PART_FILE && cleanPart in setOf("P01", "P02")
-        val canonicalBookRel = if (isSinglePart) "$bookRootRel/$cleanPart" else bookRootRel
-        val baseBookKey = if (cleanComponent != null) "$cleanSubject/$cleanComponent" else cleanSubject
-        val bookKey = if (isSinglePart) "$baseBookKey|$cleanPart" else baseBookKey
+        require(BookMetadataMapper.isValidBookIdentity(cleanGrade, cleanSubject, cleanComponent)) {
+            "تركيبة الصف والمادة والمكوّن غير مدعومة"
+        }
+        val cleanPart = requireNotNull(partKey?.trim()?.uppercase(Locale.ROOT)) {
+            "مفتاح الجزء مطلوب"
+        }
+        when (sourceLayout) {
+            IndexSourceLayout.SINGLE_PART_FILE -> require(cleanPart in setOf("P01", "P02")) {
+                "الملف المستقل يتطلب تحديد P01 أو P02"
+            }
+            IndexSourceLayout.MERGED_PARTS_FILE -> require(cleanPart == "BOTH") {
+                "الملف المدمج يتطلب partKey=BOTH"
+            }
+            IndexSourceLayout.UNKNOWN -> error("لا يمكن إنشاء هوية لملف ذي بنية مصدر غير محددة")
+        }
+
+        val canonicalBookRel = buildList {
+            add(cleanGrade)
+            add(cleanEdition)
+            add(cleanSubject)
+            cleanComponent?.let(::add)
+            add(cleanPart)
+        }.joinToString("/")
+        val bookKey = listOf(cleanGrade, cleanEdition, cleanSubject, cleanComponent ?: "BASE", cleanPart)
+            .joinToString("|")
 
         return BookIdentityPath(
             gradeKey = cleanGrade,
+            editionKey = cleanEdition,
             subjectKey = cleanSubject,
             componentKey = cleanComponent,
+            partKey = cleanPart,
             bookKey = bookKey,
-            bookRootRel = bookRootRel,
+            bookRootRel = canonicalBookRel,
             canonicalBookRel = canonicalBookRel
         )
     }
 
     data class BookIdentityPath(
         val gradeKey: String,
+        val editionKey: String,
         val subjectKey: String,
         val componentKey: String?,
+        val partKey: String,
         val bookKey: String,
         val bookRootRel: String,
         val canonicalBookRel: String
@@ -277,6 +299,7 @@ object RoomBookIndexProjection {
         val approved = draft.requireApproved()
         val identity = canonicalBookIdentity(
             gradeKey = approved.gradeKey,
+            editionKey = approved.editionKey,
             subjectKey = approved.subjectKey,
             componentKey = approved.componentKey,
             sourceLayout = approved.sourceLayout,
@@ -299,6 +322,7 @@ object RoomBookIndexProjection {
             rowId = existingBookRowId,
             workspaceId = workspaceId,
             bookKey = identity.bookKey,
+            editionKey = identity.editionKey,
             title = cleanBookTitle,
             subjectKey = identity.subjectKey,
             componentKey = identity.componentKey,
@@ -361,7 +385,11 @@ object RoomBookIndexProjection {
                 val printedRange = if (printedStart != null && printedEnd != null) {
                     "$printedStart–$printedEnd"
                 } else null
-                val relUnderBookRoot = "$cleanUnitPart/units/$folderUnitKey/$lessonFileBase"
+                val relUnderBookRoot = if (identity.partKey == "BOTH") {
+                    "$cleanUnitPart/units/$folderUnitKey/$lessonFileBase"
+                } else {
+                    "units/$folderUnitKey/$lessonFileBase"
+                }
                 val workspaceTextRel = "${identity.bookRootRel}/$relUnderBookRoot.txt"
                 val resolvedTextPath = if (rootPath.isNotBlank()) {
                     java.io.File(rootPath, workspaceTextRel).absolutePath
@@ -418,6 +446,7 @@ object RoomBookIndexProjection {
     ): String {
         val identity = canonicalBookIdentity(
             gradeKey = workspace.gradeKey,
+            editionKey = book.editionKey,
             subjectKey = book.subjectKey,
             componentKey = book.componentKey,
             sourceLayout = runCatching { IndexSourceLayout.valueOf(book.sourceLayout) }
@@ -433,6 +462,7 @@ object RoomBookIndexProjection {
         val root = buildJsonObject {
             put("schemaVersion", book.schemaVersion.ifBlank { "edu.book_index.v2" })
             put("gradeKey", workspace.gradeKey)
+            put("editionKey", book.editionKey)
             put("gradeName", book.gradeName)
             put("subjectKey", book.subjectKey)
             put("subjectName", book.subjectName ?: book.subjectKey)
@@ -477,9 +507,10 @@ object RoomBookIndexProjection {
                                 val lessonNum = extractTrailingNumber(lesson.lessonKey, lIdx + 1)
                                 val lessonFile = "lesson_${lessonNum.toString().padStart(2, '0')}.pdf"
                                 val lessonPart = (lesson.partKey ?: unitPart).uppercase(Locale.ROOT)
-                                val workspacePdfUri = "${identity.bookRootRel}/$lessonPart/units/$folderUnitKey/$lessonFile"
-                                val partRelativePdf = "$lessonPart/units/$folderUnitKey/$lessonFile"
-                                val textUri = "${identity.bookRootRel}/$lessonPart/units/$folderUnitKey/${lessonFile.removeSuffix(".pdf")}.txt"
+                                val partPrefix = if (identity.partKey == "BOTH") "$lessonPart/" else ""
+                                val workspacePdfUri = "${identity.bookRootRel}/${partPrefix}units/$folderUnitKey/$lessonFile"
+                                val partRelativePdf = "${partPrefix}units/$folderUnitKey/$lessonFile"
+                                val textUri = "${identity.bookRootRel}/${partPrefix}units/$folderUnitKey/${lessonFile.removeSuffix(".pdf")}.txt"
                                 add(buildJsonObject {
                                     put("lessonKey", lesson.lessonKey)
                                     put("lessonNumber", lessonNum)
@@ -520,6 +551,7 @@ object RoomBookIndexProjection {
         val manifest = buildJsonObject {
             put("manifestVersion", "edu.book_manifest.v2")
             put("gradeKey", workspace.gradeKey)
+            put("editionKey", book.editionKey)
             put("gradeName", book.gradeName)
             put("subjectKey", book.subjectKey)
             put("subjectName", book.subjectName ?: book.subjectKey)
