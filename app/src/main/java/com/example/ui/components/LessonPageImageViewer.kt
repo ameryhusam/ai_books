@@ -65,23 +65,6 @@ fun LessonPageImageViewer(
             error = "لا توجد صور صفحات مرتبطة بهذا الدرس."
             return@LaunchedEffect
         }
-        val source = withContext(Dispatchers.IO) {
-            runCatching {
-                val stream = if (workspaceRoot.startsWith("safroot::")) {
-                    val uri = DirectWorkspaceBinder.resolveSafPackageAssetUri(context, workspaceRoot, relative)
-                        ?: error("تعذر العثور على صورة الصفحة في مساحة العمل.")
-                    context.contentResolver.openInputStream(uri)
-                } else {
-                    UriIO.openInputStream(context, File(workspaceRoot, relative).absolutePath)
-                } ?: error("صورة الصفحة غير موجودة: $relative")
-                stream.use { input ->
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    input.mark(64 * 1024)
-                    BitmapFactory.decodeStream(input, null, bounds)
-                }
-            }.getOrNull()
-        }
-        // Decode from a fresh stream after reading bounds; SAF providers are not required to support reset.
         val decoded = withContext(Dispatchers.IO) {
             runCatching {
                 val relativePath = imageRelativePaths[pageIndex]
