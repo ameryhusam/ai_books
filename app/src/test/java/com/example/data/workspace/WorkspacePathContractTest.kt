@@ -5,27 +5,27 @@ import org.junit.Test
 
 class WorkspacePathContractTest {
     @Test fun parsesSubjectWithoutComponent() {
-        val result = WorkspacePathContract.parse("G07/ED2026/SCI/P01") as WorkspacePathContract.ParseResult.Resolved
+        val result = WorkspacePathContract.parse("G07/2026/SCI/P01") as WorkspacePathContract.ParseResult.Resolved
         assertEquals("G07", result.value.gradeKey)
-        assertEquals("ED2026", result.value.editionKey)
+        assertEquals("2026", result.value.editionKey)
         assertEquals("SCI", result.value.subjectKey)
         assertNull(result.value.componentKey)
         assertEquals("P01", result.value.partKey)
     }
 
     @Test fun parsesOptionalComponent() {
-        val result = WorkspacePathContract.parse("G07/ED2026/SOC/HIST/BOTH") as WorkspacePathContract.ParseResult.Resolved
+        val result = WorkspacePathContract.parse("G07/2026/SOC/HIST/BOTH") as WorkspacePathContract.ParseResult.Resolved
         assertEquals("HIST", result.value.componentKey)
         assertEquals("BOTH", result.value.partKey)
     }
 
     @Test fun englishWorkbookIsAnOptionalKnownComponent() {
-        val result = WorkspacePathContract.parse("G07/ED2026/ENG/WORKBOOK/P01") as WorkspacePathContract.ParseResult.Resolved
+        val result = WorkspacePathContract.parse("G07/2026/ENG/WORKBOOK/P01") as WorkspacePathContract.ParseResult.Resolved
         assertEquals("WORKBOOK", result.value.componentKey)
     }
 
     @Test fun arabicBookDoesNotRequireSyntheticComponent() {
-        val result = WorkspacePathContract.parse("G07/ED2026/ARAB/P01") as WorkspacePathContract.ParseResult.Resolved
+        val result = WorkspacePathContract.parse("G07/2026/ARAB/P01") as WorkspacePathContract.ParseResult.Resolved
         assertNull(result.value.componentKey)
     }
 
@@ -38,7 +38,7 @@ class WorkspacePathContractTest {
                 "COMPONENT" to emptySet()
             )
         )
-        val result = WorkspacePathContract.parse("G07/ED2026/SCIENCE/P01", snapshot)
+        val result = WorkspacePathContract.parse("G07/2026/SCIENCE/P01", snapshot)
         assertTrue(result is WorkspacePathContract.ParseResult.Resolved)
         assertEquals("SCI", (result as WorkspacePathContract.ParseResult.Resolved).value.subjectKey)
     }
@@ -52,35 +52,35 @@ class WorkspacePathContractTest {
                 "COMPONENT" to emptySet()
             )
         )
-        val resolved = WorkspacePathContract.parse("G07/ED2026/SCIENCE/P01", snapshot)
+        val resolved = WorkspacePathContract.parse("G07/2026/SCIENCE/P01", snapshot)
             as WorkspacePathContract.ParseResult.Resolved
-        assertEquals("G07/ED2026/SCIENCE/P01", resolved.value.normalizedRelativePath)
-        assertEquals("G07/ED2026/SCI/P01", resolved.value.canonicalRelativePath)
+        assertEquals("G07/2026/SCIENCE/P01", resolved.value.normalizedRelativePath)
+        assertEquals("G07/2026/SCI/P01", resolved.value.canonicalRelativePath)
     }
 
     @Test fun rejectsUnsafeEditionAndNonPortablePathCharacters() {
         assertTrue(WorkspacePathContract.parse("G07/../SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
         assertTrue(WorkspacePathContract.parse("G07/ED:2026/SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
-        assertTrue(WorkspacePathContract.parse("G07/ED2026/SCI?/P01") is WorkspacePathContract.ParseResult.Invalid)
+        assertTrue(WorkspacePathContract.parse("G07/2026/SCI?/P01") is WorkspacePathContract.ParseResult.Invalid)
     }
 
     @Test fun editionKeyIsCanonicalizedToUppercase() {
-        val resolved = WorkspacePathContract.parse("G07/ed2026/ARAB/P01")
+        val resolved = WorkspacePathContract.parse("G07/2026/ARAB/P01")
             as WorkspacePathContract.ParseResult.Resolved
-        assertEquals("ED2026", resolved.value.editionKey)
-        assertEquals("G07/ed2026/ARAB/P01", resolved.value.normalizedRelativePath)
-        assertEquals("G07/ED2026/ARAB/P01", resolved.value.canonicalRelativePath)
+        assertEquals("2026", resolved.value.editionKey)
+        assertEquals("G07/2026/ARAB/P01", resolved.value.normalizedRelativePath)
+        assertEquals("G07/2026/ARAB/P01", resolved.value.canonicalRelativePath)
     }
 
     @Test fun rejectsReservedCrossPlatformPathNames() {
         assertTrue(WorkspacePathContract.parse("G07/CON/ARAB/P01") is WorkspacePathContract.ParseResult.Invalid)
-        assertTrue(WorkspacePathContract.parse("G07/ED2026/NUL/P01") is WorkspacePathContract.ParseResult.Invalid)
-        assertTrue(WorkspacePathContract.parse("G07/ED2026/ARAB/LPT1") is WorkspacePathContract.ParseResult.Invalid)
+        assertTrue(WorkspacePathContract.parse("G07/2026/NUL/P01") is WorkspacePathContract.ParseResult.Invalid)
+        assertTrue(WorkspacePathContract.parse("G07/2026/ARAB/LPT1") is WorkspacePathContract.ParseResult.Invalid)
     }
 
     @Test fun rejectsComponentThatDoesNotBelongToSubject() {
         assertTrue(
-            WorkspacePathContract.parse("G07/ED2026/ARAB/COURSE/P01")
+            WorkspacePathContract.parse("G07/2026/ARAB/COURSE/P01")
                 is WorkspacePathContract.ParseResult.Invalid
         )
     }
@@ -89,22 +89,22 @@ class WorkspacePathContractTest {
         val snapshot = WorkspacePathContract.CatalogSnapshot(
             enabledKeysByKind = mapOf("GRADE" to emptySet(), "SUBJECT" to setOf("SCI"), "COMPONENT" to emptySet())
         )
-        assertTrue(WorkspacePathContract.parse("G07/ED2026/SCI/P01", snapshot) is WorkspacePathContract.ParseResult.NeedsMapping)
+        assertTrue(WorkspacePathContract.parse("G07/2026/SCI/P01", snapshot) is WorkspacePathContract.ParseResult.NeedsMapping)
     }
     @Test fun unknownComponentRequiresMappingRatherThanGuessing() {
-        val result = WorkspacePathContract.parse("G07/ED2026/ENG/UNKNOWN/P01")
+        val result = WorkspacePathContract.parse("G07/2026/ENG/UNKNOWN/P01")
         assertTrue(result is WorkspacePathContract.ParseResult.NeedsMapping)
         assertEquals("UNKNOWN", (result as WorkspacePathContract.ParseResult.NeedsMapping).segment)
     }
 
     @Test fun rejectsTraversalAndAbsolutePaths() {
-        assertTrue(WorkspacePathContract.parse("../G07/ED2026/SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
-        assertTrue(WorkspacePathContract.parse("/G07/ED2026/SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
-        assertTrue(WorkspacePathContract.parse("C:/G07/ED2026/SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
+        assertTrue(WorkspacePathContract.parse("../G07/2026/SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
+        assertTrue(WorkspacePathContract.parse("/G07/2026/SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
+        assertTrue(WorkspacePathContract.parse("C:/G07/2026/SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
     }
 
     @Test fun doesNotInventPartKeys() {
-        assertTrue(WorkspacePathContract.parse("G07/ED2026/SCI/TERM_1") is WorkspacePathContract.ParseResult.NeedsMapping)
+        assertTrue(WorkspacePathContract.parse("G07/2026/SCI/TERM_1") is WorkspacePathContract.ParseResult.NeedsMapping)
     }
 }
 
