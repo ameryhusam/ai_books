@@ -338,7 +338,7 @@ editionKey = "2026",
             val manifestRaw = manifestFile.readText(Charsets.UTF_8)
             val manifestObj = json.parseToJsonElement(manifestRaw).jsonObject
             assertEquals("edu.book_manifest.v2", manifestObj["manifestVersion"]?.jsonPrimitive?.content)
-            assertEquals("P01/index.json", manifestObj["canonicalIndexPath"]?.jsonPrimitive?.content)
+            assertEquals("index.json", manifestObj["canonicalIndexPath"]?.jsonPrimitive?.content)
             assertEquals(sha256Hex(indexRaw), manifestObj["canonicalIndexSha256"]?.jsonPrimitive?.content)
 
             val indexRecord = dao.getWorkspaceIndexForBook(workspace.workspaceId, "G07|2026|SCI|BASE|P01")
@@ -374,7 +374,7 @@ editionKey = "2026",
                 expectedSubject = "SCI",
                 bookRelativePath = "G07/2026/SCI/P01",
                 availableRelativePaths = availablePaths,
-                availableIndexSha256 = mapOf("workspace/g07/sci/p01/index.json" to sha256Hex(indexRaw))
+                availableIndexSha256 = mapOf("g07/2026/sci/p01/index.json" to sha256Hex(indexRaw))
             )
             assertTrue(contract.isValid)
             assertTrue(contract.errors.isEmpty())
@@ -479,7 +479,7 @@ editionKey = "2026",
             generatedRootDir = destDir
 
             val dao = db.eduMiniDao()
-            val persistedBook = dao.getBookSnapshot(workspace.workspaceId, "SOC/GEO")
+            val persistedBook = dao.getBookSnapshot(workspace.workspaceId, "G08|2026|SOC|GEO|BOTH")
             assertNotNull(persistedBook)
             assertEquals("MERGED_PARTS_FILE", persistedBook!!.sourceLayout)
             assertEquals("BOTH", persistedBook.partKey)
@@ -723,7 +723,7 @@ editionKey = "2026",
 
             assertEquals(null, vm.uiState.value.alert)
             assertEquals(null, vm.uiState.value.bookIndexReview)
-            assertEquals("G07|2026|MATH|BASE|P01", vm.uiState.value.selectedBookKey)
+            assertEquals("G05|2026|MATH|BASE|P01", vm.uiState.value.selectedBookKey)
             assertEquals("G05", vm.uiState.value.activeLearner.enrolledGradeKey)
 
             val wsId = vm.uiState.value.selectedWorkspaceId
