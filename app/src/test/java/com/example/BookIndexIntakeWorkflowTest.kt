@@ -82,6 +82,17 @@ class BookIndexIntakeWorkflowTest {
         assertTrue(draft.validationErrors().isEmpty())
         assertTrue(draft.canApprove())
     }
+
+    @Test
+    fun missingOrPrefixedEditionYearBlocksApproval() {
+        val missing = validDraft().copy(editionKey = "")
+        val prefixed = validDraft().copy(editionKey = "ED2026")
+
+        assertFalse(missing.canApprove())
+        assertTrue(missing.validationErrors().any { it.contains("سنة الطبعة") })
+        assertFalse(prefixed.canApprove())
+        assertTrue(prefixed.validationErrors().any { it.contains("سنة الطبعة") })
+    }
     @Test
     fun unconfirmedDefaultPartProposalCannotBeApproved() {
         val draft = validDraft().copy(
@@ -118,6 +129,7 @@ class BookIndexIntakeWorkflowTest {
               "bookTitle": "كتاب العلوم",
               "gradeName": "الصف السابع",
               "gradeKey": "G07",
+              "editionKey": "2099",
               "subjectName": "العلوم",
               "subjectKey": "SCI",
               "sourceLayout": "SINGLE_PART_FILE",
@@ -150,6 +162,7 @@ class BookIndexIntakeWorkflowTest {
         val draft = BookIndexAiResponseParser.parse(raw, pdf)
 
         assertFalse(draft.reviewerConfirmed)
+        assertEquals("", draft.editionKey) // AI must never assign the publication year.
         assertEquals("b".repeat(64), draft.sourceSha256)
         assertEquals(1, draft.offset)
         val lesson = draft.units.single().lessons.single()
