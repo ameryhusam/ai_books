@@ -145,12 +145,12 @@ class PdfBookSplitter(private val context: Context) {
         onProgress: (String, Int) -> Unit = { _, _ -> }
     ): ApprovedBookSplitResult = withContext(Dispatchers.IO) {
         require(book.approvalStatus.equals("APPROVED", ignoreCase = true) && !book.requiresReview) {
-            "لا يمكن تقطيع كتاب غير معتمد في قاعدة البيانات (${book.bookKey})."
+            "لا يمكن تجهيز ملفات دروس كتاب غير معتمد في قاعدة البيانات (${book.bookKey})."
         }
         val layout = runCatching { IndexSourceLayout.valueOf(book.sourceLayout) }
             .getOrDefault(IndexSourceLayout.UNKNOWN)
         require(layout == IndexSourceLayout.SINGLE_PART_FILE || layout == IndexSourceLayout.MERGED_PARTS_FILE) {
-            "بنية مصدر الكتاب غير محددة للتقطيع: ${book.sourceLayout}"
+            "بنية مصدر الكتاب غير محددة لاستخراج صفحات الدروس: ${book.sourceLayout}"
         }
         val sourcePdf = File(pdfInfo.storedPdfPath)
         require(sourcePdf.isFile) { "ملف PDF الأصلي غير موجود" }
@@ -168,7 +168,7 @@ class PdfBookSplitter(private val context: Context) {
         }
         val actualPdfSha = computeSha256Hex(sourcePdf)
         require(actualPdfSha == expectedPdfSha) {
-            "تغيرت بصمة SHA-256 لملف PDF المصدر أو تلف الملف قبل التقطيع (المتوقع $expectedPdfSha، الفعلي $actualPdfSha)."
+            "تغيرت بصمة SHA-256 لملف PDF المصدر أو تلف الملف قبل استخراج صفحات الدروس (المتوقع $expectedPdfSha، الفعلي $actualPdfSha)."
         }
 
         PDFBoxResourceLoader.init(context.applicationContext)
@@ -213,7 +213,7 @@ class PdfBookSplitter(private val context: Context) {
         )
         require(sortedLessons.isNotEmpty()) { "لا توجد دروس معتمدة للكتاب ${book.title}" }
 
-        onProgress("تقطيع صفحات الدروس واستخراج النصوص", 64)
+        onProgress("استخراج صفحات الدروس والنصوص", 64)
         val seenOutputPaths = HashSet<String>()
         PDDocument.load(sourcePdf, MemoryUsageSetting.setupTempFileOnly()).use { sourceDocument ->
             val total = sortedLessons.size.coerceAtLeast(1)
@@ -240,7 +240,7 @@ class PdfBookSplitter(private val context: Context) {
                 val baseRel = "$resolvedPart/units/$unitFolder/lesson_${lessonNum.toString().padStart(2, '0')}"
                 if (!seenOutputPaths.add(baseRel)) {
                     throw IllegalStateException(
-                        "تعارض مسار التقطيع '$baseRel.pdf' بين أكثر من درس في نفس الوحدة (${lesson.title})."
+                        "تعارض مسار ملف الدرس '$baseRel.pdf' بين أكثر من درس في نفس الوحدة (${lesson.title})."
                     )
                 }
                 val outPdf = File(bookRootDir, "$baseRel.pdf")
@@ -249,7 +249,7 @@ class PdfBookSplitter(private val context: Context) {
                 outPdf.parentFile?.mkdirs()
 
                 val pct = 64 + ((idx + 1) * 28 / total)
-                onProgress("تقطيع ${lesson.title} (${idx + 1}/$total)", pct.coerceAtMost(92))
+                onProgress("استخراج صفحات ${lesson.title} (${idx + 1}/$total)", pct.coerceAtMost(92))
 
                 PDDocument().use { lessonDocument ->
                     for (pageNumber in startPage..endPage) {
