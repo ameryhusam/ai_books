@@ -1665,9 +1665,9 @@ class EduMiniCoreTest {
         """.trimIndent()
         val zipBytes = createTestZip(
             mapOf(
-                "manifest.json" to """{"artifacts":[{"path":"G05/2026/SCI/P01/index.json","sha256":"${"c".repeat(64)}"}]}""",
-                "G05/2026/SCI/P01/book_manifest.json" to manifestRaw,
-                "G05/2026/SCI/P01/index.json" to indexRaw,
+                "manifest.json" to """{"artifacts":[{"path":"G05/2026/SCI/BOTH/index.json","sha256":"${"c".repeat(64)}"}]}""",
+                "G05/2026/SCI/BOTH/book_manifest.json" to manifestRaw,
+                "G05/2026/SCI/BOTH/index.json" to indexRaw,
                 "G05/2026/SCI/BOTH/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 lesson"
             )
         )
