@@ -73,6 +73,8 @@ interface CurriculumCatalogDao {
         require(canonicalCollision == null || canonicalCollision.catalogKey == target.catalogKey) {
             "Alias conflicts with a different canonical key"
         }
+        // Repeating the same mapping is a successful no-op; redirects are rejected above.
+        if (existing != null) return
         insertAlias(
             alias.copy(
                 kind = kind,
