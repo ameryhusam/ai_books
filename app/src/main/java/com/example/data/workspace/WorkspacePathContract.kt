@@ -33,6 +33,24 @@ object WorkspacePathContract {
         val enabledKeysByKind: Map<String, Set<String>> = emptyMap()
     )
 
+    fun normalizeEditionDigits(raw: String): String = buildString(raw.length) {
+        raw.trim().forEach { digit ->
+            val code = digit.code
+            append(
+                when (code) {
+                    in 0x0660..0x0669 -> ('0'.code + code - 0x0660).toChar()
+                    in 0x06F0..0x06F9 -> ('0'.code + code - 0x06F0).toChar()
+                    else -> digit
+                }
+            )
+        }
+    }
+
+    fun normalizeEditionYear(raw: String?): String? =
+        raw?.let(::normalizeEditionDigits)?.takeIf { value ->
+            value.length == 4 && value.all { it in '0'..'9' }
+        }
+
     fun parse(relativePath: String, catalog: CatalogSnapshot? = null): ParseResult {
         val normalized = normalizeRelativePath(relativePath)
             ?: return ParseResult.Invalid("Workspace path must be a safe relative path")
@@ -51,10 +69,8 @@ object WorkspacePathContract {
 
         val grade = resolve("GRADE", segments[0], BookMetadataMapper::normalizeGradeKey)
             ?: return ParseResult.NeedsMapping(segments[0], 0)
-        val edition = segments[1].uppercase(Locale.ROOT)
-        if (!EDITION_KEY.matches(edition) || edition in WINDOWS_RESERVED_NAMES) {
-            return ParseResult.Invalid("Edition key must contain only portable letters, numbers, underscores or hyphens")
-        }
+        val edition = normalizeEditionYear(segments[1])
+            ?: return ParseResult.Invalid("Edition must be a four-digit publication year, for example 2026")
         val subject = resolve("SUBJECT", segments[2], BookMetadataMapper::normalizeSubjectKey)
             ?: return ParseResult.NeedsMapping(segments[2], 2)
         val part = segments.last().uppercase(Locale.ROOT)
@@ -114,7 +130,6 @@ object WorkspacePathContract {
         return parts.joinToString("/")
     }
 
-    private val EDITION_KEY = Regex("^[A-Z0-9][A-Z0-9_-]{0,63}$")
     private val WINDOWS_RESERVED_NAMES = setOf(
         "CON", "PRN", "AUX", "NUL",
         *(1..9).map { "COM$it" }.toTypedArray(),
