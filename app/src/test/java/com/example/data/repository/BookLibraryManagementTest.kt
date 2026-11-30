@@ -73,9 +73,9 @@ class BookLibraryManagementTest {
     fun deleteBookFromWorkspaceRemovesTargetBookGraphAndManagedDirWithoutTouchingSibling() = runBlocking {
         val tempBase = Files.createTempDirectory("edumini-book-del-test").toFile()
         val workspaceRoot = File(tempBase, "edumini/workspaces/ws-g07").apply { mkdirs() }
-        val sciBookDir = File(workspaceRoot, "books/SCI_P01").apply { mkdirs() }
+        val sciBookDir = File(workspaceRoot, "G07/2026/SCI/P01").apply { mkdirs() }
         File(sciBookDir, "index.json").writeText("{}", Charsets.UTF_8)
-        val mathBookDir = File(workspaceRoot, "books/MATH_P01").apply { mkdirs() }
+        val mathBookDir = File(workspaceRoot, "G07/2026/MATH/P01").apply { mkdirs() }
         File(mathBookDir, "index.json").writeText("{}", Charsets.UTF_8)
 
         try {
@@ -95,20 +95,22 @@ class BookLibraryManagementTest {
                 listOf(
                     BookEntity(
                         workspaceId = "ws-g07",
-                        bookKey = "SCI_P01",
+                        bookKey = "G07|2026|SCI|BASE|P01",
+                        editionKey = "2026",
                         title = "العلوم",
                         subjectKey = "SCI",
                         componentKey = null,
-                        relativePath = "books/SCI_P01",
+                        relativePath = "G07/2026/SCI/P01",
                         lessonsCount = 1
                     ),
                     BookEntity(
                         workspaceId = "ws-g07",
-                        bookKey = "MATH_P01",
+                        bookKey = "G07|2026|MATH|BASE|P01",
+                        editionKey = "2026",
                         title = "الرياضيات",
                         subjectKey = "MATH",
                         componentKey = null,
-                        relativePath = "books/MATH_P01",
+                        relativePath = "G07/2026/MATH/P01",
                         lessonsCount = 1
                     )
                 )
@@ -119,7 +121,7 @@ class BookLibraryManagementTest {
                         workspaceId = "ws-g07",
                         grade = "G07",
                         rootPath = workspaceRoot.absolutePath,
-                        bookKey = "SCI_P01",
+                        bookKey = "G07|2026|SCI|BASE|P01",
                         bookTitle = "العلوم",
                         subjectKey = "SCI",
                         componentKey = null,
@@ -136,7 +138,7 @@ class BookLibraryManagementTest {
                         workspaceId = "ws-g07",
                         grade = "G07",
                         rootPath = workspaceRoot.absolutePath,
-                        bookKey = "MATH_P01",
+                        bookKey = "G07|2026|MATH|BASE|P01",
                         bookTitle = "الرياضيات",
                         subjectKey = "MATH",
                         componentKey = null,
@@ -155,28 +157,28 @@ class BookLibraryManagementTest {
                 listOf(
                     WorkspaceUnitEntity(
                         workspaceId = "ws-g07",
-                        bookKey = "SCI_P01",
+                        bookKey = "G07|2026|SCI|BASE|P01",
                         unitKey = "unit_01",
                         title = "الوحدة الأولى",
                         partKey = "P01",
                         sortOrder = 1,
-                        sourceIndexPath = "books/SCI_P01/index.json"
+                        sourceIndexPath = "G07/2026/SCI/P01/index.json"
                     ),
                     WorkspaceUnitEntity(
                         workspaceId = "ws-g07",
-                        bookKey = "MATH_P01",
+                        bookKey = "G07|2026|MATH|BASE|P01",
                         unitKey = "unit_01",
                         title = "الوحدة الأولى",
                         partKey = "P01",
                         sortOrder = 1,
-                        sourceIndexPath = "books/MATH_P01/index.json"
+                        sourceIndexPath = "G07/2026/MATH/P01/index.json"
                     )
                 )
             )
             dao.insertWorkspaceIndexes(
                 listOf(
-                    WorkspaceIndexEntity("ws-g07", "SCI_P01", "u1", "books/SCI_P01/index.json", null, null, "sha1", null, null, "v2", null, 100L),
-                    WorkspaceIndexEntity("ws-g07", "MATH_P01", "u2", "books/MATH_P01/index.json", null, null, "sha2", null, null, "v2", null, 100L)
+                    WorkspaceIndexEntity("ws-g07", "G07|2026|SCI|BASE|P01", "u1", "G07/2026/SCI/P01/index.json", null, null, "sha1", null, null, "v2", null, 100L),
+                    WorkspaceIndexEntity("ws-g07", "G07|2026|MATH|BASE|P01", "u2", "G07/2026/MATH/P01/index.json", null, null, "sha2", null, null, "v2", null, 100L)
                 )
             )
             dao.insertDraft(
@@ -184,7 +186,7 @@ class BookLibraryManagementTest {
                     id = "d-sci",
                     workspaceId = "ws-g07",
                     gradeKey = "G07",
-                    bookKey = "SCI_P01",
+                    bookKey = "G07|2026|SCI|BASE|P01",
                     unitKey = "unit_01",
                     lessonKey = "lesson_01",
                     task = "explanation",
@@ -203,7 +205,7 @@ class BookLibraryManagementTest {
                     id = "q-sci",
                     workspaceId = "ws-g07",
                     gradeKey = "G07",
-                    bookKey = "SCI_P01",
+                    bookKey = "G07|2026|SCI|BASE|P01",
                     unitKey = "unit_01",
                     lessonKey = "lesson_01",
                     lessonTitle = "درس العلوم",
@@ -223,15 +225,15 @@ class BookLibraryManagementTest {
 
             repository.deleteBookFromWorkspace(
                 workspaceId = "ws-g07",
-                bookKey = "SCI_P01",
-                bookRelativePath = "books/SCI_P01",
+                bookKey = "G07|2026|SCI|BASE|P01",
+                bookRelativePath = "G07/2026/SCI/P01",
                 rootPath = workspaceRoot.absolutePath
             )
 
             val remainingBooks = dao.getBooksForWorkspaceSnapshot("ws-g07")
-            assertEquals(listOf("MATH_P01"), remainingBooks.map { it.bookKey })
-            assertEquals(listOf("MATH_P01"), dao.getLessonsForWorkspaceSnapshot("ws-g07").map { it.bookKey })
-            assertEquals(listOf("MATH_P01"), dao.observeWorkspaceIndexes("ws-g07").first().map { it.bookKey })
+            assertEquals(listOf("G07|2026|MATH|BASE|P01"), remainingBooks.map { it.bookKey })
+            assertEquals(listOf("G07|2026|MATH|BASE|P01"), dao.getLessonsForWorkspaceSnapshot("ws-g07").map { it.bookKey })
+            assertEquals(listOf("G07|2026|MATH|BASE|P01"), dao.observeWorkspaceIndexes("ws-g07").first().map { it.bookKey })
             assertTrue(dao.observeDraftsForWorkspace("ws-g07", "ws-g07").first().isEmpty())
             assertTrue(dao.observeQuestionsForWorkspace("ws-g07").first().isEmpty())
             assertFalse(sciBookDir.exists())
@@ -247,7 +249,7 @@ class BookLibraryManagementTest {
         val l1 = LessonRef(
             grade = "G07",
             rootPath = "",
-            bookKey = "SCI_P01",
+            bookKey = "G07|2026|SCI|BASE|P01",
             bookTitle = "العلوم",
             subjectKey = "SCI",
             unitKey = "unit_01",
@@ -259,7 +261,7 @@ class BookLibraryManagementTest {
         val l2 = LessonRef(
             grade = "G07",
             rootPath = "",
-            bookKey = "SCI_P01",
+            bookKey = "G07|2026|SCI|BASE|P01",
             bookTitle = "العلوم",
             subjectKey = "SCI",
             unitKey = "unit_01",
@@ -269,22 +271,23 @@ class BookLibraryManagementTest {
             sortOrder = 2
         )
         val book = BookRef(
-            bookKey = "SCI_P01",
+            bookKey = "G07|2026|SCI|BASE|P01",
+            editionKey = "2026",
             title = "العلوم",
             subjectKey = "SCI",
-            relativePath = "books/SCI_P01",
+            relativePath = "G07/2026/SCI/P01",
             lessonsCount = 2
         )
         dao.insertWorkspace(
             WorkspaceEntity("ws-g07", "G07", "", "الصف السابع", 2, "[]", 100L)
         )
         dao.insertBooks(
-            listOf(BookEntity(workspaceId = "ws-g07", bookKey = "SCI_P01", title = "العلوم", subjectKey = "SCI", componentKey = null, relativePath = "books/SCI_P01", lessonsCount = 2))
+            listOf(BookEntity(workspaceId = "ws-g07", bookKey = "G07|2026|SCI|BASE|P01", editionKey = "2026", title = "العلوم", subjectKey = "SCI", componentKey = null, relativePath = "G07/2026/SCI/P01", lessonsCount = 2))
         )
         dao.insertLessons(
             listOf(
-                LessonEntity(workspaceId = "ws-g07", grade = "G07", rootPath = "", bookKey = "SCI_P01", bookTitle = "العلوم", subjectKey = "SCI", componentKey = null, unitKey = "unit_01", unitTitle = "الوحدة 1", lessonKey = "lesson_01", title = l1.title, partKey = null, pageRange = null, pdfPath = null, sortOrder = 1),
-                LessonEntity(workspaceId = "ws-g07", grade = "G07", rootPath = "", bookKey = "SCI_P01", bookTitle = "العلوم", subjectKey = "SCI", componentKey = null, unitKey = "unit_01", unitTitle = "الوحدة 1", lessonKey = "lesson_02", title = l2.title, partKey = null, pageRange = null, pdfPath = null, sortOrder = 2)
+                LessonEntity(workspaceId = "ws-g07", grade = "G07", rootPath = "", bookKey = "G07|2026|SCI|BASE|P01", bookTitle = "العلوم", subjectKey = "SCI", componentKey = null, unitKey = "unit_01", unitTitle = "الوحدة 1", lessonKey = "lesson_01", title = l1.title, partKey = null, pageRange = null, pdfPath = null, sortOrder = 1),
+                LessonEntity(workspaceId = "ws-g07", grade = "G07", rootPath = "", bookKey = "G07|2026|SCI|BASE|P01", bookTitle = "العلوم", subjectKey = "SCI", componentKey = null, unitKey = "unit_01", unitTitle = "الوحدة 1", lessonKey = "lesson_02", title = l2.title, partKey = null, pageRange = null, pdfPath = null, sortOrder = 2)
             )
         )
 
@@ -306,13 +309,13 @@ class BookLibraryManagementTest {
         assertEquals("ws-g07", vm.uiState.value.workspace?.workspaceId)
 
         vm.openBookInStudio(
-            bookKey = "SCI_P01",
+            bookKey = "G07|2026|SCI|BASE|P01",
             mode = StudioGenerationMode.BULK_QUESTIONS,
             operation = StudioGenerationOperation.GENERATE
         )
         val afterBulk = vm.uiState.value
         assertEquals(AppPage.STUDIO, afterBulk.page)
-        assertEquals("SCI_P01", afterBulk.selectedBookKey)
+        assertEquals("G07|2026|SCI|BASE|P01", afterBulk.selectedBookKey)
         assertEquals(StudioGenerationMode.BULK_QUESTIONS, afterBulk.studioGenerationMode)
         assertEquals("lesson_01", afterBulk.selectedLesson?.lessonKey)
 
