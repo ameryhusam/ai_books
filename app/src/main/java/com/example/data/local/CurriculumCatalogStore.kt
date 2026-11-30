@@ -6,6 +6,7 @@ import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.workspace.BookMetadataMapper
 
@@ -48,8 +49,38 @@ interface CurriculumCatalogDao {
     @Query("UPDATE curriculum_catalog_entries SET is_enabled = :enabled WHERE kind = :kind AND catalog_key = :key")
     suspend fun setEnabled(kind: String, key: String, enabled: Boolean)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun putAlias(alias: CurriculumCatalogAliasEntity)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAlias(alias: CurriculumCatalogAliasEntity)
+
+    /**
+     * Aliases are explicit mappings, never blind replacements. A target must exist and be enabled,
+     * and an existing alias cannot silently be redirected to a different canonical key.
+     */
+    @Transaction
+    suspend fun putAlias(alias: CurriculumCatalogAliasEntity) {
+        val kind = alias.kind.trim().uppercase(java.util.Locale.ROOT)
+        require(kind in setOf("GRADE", "SUBJECT", "COMPONENT")) { "Unsupported catalog kind" }
+        val normalized = alias.normalizedAlias.trim().uppercase(java.util.Locale.ROOT)
+        require(normalized.isNotBlank()) { "Alias cannot be blank" }
+        val target = getEntry(kind, alias.targetKey.trim().uppercase(java.util.Locale.ROOT))
+            ?: throw IllegalArgumentException("Alias target does not exist")
+        require(target.isEnabled) { "Alias target is disabled" }
+        val existing = findAlias(kind, normalized)
+        require(existing == null || existing.targetKey == target.catalogKey) {
+            "Alias is already assigned to another canonical key"
+        }
+        val canonicalCollision = getEntry(kind, normalized)
+        require(canonicalCollision == null || canonicalCollision.catalogKey == target.catalogKey) {
+            "Alias conflicts with a different canonical key"
+        }
+        insertAlias(
+            alias.copy(
+                kind = kind,
+                normalizedAlias = normalized,
+                targetKey = target.catalogKey
+            )
+        )
+    }
 
     @Query("SELECT * FROM curriculum_catalog_aliases WHERE kind = :kind")
     suspend fun getAliases(kind: String): List<CurriculumCatalogAliasEntity>
