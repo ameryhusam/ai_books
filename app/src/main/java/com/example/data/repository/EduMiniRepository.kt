@@ -462,7 +462,7 @@ class EduMiniRepository(
 
     suspend fun ingestBookPdf(uri: Uri): PdfBookInfo {
         val splitter = pdfBookSplitter
-            ?: throw IllegalStateException("خدمة تقطيع PDF غير مهيأة في هذا السياق. تحقق من تمرير PdfBookSplitter عند إنشاء EduMiniRepository.")
+            ?: throw IllegalStateException("خدمة تجهيز ملفات الدروس غير مهيأة في هذا السياق. تحقق من تهيئة PdfBookSplitter عند إنشاء EduMiniRepository.")
         return splitter.ingestBookPdf(uri)
     }
 
@@ -715,7 +715,7 @@ class EduMiniRepository(
         // waited for the operation lock. Reconcile again while holding that lock.
         recoverApprovalJournalUnderLock()
         val splitter = pdfBookSplitter
-            ?: throw IllegalStateException("خدمة تقطيع PDF غير مهيأة في هذا السياق. تحقق من تمرير PdfBookSplitter عند إنشاء EduMiniRepository.")
+            ?: throw IllegalStateException("خدمة تجهيز ملفات الدروس غير مهيأة في هذا السياق. تحقق من تهيئة PdfBookSplitter عند إنشاء EduMiniRepository.")
         val approved = draft.requireApproved()
 
         onProgress("التحقق من هوية الكتاب ومساحة العمل", 10)
@@ -983,7 +983,7 @@ class EduMiniRepository(
 
                 // Remove the temporary staging PDF copy ONLY after installed files and Room agree.
                 splitter.discardIngestedBookPdf(pdfInfo)
-                onProgress("تم اعتماد الفهرس وتقطيع الكتاب بنجاح", 100)
+                onProgress("تم اعتماد الفهرس واستخراج صفحات الدروس بنجاح", 100)
 
                 val savedBooks = dao.getBooksForWorkspaceSnapshot(workspaceId).map { it.toModel() }
                 val savedLessons = dao.getLessonsForWorkspaceSnapshot(workspaceId).map { it.toModel(workspaceId) }
