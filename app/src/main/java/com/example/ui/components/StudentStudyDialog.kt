@@ -379,7 +379,7 @@ fun StudentStudyDialog(
                                                     .minimumInteractiveComponentSize()
                                                     .testTag("study_toggle_pdf_button")
                                             ) {
-                                                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(15.dp))
+                                                Icon(Icons.Outlined.Image, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(15.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
                                                 Text("عرض ملف PDF", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
                                             }
