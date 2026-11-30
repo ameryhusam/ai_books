@@ -505,12 +505,7 @@ object RoomBookIndexProjection {
                         put("lessons", buildJsonArray {
                             unitLessons.forEachIndexed { lIdx, lesson ->
                                 val lessonNum = extractTrailingNumber(lesson.lessonKey, lIdx + 1)
-                                val lessonFile = "lesson_${lessonNum.toString().padStart(2, '0')}.pdf"
                                 val lessonPart = (lesson.partKey ?: unitPart).uppercase(Locale.ROOT)
-                                val partPrefix = if (identity.partKey == "BOTH") "$lessonPart/" else ""
-                                val workspacePdfUri = "${identity.bookRootRel}/${partPrefix}units/$folderUnitKey/$lessonFile"
-                                val partRelativePdf = "${partPrefix}units/$folderUnitKey/$lessonFile"
-                                val textUri = "${identity.bookRootRel}/${partPrefix}units/$folderUnitKey/${lessonFile.removeSuffix(".pdf")}.txt"
                                 add(buildJsonObject {
                                     put("lessonKey", lesson.lessonKey)
                                     put("lessonNumber", lessonNum)
@@ -521,11 +516,6 @@ object RoomBookIndexProjection {
                                     if (lesson.pdfPageStart != null) put("pdfPageStart", lesson.pdfPageStart)
                                     if (lesson.pdfPageEnd != null) put("pdfPageEnd", lesson.pdfPageEnd)
                                     put("sortOrder", lesson.sortOrder)
-                                    put("sourceTextPath", textUri)
-                                    put("sliceFile", buildJsonObject {
-                                        put("workspaceUri", workspacePdfUri)
-                                        put("relativePath", partRelativePdf)
-                                    })
                                 })
                             }
                         })
