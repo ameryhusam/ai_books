@@ -221,7 +221,7 @@ class WorkspaceImporter(private val context: Context) {
                     "التحقق من بيانات الصف ${gradeKey}",
                     (10 + idx * 70 / gradesToImport.size.coerceAtLeast(1)).coerceAtMost(80)
                 )
-                val gradeFiles = allFiles.filter { it.startsWith("workspace/$gradeKey/") }
+                val gradeFiles = allFiles.filter { it.startsWith("$gradeKey/") }
                 val validationWarnings = mutableListOf<String>()
                 val commitReviewFindings = mutableListOf<String>()
                 val validatedPreview = parseGradeFromDir(
@@ -379,8 +379,8 @@ class WorkspaceImporter(private val context: Context) {
                 } else {
                     val parentRel = bookRel.substringBeforeLast('/')
                     val parentIdentity = WorkspacePathContract.parse(parentRel) as? WorkspacePathContract.ParseResult.Resolved
-                    !(parentIdentity?.value?.partKey == "BOTH" &&
-                        zipNameSet.any { it.equals("$parentRel/index.json", ignoreCase = true) })
+                    parentIdentity?.value?.partKey != "BOTH" ||
+                        zipNameSet.none { it.equals("$parentRel/index.json", ignoreCase = true) }
                 }
             }
         }
