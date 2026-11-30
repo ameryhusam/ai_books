@@ -37,7 +37,8 @@ object WorkspaceContractValidator {
         bookRelativePath: String,
         availableRelativePaths: Set<String>,
         availableIndexSha256: Map<String, String> = emptyMap(),
-        expectedEdition: String? = null
+        expectedEdition: String? = null,
+        canonicalBookRelativePath: String = bookRelativePath
     ): WorkspaceContractValidation {
         val errors = mutableListOf<String>()
         val warnings = mutableListOf<String>()
@@ -107,7 +108,7 @@ object WorkspaceContractValidator {
         expectedEdition?.let { edition ->
             validateIdentityField(manifest, "editionKey", edition, "book_manifest.json", errors, required = strictProvenance)
             validateIdentityField(index, "editionKey", edition, "index.json", errors, required = strictProvenance)
-            val parsedPath = WorkspacePathContract.parse(bookRelativePath)
+            val parsedPath = WorkspacePathContract.parse(canonicalBookRelativePath)
                 as? WorkspacePathContract.ParseResult.Resolved
             if (parsedPath == null || parsedPath.value.editionKey != edition) {
                 errors.add("[Workspace path → editionKey] سنة الطبعة في المسار لا تطابق الهوية المتوقعة '$edition'.")
