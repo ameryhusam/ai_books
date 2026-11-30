@@ -1081,7 +1081,6 @@ private fun AuthenticatedEduMiniContent(
                         onTogglePreserveConfirmed = viewModel::setPreserveConfirmedOnRegenerate,
                         onRunSelectedTemplate = viewModel::runSelectedBookIndexTemplateDiscovery,
                         onRetryAiDiscovery = { viewModel.retryBookIndexAiDiscovery() },
-                        onPopulateStarterUnits = { viewModel.populateStarterUnitsForReview() },
                         onPreviewPdf = {
                             viewModel.openPdfPreview(
                                 path = reviewState.pdfInfo.storedPdfPath,

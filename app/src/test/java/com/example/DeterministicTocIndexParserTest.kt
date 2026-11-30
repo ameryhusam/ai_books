@@ -15,9 +15,12 @@ import org.junit.Test
 
 class DeterministicTocIndexParserTest {
 
-    private fun samplePdfInfo(totalPages: Int = 120): PdfBookInfo = PdfBookInfo(
-        fileName = "science_g07_book.pdf",
-        storedPdfPath = "/tmp/science_g07_book.pdf",
+    private fun samplePdfInfo(
+        fileName: String = "science_g07_book.pdf",
+        totalPages: Int = 120
+    ): PdfBookInfo = PdfBookInfo(
+        fileName = fileName,
+        storedPdfPath = "/tmp/$fileName",
         totalPages = totalPages,
         sha256 = "b".repeat(64)
     )
@@ -78,8 +81,9 @@ class DeterministicTocIndexParserTest {
     }
 
     @Test
-    fun parseFromText_extractsEnglishTocAndNeverFabricatesOnPlainText() {
+    fun parseFromText_extractsEnglishMetadataSubjectGradePartKeyAndNeverFabricatesOnPlainText() {
         val englishToc = """
+            Physics - Grade 11 - Part 2
             Table of Contents
             Unit 1: Motion and Forces
             Lesson 1: Speed and Velocity ..... 4-10
@@ -88,23 +92,75 @@ class DeterministicTocIndexParserTest {
 
         val parsed = DeterministicTocIndexParser.parseFromText(
             rawText = englishToc,
-            pdfInfo = samplePdfInfo(totalPages = 80),
+            pdfInfo = samplePdfInfo(fileName = "textbook_upload.pdf", totalPages = 80),
             templateId = "standard_units_lessons"
         )
+        assertEquals("G11", parsed.draft.gradeKey)
+        assertEquals("PHYS", parsed.draft.subjectKey)
+        assertEquals("الفيزياء", parsed.draft.subjectName)
+        assertEquals("P02", parsed.draft.partKey)
+        assertEquals(IndexSourceLayout.SINGLE_PART_FILE, parsed.draft.sourceLayout)
         assertEquals(1, parsed.extractedUnitsCount)
         assertEquals(2, parsed.extractedLessonsCount)
+        assertEquals("P02", parsed.draft.units[0].proposedPartKey)
         assertEquals("Speed and Velocity", parsed.draft.units[0].lessons[0].title)
         assertEquals(4, parsed.draft.units[0].lessons[0].printedPageStart)
         assertEquals(10, parsed.draft.units[0].lessons[0].printedPageEnd)
+        assertFalse(parsed.draft.reviewerConfirmed)
 
         val plainNoToc = DeterministicTocIndexParser.parseFromText(
             rawText = "هذا نص عادي من مقدمة الكتاب دون أي أرقام دروس أو فهرس.",
-            pdfInfo = samplePdfInfo(totalPages = 80),
+            pdfInfo = samplePdfInfo(fileName = "unknown_doc.pdf", totalPages = 80),
             templateId = "table_of_contents"
         )
         assertEquals(0, plainNoToc.extractedUnitsCount)
         assertEquals(0, plainNoToc.extractedLessonsCount)
         assertTrue(plainNoToc.draft.units.isEmpty())
         assertNotNull(plainNoToc.warning)
+    }
+
+    @Test
+    fun parseFromText_detectsArabicAndEnglishSubjectsGradesComponentsAndPartKeys() {
+        val arabicSinglePart = """
+            الجمهورية اليمنية - وزارة التربية والتعليم
+            الرياضيات
+            الصف التاسع
+            الفصل الدراسي الأول
+            المحتويات
+            الوحدة الأولى: المجموعات والعلاقات
+            الدرس الأول: مفهوم المجموعة ......... ٢–٨
+        """.trimIndent()
+
+        val arabicParsed = DeterministicTocIndexParser.parseFromText(
+            rawText = arabicSinglePart,
+            pdfInfo = samplePdfInfo(fileName = "scan_001.pdf", totalPages = 90)
+        )
+        assertEquals("G09", arabicParsed.draft.gradeKey)
+        assertEquals("MATH", arabicParsed.draft.subjectKey)
+        assertEquals("الرياضيات", arabicParsed.draft.subjectName)
+        assertEquals("P01", arabicParsed.draft.partKey)
+        assertEquals(IndexSourceLayout.SINGLE_PART_FILE, arabicParsed.draft.sourceLayout)
+        assertEquals("P01", arabicParsed.draft.units.single().proposedPartKey)
+
+        val englishCourseBook = """
+            English Course Book
+            7th Grade - Term 1
+            Contents
+            Module 1: Daily Life
+            1. Greetings and Introductions ..... 3-7
+            2. Family and School ............. 8-12
+        """.trimIndent()
+
+        val englishParsed = DeterministicTocIndexParser.parseFromText(
+            rawText = englishCourseBook,
+            pdfInfo = samplePdfInfo(fileName = "eng_course_upload.pdf", totalPages = 64)
+        )
+        assertEquals("G07", englishParsed.draft.gradeKey)
+        assertEquals("ENG", englishParsed.draft.subjectKey)
+        assertEquals("COURSE", englishParsed.draft.componentKey)
+        assertEquals("P01", englishParsed.draft.partKey)
+        assertEquals(IndexSourceLayout.SINGLE_PART_FILE, englishParsed.draft.sourceLayout)
+        assertEquals(1, englishParsed.extractedUnitsCount)
+        assertEquals(2, englishParsed.extractedLessonsCount)
     }
 }

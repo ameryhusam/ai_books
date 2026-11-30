@@ -544,7 +544,33 @@ class BookIndexPipelineEndToEndTest {
             .build()
         val tempSrc = File(context.cacheDir, "vm_intake_${System.currentTimeMillis()}.pdf")
         try {
-            createSamplePdf(tempSrc, pageCount = 6)
+            PDFBoxResourceLoader.init(context)
+            PDDocument().use { document ->
+                for (pageIndex in 1..6) {
+                    val page = PDPage()
+                    document.addPage(page)
+                    PDPageContentStream(document, page).use { stream ->
+                        stream.beginText()
+                        stream.setFont(PDType1Font.HELVETICA, 11f)
+                        stream.newLineAtOffset(48f, 740f)
+                        if (pageIndex == 1) {
+                            stream.showText("Science Grade 6 Part 1")
+                            stream.newLineAtOffset(0f, -18f)
+                            stream.showText("Table of Contents")
+                            stream.newLineAtOffset(0f, -18f)
+                            stream.showText("Unit 1: Plants and Energy")
+                            stream.newLineAtOffset(0f, -18f)
+                            stream.showText("Lesson 1: Cell Structure .... 1-2")
+                            stream.newLineAtOffset(0f, -18f)
+                            stream.showText("Lesson 2: Photosynthesis .... 3-5")
+                        } else {
+                            stream.showText("Sample textbook page $pageIndex with searchable content for EduMini.")
+                        }
+                        stream.endText()
+                    }
+                }
+                document.save(tempSrc)
+            }
             val repo = buildTestRepository(context, db)
             val nullSync = FirestoreSyncRepository(db = null, auth = null)
             val vm = MainViewModel(
@@ -574,37 +600,19 @@ class BookIndexPipelineEndToEndTest {
             )
             assertEquals(6, openedReview!!.pdfInfo.totalPages)
             assertFalse(openedReview.draft.reviewerConfirmed)
+            assertEquals("G06", openedReview.draft.gradeKey)
+            assertEquals("SCI", openedReview.draft.subjectKey)
+            assertEquals("P01", openedReview.draft.partKey)
+            assertEquals(IndexSourceLayout.SINGLE_PART_FILE, openedReview.draft.sourceLayout)
+            assertEquals(1, openedReview.draft.units.size)
+            assertEquals(2, openedReview.draft.units.single().lessons.size)
             val stagingFile = File(openedReview.pdfInfo.storedPdfPath)
             assertTrue(stagingFile.isFile)
 
-            vm.populateStarterUnitsForReview(pagesPerLesson = 3)
-            val afterStarter = vm.uiState.value.bookIndexReview!!.draft
-            assertEquals(1, afterStarter.units.size)
-            assertEquals(2, afterStarter.units.single().lessons.size)
-
             vm.updateBookIndexDraft { d ->
-                d.copy(
+                com.example.data.workspace.BookIndexDraftEditor.confirmAllUnitsAndLessons(d).copy(
                     bookTitle = "العلوم المعدل",
-                    gradeKey = "G06",
-                    gradeName = "الصف السادس الأساسي",
-                    subjectKey = "SCI",
-                    subjectName = "العلوم",
-                    sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
-                    partKey = "P01",
                     sourceLayoutEvidence = "تحقق المراجع من الغلاف",
-                    units = d.units.map { u ->
-                        u.copy(
-                            assignmentStatus = IndexAssignmentStatus.ASSIGNED,
-                            assignmentSource = IndexAssignmentSource.REVIEWER,
-                            assignmentEvidence = "مؤكد من المراجع",
-                            lessons = u.lessons.map { l ->
-                                l.copy(
-                                    assignmentStatus = IndexAssignmentStatus.ASSIGNED,
-                                    assignmentSource = IndexAssignmentSource.REVIEWER
-                                )
-                            }
-                        )
-                    },
                     reviewerConfirmed = true,
                     reviewerId = "tester"
                 )
@@ -614,6 +622,7 @@ class BookIndexPipelineEndToEndTest {
             assertTrue(edited.canApprove())
 
             vm.dismissBookIndexReview()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
             assertEquals(null, vm.uiState.value.bookIndexReview)
             assertFalse(stagingFile.exists())
             assertTrue(tempSrc.isFile)
@@ -632,7 +641,33 @@ class BookIndexPipelineEndToEndTest {
         val tempSrc = File(context.cacheDir, "learner_math_${System.currentTimeMillis()}.pdf")
         var generatedRootDir: File? = null
         try {
-            createSamplePdf(tempSrc, pageCount = 4)
+            PDFBoxResourceLoader.init(context)
+            PDDocument().use { document ->
+                for (pageIndex in 1..4) {
+                    val page = PDPage()
+                    document.addPage(page)
+                    PDPageContentStream(document, page).use { stream ->
+                        stream.beginText()
+                        stream.setFont(PDType1Font.HELVETICA, 11f)
+                        stream.newLineAtOffset(48f, 740f)
+                        if (pageIndex == 1) {
+                            stream.showText("Mathematics Grade 5 Part 1")
+                            stream.newLineAtOffset(0f, -18f)
+                            stream.showText("Table of Contents")
+                            stream.newLineAtOffset(0f, -18f)
+                            stream.showText("Unit 1: Numbers and Fractions")
+                            stream.newLineAtOffset(0f, -18f)
+                            stream.showText("Lesson 1: Whole Numbers .... 1-2")
+                            stream.newLineAtOffset(0f, -18f)
+                            stream.showText("Lesson 2: Fractions ........ 3-3")
+                        } else {
+                            stream.showText("Sample mathematics page $pageIndex for EduMini.")
+                        }
+                        stream.endText()
+                    }
+                }
+                document.save(tempSrc)
+            }
             val repo = buildTestRepository(context, db)
             val nullSync = FirestoreSyncRepository(db = null, auth = null)
             val vm = MainViewModel(
@@ -655,32 +690,18 @@ class BookIndexPipelineEndToEndTest {
                 Thread.sleep(40)
             }
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            assertNotNull(vm.uiState.value.bookIndexReview)
+            val review = vm.uiState.value.bookIndexReview
+            assertNotNull(review)
+            assertEquals("G05", review!!.draft.gradeKey)
+            assertEquals("MATH", review.draft.subjectKey)
+            assertEquals("P01", review.draft.partKey)
+            assertEquals(1, review.draft.units.size)
+            assertEquals(2, review.draft.units.single().lessons.size)
 
-            vm.populateStarterUnitsForReview(pagesPerLesson = 2)
             vm.updateBookIndexDraft { d ->
-                d.copy(
+                com.example.data.workspace.BookIndexDraftEditor.confirmAllUnitsAndLessons(d).copy(
                     bookTitle = "الرياضيات للصف الخامس",
-                    gradeKey = "G05",
-                    gradeName = "الصف الخامس الأساسي",
-                    subjectKey = "MATH",
-                    subjectName = "الرياضيات",
-                    sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
-                    partKey = "P01",
                     sourceLayoutEvidence = "اختار الطالب كتاب الرياضيات الجزء الأول",
-                    units = d.units.map { u ->
-                        u.copy(
-                            assignmentStatus = IndexAssignmentStatus.ASSIGNED,
-                            assignmentSource = IndexAssignmentSource.REVIEWER,
-                            assignmentEvidence = "تأكيد الطالب",
-                            lessons = u.lessons.map { l ->
-                                l.copy(
-                                    assignmentStatus = IndexAssignmentStatus.ASSIGNED,
-                                    assignmentSource = IndexAssignmentSource.REVIEWER
-                                )
-                            }
-                        )
-                    },
                     reviewerConfirmed = true,
                     reviewerId = "student_01"
                 )

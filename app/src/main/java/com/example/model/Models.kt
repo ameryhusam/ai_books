@@ -579,17 +579,6 @@ enum class PdfSplitTemplate(
     )
 }
 
-data class LessonSplitDraft(
-    val id: String,
-    val unitKey: String,
-    val unitTitle: String,
-    val lessonKey: String,
-    val title: String,
-    val startPage: Int,
-    val endPage: Int,
-    val partKey: String = "P01"
-)
-
 enum class LearningNodeStatus(val labelAr: String) {
     NOT_STARTED("لم يبدأ"),
     IN_PROGRESS("قيد الإعداد"),

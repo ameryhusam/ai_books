@@ -31,7 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.UploadFile
@@ -169,7 +169,7 @@ fun LocalPdfTextbookPickerCard(
                     Text(
                         text = stringResource(
                             if (hasActiveAiProvider) R.string.pdf_picker_badge_ai_ready
-                            else R.string.pdf_picker_badge_manual_ready
+                            else R.string.pdf_picker_badge_offline_ocr_ready
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = EduMuted,
@@ -256,7 +256,7 @@ fun LocalPdfTextbookPickerCard(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
-                            imageVector = if (hasActiveAiProvider) Icons.Rounded.AutoAwesome else Icons.Rounded.EditNote,
+                            imageVector = if (hasActiveAiProvider) Icons.Rounded.AutoAwesome else Icons.Rounded.DocumentScanner,
                             contentDescription = null,
                             tint = if (hasActiveAiProvider) EduGreenDark else EduMuted,
                             modifier = Modifier.size(14.dp)
@@ -264,7 +264,7 @@ fun LocalPdfTextbookPickerCard(
                         Text(
                             text = stringResource(
                                 if (hasActiveAiProvider) R.string.pdf_picker_badge_ai_ready
-                                else R.string.pdf_picker_badge_manual_ready
+                                else R.string.pdf_picker_badge_offline_ocr_ready
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (hasActiveAiProvider) EduGreenDark else EduInk,

@@ -873,57 +873,95 @@ class EduMiniCoreTest {
     }
 
     @Test
-    fun pdfBookSplitterAutoSplitsAndCreatesWorkspaceWithLessonPdfs() = runBlocking {
+    fun pdfBookSplitterRejectsManualAutoSplitsAndSlicesViaOfflineTocAnalysis() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val splitter = PdfBookSplitter(context)
 
-        val pdfFile = File(context.cacheDir, "sample_book_part1.pdf")
-        createSamplePdf(pdfFile, pageCount = 6)
-
-        val info = PdfBookInfo(
-            fileName = "sample_book_part1.pdf",
-            storedPdfPath = pdfFile.absolutePath,
-            totalPages = 6,
-            sha256 = "abcdef1234567890"
-        )
-        val splits = splitter.generateAutoSplits(totalPages = 6, pagesPerLesson = 3)
-        assertEquals(2, splits.size)
-        assertEquals(1, splits[0].startPage)
-        assertEquals(3, splits[0].endPage)
-        assertEquals(4, splits[1].startPage)
-        assertEquals(6, splits[1].endPage)
-
-        val workspace = splitter.buildWorkspaceFromSplits(
-            pdfInfo = info,
-            gradeKey = "G05",
-            subjectKey = "SCI",
-            bookTitle = "العلوم",
-            splits = splits
-        )
-        assertEquals("G05", workspace.gradeKey)
-        assertEquals(1, workspace.books.size)
-        assertEquals(2, workspace.lessons.size)
-        assertEquals("1–3", workspace.lessons[0].pageRange)
-        assertEquals("4–6", workspace.lessons[1].pageRange)
-        val indexFile = File(workspace.rootPath, "workspace/G05/SCI/index.json")
-        val manifestFile = File(workspace.rootPath, "workspace/G05/SCI/book_manifest.json")
-        assertTrue(indexFile.exists())
-        assertTrue(manifestFile.exists())
-        assertTrue(indexFile.readText().contains("edu.book_index.draft.v1"))
-        assertTrue(indexFile.readText().contains("assignmentStatus"))
-        assertTrue(indexFile.readText().contains("need_review"))
-        assertTrue(indexFile.readText().contains("lesson_01"))
-        assertTrue(manifestFile.readText().contains("العلوم"))
-        // The source PDF is a temporary intake file; the workspace owns per-lesson PDFs instead.
-        assertNull(workspace.books.first().sourcePdfPath)
-        workspace.lessons.forEach { lesson ->
-            assertNotNull(lesson.pdfPath)
-            assertTrue(File(lesson.pdfPath!!).isFile)
+        val pdfFile = File(context.cacheDir, "sample_science_g05_p1.pdf")
+        PDFBoxResourceLoader.init(context)
+        PDDocument().use { document ->
+            for (pageIndex in 1..6) {
+                val page = PDPage()
+                document.addPage(page)
+                PDPageContentStream(document, page).use { stream ->
+                    stream.beginText()
+                    stream.setFont(PDType1Font.HELVETICA, 11f)
+                    stream.newLineAtOffset(48f, 740f)
+                    if (pageIndex == 1) {
+                        stream.showText("Science Grade 5 Part 1")
+                        stream.newLineAtOffset(0f, -18f)
+                        stream.showText("Table of Contents")
+                        stream.newLineAtOffset(0f, -18f)
+                        stream.showText("Unit 1: Matter and Energy")
+                        stream.newLineAtOffset(0f, -18f)
+                        stream.showText("Lesson 1: States of Matter .... 1-2")
+                        stream.newLineAtOffset(0f, -18f)
+                        stream.showText("Lesson 2: Heat Transfer ....... 3-5")
+                    } else {
+                        stream.showText("Sample textbook lesson page $pageIndex for EduMini.")
+                    }
+                    stream.endText()
+                }
+            }
+            document.save(pdfFile)
         }
-        val extractedText = File(workspace.rootPath, "workspace/G05/SCI/P01/units/unit_01/lesson_01.txt")
-        assertTrue(extractedText.isFile)
-        assertTrue(extractedText.readText().contains("Sample textbook lesson page"))
-        assertTrue(File(extractedText.parentFile, "lesson_01.extraction.json").isFile)
+
+        val ingested = splitter.ingestBookPdf(android.net.Uri.fromFile(pdfFile))
+        try {
+            val parsed = com.example.data.workspace.DeterministicTocIndexParser.extractFromPdf(
+                context = context,
+                pdfInfo = ingested,
+                templateId = "table_of_contents",
+                reviewerId = "core_tester"
+            )
+            assertEquals("G05", parsed.draft.gradeKey)
+            assertEquals("SCI", parsed.draft.subjectKey)
+            assertEquals("P01", parsed.draft.partKey)
+            assertEquals(com.example.data.workspace.IndexSourceLayout.SINGLE_PART_FILE, parsed.draft.sourceLayout)
+            assertEquals(1, parsed.extractedUnitsCount)
+            assertEquals(2, parsed.extractedLessonsCount)
+
+            val confirmed = com.example.data.workspace.BookIndexDraftEditor.confirmAllUnitsAndLessons(parsed.draft)
+                .copy(reviewerConfirmed = true, reviewerId = "core_tester")
+            val destDir = File(context.filesDir, "edumini/workspaces/core-ws-g05").apply { mkdirs() }
+            val indexPath = File(destDir, "workspace/G05/SCI/P01/index.json").absolutePath
+            val workspaceEntity = WorkspaceEntity(
+                workspaceId = "core-ws-g05",
+                gradeKey = "G05",
+                rootPath = destDir.absolutePath,
+                title = "G05 • Science Grade 5",
+                filesCount = 0,
+                warningsJson = "[]",
+                importedAt = System.currentTimeMillis()
+            )
+            val bundle = com.example.data.workspace.RoomBookIndexProjection.toApprovedRoomEntities(
+                draft = confirmed,
+                workspaceId = workspaceEntity.workspaceId,
+                rootPath = destDir.absolutePath,
+                indexUriOrPath = indexPath
+            )
+            try {
+                val splitResult = splitter.splitApprovedBookFromDatabase(
+                    workspace = workspaceEntity,
+                    book = bundle.book,
+                    units = bundle.units,
+                    lessons = bundle.lessons,
+                    pdfInfo = ingested,
+                    destDir = destDir
+                )
+                assertEquals(2, splitResult.updatedLessons.size)
+                splitResult.updatedLessons.forEach { lesson ->
+                    assertNotNull(lesson.pdfPath)
+                    assertTrue(File(lesson.pdfPath!!).isFile)
+                    assertTrue(File(lesson.sourceTextPath!!).isFile)
+                }
+            } finally {
+                destDir.deleteRecursively()
+            }
+        } finally {
+            splitter.discardIngestedBookPdf(ingested)
+            pdfFile.delete()
+        }
     }
 
     @Test
@@ -4843,8 +4881,8 @@ class EduMiniCoreTest {
             assertEquals(1, assignmentWarnings.size)
             assertTrue(assignmentWarnings.single().contains("6"))
 
-            // Binding G04 accepts ARAB cleanly and reports SCI rejection in workspace.warnings
-            val bound = binder.bindSingleGrade(rootDir.absolutePath, "G04")
+            // Binding G04 after review consent accepts ARAB cleanly and still rejects broken SCI in workspace.warnings
+            val bound = binder.bindSingleGrade(rootDir.absolutePath, "G04", allowReviewImport = true)
             assertEquals(1, bound.workspace.books.size)
             assertEquals("ARAB", bound.workspace.books.single().bookKey)
             assertEquals(6, bound.workspace.lessons.size)

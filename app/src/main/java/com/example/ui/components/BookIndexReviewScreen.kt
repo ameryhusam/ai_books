@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Splitscreen
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Checkbox
@@ -97,7 +96,6 @@ fun BookIndexReviewScreen(
     onTogglePreserveConfirmed: (Boolean) -> Unit = {},
     onRunSelectedTemplate: (() -> Unit)? = null,
     onRetryAiDiscovery: () -> Unit,
-    onPopulateStarterUnits: () -> Unit,
     onPreviewPdf: () -> Unit,
     onApproveAndSplit: () -> Unit,
     onClose: () -> Unit,
@@ -237,8 +235,7 @@ fun BookIndexReviewScreen(
                             onUpdateTocPageRange = onUpdateTocPageRange,
                             onTogglePreserveConfirmed = onTogglePreserveConfirmed,
                             onRunSelectedTemplate = onRunSelectedTemplate,
-                            onRetryAiDiscovery = onRetryAiDiscovery,
-                            onPopulateStarterUnits = onPopulateStarterUnits
+                            onRetryAiDiscovery = onRetryAiDiscovery
                         )
                         BookIndexCoverageSummaryCard(
                             draft = draft,
@@ -339,8 +336,7 @@ fun BookIndexReviewScreen(
                                 onUpdateTocPageRange = onUpdateTocPageRange,
                                 onTogglePreserveConfirmed = onTogglePreserveConfirmed,
                                 onRunSelectedTemplate = onRunSelectedTemplate,
-                                onRetryAiDiscovery = onRetryAiDiscovery,
-                                onPopulateStarterUnits = onPopulateStarterUnits
+                                onRetryAiDiscovery = onRetryAiDiscovery
                             )
                         }
                         item(key = "coverage_summary") {
@@ -503,8 +499,7 @@ private fun ReviewQuickToolsPanel(
     onUpdateTocPageRange: (String, String) -> Unit,
     onTogglePreserveConfirmed: (Boolean) -> Unit,
     onRunSelectedTemplate: (() -> Unit)?,
-    onRetryAiDiscovery: () -> Unit,
-    onPopulateStarterUnits: () -> Unit
+    onRetryAiDiscovery: () -> Unit
 ) {
     val activeTemplate = remember(state.selectedTemplateId, draft.selectedTemplateId) {
         val targetId = state.selectedTemplateId.ifBlank { draft.selectedTemplateId }
@@ -667,24 +662,6 @@ private fun ReviewQuickToolsPanel(
                     style = MaterialTheme.typography.labelMedium
                 )
             }
-            OutlinedButton(
-                onClick = onPopulateStarterUnits,
-                enabled = !isBusy,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, EduLine),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("review_starter_splits_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Splitscreen,
-                    contentDescription = null,
-                    tint = EduInk,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.review_starter_split_cta), color = EduInk, style = MaterialTheme.typography.labelMedium)
-            }
         }
         if (state.lastAuditReportPath != null) {
             Text(
@@ -805,7 +782,7 @@ private fun UnitsSectionHeader(
 private fun EmptyUnitsNoticeCard() {
     EduPanel(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = "لا توجد وحدات بعد. أضف وحدة يدوياً أو استخدم «تقسيم مبدئي» أو أعد الاكتشاف بالذكاء الاصطناعي.",
+            text = "لم تُكتشف وحدات بعد. حدد نطاق صفحات الفهرس لتشغيل التحليل المحلي/OCR أو استخدم اكتشاف الذكاء الاصطناعي.",
             style = MaterialTheme.typography.bodyMedium,
             color = EduMuted
         )

@@ -1238,57 +1238,17 @@ class MainViewModel(
                 val resolvedAiTarget = resolveIndexDiscoveryAiTarget(snapshot)
 
                 if (resolvedAiTarget == null) {
-                    val (tocResult, auditPath) = runCatching {
-                        repository.runDeterministicTocIndexDiscovery(
-                            pdfInfo = pdfInfo,
-                            templateId = "table_of_contents",
-                            tocPageRange = null,
-                            reviewerId = defaultReviewer
-                        )
-                    }.getOrElse {
-                        val fallback = buildEmptyManualDraft(pdfInfo, defaultReviewer)
-                        _uiState.update {
-                            it.copy(
-                                bookIndexReview = BookIndexReviewUiState(
-                                    pdfInfo = pdfInfo,
-                                    draft = fallback,
-                                    selectedTemplateId = "table_of_contents",
-                                    discoveryError = "لا يوجد مزود AI مفعّل حالياً، وتعذر التحليل المحلي (${it.bookIndexReview?.discoveryError ?: "أدخل الفهرس يدوياً"})."
-                                ),
-                                toastMessage = "تم استيراد ${pdfInfo.fileName} (${pdfInfo.totalPages} صفحة) للمراجعة اليدوية"
-                            )
-                        }
-                        return@launch
-                    }
-
-                    val initialDraft = if (tocResult.extractedLessonsCount > 0) {
-                        tocResult.draft
+                    val (tocResult, auditPath) = repository.runDeterministicTocIndexDiscovery(
+                        pdfInfo = pdfInfo,
+                        templateId = "table_of_contents",
+                        tocPageRange = null,
+                        reviewerId = defaultReviewer
+                    )
+                    val initialDraft = enrichOfflineDraftWithActiveGrade(tocResult.draft)
+                    val statusMessage = if (tocResult.extractedLessonsCount > 0) {
+                        "لا يوجد مزود AI مفعّل؛ تم استخراج ${tocResult.extractedUnitsCount} وحدة و${tocResult.extractedLessonsCount} درساً عبر تحليل PDF/OCR المحلي (${tocResult.extractionMethod})."
                     } else {
-                        buildEmptyManualDraft(pdfInfo, defaultReviewer).copy(
-                            gradeKey = tocResult.draft.gradeKey.ifBlank {
-                                _uiState.value.workspace?.gradeKey
-                                    ?: _uiState.value.activeLearner.enrolledGradeKey.orEmpty()
-                            },
-                            gradeName = tocResult.draft.gradeName.ifBlank {
-                                com.example.data.workspace.BookMetadataMapper.gradeDisplayName(
-                                    _uiState.value.workspace?.gradeKey
-                                        ?: _uiState.value.activeLearner.enrolledGradeKey
-                                ).orEmpty()
-                            },
-                            subjectKey = tocResult.draft.subjectKey,
-                            subjectName = tocResult.draft.subjectName,
-                            componentKey = tocResult.draft.componentKey,
-                            sourceLayout = tocResult.draft.sourceLayout,
-                            sourceLayoutEvidence = tocResult.draft.sourceLayoutEvidence,
-                            partKey = tocResult.draft.partKey,
-                            reviewNotes = tocResult.draft.reviewNotes,
-                            selectedTemplateId = "table_of_contents"
-                        )
-                    }
-                    val noAiNote = if (tocResult.extractedLessonsCount > 0) {
-                        "لا يوجد مزود AI مفعّل؛ تم استخراج ${tocResult.extractedUnitsCount} وحدة و${tocResult.extractedLessonsCount} درساً عبر قالب فهرس المحتويات المحلي للمراجعة."
-                    } else {
-                        "لا يوجد مزود AI ومفتاح API مفعّل حالياً${tocResult.warning?.let { " — $it" } ?: "؛ يمكنك إدخال الفهرس يدوياً أو تحديد صفحات الفهرس أو تفعيل مفتاح AI من الإعدادات."}"
+                        "لا يوجد مزود AI ومفتاح API مفعّل حالياً${tocResult.warning?.let { " — $it" } ?: "؛ حدد نطاق صفحات الفهرس لتشغيل OCR أو فعّل مزود AI."}"
                     }
                     _uiState.update {
                         it.copy(
@@ -1297,11 +1257,11 @@ class MainViewModel(
                                 draft = initialDraft,
                                 selectedTemplateId = "table_of_contents",
                                 lastAuditReportPath = auditPath,
-                                aiProviderLabel = "محلل الفهرس المحلي",
+                                aiProviderLabel = "تحليل PDF/OCR المحلي",
                                 aiModel = tocResult.extractionMethod,
-                                discoveryError = noAiNote
+                                discoveryError = statusMessage
                             ),
-                            toastMessage = "تم استيراد ${pdfInfo.fileName} (${pdfInfo.totalPages} صفحة) للمراجعة"
+                            toastMessage = "تم استيراد ${pdfInfo.fileName} (${pdfInfo.totalPages} صفحة) بعد التحليل المحلي"
                         )
                     }
                     return@launch
@@ -1604,8 +1564,31 @@ class MainViewModel(
         }
         if (discoveryOutcome.isFailure) {
             val errMsg = discoveryOutcome.exceptionOrNull()?.message ?: "تعذر إتمام الاكتشاف بالذكاء الاصطناعي"
+            val offlineFallback = if (existingReview == null) {
+                runCatching {
+                    repository.runDeterministicTocIndexDiscovery(
+                        pdfInfo = pdfInfo,
+                        templateId = "table_of_contents",
+                        tocPageRange = tocPageRange,
+                        reviewerId = defaultReviewer
+                    )
+                }.getOrNull()
+            } else null
             val fallbackDraft = existingReview?.draft
-                ?: buildEmptyManualDraft(pdfInfo, defaultReviewer)
+                ?: enrichOfflineDraftWithActiveGrade(
+                    offlineFallback?.first?.draft ?: BookIndexIntakeDraft(
+                        sourceFileName = pdfInfo.fileName,
+                        sourceSha256 = pdfInfo.sha256,
+                        totalPdfPages = pdfInfo.totalPages,
+                        bookTitle = pdfInfo.fileName.removeSuffix(".pdf").removeSuffix(".PDF"),
+                        gradeKey = "",
+                        subjectKey = "",
+                        subjectName = "",
+                        selectedTemplateId = "table_of_contents",
+                        discoveryMethod = IndexDiscoveryMethod.BUILT_IN_TEMPLATE,
+                        reviewerId = defaultReviewer
+                    )
+                )
             _uiState.update {
                 it.copy(
                     bookIndexReview = (existingReview ?: BookIndexReviewUiState(
@@ -1614,8 +1597,16 @@ class MainViewModel(
                     )).copy(
                         pdfInfo = pdfInfo,
                         draft = fallbackDraft,
-                        selectedTemplateId = templateId,
-                        discoveryError = "تعذر الاكتشاف التلقائي: $errMsg — يمكنك استخدام «قالب تحليل فهرس المحتويات» أو التعديل يدوياً قبل الاعتماد.",
+                        selectedTemplateId = offlineFallback?.let { "table_of_contents" } ?: templateId,
+                        lastAuditReportPath = offlineFallback?.second ?: existingReview?.lastAuditReportPath,
+                        aiProviderLabel = offlineFallback?.let { "تحليل PDF/OCR المحلي" } ?: existingReview?.aiProviderLabel,
+                        aiModel = offlineFallback?.first?.extractionMethod ?: existingReview?.aiModel,
+                        discoveryError = "تعذر الاكتشاف عبر AI: $errMsg — " +
+                            if (offlineFallback != null && offlineFallback.first.extractedLessonsCount > 0) {
+                                "تم تشغيل التحليل المحلي/OCR تلقائياً واستخراج ${offlineFallback.first.extractedUnitsCount} وحدة و${offlineFallback.first.extractedLessonsCount} درساً."
+                            } else {
+                                "حدّد نطاق صفحات الفهرس لتشغيل التحليل المحلي/OCR أو راجع بيانات الكتاب قبل الاعتماد."
+                            },
                         isDiscovering = false
                     )
                 )
@@ -1692,8 +1683,31 @@ class MainViewModel(
             }
         } else {
             val parseError = parsed.exceptionOrNull()?.message ?: "استجابة JSON غير مكتملة"
+            val offlineFallback = if (existingReview == null) {
+                runCatching {
+                    repository.runDeterministicTocIndexDiscovery(
+                        pdfInfo = pdfInfo,
+                        templateId = "table_of_contents",
+                        tocPageRange = tocPageRange,
+                        reviewerId = defaultReviewer
+                    )
+                }.getOrNull()
+            } else null
             val fallbackDraft = existingReview?.draft
-                ?: buildEmptyManualDraft(pdfInfo, defaultReviewer)
+                ?: enrichOfflineDraftWithActiveGrade(
+                    offlineFallback?.first?.draft ?: BookIndexIntakeDraft(
+                        sourceFileName = pdfInfo.fileName,
+                        sourceSha256 = pdfInfo.sha256,
+                        totalPdfPages = pdfInfo.totalPages,
+                        bookTitle = pdfInfo.fileName.removeSuffix(".pdf").removeSuffix(".PDF"),
+                        gradeKey = "",
+                        subjectKey = "",
+                        subjectName = "",
+                        selectedTemplateId = "table_of_contents",
+                        discoveryMethod = IndexDiscoveryMethod.BUILT_IN_TEMPLATE,
+                        reviewerId = defaultReviewer
+                    )
+                )
             _uiState.update {
                 it.copy(
                     providers = repository.loadProviders(),
@@ -1705,12 +1719,12 @@ class MainViewModel(
                         draft = fallbackDraft.copy(
                             reviewNotes = (fallbackDraft.reviewNotes + "\n" + generated.text.take(400)).trim()
                         ),
-                        selectedTemplateId = templateId,
-                        lastAuditReportPath = auditPath,
+                        selectedTemplateId = offlineFallback?.let { "table_of_contents" } ?: templateId,
+                        lastAuditReportPath = offlineFallback?.second ?: auditPath,
                         aiProviderLabel = generated.providerLabel,
                         aiModel = generated.model,
                         discoveryValidationIssues = generated.validationIssues,
-                        discoveryError = "تعذر تحليل مخرجات AI ($parseError)؛ أُنشئت مسودة قابلة للتحرير اليدوي.",
+                        discoveryError = "تعذر تحليل مخرجات AI ($parseError)؛ فُعّل مسار تحليل PDF/OCR المحلي للمراجعة.",
                         isDiscovering = false
                     )
                 )
@@ -1722,47 +1736,6 @@ class MainViewModel(
         _uiState.update { state ->
             val current = state.bookIndexReview ?: return@update state
             state.copy(bookIndexReview = current.copy(draft = transform(current.draft)))
-        }
-    }
-
-    fun populateStarterUnitsForReview(pagesPerLesson: Int = 5) {
-        val current = _uiState.value.bookIndexReview ?: return
-        val pdfInfo = current.pdfInfo
-        val splits = repository.generateAutoSplits(pdfInfo.totalPages, pagesPerLesson)
-        if (splits.isEmpty()) return
-        val effectivePart = when (current.draft.sourceLayout) {
-            IndexSourceLayout.SINGLE_PART_FILE -> current.draft.partKey ?: "P01"
-            IndexSourceLayout.MERGED_PARTS_FILE -> "P01"
-            IndexSourceLayout.UNKNOWN -> current.draft.partKey?.takeIf { it in setOf("P01", "P02") } ?: "P01"
-        }
-        val lessons = splits.mapIndexed { idx, s ->
-            BookIndexLessonDraft(
-                lessonKey = s.lessonKey,
-                title = s.title,
-                printedPageStart = null,
-                printedPageEnd = null,
-                pdfPageStart = s.startPage,
-                pdfPageEnd = s.endPage,
-                assignmentStatus = IndexAssignmentStatus.NEEDS_REVIEW,
-                assignmentSource = IndexAssignmentSource.DEFAULT_PROPOSAL,
-                assignmentEvidence = "تقسيم مبدئي (${s.startPage}–${s.endPage}) يحتاج تأكيد المراجع"
-            )
-        }
-        val starterUnit = BookIndexUnitDraft(
-            unitKey = "unit_01",
-            title = "الوحدة الأولى",
-            partKey = effectivePart,
-            proposedPartKey = effectivePart,
-            assignmentStatus = IndexAssignmentStatus.NEEDS_REVIEW,
-            assignmentSource = IndexAssignmentSource.DEFAULT_PROPOSAL,
-            assignmentEvidence = "وحدة مبدئية مقترحة بانتظار تأكيد المراجع",
-            lessons = lessons
-        )
-        updateBookIndexDraft { draft ->
-            draft.copy(
-                units = listOf(starterUnit),
-                reviewerConfirmed = false
-            )
         }
     }
 
@@ -1865,28 +1838,14 @@ class MainViewModel(
             ?: currentUserId.takeIf { it.isNotBlank() }
             ?: "admin_reviewer"
 
-    private fun buildEmptyManualDraft(pdfInfo: PdfBookInfo, reviewerId: String): BookIndexIntakeDraft {
-        val defaultGrade = _uiState.value.workspace?.gradeKey
+    private fun enrichOfflineDraftWithActiveGrade(draft: BookIndexIntakeDraft): BookIndexIntakeDraft {
+        if (draft.gradeKey.isNotBlank()) return draft
+        val fallbackGrade = _uiState.value.workspace?.gradeKey
             ?: _uiState.value.activeLearner.enrolledGradeKey?.takeIf { it.isNotBlank() }
-            ?: ""
-        return BookIndexIntakeDraft(
-            sourceFileName = pdfInfo.fileName,
-            sourceSha256 = pdfInfo.sha256,
-            totalPdfPages = pdfInfo.totalPages,
-            bookTitle = pdfInfo.fileName.removeSuffix(".pdf").removeSuffix(".PDF"),
-            gradeKey = defaultGrade,
-            gradeName = com.example.data.workspace.BookMetadataMapper.gradeDisplayName(defaultGrade).orEmpty(),
-            subjectKey = "",
-            subjectName = "",
-            sourceLayout = IndexSourceLayout.UNKNOWN,
-            sourceLayoutEvidence = "",
-            partKey = null,
-            offset = 1,
-            selectedTemplateId = "table_of_contents",
-            discoveryMethod = IndexDiscoveryMethod.MANUAL,
-            units = emptyList(),
-            reviewerConfirmed = false,
-            reviewerId = reviewerId
+            ?: return draft
+        return draft.copy(
+            gradeKey = fallbackGrade,
+            gradeName = com.example.data.workspace.BookMetadataMapper.gradeDisplayName(fallbackGrade).orEmpty()
         )
     }
 

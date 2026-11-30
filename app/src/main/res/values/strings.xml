@@ -103,7 +103,7 @@
     <string name="pdf_picker_cta_compact">اختيار PDF</string>
     <string name="pdf_picker_cta_busy">جارٍ فحص واكتشاف ملف PDF...</string>
     <string name="pdf_picker_badge_ai_ready">اكتشاف الفهرس بالذكاء الاصطناعي جاهز</string>
-    <string name="pdf_picker_badge_manual_ready">مراجعة وتقسيم يدوي • يعمل دون اتصال</string>
+    <string name="pdf_picker_badge_offline_ocr_ready">تحليل الفهرس وOCR دون اتصال • جاهز</string>
     <string name="pdf_picker_step_pick">1. اختيار PDF</string>
     <string name="pdf_picker_step_review">2. مراجعة الفهرس</string>
     <string name="pdf_picker_step_split">3. حفظ وتقطيع</string>
@@ -115,7 +115,6 @@
     <string name="review_splitting_stage">جارٍ الحفظ في Room وتقطيع PDF...</string>
     <string name="review_preview_pdf_cta">معاينة صفحات PDF</string>
     <string name="review_retry_ai_cta">إعادة الاكتشاف بـ AI</string>
-    <string name="review_starter_split_cta">تقسيم مبدئي (5 ص/درس)</string>
     <string name="review_confirm_all_cta">تأكيد جميع الوحدات والدروس</string>
     <string name="review_parts_summary_heading">ملخص التغطية وتوزيع الأجزاء</string>
     <string name="review_section_book_meta">1. بيانات الكتاب المرجعية</string>

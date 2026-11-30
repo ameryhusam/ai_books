@@ -29,7 +29,6 @@ fun BookIndexReviewDialog(
     onTogglePreserveConfirmed: (Boolean) -> Unit = {},
     onRunSelectedTemplate: (() -> Unit)? = null,
     onRetryAiDiscovery: () -> Unit,
-    onPopulateStarterUnits: () -> Unit,
     onPreviewPdf: () -> Unit,
     onApproveAndSplit: () -> Unit,
     onDismiss: () -> Unit
@@ -60,7 +59,6 @@ fun BookIndexReviewDialog(
                 onTogglePreserveConfirmed = onTogglePreserveConfirmed,
                 onRunSelectedTemplate = onRunSelectedTemplate,
                 onRetryAiDiscovery = onRetryAiDiscovery,
-                onPopulateStarterUnits = onPopulateStarterUnits,
                 onPreviewPdf = onPreviewPdf,
                 onApproveAndSplit = onApproveAndSplit,
                 onClose = onDismiss,

@@ -60,7 +60,6 @@ import com.example.model.LearningNodeStatus
 import com.example.model.LearningUnitPath
 import com.example.model.LessonQuizCompletionResult
 import com.example.model.LessonRef
-import com.example.model.LessonSplitDraft
 import com.example.model.LessonTextRecord
 import com.example.model.MasteryStatus
 import com.example.model.PackageKind
@@ -1302,12 +1301,6 @@ class EduMiniRepository(
             }
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
-    fun generateAutoSplits(totalPages: Int, pagesPerLesson: Int): List<LessonSplitDraft> {
-        val splitter = pdfBookSplitter
-            ?: throw IllegalStateException("خدمة تقطيع PDF غير مهيأة في هذا السياق. تحقق من تمرير PdfBookSplitter عند إنشاء EduMiniRepository.")
-        return splitter.generateAutoSplits(totalPages, pagesPerLesson)
     }
 
     suspend fun saveImportedWorkspace(imported: ImportedWorkspace) {

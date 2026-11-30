@@ -16,7 +16,7 @@ import kotlinx.serialization.json.jsonObject
  * Discovery results are proposals only; explicit reviewer confirmation is required
  * before the canonical index is approved or PDF slicing is allowed.
  */
-enum class IndexDiscoveryMethod { BUILT_IN_TEMPLATE, AI_PROMPT, MANUAL }
+enum class IndexDiscoveryMethod { BUILT_IN_TEMPLATE, AI_PROMPT }
 enum class IndexSourceLayout { SINGLE_PART_FILE, MERGED_PARTS_FILE, UNKNOWN }
 enum class IndexAssignmentStatus { ASSIGNED, NEEDS_REVIEW }
 enum class IndexAssignmentSource { INDEX_EVIDENCE, REVIEWER, DEFAULT_PROPOSAL, LEGACY_UNVERIFIED }

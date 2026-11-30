@@ -19,10 +19,10 @@ data class DeterministicTocParseResult(
 )
 
 /**
- * Deterministic built-in template adapter (`table_of_contents` / `standard_units_lessons`).
- * Reads embedded PDF text (or OCR via [PdfTextExtractor] when a specific TOC page range is given),
- * extracts explicit unit/lesson headings and printed page numbers, and populates the shared
- * [BookIndexIntakeDraft] contract. Never fabricates missing values or auto-approves results.
+ * Offline PDF/OCR extraction & index parser (`table_of_contents` / `standard_units_lessons`).
+ * Supports Arabic and English textbooks using embedded PDF text first with automatic local OCR
+ * fallback for image-only pages, detecting grade, subject, component, partKey, and units/lessons
+ * into the shared [BookIndexIntakeDraft] contract. Never fabricates values or auto-approves.
  */
 object DeterministicTocIndexParser {
 
@@ -51,12 +51,12 @@ object DeterministicTocIndexParser {
     )
 
     private val UNIT_HEADING_REGEX = Regex(
-        pattern = """^(?:الوحدة\s+(?:الدراسية\s+)?(الأولى|الاولى|الأول|الاول|الثانية|الثاني|الثالثة|الثالث|الرابعة|الرابع|الخامسة|الخامس|السادسة|السادس|السابعة|السابع|الثامنة|الثامن|التاسعة|التاسع|العاشرة|العاشر|الحادية\s+عشرة|الثانية\s+عشرة|\d+)|Unit\s+(\d+)|Chapter\s+(\d+))\s*[:\-–—]?\s*(.*)$""",
+        pattern = """^(?:(?:الوحدة|الباب|المحور)\s+(?:الدراسية\s+)?(الأولى|الاولى|الأول|الاول|الثانية|الثاني|الثالثة|الثالث|الرابعة|الرابع|الخامسة|الخامس|السادسة|السادس|السابعة|السابع|الثامنة|الثامن|التاسعة|التاسع|العاشرة|العاشر|الحادية\s+عشرة|الثانية\s+عشرة|\d+)|(?:Unit|Chapter|Module|Section)\s+(\d+))\s*[:\-–—]?\s*(.*)$""",
         option = RegexOption.IGNORE_CASE
     )
 
     private val LESSON_EXPLICIT_REGEX = Regex(
-        pattern = """^(?:الدرس\s+(?:[^\d:\-–—]+?\s*[:\-–—]|(?:الأولى|الاولى|الأول|الاول|الثانية|الثاني|الثالثة|الثالث|الرابعة|الرابع|الخامسة|الخامس|السادسة|السادس|السابعة|السابع|الثامنة|الثامن|التاسعة|التاسع|العاشرة|العاشر|الحادي\s+عشر|الحادية\s+عشرة|الثاني\s+عشر|الثانية\s+عشرة|\d+)(?:\s*[:\-–—]|\s+))|Lesson\s+\d+\s*[:\-–—]?)\s*(.*)$""",
+        pattern = """^(?:(?:الدرس|الموضوع)\s+(?:[^\d:\-–—]+?\s*[:\-–—]|(?:الأولى|الاولى|الأول|الاول|الثانية|الثاني|الثالثة|الثالث|الرابعة|الرابع|الخامسة|الخامس|السادسة|السادس|السابعة|السابع|الثامنة|الثامن|التاسعة|التاسع|العاشرة|العاشر|الحادي\s+عشر|الحادية\s+عشرة|الثاني\s+عشر|الثانية\s+عشرة|\d+)(?:\s*[:\-–—]|\s+))|(?:Lesson|Topic)\s+\d+\s*[:\-–—]?)\s*(.*)$""",
         option = RegexOption.IGNORE_CASE
     )
 
@@ -73,8 +73,30 @@ object DeterministicTocIndexParser {
     )
 
     private val PAGE_FOOTER_NOISE_REGEX = Regex(
-        pattern = """.*(?:\bpage\b|\bbody\s+page\b|\bصفحة\b|طبعة).*""",
+        pattern = """.*(?:\bpage\b|\bbody\s+page\b|(?:^|[^\p{L}\p{N}_])صفحة(?=$|[^\p{L}\p{N}_])|طبعة).*""",
         option = RegexOption.IGNORE_CASE
+    )
+
+    private val PART1_TEXT_PATTERNS = listOf(
+        Regex("""(?:^|[^\p{L}\p{N}_])الجزء\s+(?:الاول|1)(?=$|[^\p{L}\p{N}_])"""),
+        Regex("""(?:^|[^\p{L}\p{N}_])الكتاب\s+(?:الاول|1)(?=$|[^\p{L}\p{N}_])"""),
+        Regex("""(?:^|[^\p{L}\p{N}_])الفصل\s+الدراسي\s+(?:الاول|1)(?=$|[^\p{L}\p{N}_])"""),
+        Regex("""\bpart\s*(?:1|one|i)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bbook\s*(?:1|one)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bterm\s*(?:1|one)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bsemester\s*(?:1|one)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bp0?1\b""", RegexOption.IGNORE_CASE)
+    )
+
+    private val PART2_TEXT_PATTERNS = listOf(
+        Regex("""(?:^|[^\p{L}\p{N}_])الجزء\s+(?:الثاني|2)(?=$|[^\p{L}\p{N}_])"""),
+        Regex("""(?:^|[^\p{L}\p{N}_])الكتاب\s+(?:الثاني|2)(?=$|[^\p{L}\p{N}_])"""),
+        Regex("""(?:^|[^\p{L}\p{N}_])الفصل\s+الدراسي\s+(?:الثاني|2)(?=$|[^\p{L}\p{N}_])"""),
+        Regex("""\bpart\s*(?:2|two|ii)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bbook\s*(?:2|two)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bterm\s*(?:2|two)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bsemester\s*(?:2|two)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bp0?2\b""", RegexOption.IGNORE_CASE)
     )
 
     fun extractFromPdf(
@@ -82,60 +104,113 @@ object DeterministicTocIndexParser {
         pdfInfo: PdfBookInfo,
         templateId: String = "table_of_contents",
         tocPageRange: IntRange? = null,
-        reviewerId: String? = null
+        reviewerId: String? = null,
+        textExtractor: PdfTextExtractor = PdfTextExtractor(context)
     ): DeterministicTocParseResult {
         val sourceFile = File(pdfInfo.storedPdfPath)
         require(sourceFile.isFile) { "ملف PDF المرحلي غير موجود: ${pdfInfo.storedPdfPath}" }
 
         val targetRange = resolveTargetRange(tocPageRange, pdfInfo.totalPages)
-        val extractor = PdfTextExtractor(context)
-
         if (targetRange != null) {
-            val result = extractor.extract(sourceFile, targetRange.first, targetRange.last)
+            val coverPages = if (targetRange.first > 3) (1..minOf(3, pdfInfo.totalPages)).toList() else emptyList()
+            val tocResult = textExtractor.extract(sourceFile, targetRange.first, targetRange.last)
+            val coverText = if (coverPages.isNotEmpty()) {
+                readNativePagesText(context, sourceFile, coverPages).values.joinToString("\n")
+            } else ""
             return parseFromText(
-                rawText = result.text,
+                rawText = tocResult.text,
+                metadataHintText = coverText,
                 pdfInfo = pdfInfo,
                 templateId = templateId,
                 scannedPageRange = targetRange,
-                extractionMethod = result.method,
-                upstreamWarning = result.warning,
+                extractionMethod = tocResult.method,
+                upstreamWarning = tocResult.warning,
                 reviewerId = reviewerId
             )
         }
 
-        // Auto-scan native embedded text across candidate front/back pages to locate the TOC
+        // Auto-scan native embedded text across front/back candidate pages, and automatically run offline OCR
+        // when candidate pages or cover pages are image-only.
         val candidatePages = candidateScanPages(pdfInfo.totalPages)
-        val pageTexts = readNativePagesText(context, sourceFile, candidatePages)
-        val detectedTocPages = detectTocPages(pageTexts)
-        val selectedPages = detectedTocPages.ifEmpty { candidatePages }
-        val combinedText = selectedPages.mapNotNull { page ->
-            pageTexts[page]?.takeIf { it.isNotBlank() }?.let { "[PDF page $page]\n$it" }
+        val nativePageTexts = readNativePagesText(context, sourceFile, candidatePages)
+        val totalNativeChars = nativePageTexts.values.sumOf { text -> text.count { !it.isWhitespace() } }
+        val coverChars = (1..minOf(3, pdfInfo.totalPages)).sumOf { page ->
+            nativePageTexts[page].orEmpty().count { !it.isWhitespace() }
+        }
+
+        var mergedPageTexts = nativePageTexts.toMutableMap()
+        var extractionMethod = "NATIVE_PDF_TEXT"
+        var upstreamWarning: String? = null
+
+        if (totalNativeChars < 40) {
+            val ocrPages = defaultOfflineOcrPages(pdfInfo.totalPages)
+            val ocrResult = textExtractor.extractPages(
+                pdfPathOrUri = sourceFile.absolutePath,
+                pages = ocrPages,
+                allowNetworkModelDownload = false
+            )
+            ocrResult.textByPage.forEach { (page, text) ->
+                if (text.isNotBlank()) mergedPageTexts[page] = text
+            }
+            extractionMethod = ocrResult.method
+            upstreamWarning = ocrResult.warning
+        } else if (coverChars < 15) {
+            // Hybrid PDF: TOC has text, cover pages might be scanned images carrying subject/grade/partKey.
+            val coverPages = (1..minOf(3, pdfInfo.totalPages)).toList()
+            val coverOcr = textExtractor.extractPages(
+                pdfPathOrUri = sourceFile.absolutePath,
+                pages = coverPages,
+                allowNetworkModelDownload = false
+            )
+            coverOcr.textByPage.forEach { (page, text) ->
+                if (text.count { !it.isWhitespace() } > mergedPageTexts[page].orEmpty().count { !it.isWhitespace() }) {
+                    mergedPageTexts[page] = text
+                }
+            }
+            if (coverOcr.ocrPages > 0 && coverOcr.textByPage.values.any { it.isNotBlank() }) {
+                extractionMethod = "NATIVE_PLUS_OCR_ARA_ENG"
+            }
+        }
+
+        val detectedTocPages = detectTocPages(mergedPageTexts)
+        val tocSelectedPages = detectedTocPages.ifEmpty {
+            mergedPageTexts.keys.filter { mergedPageTexts[it].orEmpty().isNotBlank() }.sorted()
+        }
+        val coverMetadataText = (1..minOf(4, pdfInfo.totalPages))
+            .mapNotNull { page -> mergedPageTexts[page]?.takeIf { it.isNotBlank() } }
+            .joinToString("\n\n")
+        val tocCombinedText = tocSelectedPages.mapNotNull { page ->
+            mergedPageTexts[page]?.takeIf { it.isNotBlank() }?.let { "[PDF page $page]\n$it" }
         }.joinToString("\n\n")
 
-        val scannedRange = if (selectedPages.isNotEmpty()) {
-            selectedPages.min()..selectedPages.max()
-        } else null
+        val scannedRange = when {
+            tocSelectedPages.isNotEmpty() -> tocSelectedPages.min()..tocSelectedPages.max()
+            candidatePages.isNotEmpty() -> candidatePages.min()..candidatePages.max()
+            else -> null
+        }
 
-        if (combinedText.isBlank()) {
-            // Do not blindly run heavy network/OCR across the whole book; ask reviewer to specify TOC page range or use AI.
+        if (tocCombinedText.isBlank() && coverMetadataText.isBlank()) {
             return parseFromText(
                 rawText = "",
+                metadataHintText = "",
                 pdfInfo = pdfInfo,
                 templateId = templateId,
                 scannedPageRange = scannedRange,
-                extractionMethod = "NATIVE_PDF_EMPTY",
-                upstreamWarning = "لا يحتوي الملف نصاً مضمناً في الصفحات التمهيدية/الختامية؛ حدد نطاق صفحات الفهرس لتشغيل OCR أو استخدم الذكاء الاصطناعي.",
+                extractionMethod = if (extractionMethod.startsWith("OCR_")) extractionMethod else "NATIVE_PDF_EMPTY",
+                upstreamWarning = upstreamWarning
+                    ?: "لم يُعثر على نص مضمن أو مخرجات OCR كافية في الصفحات التمهيدية/الختامية؛ حدد نطاق صفحات الفهرس أو استخدم الذكاء الاصطناعي.",
                 reviewerId = reviewerId
             )
         }
 
         return parseFromText(
-            rawText = combinedText,
+            rawText = tocCombinedText,
+            metadataHintText = coverMetadataText,
             pdfInfo = pdfInfo,
             templateId = templateId,
             scannedPageRange = scannedRange,
-            extractionMethod = "NATIVE_PDF_TEXT",
-            upstreamWarning = null,
+            extractionMethod = extractionMethod,
+            upstreamWarning = upstreamWarning,
             reviewerId = reviewerId
         )
     }
@@ -147,28 +222,40 @@ object DeterministicTocIndexParser {
         scannedPageRange: IntRange? = null,
         extractionMethod: String = "TEXT",
         upstreamWarning: String? = null,
-        reviewerId: String? = null
+        reviewerId: String? = null,
+        metadataHintText: String = ""
     ): DeterministicTocParseResult {
-        val normalized = normalizeDigits(rawText)
-        val lines = normalized.lines()
+        val normalizedToc = normalizeDigits(rawText)
+        val normalizedMetadataSource = normalizeDigits(
+            listOf(metadataHintText, rawText).filter { it.isNotBlank() }.joinToString("\n\n")
+        )
+        val lines = normalizedToc.lines()
             .map { it.trim().replace(Regex("\\s+"), " ") }
             .filter { it.isNotBlank() }
 
-        val detectedGrade = detectGrade(normalized)
-        val detectedSubject = detectSubject(normalized)
-        val detectedComponent = detectComponent(normalized, detectedSubject?.first)
-        val layoutCandidate = detectSourceLayout(normalized, pdfInfo.fileName)
+        val detectedGrade = detectGrade(normalizedMetadataSource, pdfInfo.fileName)
+        val detectedSubjectPair = detectSubjectAndComponent(
+            text = normalizedMetadataSource,
+            fileName = pdfInfo.fileName,
+            detectedGradeKey = detectedGrade?.first
+        )
+        val layoutCandidate = detectSourceLayout(normalizedMetadataSource, pdfInfo.fileName)
 
-        val parsedUnits = parseUnitsAndLessons(lines, pdfInfo.totalPages, templateId)
+        val parsedUnits = parseUnitsAndLessons(
+            lines = lines,
+            totalPdfPages = pdfInfo.totalPages,
+            templateId = templateId,
+            defaultPartProposal = layoutCandidate.partKey?.takeIf { it == "P01" || it == "P02" }
+        )
         val totalLessons = parsedUnits.sumOf { it.lessons.size }
 
         val notes = buildList {
-            scannedPageRange?.let { add("تم فحص الصفحات ${it.first}–${it.last} عبر القالب $templateId ($extractionMethod).") }
+            scannedPageRange?.let { add("تم فحص الصفحات ${it.first}–${it.last} عبر $templateId ($extractionMethod).") }
             if (!upstreamWarning.isNullOrBlank()) add(upstreamWarning)
             if (parsedUnits.isEmpty()) {
-                add("لم تُستخرج وحدات أو دروس مؤكدة من النص؛ أضف الفهرس يدوياً أو حدد صفحات الفهرس أو استخدم AI.")
+                add("لم تُستخرج وحدات أو دروس مؤكدة من النص؛ حدد صفحات الفهرس أو استخدم الذكاء الاصطناعي/OCR.")
             } else {
-                add("استُخرجت ${parsedUnits.size} وحدة و$totalLessons درساً عبر التحليل الحتمي؛ راجع الأجزاء ونطاقات الصفحات قبل الاعتماد.")
+                add("استُخرجت ${parsedUnits.size} وحدة و$totalLessons درساً عبر التحليل المحلي/OCR؛ راجع الأجزاء ونطاقات الصفحات قبل الاعتماد.")
             }
         }
 
@@ -184,16 +271,20 @@ object DeterministicTocIndexParser {
             bookTitle = cleanStemTitle,
             gradeKey = detectedGrade?.first.orEmpty(),
             gradeName = detectedGrade?.second.orEmpty(),
-            subjectKey = detectedSubject?.first.orEmpty(),
-            subjectName = detectedSubject?.second.orEmpty(),
-            componentKey = detectedComponent,
+            subjectKey = detectedSubjectPair.subjectKey.orEmpty(),
+            subjectName = detectedSubjectPair.subjectName.orEmpty(),
+            componentKey = detectedSubjectPair.componentKey,
             sourceLayout = layoutCandidate.layout,
             sourceLayoutEvidence = layoutCandidate.evidence,
             partKey = layoutCandidate.partKey,
             offset = 1,
             selectedTemplateId = templateId,
             discoveryMethod = IndexDiscoveryMethod.BUILT_IN_TEMPLATE,
-            discoveryConfidence = if (totalLessons > 0) 0.65 else null,
+            discoveryConfidence = when {
+                totalLessons > 0 && detectedSubjectPair.subjectKey != null && detectedGrade != null -> 0.78
+                totalLessons > 0 -> 0.65
+                else -> null
+            },
             units = parsedUnits,
             reviewerConfirmed = false,
             reviewerId = reviewerId,
@@ -202,7 +293,7 @@ object DeterministicTocIndexParser {
 
         val finalWarning = when {
             !upstreamWarning.isNullOrBlank() -> upstreamWarning
-            parsedUnits.isEmpty() -> "لم يتم العثور على بنية فهرس قابلة للاستخراج في الصفحات المفحوصة؛ يمكنك تحديد نطاق صفحات الفهرس أو التعديل يدوياً."
+            parsedUnits.isEmpty() -> "لم يتم العثور على بنية فهرس قابلة للاستخراج في الصفحات المفحوصة؛ يمكنك تحديد نطاق صفحات الفهرس أو تشغيل اكتشاف الذكاء الاصطناعي."
             else -> null
         }
 
@@ -228,6 +319,14 @@ object DeterministicTocIndexParser {
         val front = (1..minOf(12, totalPages)).toList()
         val backStart = (totalPages - 9).coerceAtLeast(1)
         val back = (backStart..totalPages).toList()
+        return (front + back).distinct().sorted()
+    }
+
+    private fun defaultOfflineOcrPages(totalPages: Int): List<Int> {
+        if (totalPages <= 0) return emptyList()
+        val front = (1..minOf(6, totalPages)).toList()
+        val backStart = (totalPages - 3).coerceAtLeast(1)
+        val back = if (totalPages > 6) (backStart..totalPages).toList() else emptyList()
         return (front + back).distinct().sorted()
     }
 
@@ -268,7 +367,6 @@ object DeterministicTocIndexParser {
             hasMarker || tocLikeLines >= 3
         }.map { it.key }
         if (scored.isEmpty()) return emptyList()
-        // Include immediate continuation page only if it also contains TOC structure lines
         val expanded = linkedSetOf<Int>()
         scored.forEach { p ->
             expanded += p
@@ -305,33 +403,35 @@ object DeterministicTocIndexParser {
     private fun parseUnitsAndLessons(
         lines: List<String>,
         totalPdfPages: Int,
-        templateId: String
+        templateId: String,
+        defaultPartProposal: String? = null
     ): List<BookIndexUnitDraft> {
         val buckets = mutableListOf<RawUnitBucket>()
         var currentUnit: RawUnitBucket? = null
-        var activePartProposal: String? = null
+        var activePartProposal: String? = defaultPartProposal
         var unitCounter = 0
 
         for (rawLine in lines) {
             if (rawLine.startsWith("[PDF page ") || rawLine.length < 3) continue
             val lower = rawLine.lowercase(Locale.ROOT)
+            val normalizedLine = normalizeArabicForMatch(rawLine)
             if (TOC_MARKERS.any { lower == it || lower == "$it:" }) continue
 
             when {
-                lower.contains("الجزء الأول") || lower.contains("part 1") -> activePartProposal = "P01"
-                lower.contains("الجزء الثاني") || lower.contains("part 2") -> activePartProposal = "P02"
+                PART1_TEXT_PATTERNS.any { it.containsMatchIn(normalizedLine) } -> activePartProposal = "P01"
+                PART2_TEXT_PATTERNS.any { it.containsMatchIn(normalizedLine) } -> activePartProposal = "P02"
             }
 
             val unitMatch = UNIT_HEADING_REGEX.matchEntire(rawLine)
             if (unitMatch != null) {
                 val ordinalToken = unitMatch.groupValues[1].trim()
-                val unitNumStr = unitMatch.groupValues[2].ifBlank { unitMatch.groupValues[3] }.trim()
+                val unitNumStr = unitMatch.groupValues[2].trim()
                 val resolvedNumber = UNIT_ORDINAL_WORDS[ordinalToken]
                     ?: ordinalToken.toIntOrNull()
                     ?: unitNumStr.toIntOrNull()
                     ?: (++unitCounter)
                 unitCounter = maxOf(unitCounter, resolvedNumber)
-                val trailing = unitMatch.groupValues[4].trim()
+                val trailing = unitMatch.groupValues[3].trim()
                 val cleanUnitTitle = stripTrailingPageFromTitle(trailing).ifBlank {
                     rawLine.substringBefore("...").trim()
                 }
@@ -380,7 +480,6 @@ object DeterministicTocIndexParser {
         val nonEmptyBuckets = buckets.filter { it.lessons.isNotEmpty() }
         if (nonEmptyBuckets.isEmpty()) return emptyList()
 
-        // Infer missing printedEnd sequentially using the next lesson's printedStart - 1 only when monotonic.
         val flatLessons = nonEmptyBuckets.flatMap { it.lessons }
         val inferredEndByEntry = IdentityHashMapCompat<RawLessonEntry, Int?>()
         for (i in flatLessons.indices) {
@@ -401,7 +500,7 @@ object DeterministicTocIndexParser {
             BookIndexUnitDraft(
                 unitKey = bucket.unitKey,
                 title = bucket.title,
-                partKey = null, // Never silently assign confirmed partKey without human review
+                partKey = null,
                 proposedPartKey = bucket.proposedPartKey,
                 assignmentStatus = IndexAssignmentStatus.NEEDS_REVIEW,
                 assignmentSource = if (bucket.proposedPartKey != null) {
@@ -477,39 +576,268 @@ object DeterministicTocIndexParser {
         return parseTrailingPageInfo(raw)?.first ?: raw
     }
 
-    private fun detectGrade(text: String): Pair<String, String>? {
+    private fun detectGrade(text: String, fileName: String = ""): Pair<String, String>? {
         val allGrades = BookMetadataMapper.allGrades()
-        allGrades.entries.firstOrNull { (_, display) -> text.contains(display) }?.let {
-            return it.key to it.value
-        }
-        val keyMatch = Regex("""\b(G0[1-9]|G1[0-2])\b""", RegexOption.IGNORE_CASE).find(text)
-        if (keyMatch != null) {
-            val key = BookMetadataMapper.normalizeGradeKey(keyMatch.groupValues[1])
-            if (key != null) return key to allGrades[key].orEmpty()
-        }
-        return null
-    }
 
-    private fun detectSubject(text: String): Pair<String, String>? {
-        val allSubjects = BookMetadataMapper.allSubjects()
-        // Check longer display names first (e.g., "القرآن الكريم وعلومه" before shorter substrings)
-        allSubjects.entries
-            .sortedByDescending { it.value.length }
-            .firstOrNull { (_, display) -> text.contains(display) }
-            ?.let { return it.key to it.value }
-        return null
-    }
+        fun matchGradeInSource(source: String): String? {
+            if (source.isBlank()) return null
+            val norm = normalizeArabicForMatch(source)
 
-    private fun detectComponent(text: String, subjectKey: String?): String? {
-        val allComponents = BookMetadataMapper.allComponents()
-        val matched = allComponents.entries.firstOrNull { (_, display) -> text.contains(display) }?.key
-            ?: return null
-        if (subjectKey != null && !BookMetadataMapper.isValidBookIdentity("G04", subjectKey, matched) &&
-            !BookMetadataMapper.isValidBookIdentity("G10", subjectKey, matched)
-        ) {
+            // 1. Canonical Arabic names (longest / most specific first)
+            allGrades.entries.sortedByDescending { it.value.length }.firstOrNull { (_, display) ->
+                norm.contains(normalizeArabicForMatch(display))
+            }?.let { return it.key }
+
+            // 2. Canonical codes G01..G12 / G1..G9 (checked 12..10 before 9..1)
+            Regex("""(?:^|[^a-z0-9])(g(?:1[0-2]|0?[1-9]))(?:[^a-z0-9]|$)""", RegexOption.IGNORE_CASE)
+                .find(source)
+                ?.let { match ->
+                    BookMetadataMapper.normalizeGradeKey(match.groupValues[1])?.let { return it }
+                }
+
+            // 3. Arabic grade phrases (with/without "الأساسي")
+            val arabicGradeRules = listOf(
+                "G12" to listOf("الصف الثالث الثانوي", "الثالث الثانوي", "الثاني عشر", "التوجيهي", "الصف 12"),
+                "G11" to listOf("الصف الثاني الثانوي", "الثاني الثانوي", "الحادي عشر", "الصف 11"),
+                "G10" to listOf("الصف الاول الثانوي", "الاول الثانوي", "الصف العاشر", "الصف 10"),
+                "G09" to listOf("الصف التاسع", "التاسع الاساسي", "الصف 9"),
+                "G08" to listOf("الصف الثامن", "الثامن الاساسي", "الصف 8"),
+                "G07" to listOf("الصف السابع", "السابع الاساسي", "الصف 7"),
+                "G06" to listOf("الصف السادس", "السادس الاساسي", "الصف 6"),
+                "G05" to listOf("الصف الخامس", "الخامس الاساسي", "الصف 5"),
+                "G04" to listOf("الصف الرابع", "الرابع الاساسي", "الصف 4"),
+                "G03" to listOf("الصف الثالث", "الثالث الاساسي", "الصف 3"),
+                "G02" to listOf("الصف الثاني", "الثاني الاساسي", "الصف 2"),
+                "G01" to listOf("الصف الاول", "الاول الاساسي", "الصف 1")
+            )
+            for ((key, patterns) in arabicGradeRules) {
+                if (patterns.any { pattern -> norm.contains(pattern) }) {
+                    return key
+                }
+            }
+
+            // 4. English grade phrases ("Grade 7", "10th Grade", "Year 11", "Grade Seven")
+            val englishNumeric = Regex(
+                """\b(?:grade|class|year)\s*[:\-]?\s*(1[0-2]|[1-9])\b|\b(1[0-2]|[1-9])(?:st|nd|rd|th)\s+grade\b""",
+                RegexOption.IGNORE_CASE
+            ).find(norm)
+            if (englishNumeric != null) {
+                val num = englishNumeric.groupValues[1].ifBlank { englishNumeric.groupValues[2] }.toIntOrNull()
+                if (num != null && num in 1..12) {
+                    return "G%02d".format(Locale.ROOT, num)
+                }
+            }
+
+            val englishWords = listOf(
+                "G12" to "twelve",
+                "G11" to "eleven",
+                "G10" to "ten",
+                "G09" to "nine",
+                "G08" to "eight",
+                "G07" to "seven",
+                "G06" to "six",
+                "G05" to "five",
+                "G04" to "four",
+                "G03" to "three",
+                "G02" to "two",
+                "G01" to "one"
+            )
+            for ((key, word) in englishWords) {
+                if (Regex("""\bgrade\s+$word\b""", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+                    return key
+                }
+            }
             return null
         }
-        return matched
+
+        val key = matchGradeInSource(text) ?: matchGradeInSource(fileName) ?: return null
+        return key to allGrades[key].orEmpty()
+    }
+
+    private data class SubjectComponentDetection(
+        val subjectKey: String?,
+        val subjectName: String?,
+        val componentKey: String?
+    )
+
+    private data class SubjectCandidateRule(
+        val subjectKey: String,
+        val componentKey: String? = null,
+        val patterns: List<Regex>
+    )
+
+    private val SUBJECT_RULES = listOf(
+        SubjectCandidateRule(
+            subjectKey = "QUR",
+            patterns = listOf(
+                Regex("القران الكريم وعلومه|القران الكريم|تلاوه القران"),
+                Regex("""\b(?:holy\s+quran|quranic\s+studies|quran)\b""", RegexOption.IGNORE_CASE)
+            )
+        ),
+        SubjectCandidateRule(
+            subjectKey = "ISL",
+            patterns = listOf(
+                Regex("التربيه الاسلاميه|العلوم الاسلاميه"),
+                Regex("""\b(?:islamic\s+education|islamic\s+studies)\b""", RegexOption.IGNORE_CASE)
+            )
+        ),
+        SubjectCandidateRule(
+            subjectKey = "ARAB",
+            patterns = listOf(
+                Regex("اللغه العربيه|القراءه العربيه|النحو والصرف"),
+                Regex("""\b(?:arabic\s+language|arabic)\b""", RegexOption.IGNORE_CASE)
+            )
+        ),
+        SubjectCandidateRule(
+            subjectKey = "MATH",
+            patterns = listOf(
+                Regex("الرياضيات"),
+                Regex("""\b(?:mathematics|maths|math)\b""", RegexOption.IGNORE_CASE)
+            )
+        ),
+        SubjectCandidateRule(
+            subjectKey = "SOC",
+            componentKey = "GEO",
+            patterns = listOf(
+                Regex("الجغرافيا"),
+                Regex("""\bgeography\b""", RegexOption.IGNORE_CASE)
+            )
+        ),
+        SubjectCandidateRule(
+            subjectKey = "SOC",
+            componentKey = "HIST",
+            patterns = listOf(
+                Regex("التاريخ"),
+                Regex("""\bhistory\b""", RegexOption.IGNORE_CASE)
+            )
+        ),
+        SubjectCandidateRule(
+            subjectKey = "SOC",
+            componentKey = "TARBIA",
+            patterns = listOf(
+                Regex("التربيه الوطنيه"),
+                Regex("""\b(?:national\s+education|civics)\b""", RegexOption.IGNORE_CASE)
+            )
+        ),
+        SubjectCandidateRule(
+            subjectKey = "SOC",
+            patterns = listOf(
+                Regex("الدراسات الاجتماعيه|الاجتماعيات"),
+                Regex("""\bsocial\s+studies\b""", RegexOption.IGNORE_CASE)
+            )
+        ),
+        SubjectCandidateRule(
+            subjectKey = "ENG",
+            componentKey = "COURSE",
+            patterns = listOf(
+                Regex("""اللغه الانجليزيه.*(?:كتاب الطالب|course)|(?:course\s*book|student'?s\s*book).*اللغه الانجليزيه""", RegexOption.IGNORE_CASE),
+                Regex("""\benglish\b.*\b(?:course|student'?s\s*book)\b|\b(?:course\s*book|student'?s\s*book)\b.*\benglish\b""", RegexOption.IGNORE_CASE)
+            )
+        ),
+        SubjectCandidateRule(
+            subjectKey = "ENG",
+            patterns = listOf(
+                Regex("اللغه الانجليزيه"),
+                Regex("""\b(?:english\s+language|english)\b""", RegexOption.IGNORE_CASE)
+            )
+        ),
+        SubjectCandidateRule(
+            subjectKey = "COMP",
+            patterns = listOf(
+                Regex("الحاسوب وتقنيه المعلومات|الحاسوب|تقنيه المعلومات"),
+                Regex("""\b(?:computer\s+science|information\s+technology|computing|ict)\b""", RegexOption.IGNORE_CASE)
+            )
+        ),
+        SubjectCandidateRule(
+            subjectKey = "BIO",
+            patterns = listOf(
+                Regex("علم الاحياء|الاحياء"),
+                Regex("""\bbiology\b""", RegexOption.IGNORE_CASE)
+            )
+        ),
+        SubjectCandidateRule(
+            subjectKey = "CHEM",
+            patterns = listOf(
+                Regex("الكيمياء"),
+                Regex("""\bchemistry\b""", RegexOption.IGNORE_CASE)
+            )
+        ),
+        SubjectCandidateRule(
+            subjectKey = "PHYS",
+            patterns = listOf(
+                Regex("الفيزياء"),
+                Regex("""\bphysics\b""", RegexOption.IGNORE_CASE)
+            )
+        ),
+        SubjectCandidateRule(
+            subjectKey = "SCI",
+            patterns = listOf(
+                Regex("العلوم والحياه|العلوم العامه|العلوم"),
+                Regex("""\b(?:general\s+science|science)\b""", RegexOption.IGNORE_CASE)
+            )
+        )
+    )
+
+    private fun detectSubjectAndComponent(
+        text: String,
+        fileName: String,
+        detectedGradeKey: String?
+    ): SubjectComponentDetection {
+        val allSubjects = BookMetadataMapper.allSubjects()
+
+        fun scanSource(source: String): SubjectComponentDetection? {
+            if (source.isBlank()) return null
+            val norm = normalizeArabicForMatch(source)
+            val matches = SUBJECT_RULES.filter { rule ->
+                rule.patterns.any { pattern -> pattern.containsMatchIn(norm) }
+            }
+            if (matches.isEmpty()) {
+                // Also support explicit canonical subject codes in filenames (e.g., MATH, SCI, PHYS)
+                val codeMatch = Regex("""(?:^|[^a-z0-9])(ARAB|ISL|QUR|MATH|SOC|ENG|COMP|BIO|CHEM|PHYS|SCI)(?:[^a-z0-9]|$)""", RegexOption.IGNORE_CASE)
+                    .find(source)
+                    ?.groupValues?.getOrNull(1)
+                    ?.uppercase(Locale.ROOT)
+                if (codeMatch != null && allSubjects.containsKey(codeMatch)) {
+                    val comp = detectComponentFromText(norm, codeMatch)
+                    return SubjectComponentDetection(codeMatch, allSubjects[codeMatch], comp)
+                }
+                return null
+            }
+
+            val chosen = if (detectedGradeKey != null) {
+                matches.firstOrNull { candidate ->
+                    BookMetadataMapper.isValidBookIdentity(detectedGradeKey, candidate.subjectKey, candidate.componentKey)
+                } ?: matches.first()
+            } else {
+                matches.first()
+            }
+            val resolvedComponent = chosen.componentKey ?: detectComponentFromText(norm, chosen.subjectKey)
+            return SubjectComponentDetection(
+                subjectKey = chosen.subjectKey,
+                subjectName = allSubjects[chosen.subjectKey],
+                componentKey = resolvedComponent
+            )
+        }
+
+        return scanSource(text)
+            ?: scanSource(fileName)
+            ?: SubjectComponentDetection(null, null, null)
+    }
+
+    private fun detectComponentFromText(normalizedText: String, subjectKey: String): String? {
+        val candidate = when (subjectKey) {
+            "SOC" -> when {
+                normalizedText.contains("الجغرافيا") || Regex("""\bgeography\b""", RegexOption.IGNORE_CASE).containsMatchIn(normalizedText) -> "GEO"
+                normalizedText.contains("التاريخ") || Regex("""\bhistory\b""", RegexOption.IGNORE_CASE).containsMatchIn(normalizedText) -> "HIST"
+                normalizedText.contains("التربيه الوطنيه") || Regex("""\b(?:national\s+education|civics)\b""", RegexOption.IGNORE_CASE).containsMatchIn(normalizedText) -> "TARBIA"
+                else -> null
+            }
+            "ENG" -> if (normalizedText.contains("كتاب الطالب") || Regex("""\b(?:course\s*book|student'?s\s*book|\bcourse\b)\b""", RegexOption.IGNORE_CASE).containsMatchIn(normalizedText)) "COURSE" else null
+            else -> null
+        } ?: return null
+
+        val checkGrade = if (subjectKey in setOf("BIO", "CHEM", "PHYS")) "G10" else "G04"
+        return candidate.takeIf { BookMetadataMapper.isValidBookIdentity(checkGrade, subjectKey, it) }
     }
 
     private data class LayoutDetection(
@@ -519,23 +847,51 @@ object DeterministicTocIndexParser {
     )
 
     private fun detectSourceLayout(text: String, fileName: String): LayoutDetection {
-        val hasPart1 = text.contains("الجزء الأول") || Regex("""\bP01\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
-        val hasPart2 = text.contains("الجزء الثاني") || Regex("""\bP02\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
-        return when {
-            hasPart1 && hasPart2 -> LayoutDetection(
+        val normalizedText = normalizeArabicForMatch(text)
+        val normalizedFile = normalizeArabicForMatch(fileName)
+
+        val textHasPart1 = PART1_TEXT_PATTERNS.any { it.containsMatchIn(normalizedText) }
+        val textHasPart2 = PART2_TEXT_PATTERNS.any { it.containsMatchIn(normalizedText) }
+
+        if (textHasPart1 && textHasPart2) {
+            return LayoutDetection(
                 layout = IndexSourceLayout.MERGED_PARTS_FILE,
                 partKey = "BOTH",
-                evidence = "ورد ذكر الجزأين (الجزء الأول والجزء الثاني) داخل النص المفحوص"
+                evidence = "ورد ذكر الجزأين (الجزء الأول والجزء الثاني / Part 1 & Part 2) داخل النص المفحوص"
             )
-            hasPart1 -> LayoutDetection(
+        }
+        if (textHasPart1) {
+            return LayoutDetection(
+                layout = IndexSourceLayout.SINGLE_PART_FILE,
+                partKey = "P01",
+                evidence = "رُصد مؤشر الجزء الأول (P01) صراحةً داخل النص المفحوص دون مؤشرات للجزء الثاني ($fileName)"
+            )
+        }
+        if (textHasPart2) {
+            return LayoutDetection(
+                layout = IndexSourceLayout.SINGLE_PART_FILE,
+                partKey = "P02",
+                evidence = "رُصد مؤشر الجزء الثاني (P02) صراحةً داخل النص المفحوص دون مؤشرات للجزء الأول ($fileName)"
+            )
+        }
+
+        val filePartMatch = Regex("""(?:^|[^a-z0-9])(?:part|p)[ _.-]*0?([12])(?:[^0-9]|$)""", RegexOption.IGNORE_CASE)
+            .find(normalizedFile)
+        val filePart = when (filePartMatch?.groupValues?.getOrNull(1)) {
+            "1" -> "P01"
+            "2" -> "P02"
+            else -> null
+        }
+        return when (filePart) {
+            "P01" -> LayoutDetection(
                 layout = IndexSourceLayout.UNKNOWN,
                 partKey = "P01",
-                evidence = "رُصد مؤشر الجزء الأول في النص ($fileName) — يُرجى تأكيد ما إذا كان الملف مستقلاً (SINGLE_PART_FILE) أم مدمجاً"
+                evidence = "اسم الملف يشير مبدئياً إلى P01 ($fileName) — يُرجى تأكيد بنية الملف"
             )
-            hasPart2 -> LayoutDetection(
+            "P02" -> LayoutDetection(
                 layout = IndexSourceLayout.UNKNOWN,
                 partKey = "P02",
-                evidence = "رُصد مؤشر الجزء الثاني في النص ($fileName) — يُرجى تأكيد ما إذا كان الملف مستقلاً (SINGLE_PART_FILE) أم مدمجاً"
+                evidence = "اسم الملف يشير مبدئياً إلى P02 ($fileName) — يُرجى تأكيد بنية الملف"
             )
             else -> LayoutDetection(
                 layout = IndexSourceLayout.UNKNOWN,
@@ -543,6 +899,21 @@ object DeterministicTocIndexParser {
                 evidence = ""
             )
         }
+    }
+
+    private fun normalizeArabicForMatch(input: String): String {
+        val digits = normalizeDigits(input).lowercase(Locale.ROOT)
+        val builder = StringBuilder(digits.length)
+        for (ch in digits) {
+            when (ch) {
+                'أ', 'إ', 'آ' -> builder.append('ا')
+                'ى' -> builder.append('ي')
+                'ة' -> builder.append('ه')
+                in '\u064B'..'\u065F', '\u0670' -> Unit // strip Arabic diacritics
+                else -> builder.append(ch)
+            }
+        }
+        return builder.toString()
     }
 
     fun normalizeDigits(input: String): String {
