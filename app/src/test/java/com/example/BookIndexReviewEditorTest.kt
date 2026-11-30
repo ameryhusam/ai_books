@@ -26,6 +26,7 @@ class BookIndexReviewEditorTest {
         bookTitle = "العلوم للصف السادس",
         gradeKey = "G06",
         gradeName = "الصف السادس الأساسي",
+        editionKey = "2026",
         subjectKey = "SCI",
         subjectName = "العلوم",
         componentKey = null,
