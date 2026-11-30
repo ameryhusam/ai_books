@@ -26,11 +26,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.MenuBook
-import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
@@ -216,7 +216,7 @@ fun StudentStudyDialog(
                 // Compact horizontal 4-step study bar: القراءة <-> التفاعلي <-> الشرح <-> الاختبار
                 val studySteps = buildList {
                     if (lessonImagePaths.isNotEmpty()) {
-                        add(0 to Triple("ملف PDF", Icons.Rounded.PictureAsPdf, null))
+                        add(0 to Triple("صفحات الكتاب", Icons.Outlined.Image, null))
                     }
                     add(1 to Triple("الدرس التفاعلي", Icons.Rounded.Code, if (hasInteractive) "متاح" else null))
                     add(2 to Triple("الشرح والملخص", Icons.Rounded.MenuBook, approvedDrafts.size.takeIf { it > 0 }?.toString()))
@@ -308,7 +308,7 @@ fun StudentStudyDialog(
                                 } else {
                                     EduPanel(modifier = Modifier.fillMaxWidth()) {
                                         Text(
-                                            text = "لا يتوفر ملف PDF لهذا الدرس. إذا لم يكن الدرس التفاعلي منشوراً بعد، يرجى إبلاغ المعلم لإعداده واعتماده.",
+                                            text = "لا تتوفر صور صفحات لهذا الدرس. تحقق من ربط صور الكتاب في مساحة العمل.",
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = EduMuted
                                         )
