@@ -3,7 +3,6 @@ package com.example.data.workspace
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
@@ -85,8 +84,8 @@ object WorkspaceImagePdfConverter {
         context: Context,
         workspaceRoot: String,
         relativePath: String
-    ) = when {
-        workspaceRoot.startsWith("safroot::") || UriIO.isTreeUri(workspaceRoot) -> {
+    ) : java.io.InputStream? {
+        return if (workspaceRoot.startsWith("safroot::") || UriIO.isTreeUri(workspaceRoot)) {
             val safRoot = if (workspaceRoot.startsWith("safroot::")) {
                 workspaceRoot
             } else {
@@ -95,7 +94,8 @@ object WorkspaceImagePdfConverter {
             val uri = DirectWorkspaceBinder.resolveSafPackageAssetUri(context, safRoot, relativePath)
                 ?: return null
             context.contentResolver.openInputStream(uri)
+        } else {
+            UriIO.openInputStream(context, File(workspaceRoot, relativePath).absolutePath)
         }
-        else -> UriIO.openInputStream(context, File(workspaceRoot, relativePath).absolutePath)
     }
 }
