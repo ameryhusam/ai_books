@@ -382,10 +382,8 @@ class PdfBookSplitter(private val context: Context) {
 
                 if (coverFile.isFile && coverFile.length() > 0L) {
                     cover = coverFile
-                    generatedCount++
                 } else if (renderer.pageCount >= 1 && renderRendererPage(renderer, 1, coverFile, 640)) {
                     cover = coverFile
-                    generatedCount++
                 } else {
                     coverFile.delete()
                 }
