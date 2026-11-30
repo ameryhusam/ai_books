@@ -4953,10 +4953,12 @@ class EduMiniCoreTest {
             assertEquals(1, bound.workspace.lessons.size)
             assertNotNull(bound.workspace.lessons.single().pdfPath)
 
-            // Selecting the grade folder itself must preserve the full canonical identity.
+            // Selecting the grade folder preserves logical identity but keeps source-relative paths.
             val gradeRootBound = binder.bindSingleGrade(File(rootDir, "G07").absolutePath, "G07")
-            assertEquals(book.bookKey, gradeRootBound.workspace.books.single().bookKey)
-            assertEquals(book.relativePath, gradeRootBound.workspace.books.single().relativePath)
+            val gradeRootBook = gradeRootBound.workspace.books.single()
+            assertEquals(book.bookKey, gradeRootBook.bookKey)
+            assertEquals("2026/ENG/COURSE/P01", gradeRootBook.relativePath)
+            assertNotEquals(book.relativePath, gradeRootBook.relativePath)
             assertNotNull(gradeRootBound.workspace.lessons.single().pdfPath)
         } finally {
             rootDir.deleteRecursively()
