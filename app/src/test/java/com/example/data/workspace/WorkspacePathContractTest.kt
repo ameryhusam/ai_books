@@ -1,0 +1,72 @@
+package com.example.data.workspace
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class WorkspacePathContractTest {
+    @Test fun parsesSubjectWithoutComponent() {
+        val result = WorkspacePathContract.parse("G07/ED2026/SCI/P01") as WorkspacePathContract.ParseResult.Resolved
+        assertEquals("G07", result.value.gradeKey)
+        assertEquals("ED2026", result.value.editionKey)
+        assertEquals("SCI", result.value.subjectKey)
+        assertNull(result.value.componentKey)
+        assertEquals("P01", result.value.partKey)
+    }
+
+    @Test fun parsesOptionalComponent() {
+        val result = WorkspacePathContract.parse("G07/ED2026/SOC/HIST/BOTH") as WorkspacePathContract.ParseResult.Resolved
+        assertEquals("HIST", result.value.componentKey)
+        assertEquals("BOTH", result.value.partKey)
+    }
+
+    @Test fun unknownComponentRequiresMappingRatherThanGuessing() {
+        val result = WorkspacePathContract.parse("G07/ED2026/ENG/UNKNOWN/P01")
+        assertTrue(result is WorkspacePathContract.ParseResult.NeedsMapping)
+        assertEquals("UNKNOWN", (result as WorkspacePathContract.ParseResult.NeedsMapping).segment)
+    }
+
+    @Test fun rejectsTraversalAndAbsolutePaths() {
+        assertTrue(WorkspacePathContract.parse("../G07/ED2026/SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
+        assertTrue(WorkspacePathContract.parse("/G07/ED2026/SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
+        assertTrue(WorkspacePathContract.parse("C:/G07/ED2026/SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
+    }
+
+    @Test fun doesNotInventPartKeys() {
+        assertTrue(WorkspacePathContract.parse("G07/ED2026/SCI/TERM_1") is WorkspacePathContract.ParseResult.NeedsMapping)
+    }
+}
+
+class PdfImageNumberingTest {
+    @Test fun defaultsPdfPageTwoToImageOneAndCoverIsExcluded() {
+        val numbering = PdfImageNumbering()
+        assertNull(numbering.imageSequenceForPdfPage(1))
+        assertEquals(1, numbering.imageSequenceForPdfPage(2))
+        assertEquals(2, numbering.imageSequenceForPdfPage(3))
+    }
+
+    @Test fun userCanChangeFirstNumberedPdfPage() {
+        val numbering = PdfImageNumbering(firstNumberedPdfPage = 4, coverPdfPage = 1)
+        assertNull(numbering.imageSequenceForPdfPage(3))
+        assertEquals(1, numbering.imageSequenceForPdfPage(4))
+        assertEquals(2, numbering.imageSequenceForPdfPage(5))
+    }
+
+    @Test fun coverIsExcludedEvenWhenInsideNumberedRangeAndFollowingImagesStayContiguous() {
+        val numbering = PdfImageNumbering(firstNumberedPdfPage = 2, coverPdfPage = 3)
+        assertEquals(1, numbering.imageSequenceForPdfPage(2))
+        assertNull(numbering.imageSequenceForPdfPage(3))
+        assertEquals(2, numbering.imageSequenceForPdfPage(4))
+    }
+
+    @Test fun coverCanBeDisabled() {
+        val numbering = PdfImageNumbering(firstNumberedPdfPage = 1, coverPdfPage = null)
+        assertEquals(1, numbering.imageSequenceForPdfPage(1))
+        assertEquals(2, numbering.imageSequenceForPdfPage(2))
+    }
+
+    @Test fun validatesSelectionsAgainstPdfPageCount() {
+        assertTrue(PdfImageNumbering().isValidForPdf(100))
+        assertFalse(PdfImageNumbering(firstNumberedPdfPage = 101, coverPdfPage = 1).isValidForPdf(100))
+        assertFalse(PdfImageNumbering(firstNumberedPdfPage = 2, coverPdfPage = 101).isValidForPdf(100))
+    }
+}
