@@ -34,15 +34,15 @@ The commit subjects also record fixes to PDF streaming/hash consistency, duplica
 
 ### 3.1 Prompt assets and prompt assembly
 
-**`app/src/main/assets/prompts/indexer2/question_bank.prompt.md`**
+**Question-bank task prompt asset**
 - Removed the embedded hard-coded question JSON example and task-specific field list.
 - Replaced it with an instruction to follow the response schema saved in the task template.
 
-**`app/src/main/assets/prompts/indexer2/interactive_activity.prompt.md`**
+**Interactive-activity task prompt asset**
 - Removed the embedded interactive JSON contract.
 - Replaced it with an instruction to follow the response schema saved in the task template.
 
-**`app/src/main/java/com/example/data/ai/Indexer2PromptRegistry.kt`**
+**Application prompt registry**
 - Prompt construction accepts `responseSchemaJson` and `responseFormat`.
 - The task instruction uses the task label rather than duplicating the former task-specific output-contract prose.
 - Appends selected template instructions and the stored response schema when applicable.
