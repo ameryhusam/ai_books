@@ -352,6 +352,7 @@ object BookIndexDraftEditor {
         val resolvedReviewerId = existing.reviewerId?.takeIf { it.isNotBlank() } ?: incoming.reviewerId
         if (!preserveConfirmedEdits) {
             return incoming.copy(
+                editionKey = existing.editionKey.ifBlank { incoming.editionKey },
                 reviewerConfirmed = false,
                 reviewerId = resolvedReviewerId
             )
@@ -462,6 +463,7 @@ object BookIndexDraftEditor {
             partKey = mergedPartKey,
             offset = mergedOffset,
             units = mergedUnits,
+            editionKey = existing.editionKey.ifBlank { incoming.editionKey },
             reviewerConfirmed = false,
             reviewerId = resolvedReviewerId,
             reviewNotes = mergedNotes
