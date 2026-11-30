@@ -19,6 +19,16 @@ class WorkspacePathContractTest {
         assertEquals("BOTH", result.value.partKey)
     }
 
+    @Test fun englishWorkbookIsAnOptionalKnownComponent() {
+        val result = WorkspacePathContract.parse("G07/ED2026/ENG/WORKBOOK/P01") as WorkspacePathContract.ParseResult.Resolved
+        assertEquals("WORKBOOK", result.value.componentKey)
+    }
+
+    @Test fun arabicBookDoesNotRequireSyntheticComponent() {
+        val result = WorkspacePathContract.parse("G07/ED2026/ARAB/P01") as WorkspacePathContract.ParseResult.Resolved
+        assertNull(result.value.componentKey)
+    }
+
     @Test fun unknownComponentRequiresMappingRatherThanGuessing() {
         val result = WorkspacePathContract.parse("G07/ED2026/ENG/UNKNOWN/P01")
         assertTrue(result is WorkspacePathContract.ParseResult.NeedsMapping)
