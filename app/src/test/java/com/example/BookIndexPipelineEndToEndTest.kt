@@ -171,6 +171,7 @@ class BookIndexPipelineEndToEndTest {
                 bookTitle = "العلوم",
                 gradeKey = "G07",
                 gradeName = "الصف السابع الأساسي",
+editionKey = "2026",
                 subjectKey = "SCI",
                 subjectName = "العلوم",
                 sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
@@ -236,6 +237,7 @@ class BookIndexPipelineEndToEndTest {
                 bookTitle = "العلوم - الجزء الأول",
                 gradeKey = "G07",
                 gradeName = "الصف السابع الأساسي",
+editionKey = "2026",
                 subjectKey = "SCI",
                 subjectName = "العلوم",
                 sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
@@ -327,8 +329,8 @@ class BookIndexPipelineEndToEndTest {
             assertTrue(recoveryRoot.listFiles().orEmpty().none { it.name.endsWith(".properties") })
 
             // 3. Verify canonical SINGLE_PART_FILE index & manifest under P01/
-            val indexFile = File(destDir, "workspace/G07/SCI/P01/index.json")
-            val manifestFile = File(destDir, "workspace/G07/SCI/P01/book_manifest.json")
+            val indexFile = File(destDir, "G07/2026/SCI/P01/index.json")
+            val manifestFile = File(destDir, "G07/2026/SCI/P01/book_manifest.json")
             assertTrue(indexFile.isFile)
             assertTrue(manifestFile.isFile)
 
@@ -345,9 +347,9 @@ class BookIndexPipelineEndToEndTest {
             assertEquals(sha256Hex(manifestRaw), indexRecord.manifestSha256)
 
             // 4. Verify sliced PDFs (no double offset!) & extracted text
-            val lesson1Pdf = File(destDir, "workspace/G07/SCI/P01/units/unit_01/lesson_01.pdf")
-            val lesson2Pdf = File(destDir, "workspace/G07/SCI/P01/units/unit_01/lesson_02.pdf")
-            val lesson1Txt = File(destDir, "workspace/G07/SCI/P01/units/unit_01/lesson_01.txt")
+            val lesson1Pdf = File(destDir, "G07/2026/SCI/P01/units/unit_01/lesson_01.pdf")
+            val lesson2Pdf = File(destDir, "G07/2026/SCI/P01/units/unit_01/lesson_02.pdf")
+            val lesson1Txt = File(destDir, "G07/2026/SCI/P01/units/unit_01/lesson_01.txt")
             assertTrue(lesson1Pdf.isFile)
             assertTrue(lesson2Pdf.isFile)
             assertTrue(lesson1Txt.isFile)
@@ -370,7 +372,7 @@ class BookIndexPipelineEndToEndTest {
                 manifestRaw = manifestRaw,
                 expectedGrade = "G07",
                 expectedSubject = "SCI",
-                bookRelativePath = "workspace/G07/SCI/P01",
+                bookRelativePath = "G07/2026/SCI/P01",
                 availableRelativePaths = availablePaths,
                 availableIndexSha256 = mapOf("workspace/g07/sci/p01/index.json" to sha256Hex(indexRaw))
             )
@@ -419,6 +421,7 @@ class BookIndexPipelineEndToEndTest {
                 bookTitle = "الجغرافيا - الجزآن الأول والثاني",
                 gradeKey = "G08",
                 gradeName = "الصف الثامن الأساسي",
+editionKey = "2026",
                 subjectKey = "SOC",
                 subjectName = "الاجتماعيات",
                 componentKey = "GEO",
@@ -482,10 +485,10 @@ class BookIndexPipelineEndToEndTest {
             assertEquals("BOTH", persistedBook.partKey)
             assertEquals("APPROVED", persistedBook.approvalStatus)
 
-            val rootIndexFile = File(destDir, "workspace/G08/SOC/GEO/index.json")
-            val rootManifestFile = File(destDir, "workspace/G08/SOC/GEO/book_manifest.json")
-            val p01IndexFile = File(destDir, "workspace/G08/SOC/GEO/P01/index.json")
-            val p02IndexFile = File(destDir, "workspace/G08/SOC/GEO/P02/index.json")
+            val rootIndexFile = File(destDir, "G08/2026/SOC/GEO/BOTH/index.json")
+            val rootManifestFile = File(destDir, "G08/2026/SOC/GEO/BOTH/book_manifest.json")
+            val p01IndexFile = File(destDir, "G08/2026/SOC/GEO/BOTH/P01/index.json")
+            val p02IndexFile = File(destDir, "G08/2026/SOC/GEO/BOTH/P02/index.json")
             assertTrue(rootIndexFile.isFile)
             assertTrue(rootManifestFile.isFile)
             assertTrue(p01IndexFile.isFile)
@@ -506,8 +509,8 @@ class BookIndexPipelineEndToEndTest {
             assertEquals(2, partIndexes.size)
 
             // Lesson PDFs sliced into P01/units/... and P02/units/... from the single merged PDF
-            val p01Pdf = File(destDir, "workspace/G08/SOC/GEO/P01/units/unit_01/lesson_01.pdf")
-            val p02Pdf = File(destDir, "workspace/G08/SOC/GEO/P02/units/unit_02/lesson_01.pdf")
+            val p01Pdf = File(destDir, "G08/2026/SOC/GEO/BOTH/P01/units/unit_01/lesson_01.pdf")
+            val p02Pdf = File(destDir, "G08/2026/SOC/GEO/BOTH/P02/units/unit_02/lesson_01.pdf")
             assertTrue(p01Pdf.isFile)
             assertTrue(p02Pdf.isFile)
             PDDocument.load(p01Pdf, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
@@ -728,8 +731,8 @@ class BookIndexPipelineEndToEndTest {
             val wsEntity = db.eduMiniDao().getWorkspaceByIdSnapshot(wsId!!)
             assertNotNull(wsEntity)
             generatedRootDir = File(wsEntity!!.rootPath)
-            assertTrue(File(generatedRootDir, "workspace/G05/MATH/P01/index.json").isFile)
-            assertTrue(File(generatedRootDir, "workspace/G05/MATH/P01/units/unit_01/lesson_01.pdf").isFile)
+            assertTrue(File(generatedRootDir, "G05/2026/MATH/P01/index.json").isFile)
+            assertTrue(File(generatedRootDir, "G05/2026/MATH/P01/units/unit_01/lesson_01.pdf").isFile)
         } finally {
             generatedRootDir?.deleteRecursively()
             tempSrc.delete()
@@ -762,6 +765,7 @@ class BookIndexPipelineEndToEndTest {
                 bookTitle = "العلوم - الجزء الأول",
                 gradeKey = "G07",
                 gradeName = "الصف السابع الأساسي",
+editionKey = "2026",
                 subjectKey = "SCI",
                 subjectName = "العلوم",
                 sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
@@ -804,11 +808,12 @@ class BookIndexPipelineEndToEndTest {
             try {
                 val fakeBook = com.example.data.local.BookEntity(
                     workspaceId = existingWorkspace.workspaceId,
-                    bookKey = "MATH|P01",
+                    bookKey = "G07|2026|MATH|BASE|P01",
+                    editionKey = "2026",
                     title = "الرياضيات",
                     subjectKey = "MATH",
                     componentKey = null,
-                    relativePath = "workspace/G07/MATH/P01",
+                    relativePath = "G07/2026/MATH/P01",
                     lessonsCount = 2,
                     sourceLayout = "SINGLE_PART_FILE",
                     sourceLayoutEvidence = "اختبار",
@@ -895,8 +900,8 @@ class BookIndexPipelineEndToEndTest {
                 }
                 assertTrue(midSplitFailure.isFailure)
                 // Lesson 1 slice existed in isolated staging only before exception; live destDir was untouched.
-                assertTrue(File(partialStageDir, "workspace/G07/MATH/P01/units/unit_01/lesson_01.pdf").isFile)
-                assertFalse(File(destDir, "workspace/G07/MATH").exists())
+                assertTrue(File(partialStageDir, "G07/2026/MATH/P01/units/unit_01/lesson_01.pdf").isFile)
+                assertFalse(File(destDir, "G07/2026/MATH").exists())
             } finally {
                 partialStageDir.deleteRecursively()
             }
@@ -910,6 +915,7 @@ class BookIndexPipelineEndToEndTest {
                 bookTitle = "الرياضيات - الجزء الأول",
                 gradeKey = "G07",
                 gradeName = "الصف السابع الأساسي",
+editionKey = "2026",
                 subjectKey = "MATH",
                 subjectName = "الرياضيات",
                 sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
@@ -963,9 +969,9 @@ class BookIndexPipelineEndToEndTest {
             assertEquals(null, dao.getWorkspaceIndexForBook(existingWorkspace.workspaceId, "MATH|P01"))
 
             // Live destDir must NOT contain any MATH files, while SCI|P01 remains intact
-            assertFalse(File(destDir, "workspace/G07/MATH").exists())
-            assertTrue(File(destDir, "workspace/G07/SCI/P01/index.json").isFile)
-            assertTrue(File(destDir, "workspace/G07/SCI/P01/units/unit_01/lesson_01.pdf").isFile)
+            assertFalse(File(destDir, "G07/2026/MATH").exists())
+            assertTrue(File(destDir, "G07/2026/SCI/P01/index.json").isFile)
+            assertTrue(File(destDir, "G07/2026/SCI/P01/units/unit_01/lesson_01.pdf").isFile)
 
             // Staging root must be clean and source staging PDF preserved for reviewer retry
             val stagingRoot = File(context.filesDir, "edumini/staging")
@@ -1019,6 +1025,7 @@ class BookIndexPipelineEndToEndTest {
                 bookTitle = "العلوم",
                 gradeKey = "G07",
                 gradeName = "الصف السابع الأساسي",
+editionKey = "2026",
                 subjectKey = "SCI",
                 subjectName = "العلوم",
                 sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
@@ -1342,6 +1349,7 @@ class BookIndexPipelineEndToEndTest {
                 bookTitle = "العلوم - الإصدار الأول",
                 gradeKey = "G07",
                 gradeName = "الصف السابع الأساسي",
+editionKey = "2026",
                 subjectKey = "SCI",
                 subjectName = "العلوم",
                 sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
