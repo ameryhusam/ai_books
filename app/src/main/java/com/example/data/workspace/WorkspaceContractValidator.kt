@@ -315,23 +315,22 @@ object WorkspaceContractValidator {
                     lesson.string("part"),
                     partKey
                 ).uppercase(Locale.ROOT)
-                val candidates = lessonPdfCandidates(
-                    lesson = lesson,
-                    unit = unit,
-                    lessonPart = lessonPart,
-                    bookRelativePath = bookRelativePath,
-                    expectedGrade = expectedGrade,
-                    expectedSubject = expectedSubject
-                )
-                val pdfExists = candidates.any { candidate ->
+                val imageCandidates = if (startPage != null && endPage != null && endPage >= startPage) {
+                    (startPage..endPage).mapNotNull { pdfPage ->
+                        PdfImageNumbering().imageSequenceForPdfPage(pdfPage)?.let { imageNumber ->
+                            "${bookRelativePath.trimEnd('/')}/images/$imageNumber.png"
+                        }
+                    }
+                } else emptyList()
+                val allLessonImagesExist = imageCandidates.isNotEmpty() && imageCandidates.all { candidate ->
                     val normalized = normalizePath(candidate)
                     normalized in available || available.any { it.endsWith("/$normalized") }
                 }
-                if (!pdfExists) {
-                    val samplePaths = candidates.take(2).joinToString(" | ").ifBlank {
-                        "$lessonPart/units/${sourceUnitFolderKey(unit)}/lesson_XX.pdf"
+                if (!allLessonImagesExist) {
+                    val samplePaths = imageCandidates.take(3).joinToString(" | ").ifBlank {
+                        "${bookRelativePath.trimEnd('/')}/images/<page>.png"
                     }
-                    val message = "[index.json → $unitKey/$lessonKey] ملف PDF غير موجود للدرس «${lessonTitle.ifBlank { lessonKey }}» (تم البحث في: $samplePaths)."
+                    val message = "[index.json → $unitKey/$lessonKey] صور صفحات الدرس غير مكتملة أو مفقودة (تم التحقق من: $samplePaths)."
                     if (canonical) errors.add(message) else warnings.add(message)
                 }
             }
