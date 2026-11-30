@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -67,15 +66,28 @@ fun LessonPageImageViewer(
         }
         val decoded = withContext(Dispatchers.IO) {
             runCatching {
-                val relativePath = imageRelativePaths[pageIndex]
                 val stream = if (workspaceRoot.startsWith("safroot::")) {
-                    val uri = DirectWorkspaceBinder.resolveSafPackageAssetUri(context, workspaceRoot, relativePath)
+                    val uri = DirectWorkspaceBinder.resolveSafPackageAssetUri(context, workspaceRoot, relative)
                         ?: error("تعذر العثور على صورة الصفحة.")
                     context.contentResolver.openInputStream(uri)
                 } else {
-                    UriIO.openInputStream(context, File(workspaceRoot, relativePath).absolutePath)
+                    UriIO.openInputStream(context, File(workspaceRoot, relative).absolutePath)
                 } ?: error("تعذر فتح صورة الصفحة.")
-                stream.use { BitmapFactory.decodeStream(it) }
+                val bytes = stream.use { it.readBytes() }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                val sample = generateSequence(1) { it * 2 }
+                    .takeWhile { bounds.outWidth / it > 1800 || bounds.outHeight / it > 2600 }
+                    .lastOrNull() ?: 1
+                BitmapFactory.decodeByteArray(
+                    bytes,
+                    0,
+                    bytes.size,
+                    BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                )
             }.getOrNull()
         }
         bitmap = decoded
