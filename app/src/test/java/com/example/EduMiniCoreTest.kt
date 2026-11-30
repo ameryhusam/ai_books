@@ -4835,7 +4835,7 @@ class EduMiniCoreTest {
             )
 
             // A broken sibling book in the same grade (unapproved sourceReviewStatus)
-            val brokenSciDir = File(rootDir, "workspace/G04/SCI").apply { mkdirs() }
+            val brokenSciDir = File(rootDir, "G04/2026/SCI/BOTH").apply { mkdirs() }
             File(brokenSciDir, "book_manifest.json").writeText(
                 """{"manifestVersion":"edu.book_manifest.v1","gradeKey":"G04","editionKey":"2026","subjectKey":"SCI","sourceLayout":"MERGED_PARTS_FILE","sourceReviewStatus":"NEEDS_REVIEW","sourceSha256":"${"a".repeat(64)}","indexSha256":"${"b".repeat(64)}"}"""
             )
@@ -4850,7 +4850,7 @@ class EduMiniCoreTest {
             assertEquals("G04", inspection.grades.single().gradeKey)
             // Fatal errors separated into inspection.errors
             assertTrue(inspection.errors.isNotEmpty())
-            assertTrue(inspection.errors.any { it.contains("G04/SCI") })
+            assertTrue(inspection.errors.any { it.contains("G04/2026/SCI") })
             // assignmentStatus notices aggregated into 1 concise summary line
             val assignmentWarnings = inspection.warnings.filter { it.contains("assignmentStatus") }
             assertEquals(1, assignmentWarnings.size)
@@ -4859,9 +4859,9 @@ class EduMiniCoreTest {
             // Binding G04 after review consent accepts ARAB cleanly and still rejects broken SCI in workspace.warnings
             val bound = binder.bindSingleGrade(rootDir.absolutePath, "G04", allowReviewImport = true)
             assertEquals(1, bound.workspace.books.size)
-            assertEquals("ARAB", bound.workspace.books.single().bookKey)
+            assertEquals("G04|2026|ARAB|BASE|BOTH", bound.workspace.books.single().bookKey)
             assertEquals(6, bound.workspace.lessons.size)
-            assertTrue(bound.workspace.warnings.any { it.contains("G04/SCI") })
+            assertTrue(bound.workspace.warnings.any { it.contains("G04/2026/SCI") })
         } finally {
             rootDir.deleteRecursively()
         }
