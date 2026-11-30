@@ -48,8 +48,8 @@ object WorkspacePathContract {
 
         val grade = resolve("GRADE", segments[0], BookMetadataMapper::normalizeGradeKey)
             ?: return ParseResult.NeedsMapping(segments[0], 0)
-        val edition = segments[1]
-        if (!EDITION_KEY.matches(edition)) {
+        val edition = segments[1].uppercase(Locale.ROOT)
+        if (!EDITION_KEY.matches(edition) || edition in WINDOWS_RESERVED_NAMES) {
             return ParseResult.Invalid("Edition key must contain only portable letters, numbers, underscores or hyphens")
         }
         val subject = resolve("SUBJECT", segments[2], BookMetadataMapper::normalizeSubjectKey)
@@ -102,6 +102,7 @@ object WorkspacePathContract {
                     segment == ".." ||
                     segment.endsWith(".") ||
                     segment.endsWith(" ") ||
+                    segment.substringBefore('.').uppercase(Locale.ROOT) in WINDOWS_RESERVED_NAMES ||
                     segment.any { ch ->
                         ch.code < 32 || ch in "<>:\"|?*"
                     }
@@ -109,7 +110,12 @@ object WorkspacePathContract {
         return parts.joinToString("/")
     }
 
-    private val EDITION_KEY = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+    private val EDITION_KEY = Regex("^[A-Z0-9][A-Z0-9_-]{0,63}$")
+    private val WINDOWS_RESERVED_NAMES = setOf(
+        "CON", "PRN", "AUX", "NUL",
+        *(1..9).map { "COM$it" }.toTypedArray(),
+        *(1..9).map { "LPT$it" }.toTypedArray()
+    )
     val SUPPORTED_PART_KEYS = setOf("P01", "P02", "BOTH")
 }
 
