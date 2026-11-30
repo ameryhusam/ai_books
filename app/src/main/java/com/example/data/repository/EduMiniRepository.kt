@@ -1332,8 +1332,10 @@ class EduMiniRepository(
             ) {
                 "كتاب مستورد بلا سنة طبعة صالحة: ${book.relativePath}"
             }
-            val parsedPath = com.example.data.workspace.WorkspacePathContract.parse(book.relativePath)
-                as? com.example.data.workspace.WorkspacePathContract.ParseResult.Resolved
+            val parsedPath = (
+                com.example.data.workspace.WorkspacePathContract.parse(book.relativePath)
+                    as? com.example.data.workspace.WorkspacePathContract.ParseResult.Resolved
+                )
                 ?: throw IllegalArgumentException("مسار الكتاب المستورد لا يطابق عقد الصف/الطبعة/المادة/المكوّن/الجزء: ${book.relativePath}")
             val pathIdentity = parsedPath.value
             require(book.partKey.equals(pathIdentity.partKey, ignoreCase = true)) {
