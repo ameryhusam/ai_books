@@ -184,6 +184,7 @@ class PdfBookSplitter(private val context: Context) {
 
         val identity = RoomBookIndexProjection.canonicalBookIdentity(
             gradeKey = workspace.gradeKey,
+            editionKey = book.editionKey,
             subjectKey = book.subjectKey,
             componentKey = book.componentKey,
             sourceLayout = layout,
@@ -237,7 +238,8 @@ class PdfBookSplitter(private val context: Context) {
                 val unitOrder = unitSortByKey[lesson.unitKey] ?: 0
                 val unitFolder = RoomBookIndexProjection.unitFolderKey(lesson.unitKey, unitOrder)
                 val lessonNum = RoomBookIndexProjection.extractTrailingNumber(lesson.lessonKey, lesson.sortOrder + 1)
-                val baseRel = "$resolvedPart/units/$unitFolder/lesson_${lessonNum.toString().padStart(2, '0')}"
+                val partPrefix = if (book.partKey.equals("BOTH", ignoreCase = true)) "$resolvedPart/" else ""
+                val baseRel = "${partPrefix}units/$unitFolder/lesson_${lessonNum.toString().padStart(2, '0')}"
                 if (!seenOutputPaths.add(baseRel)) {
                     throw IllegalStateException(
                         "تعارض مسار التقطيع '$baseRel.pdf' بين أكثر من درس في نفس الوحدة (${lesson.title})."
