@@ -2304,12 +2304,15 @@ class EduMiniCoreTest {
             )
             val book = BookEntity(
                 workspaceId = workspace.workspaceId,
-                bookKey = "SCI",
+                bookKey = "G07|2026|SCI|BASE|P01",
+                editionKey = "2026",
                 title = "العلوم والحياة",
                 subjectKey = "SCI",
                 componentKey = null,
-                relativePath = "G07/SCI",
+                relativePath = "G07/2026/SCI/P01",
                 lessonsCount = 1,
+                sourceLayout = "SINGLE_PART_FILE",
+                partKey = "P01",
                 subjectName = "العلوم والحياة"
             )
             val lesson = LessonEntity(
@@ -2838,21 +2841,27 @@ class EduMiniCoreTest {
                 listOf(
                     BookEntity(
                         workspaceId = workspaceId,
-                        bookKey = "ENG/COURSE",
+                        bookKey = "G07|2026|ENG|COURSE|BOTH",
+                        editionKey = "2026",
                         title = "English Course - old",
                         subjectKey = "ENG",
                         componentKey = "COURSE",
-                        relativePath = "G07/ENG/COURSE",
-                        lessonsCount = 1
+                        relativePath = "G07/2026/ENG/COURSE/BOTH",
+                        lessonsCount = 1,
+                        sourceLayout = "MERGED_PARTS_FILE",
+                        partKey = "BOTH"
                     ),
                     BookEntity(
                         workspaceId = workspaceId,
-                        bookKey = "ENG/COURSE",
+                        bookKey = "G07|2026|ENG|COURSE|BOTH",
+                        editionKey = "2026",
                         title = "English Course - updated",
                         subjectKey = "ENG",
                         componentKey = "COURSE",
-                        relativePath = "G07/ENG/COURSE",
-                        lessonsCount = 2
+                        relativePath = "G07/2026/ENG/COURSE/BOTH",
+                        lessonsCount = 2,
+                        sourceLayout = "MERGED_PARTS_FILE",
+                        partKey = "BOTH"
                     )
                 )
             )
