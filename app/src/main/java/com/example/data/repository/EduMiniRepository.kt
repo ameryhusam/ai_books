@@ -1227,38 +1227,24 @@ class EduMiniRepository(
         }
         check(snapshotFiles(bookDir) == expectedFiles) { "تغيرت ملفات الكتاب أثناء النقل إلى المساحة النشطة." }
         val root = bookDir.canonicalFile
-        appContext?.let { PDFBoxResourceLoader.init(it.applicationContext) }
+        val numbering = com.example.data.workspace.PdfImageNumbering()
         lessons.forEach { lesson ->
-            val pdf = lesson.pdfPath?.let(::File)
-                ?: throw IllegalStateException("مسار PDF مفقود للدرس ${lesson.title}.")
-            check(pdf.isFile && pdf.length() > 0L &&
-                pdf.canonicalPath.startsWith(root.path + File.separator)) {
-                "ملف PDF للدرس غير موجود أو خارج مجلد الكتاب: ${lesson.title}"
+            val startPage = lesson.pdfPageStart
+                ?: throw IllegalStateException("بداية نطاق صفحات الدرس مفقودة: ${lesson.title}.")
+            val endPage = lesson.pdfPageEnd
+                ?: throw IllegalStateException("نهاية نطاق صفحات الدرس مفقودة: ${lesson.title}.")
+            check(startPage > 0 && endPage >= startPage) {
+                "نطاق صفحات المصدر غير صالح للدرس: ${lesson.title}"
             }
-            pdf.inputStream().use { input ->
-                val signature = ByteArray(5)
-                check(input.read(signature) == 5 && String(signature, Charsets.US_ASCII) == "%PDF-") {
-                    "ملف PDF للدرس غير قابل للقراءة أو تالف: ${lesson.title}"
-                }
+            val imageNumbers = (startPage..endPage).mapNotNull(numbering::imageSequenceForPdfPage)
+            check(imageNumbers.isNotEmpty()) {
+                "لا يحتوي نطاق الدرس ${lesson.title} صفحات مرقمة قابلة للعرض."
             }
-            if (appContext != null) {
-                val actualPages = runCatching {
-                    PDDocument.load(pdf, MemoryUsageSetting.setupTempFileOnly()).use { it.numberOfPages }
-                }.getOrElse { err ->
-                    throw IllegalStateException(
-                        "تعذر قراءة بنية PDF للدرس ${lesson.title}: ${err.message ?: "ملف تالف"}",
-                        err
-                    )
-                }
-                val startPage = lesson.pdfPageStart
-                val endPage = lesson.pdfPageEnd
-                if (startPage != null && endPage != null && endPage >= startPage) {
-                    val expectedPages = endPage - startPage + 1
-                    check(actualPages == expectedPages) {
-                        "عدد صفحات ملف PDF للدرس ${lesson.title} لا يطابق الفهرس (المتوقع $expectedPages، الفعلي $actualPages)."
-                    }
-                } else {
-                    check(actualPages > 0) { "ملف PDF للدرس ${lesson.title} لا يحتوي أي صفحات." }
+            imageNumbers.forEach { imageNumber ->
+                val image = File(root, "images/$imageNumber.png")
+                check(image.isFile && image.length() > 0L &&
+                    image.canonicalPath.startsWith(root.path + File.separator)) {
+                    "صورة صفحة الدرس غير موجودة أو خارج مجلد الكتاب: ${lesson.title} • images/$imageNumber.png"
                 }
             }
         }
