@@ -4875,7 +4875,7 @@ class EduMiniCoreTest {
             mkdirs()
         }
         try {
-            val partDir = File(rootDir, "G07/2026/ENG/COURSE/P01/P01").apply { mkdirs() }
+            val partDir = File(rootDir, "G07/2026/ENG/COURSE/P01").apply { mkdirs() }
             val lessonRelative = "G07/2026/ENG/COURSE/P01/units/unit_01/lesson_01.pdf"
             File(rootDir, lessonRelative).apply {
                 parentFile?.mkdirs()
