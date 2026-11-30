@@ -128,7 +128,7 @@ class DirectWorkspaceBinder(private val context: Context) {
         onProgress("قراءة ملفات الصف $gradeKey", 10)
         val isSaf = UriIO.isContentUri(rootUriOrPath)
         if (isSaf) takePersistableReadPermission(Uri.parse(rootUriOrPath))
-        val entries: List<IndexedEntry>
+        var entries: List<IndexedEntry>
         val folderName: String
         if (isSaf) {
             val treeUri = Uri.parse(rootUriOrPath)
@@ -144,6 +144,7 @@ class DirectWorkspaceBinder(private val context: Context) {
             folderName = dir.name
         }
 
+        entries = applyGradeRootContext(entries, gradeKey)
         onProgress("فهرسة ملفات الصف ${gradeKey}", 52)
         val entryMap = entries.associateBy { it.relativePath.lowercase() }
         val warnings = mutableListOf<String>()
@@ -549,8 +550,12 @@ class DirectWorkspaceBinder(private val context: Context) {
         if (entries.isEmpty()) {
             throw IllegalArgumentException("المجلد المختار فارغ ولا يحتوي ملفات المنهج.")
         }
-        val entryMap = entries.associateBy { it.relativePath.lowercase() }
-        val slots = findBookIndexes(entries, entryMap)
+        val contextualEntries = applyGradeRootContext(
+            entries,
+            BookMetadataMapper.normalizeGradeKey(folderDisplayName)
+        )
+        val entryMap = contextualEntries.associateBy { it.relativePath.lowercase() }
+        val slots = findBookIndexes(contextualEntries, entryMap)
         if (slots.isEmpty()) {
             throw IllegalArgumentException(
                 "لم يتم العثور على index.json داخل المجلد. اختر مجلد مساحة العمل أو مجلد الصف (مثل G04 أو G07)."
@@ -712,6 +717,31 @@ class DirectWorkspaceBinder(private val context: Context) {
             warnings = warnings.distinct(),
             errors = rejectionErrors.distinct()
         )
+    }
+
+    private fun applyGradeRootContext(
+        entries: List<IndexedEntry>,
+        candidateGradeKey: String?
+    ): List<IndexedEntry> {
+        val gradeKey = BookMetadataMapper.normalizeGradeKey(candidateGradeKey) ?: return entries
+        if (entries.any { entry ->
+                entry.relativePath.trimStart('/').startsWith("${gradeKey}/", ignoreCase = true)
+            }
+        ) return entries
+
+        val containsGradeRelativeBook = entries.any { entry ->
+            val relative = entry.relativePath.trimStart('/')
+            if (!relative.endsWith("/index.json", ignoreCase = true)) return@any false
+            val bookRelative = relative.substringBeforeLast('/')
+            WorkspacePathContract.parse("${gradeKey}/$bookRelative") is WorkspacePathContract.ParseResult.Resolved
+        }
+        if (!containsGradeRelativeBook) return entries
+
+        // A SAF/local picker may select the grade directory itself. Restore the removed grade
+        // prefix only in the virtual relative-path index; the underlying URI/path is unchanged.
+        return entries.map { entry ->
+            entry.copy(relativePath = "${gradeKey}/${entry.relativePath.trimStart('/')}")
+        }
     }
 
     private data class BookIndexSlot(
