@@ -168,7 +168,7 @@ class LibraryStudioIntegrationUiTest {
                 EduMiniTheme {
                     LibraryScreen(
                         workspace = workspace,
-                        workspaces = listOf(WorkspaceSummary("ws-g07", "G07", "الصف السابع", 1, 2, 100L)),
+                        workspaces = listOf(WorkspaceSummary("ws-g07", "G07", "الصف السابع", 2, 100L)),
                         selectedBookKey = "SCI_P01",
                         selectedLesson = null,
                         activeProvidersCount = 1,
@@ -217,7 +217,7 @@ class LibraryStudioIntegrationUiTest {
                 EduMiniTheme {
                     LibraryScreen(
                         workspace = workspace,
-                        workspaces = listOf(WorkspaceSummary("ws-g07", "G07", "الصف السابع", 2, 3, 100L)),
+                        workspaces = listOf(WorkspaceSummary("ws-g07", "G07", "الصف السابع", 3, 100L)),
                         selectedBookKey = "SCI_P01",
                         selectedLesson = null,
                         activeProvidersCount = 1,
