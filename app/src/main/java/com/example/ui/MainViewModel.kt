@@ -1829,13 +1829,14 @@ class MainViewModel(
                 )
                 val approvedBookKey = RoomBookIndexProjection.canonicalBookIdentity(
                     gradeKey = draftToApprove.gradeKey,
+                    editionKey = draftToApprove.editionKey,
                     subjectKey = draftToApprove.subjectKey,
                     componentKey = draftToApprove.componentKey,
                     sourceLayout = draftToApprove.sourceLayout,
                     partKey = draftToApprove.partKey
                 ).bookKey
                 val firstBookLesson = updatedWorkspace.lessons.firstOrNull { it.bookKey == approvedBookKey }
-                    ?: updatedWorkspace.lessons.firstOrNull()
+                    ?: throw IllegalStateException("تم اعتماد الكتاب لكن لم يُعثر على درس مرتبط بهوية الكتاب والطبعة المعتمدتين.")
                 val snapshotBeforeUpdate = _uiState.value
                 if (snapshotBeforeUpdate.userRole == UserRole.LEARNER &&
                     snapshotBeforeUpdate.activeLearner.enrolledGradeKey.isNullOrBlank()
