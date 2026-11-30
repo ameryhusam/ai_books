@@ -1214,31 +1214,33 @@ class EduMiniCoreTest {
         assertEquals(100, LearningProgressCalculator.calculateCompletionPercent(7, 4))
 
         val book1 = BookRef(
-            bookKey = "ARAB",
+            bookKey = "G04|2026|ARAB|BASE|BOTH",
+            editionKey = "2026",
             title = "لغتي العربية",
             subjectKey = "ARAB",
             relativePath = "G04/2026/ARAB/BOTH",
             lessonsCount = 3
         )
         val book2 = BookRef(
-            bookKey = "SCI",
+            bookKey = "G04|2026|SCI|BASE|BOTH",
+            editionKey = "2026",
             title = "العلوم",
             subjectKey = "SCI",
-            relativePath = "workspace/G04/SCI",
+            relativePath = "G04/2026/SCI/BOTH",
             lessonsCount = 2
         )
         val lessons = listOf(
             sampleLesson(),
             sampleLesson().copy(lessonKey = "lesson_02", title = "الدرس الثاني"),
             sampleLesson().copy(lessonKey = "lesson_03", title = "الدرس الثالث"),
-            sampleLesson().copy(bookKey = "SCI", bookTitle = "العلوم", subjectKey = "SCI", lessonKey = "lesson_01"),
-            sampleLesson().copy(bookKey = "SCI", bookTitle = "العلوم", subjectKey = "SCI", lessonKey = "lesson_02")
+            sampleLesson().copy(bookKey = "G04|2026|SCI|BASE|BOTH", bookTitle = "العلوم", subjectKey = "SCI", lessonKey = "lesson_01"),
+            sampleLesson().copy(bookKey = "G04|2026|SCI|BASE|BOTH", bookTitle = "العلوم", subjectKey = "SCI", lessonKey = "lesson_02")
         )
         val completed = setOf(
-            Triple("ARAB", "unit_01", "lesson_01"),
-            Triple("ARAB", "unit_01", "lesson_02"),
-            Triple("SCI", "unit_01", "lesson_01"),
-            Triple("SCI", "unit_01", "lesson_02")
+            Triple("G04|2026|ARAB|BASE|BOTH", "unit_01", "lesson_01"),
+            Triple("G04|2026|ARAB|BASE|BOTH", "unit_01", "lesson_02"),
+            Triple("G04|2026|SCI|BASE|BOTH", "unit_01", "lesson_01"),
+            Triple("G04|2026|SCI|BASE|BOTH", "unit_01", "lesson_02")
         )
 
         val snapshot = LearningProgressCalculator.buildSnapshot(
@@ -1769,7 +1771,7 @@ class EduMiniCoreTest {
         try {
             val existing = repo.createClassroom("G04", "الصف الرابع")
             fun createBook(root: File, subject: String, title: String) {
-                val bookDir = File(root, "workspace/G04/$subject").apply { mkdirs() }
+                val bookDir = File(root, "G04/2026/$subject/BOTH").apply { mkdirs() }
                 val indexRaw = """
                     {
                       "schemaVersion":"edu.book_index.v2",
@@ -1800,7 +1802,7 @@ class EduMiniCoreTest {
                           "printedPageStart":5,
                           "printedPageEnd":7,
                           "sortOrder":4,
-                          "sliceFile":{"workspaceUri":"workspace/G04/$subject/units/unit_01/lesson_01.pdf"}
+                          "sliceFile":{"workspaceUri":"G04/2026/$subject/BOTH/P01/units/unit_01/lesson_01.pdf"}
                         }]
                       }]
                     }
@@ -1812,7 +1814,7 @@ class EduMiniCoreTest {
                 File(bookDir, "book_manifest.json").writeText(
                     """{"manifestVersion":"edu.book_manifest.v1","gradeKey":"G04","editionKey":"2026","gradeName":"الصف الرابع","title":"$title","subjectKey":"$subject","partKey":"BOTH","sourceLayout":"MERGED_PARTS_FILE","sourceLayoutEvidence":"مصدر PDF موحد","sourceReviewStatus":"VERIFIED","sourceSha256":"${"c".repeat(64)}","indexSha256":"$indexSha"}"""
                 )
-                File(bookDir, "units/unit_01/lesson_01.pdf").apply {
+                File(bookDir, "P01/units/unit_01/lesson_01.pdf").apply {
                     parentFile?.mkdirs()
                     writeText("%PDF-1.4 sample lesson content")
                 }
@@ -1832,6 +1834,8 @@ class EduMiniCoreTest {
             assertEquals("العلوم - المصدر الثاني", observed!!.books.single().title)
             assertEquals(secondRoot.absolutePath, observed.rootPath)
             assertEquals("MERGED_PARTS_FILE", observed.books.single().sourceLayout)
+            assertEquals("2026", observed.books.single().editionKey)
+            assertEquals("G04|2026|SCI|BASE|BOTH", observed.books.single().bookKey)
             assertEquals(2, observed.books.single().offset)
             assertEquals(300, observed.books.single().totalPdfPages)
             assertEquals("source.pdf", observed.books.single().sourceFileName)
@@ -2894,7 +2898,7 @@ class EduMiniCoreTest {
                         workspaceId = workspaceId,
                         grade = "G07",
                         rootPath = "/workspace",
-                        bookKey = "ENG/COURSE",
+                        bookKey = "G07|2026|ENG|COURSE|BOTH",
                         bookTitle = "English Course",
                         subjectKey = "ENG",
                         componentKey = "COURSE",
@@ -2910,7 +2914,7 @@ class EduMiniCoreTest {
                         workspaceId = workspaceId,
                         grade = "G07",
                         rootPath = "/workspace",
-                        bookKey = "ENG/COURSE",
+                        bookKey = "G07|2026|ENG|COURSE|BOTH",
                         bookTitle = "English Course",
                         subjectKey = "ENG",
                         componentKey = "COURSE",
