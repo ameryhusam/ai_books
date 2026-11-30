@@ -291,9 +291,11 @@ object WorkspaceExporter {
             // Stream source workspace files straight to ZIP without buffering everything in RAM
             if (UriIO.isContentUri(workspace.rootPath) && context != null) {
                 val treeUri = android.net.Uri.parse(workspace.rootPath)
-                streamSafTreeIntoZip(context, treeUri, android.provider.DocumentsContract.getTreeDocumentId(treeUri), "") { rel, docUri ->
+                val rootDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                val prefixGrade = shouldPrefixSelectedGradeSafRoot(context, treeUri, rootDocId, workspace.gradeKey)
+                streamSafTreeIntoZip(context, treeUri, rootDocId, "") { rel, docUri ->
                     context.contentResolver.openInputStream(docUri)?.let { stream ->
-                        writeStreamEntry(rel, stream)
+                        writeStreamEntry(prefixGradePath(rel, workspace.gradeKey, prefixGrade), stream)
                     }
                 }
             } else {
@@ -301,13 +303,14 @@ object WorkspaceExporter {
                 require(workspaceRoot.isDirectory) { "Workspace source directory is missing: ${workspace.rootPath}" }
                 val rootPath = workspaceRoot.toPath()
                 val canonicalWorkspaceRoot = workspaceRoot.canonicalPath + File.separator
+                val prefixGrade = shouldPrefixSelectedGradeFileRoot(workspaceRoot, workspace.gradeKey)
                 workspaceRoot.walkTopDown().filter { it.isFile }.forEach { file ->
                     require(file.canonicalPath.startsWith(canonicalWorkspaceRoot)) {
                         "Workspace contains a file reference outside its root: ${file.path}"
                     }
                     val relative = rootPath.relativize(file.toPath()).toString().replace('\\', '/')
                     require(!relative.startsWith("../") && !relative.startsWith("/")) { "Unsafe workspace path: $relative" }
-                    writeStreamEntry(relative, file.inputStream().buffered())
+                    writeStreamEntry(prefixGradePath(relative, workspace.gradeKey, prefixGrade), file.inputStream().buffered())
                 }
             }
 
@@ -507,6 +510,61 @@ object WorkspaceExporter {
             draftsCount = drafts.size,
             questionsCount = questions.size
         )
+    }
+
+    private fun prefixGradePath(relativePath: String, gradeKey: String, shouldPrefix: Boolean): String {
+        val normalizedGrade = BookMetadataMapper.normalizeGradeKey(gradeKey) ?: return relativePath
+        val safeRelative = relativePath.replace('\\', '/').trimStart('/')
+        if (!shouldPrefix || safeRelative.equals(normalizedGrade, ignoreCase = true) ||
+            safeRelative.startsWith("$normalizedGrade/", ignoreCase = true)
+        ) return safeRelative
+        return "$normalizedGrade/$safeRelative"
+    }
+
+    private fun shouldPrefixSelectedGradeFileRoot(root: File, gradeKey: String): Boolean {
+        val normalizedGrade = BookMetadataMapper.normalizeGradeKey(gradeKey) ?: return false
+        val directories = root.listFiles()?.filter { it.isDirectory }.orEmpty()
+        val hasYearDirectory = directories.any {
+            WorkspacePathContract.normalizeEditionYear(it.name) != null
+        }
+        val hasGradeDirectory = directories.any {
+            BookMetadataMapper.normalizeGradeKey(it.name) == normalizedGrade
+        }
+        return hasYearDirectory && !hasGradeDirectory
+    }
+
+    private fun shouldPrefixSelectedGradeSafRoot(
+        context: android.content.Context,
+        treeUri: android.net.Uri,
+        rootDocumentId: String,
+        gradeKey: String
+    ): Boolean {
+        val normalizedGrade = BookMetadataMapper.normalizeGradeKey(gradeKey) ?: return false
+        val childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocumentId)
+        val projection = arrayOf(
+            android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+        val directoryNames = runCatching {
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIndex = cursor.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE)
+                buildList {
+                    while (cursor.moveToNext()) {
+                        val name = if (nameIndex >= 0) cursor.getString(nameIndex) else continue
+                        val mime = if (mimeIndex >= 0) cursor.getString(mimeIndex).orEmpty() else ""
+                        if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) add(name)
+                    }
+                }
+            }.orEmpty()
+        }.getOrDefault(emptyList())
+        val hasYearDirectory = directoryNames.any {
+            WorkspacePathContract.normalizeEditionYear(it) != null
+        }
+        val hasGradeDirectory = directoryNames.any {
+            BookMetadataMapper.normalizeGradeKey(it) == normalizedGrade
+        }
+        return hasYearDirectory && !hasGradeDirectory
     }
 
     private fun streamSafTreeIntoZip(
