@@ -30,6 +30,21 @@ class CurriculumCatalogRoomTest {
             dao.updateDisplayName("SUBJECT", "MATH", "الرياضيات (مخصص)")
             dao.setEnabled("SUBJECT", "MATH", false)
             dao.putAlias(CurriculumCatalogAliasEntity("SUBJECT", "SCIENCE", "SCI"))
+            // Re-registering the same mapping must be idempotent.
+            dao.putAlias(CurriculumCatalogAliasEntity("SUBJECT", "SCIENCE", "SCI"))
+            assertEquals(1, dao.getAliases("SUBJECT").count { it.normalizedAlias == "SCIENCE" })
+            // An existing alias cannot be silently redirected to another enabled subject.
+            assertFalse(
+                runCatching {
+                    dao.putAlias(CurriculumCatalogAliasEntity("SUBJECT", "SCIENCE", "ENG"))
+                }.isSuccess
+            )
+            assertEquals("SCI", dao.findAlias("SUBJECT", "SCIENCE")?.targetKey)
+            assertFalse(
+                runCatching {
+                    dao.putAlias(CurriculumCatalogAliasEntity("SUBJECT", "MISSING", "UNKNOWN"))
+                }.isSuccess
+            )
             db.close()
 
             db = Room.databaseBuilder(context, EduMiniDatabase::class.java, databaseName)
