@@ -11,6 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import kotlin.io.path.createTempDirectory
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -18,7 +19,7 @@ class WorkspaceImageAiAttachmentTest {
 
     @Test
     fun lessonPageImagesAreReadFromCanonicalWorkspacePaths() = runBlocking {
-        val root = createTempDir(prefix = "workspace-image-ai-")
+        val root = createTempDirectory(prefix = "workspace-image-ai-").toFile()
         try {
             val images = File(root, "G07/2026/SCI/BOTH/images").apply { mkdirs() }
             (1..3).forEach { number ->
@@ -54,7 +55,7 @@ class WorkspaceImageAiAttachmentTest {
 
     @Test
     fun pageSamplingRespectsMaximumAttachmentCount() = runBlocking {
-        val root = createTempDir(prefix = "workspace-image-sample-")
+        val root = createTempDirectory(prefix = "workspace-image-sample-").toFile()
         try {
             val images = File(root, "G07/2026/SCI/P01/images").apply { mkdirs() }
             (1..8).forEach { number ->
