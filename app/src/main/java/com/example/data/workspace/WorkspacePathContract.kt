@@ -1,5 +1,7 @@
 package com.example.data.workspace
 
+import java.util.Locale
+
 /**
  * Canonical relative Workspace path contract:
  * gradeKey/editionKey/subjectKey/[componentKey/]partKey
@@ -38,7 +40,7 @@ object WorkspacePathContract {
 
         fun resolve(kind: String, raw: String, normalize: (String?) -> String?): String? {
             val canonical = normalize(raw)
-                ?: catalog?.aliasesByKind?.get(kind)?.get(raw.trim().uppercase())?.let(normalize)
+                ?: catalog?.aliasesByKind?.get(kind)?.get(raw.trim().uppercase(Locale.ROOT))?.let(normalize)
                 ?: return null
             if (catalog != null && canonical !in catalog.enabledKeysByKind[kind].orEmpty()) return null
             return canonical
@@ -49,7 +51,7 @@ object WorkspacePathContract {
         val edition = segments[1]
         val subject = resolve("SUBJECT", segments[2], BookMetadataMapper::normalizeSubjectKey)
             ?: return ParseResult.NeedsMapping(segments[2], 2)
-        val part = segments.last().uppercase()
+        val part = segments.last().uppercase(Locale.ROOT)
         if (part !in SUPPORTED_PART_KEYS) {
             return ParseResult.NeedsMapping(segments.last(), segments.lastIndex)
         }
