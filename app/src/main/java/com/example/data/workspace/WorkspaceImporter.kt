@@ -134,7 +134,7 @@ class WorkspaceImporter(private val context: Context) {
             }.distinct()
 
             if (gradeRoots.isEmpty()) {
-                throw IllegalArgumentException("ZIP يجب أن يحتوي workspace/Gxx/")
+                throw IllegalArgumentException("ZIP يجب أن يحتوي مسارات الصفوف Gxx/YYYY/")
             }
 
             val zipNameSet = zipNames.toHashSet()
@@ -166,7 +166,7 @@ class WorkspaceImporter(private val context: Context) {
             if (gradeSummaries.isEmpty()) {
                 val details = warnings.distinct().take(8).joinToString("\n")
                 throw IllegalArgumentException(
-                    "لم يتم العثور على كتاب اجتاز التحقق في workspace/<grade>/<subject>[/<component>]/." +
+                    "لم يتم العثور على كتاب اجتاز التحقق في Gxx/YYYY/<subject>/[<component>]/<part>." +
                         if (details.isBlank()) "" else "\n$details"
                 )
             }
@@ -367,7 +367,23 @@ class WorkspaceImporter(private val context: Context) {
         reviewIndexPaths: Set<String> = emptySet()
     ): ParsedGradeTree {
         val bookIndexPaths = zipNames.filter { path ->
-            path.startsWith("workspace/$gradeKey/") && CANONICAL_INDEX_REGEX.matches(path)
+            if (!path.substringBefore('/').equals(gradeKey, ignoreCase = true) ||
+                !CANONICAL_INDEX_REGEX.matches(path)
+            ) {
+                false
+            } else {
+                val bookRel = path.removeSuffix("/index.json")
+                val leaf = bookRel.substringAfterLast('/')
+                if (leaf !in setOf("P01", "P02")) {
+                    true
+                } else {
+                    val parentRel = bookRel.substringBeforeLast('/')
+                    val parentIdentity = WorkspacePathContract.parse(parentRel)
+                        as? WorkspacePathContract.ParseResult.Resolved
+                    !(parentIdentity?.value?.partKey == "BOTH" &&
+                        zipNameSet.any { it.equals("$parentRel/index.json", ignoreCase = true) })
+                }
+            }
         }
         val availableIndexSha256 = zipNames
             .filter { it.equals("index.json", ignoreCase = true) || it.endsWith("/index.json", ignoreCase = true) }
@@ -385,45 +401,49 @@ class WorkspaceImporter(private val context: Context) {
 
         for (indexPath in bookIndexPaths) {
             val bookRel = indexPath.removeSuffix("/index.json")
-            val lastSegment = bookRel.substringAfterLast('/')
-            val partKeyFromPath = lastSegment.takeIf { it == "P01" || it == "P02" }
-            val identityBookRel = if (partKeyFromPath != null) bookRel.substringBeforeLast('/') else bookRel
-            val segments = identityBookRel.split("/").drop(2)
-            val subjectKey = segments.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "UNKNOWN"
-            val componentKey = segments.getOrNull(1)?.takeIf { it.isNotBlank() }
-            val bookKey = segments.joinToString("/") + (partKeyFromPath?.let { "|$it" } ?: "")
-
-            val localManifestFile = File(baseDir, "$bookRel/book_manifest.json").let { primary ->
+            val parsedIdentity = WorkspacePathContract.parse(bookRel)
+                as? WorkspacePathContract.ParseResult.Resolved
+            if (parsedIdentity == null) {
+                warningsOut.add("مسار الكتاب غير مطابق للعقد Gxx/YYYY/subject/[component]/part: $bookRel")
+                continue
+            }
+            val pathIdentity = parsedIdentity.value
+            val pathLayout = if (pathIdentity.partKey == "BOTH") {
+                IndexSourceLayout.MERGED_PARTS_FILE
+            } else {
+                IndexSourceLayout.SINGLE_PART_FILE
+            }
+            val identity = runCatching {
+                RoomBookIndexProjection.canonicalBookIdentity(
+                    gradeKey = pathIdentity.gradeKey,
+                    editionKey = pathIdentity.editionKey,
+                    subjectKey = pathIdentity.subjectKey,
+                    componentKey = pathIdentity.componentKey,
+                    sourceLayout = pathLayout,
+                    partKey = pathIdentity.partKey
+                )
+            }.getOrElse {
+                warningsOut.add("هوية الكتاب غير صالحة في المسار $bookRel: ${it.message}")
+                continue
+            }
+            val bookKey = identity.bookKey
+            val subjectKey = identity.subjectKey
+            val componentKey = identity.componentKey
+            val editionKey = identity.editionKey
+            val bookPartKey = identity.partKey
+            val manifestFile = File(baseDir, "$bookRel/book_manifest.json").let { primary ->
                 if (primary.exists()) primary else File(baseDir, "$bookRel/manifest.json")
             }
-            val parentManifestFile = File(baseDir, "$identityBookRel/book_manifest.json")
-            val hasLocalManifest = localManifestFile.isFile
-            val manifestFile = when {
-                hasLocalManifest -> localManifestFile
-                partKeyFromPath != null && parentManifestFile.isFile -> parentManifestFile
-                else -> localManifestFile
-            }
-
-            val manifestObj: JsonObject? = if (manifestFile.exists()) {
+            val manifestObj: JsonObject? = if (manifestFile.isFile) {
                 runCatching {
-                    json.parseToJsonElement(manifestFile.readText()).jsonObject
+                    json.parseToJsonElement(manifestFile.readText(Charsets.UTF_8)).jsonObject
                 }.onFailure {
-                    warningsOut.add("manifest غير موجود أو غير صالح: $bookRel")
+                    warningsOut.add("manifest غير صالح: $bookRel")
                 }.getOrNull()
             } else {
                 warningsOut.add("manifest غير موجود أو غير صالح: $bookRel")
                 null
             }
-
-            val parentIndexFile = File(baseDir, "$identityBookRel/index.json")
-            if (partKeyFromPath != null && parentIndexFile.isFile &&
-                (!hasLocalManifest ||
-                    manifestObj?.str("sourceLayout").equals("MERGED_PARTS_FILE", ignoreCase = true))
-            ) {
-                // Merged part indexes are derived views; import the merged root once.
-                continue
-            }
-
             val indexFile = File(baseDir, indexPath)
             val indexRaw = runCatching { indexFile.readText(Charsets.UTF_8) }.getOrElse {
                 warningsOut.add("تعذر قراءة index.json: $bookRel")
@@ -447,11 +467,12 @@ class WorkspaceImporter(private val context: Context) {
             val validation = WorkspaceContractValidator.validate(
                 indexRaw = indexRaw,
                 manifestRaw = manifestRaw,
-                expectedGrade = gradeKey,
+                expectedGrade = pathIdentity.gradeKey,
                 expectedSubject = subjectKey,
                 bookRelativePath = bookRel,
                 availableRelativePaths = zipNameSet,
-                availableIndexSha256 = availableIndexSha256
+                availableIndexSha256 = availableIndexSha256,
+                expectedEdition = editionKey
             )
             warningsOut.addAll(validation.warnings)
             if (!validation.isImportableWithReview) {
@@ -516,7 +537,7 @@ class WorkspaceImporter(private val context: Context) {
                 add("$bookRel/cover.webp")
                 add("$bookRel/assets/cover.png")
                 add("$bookRel/P01/cover.png")
-                add("workspace/$gradeKey/$subjectKey/cover.png")
+                add("$gradeKey/$editionKey/$subjectKey/cover.png")
             }.firstOrNull { candidate ->
                 zipNameSet.any { it.equals(candidate, ignoreCase = true) }
             }?.let { matchedKey ->
@@ -592,6 +613,7 @@ class WorkspaceImporter(private val context: Context) {
             books.add(
                 BookRef(
                     bookKey = bookKey,
+                    editionKey = editionKey,
                     title = title,
                     subjectKey = subjectKey,
                     componentKey = componentKey,
@@ -613,9 +635,9 @@ class WorkspaceImporter(private val context: Context) {
                         "edu.book_index.v2"
                     ),
                     gradeName = firstNonBlank(indexObj.str("gradeName"), manifestObj?.str("gradeName")),
-                    sourceLayout = firstNonBlank(indexObj.str("sourceLayout"), manifestObj?.str("sourceLayout")).ifBlank { "UNKNOWN" },
+                    sourceLayout = pathLayout.name,
                     sourceLayoutEvidence = firstNonBlank(indexObj.str("sourceLayoutEvidence"), manifestObj?.str("sourceLayoutEvidence")),
-                    partKey = firstNonBlank(indexObj.str("partKey"), manifestObj?.str("partKey")).ifBlank { null },
+                    partKey = bookPartKey,
                     offset = firstNonBlank(indexObj.str("offset"), manifestObj?.str("offset")).toIntOrNull() ?: 1,
                     totalPdfPages = firstNonBlank(indexObj.str("totalPdfPages"), manifestObj?.str("totalPdfPages")).toIntOrNull() ?: 0,
                     sourceFileName = firstNonBlank(manifestObj?.str("sourceFileName"), indexObj.str("sourceFileName")).ifBlank { null },
@@ -931,13 +953,13 @@ class WorkspaceImporter(private val context: Context) {
 
         private val DRIVE_PREFIX_REGEX = Regex("^[A-Za-z]:")
         private val TRAILING_NUMBER_REGEX = Regex("(\\d+)$")
-        private val GRADE_ROOT_REGEX = Regex("^workspace/(G\\d{2})/")
+        private val GRADE_ROOT_REGEX = Regex("^(G\\d{2})/")
         private val CANONICAL_INDEX_REGEX = Regex(
-            "^workspace/G\\d{2}/[^/]+(?:/[^/]+){0,2}/index\\.json$",
+            "^G\\d{2}/[0-9٠-٩۰-۹]{4}/[^/]+/(?:[^/]+/)?(?:BOTH/(?:P01|P02)|P01|P02|BOTH)/index\\.json$",
             RegexOption.IGNORE_CASE
         )
         private val PART_INDEX_REGEX = Regex(
-            "^workspace/G\\d{2}/.+/(?:P01|P02|BOTH)/index\\.json$",
+            "^G\\d{2}/[0-9٠-٩۰-۹]{4}/.+/(?:P01|P02|BOTH)/index\\.json$",
             RegexOption.IGNORE_CASE
         )
     }
