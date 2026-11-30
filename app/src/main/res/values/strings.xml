@@ -25,7 +25,7 @@
     <string name="hero_sub">ربط مباشر لمجلد الصف الدراسي بدون نسخ • استوديو التوليد • بنك الأسئلة</string>
     <string name="bind_direct_folder_cta">ربط مجلد مساحة العمل محلياً (بدون نسخ)</string>
     <string name="import_zip_cta">استيراد Workspace ZIP</string>
-    <string name="split_book_pdf_cta">تجزئة كتاب PDF لإنشاء مساحة عمل</string>
+    <string name="split_book_pdf_cta">استخراج صفحات الدروس من كتاب PDF وإنشاء مساحة عمل</string>
     <string name="workspaces_switcher_heading">مساحات العمل المحفوظة</string>
     <string name="stat_grade_label">الصف المستهدف</string>
     <string name="stat_lessons_label">الدروس</string>
@@ -96,7 +96,7 @@
     <string name="pdf_picker_title_learner">اختر كتابك المدرسي (PDF) من جهازك</string>
     <string name="pdf_picker_sub_learner">يُكتشف الفهرس وتُراجع الوحدات والدروس لتقرأ كتابك وتذاكر تفاعلياً</string>
     <string name="pdf_picker_title_admin">استيراد واكتشاف كتاب مدرسي (PDF)</string>
-    <string name="pdf_picker_sub_admin">يُحلَّل الفهرس وتُعتمد الوحدات والأجزاء وOffset ثم يُحفظ في Room وتُقطَّع الدروس</string>
+    <string name="pdf_picker_sub_admin">يُحلَّل الفهرس وتُراجع الوحدات والأجزاء وOffset ثم يُحفظ في Room وتُجهَّز ملفات الدروس</string>
     <string name="pdf_picker_compact_title_learner">أضف كتاب PDF مدرسي من جهازك</string>
     <string name="pdf_picker_compact_title_admin">استيراد كتاب PDF جديد لاكتشاف الفهرس</string>
     <string name="pdf_picker_cta_button">اختيار ملف PDF من الجهاز</string>
@@ -106,13 +106,13 @@
     <string name="pdf_picker_badge_offline_ocr_ready">تحليل الفهرس وOCR دون اتصال • جاهز</string>
     <string name="pdf_picker_step_pick">1. اختيار PDF</string>
     <string name="pdf_picker_step_review">2. مراجعة الفهرس</string>
-    <string name="pdf_picker_step_split">3. حفظ وتقطيع</string>
+    <string name="pdf_picker_step_split">3. حفظ الفهرس وتجهيز الدروس</string>
     <string name="pdf_picker_saf_note">يستخدم منتقي المستندات الآمن من النظام (SAF) دون أذونات تخزين أو تعديل الملف الأصلي.</string>
     <string name="pdf_picker_cd_icon">أيقونة اختيار كتاب PDF</string>
     <string name="review_screen_title">مراجعة وتعديل فهرس الكتاب</string>
     <string name="review_screen_close_cd">إغلاق شاشة مراجعة الفهرس</string>
     <string name="review_discovering_stage">جارٍ تحليل صفحات الفهرس بالذكاء الاصطناعي...</string>
-    <string name="review_splitting_stage">جارٍ الحفظ في Room وتقطيع PDF...</string>
+    <string name="review_splitting_stage">جارٍ حفظ الفهرس واستخراج صفحات الدروس...</string>
     <string name="review_preview_pdf_cta">معاينة صفحات PDF</string>
     <string name="review_retry_ai_cta">إعادة الاكتشاف بـ AI</string>
     <string name="review_confirm_all_cta">تأكيد جميع الوحدات والدروس</string>
@@ -128,9 +128,9 @@
     <string name="review_delete_unit_cd">حذف الوحدة</string>
     <string name="review_delete_lesson_cd">حذف الدرس</string>
     <string name="review_reviewer_id_label">معرّف المراجع المعتمد</string>
-    <string name="review_confirm_checkbox_label">أؤكد مراجعة بيانات الكتاب والوحدات والدروس والأجزاء وOffset واعتمادها للحفظ والتقطيع</string>
-    <string name="review_approve_split_cta">اعتماد الفهرس في Room وتوليد الملفات وتقطيع PDF</string>
-    <string name="review_approving_cta">جارٍ الحفظ في Room وتقطيع PDF...</string>
+    <string name="review_confirm_checkbox_label">أؤكد مراجعة بيانات الكتاب والوحدات والدروس والأجزاء وOffset واعتمادها لحفظ الفهرس وإنشاء ملفات الدروس</string>
+    <string name="review_approve_split_cta">اعتماد الفهرس في Room واستخراج صفحات الدروس</string>
+    <string name="review_approving_cta">جارٍ حفظ الفهرس واستخراج صفحات الدروس...</string>
     <string name="review_template_section_title">قالب استخراج الفهرس</string>
     <string name="review_run_ai_template_cta">تشغيل اكتشاف AI</string>
     <string name="review_run_local_template_cta">تحليل الفهرس محلياً</string>
