@@ -1336,6 +1336,9 @@ class EduMiniRepository(
                 as? com.example.data.workspace.WorkspacePathContract.ParseResult.Resolved
                 ?: throw IllegalArgumentException("مسار الكتاب المستورد لا يطابق عقد الصف/الطبعة/المادة/المكوّن/الجزء: ${book.relativePath}")
             val pathIdentity = parsedPath.value
+            require(book.partKey.equals(pathIdentity.partKey, ignoreCase = true)) {
+                "مفتاح الجزء في بيانات الكتاب لا يطابق مساره: ${book.relativePath}"
+            }
             require(pathIdentity.gradeKey.equals(imported.gradeKey, ignoreCase = true)) {
                 "الصف في مسار الكتاب لا يطابق مساحة العمل: ${book.relativePath}"
             }
