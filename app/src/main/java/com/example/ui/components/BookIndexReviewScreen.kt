@@ -472,7 +472,7 @@ fun BookIndexReviewScreen(
                 }
                 val ctaText = when {
                     isBusy -> stringResource(R.string.review_approving_cta)
-                    validationErrors.isNotEmpty() -> "أكمل ${validationErrors.size} متطلبات للاعتماد والتقطيع"
+                    validationErrors.isNotEmpty() -> "أكمل ${validationErrors.size} متطلبات لاعتماد الفهرس وإنشاء ملفات الدروس"
                     else -> stringResource(R.string.review_approve_split_cta)
                 }
                 EduYellowButton(
