@@ -31,13 +31,15 @@ data class WorkspaceEntity(
     tableName = "books",
     indices = [
         Index(value = ["workspaceId"]),
-        Index(name = "index_books_workspaceId_bookKey", value = ["workspaceId", "bookKey"], unique = true)
+        Index(name = "index_books_workspaceId_bookKey", value = ["workspaceId", "bookKey"], unique = true),
+        Index(name = "index_books_workspaceId_editionKey", value = ["workspaceId", "editionKey"])
     ]
 )
 data class BookEntity(
     @PrimaryKey(autoGenerate = true) val rowId: Long = 0,
     val workspaceId: String,
     val bookKey: String,
+    val editionKey: String,
     val title: String,
     val subjectKey: String,
     val componentKey: String?,
@@ -1074,7 +1076,7 @@ interface EduMiniDao {
         CurriculumCatalogEntryEntity::class,
         CurriculumCatalogAliasEntity::class
     ],
-    version = 21,
+    version = 22,
     exportSchema = true
 )
 abstract class EduMiniDatabase : RoomDatabase() {
