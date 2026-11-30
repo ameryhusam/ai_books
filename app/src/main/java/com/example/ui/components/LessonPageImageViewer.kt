@@ -55,14 +55,14 @@ fun LessonPageImageViewer(
     val context = LocalContext.current
     var pageIndex by remember(workspaceRoot, imageRelativePaths) { mutableIntStateOf(0) }
     var bitmap by remember(workspaceRoot, imageRelativePaths, pageIndex) { mutableStateOf<Bitmap?>(null) }
-    var error by remember(workspaceRoot, imageRelativePaths, pageIndex) { mutableStateOf<String?>(null) }
+    var errorText by remember(workspaceRoot, imageRelativePaths, pageIndex) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(workspaceRoot, imageRelativePaths, pageIndex) {
         bitmap = null
-        error = null
+        errorText = null
         val relative = imageRelativePaths.getOrNull(pageIndex)
         if (relative == null) {
-            error = "لا توجد صور صفحات مرتبطة بهذا الدرس."
+            errorText = "لا توجد صور صفحات مرتبطة بهذا الدرس."
             return@LaunchedEffect
         }
         val decoded = withContext(Dispatchers.IO) {
@@ -79,7 +79,7 @@ fun LessonPageImageViewer(
             }.getOrNull()
         }
         bitmap = decoded
-        if (decoded == null) error = "تعذر تحميل صورة الصفحة. تحقق من وجود الملف وسلامته."
+        if (decoded == null) errorText = "تعذر تحميل صورة الصفحة. تحقق من وجود الملف وسلامته."
     }
 
     Surface(
@@ -117,8 +117,8 @@ fun LessonPageImageViewer(
                         modifier = Modifier.fillMaxWidth(),
                         contentScale = ContentScale.Fit
                     )
-                    error != null -> Text(
-                        error!!,
+                    errorText != null -> Text(
+                        errorText!!,
                         modifier = Modifier.padding(20.dp),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyMedium
