@@ -118,12 +118,6 @@ class PdfBookSplitter(private val context: Context) {
     }
 
     /**
-     * Stage 5: Slices an approved, Room-persisted or pre-commit staged book into per-part unit/lesson PDFs,
-     * extracted `.txt` files, and `.extraction.json` metadata.
-     * Supports both `SINGLE_PART_FILE` and `MERGED_PARTS_FILE` (P01 + P02 in one source PDF).
-     * Lesson page ranges are read directly from Room/staging entities (`pdfPageStart..pdfPageEnd`) without re-applying offset.
-     */
-    /**
      * Materializes an approved source PDF as canonical page images only.
      * Room remains the source of lesson ranges and part assignments; no lesson
      * PDFs, extracted TXT files, or extraction sidecars are written to Workspace.
@@ -306,9 +300,10 @@ class PdfBookSplitter(private val context: Context) {
                     "عدد صفحات PDF تغير أثناء إنشاء صور الكتاب"
                 }
 
-                if (coverFile.isFile && coverFile.length() > 0L) {
-                    cover = coverFile
-                } else if (renderer.pageCount >= 1 && renderRendererPage(renderer, 1, coverFile, 640)) {
+                if (coverFile.exists()) {
+                    check(coverFile.delete()) { "تعذر استبدال صورة الغلاف القديمة." }
+                }
+                if (renderer.pageCount >= 1 && renderRendererPage(renderer, 1, coverFile, 640)) {
                     cover = coverFile
                 } else {
                     coverFile.delete()
