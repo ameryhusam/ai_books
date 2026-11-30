@@ -110,11 +110,6 @@ class PdfBookSplitter(private val context: Context) {
         return File(stagingRoot, uniqueName).apply { mkdirs() }
     }
 
-    fun renderBookCoverPng(sourcePdf: File, outCoverFile: File): Boolean {
-        outCoverFile.parentFile?.mkdirs()
-        return renderCoverPng(sourcePdf, outCoverFile)
-    }
-
     private fun computeSha256Hex(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
@@ -430,32 +425,6 @@ class PdfBookSplitter(private val context: Context) {
         }
         outputFile.isFile && outputFile.length() > 0L
     }.getOrDefault(false)
-
-    private fun renderCoverPng(sourcePdf: File, outCoverFile: File): Boolean {
-        return runCatching {
-            ParcelFileDescriptor.open(sourcePdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                PdfRenderer(pfd).use { renderer ->
-                    if (renderer.pageCount <= 0) return false
-                    renderer.openPage(0).use { page ->
-                        val scale = (640f / page.width.coerceAtLeast(1)).coerceIn(0.6f, 1.8f)
-                        val w = (page.width * scale).toInt().coerceAtLeast(240)
-                        val h = (page.height * scale).toInt().coerceAtLeast(320)
-                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                        try {
-                            bmp.eraseColor(Color.WHITE)
-                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            FileOutputStream(outCoverFile).use { fos ->
-                                bmp.compress(Bitmap.CompressFormat.PNG, 92, fos)
-                            }
-                        } finally {
-                            bmp.recycle()
-                        }
-                    }
-                }
-            }
-            outCoverFile.exists() && outCoverFile.length() > 0L
-        }.getOrDefault(false)
-    }
 
     private fun countPages(pdfFile: File): Int {
         val androidRendererCount = runCatching {
