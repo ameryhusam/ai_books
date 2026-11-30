@@ -1817,7 +1817,7 @@ class EduMiniCoreTest {
                     writeText("%PDF-1.4 sample lesson content")
                 }
             }
-            createBook(firstRoot, "G06|2026|MATH|BASE|P01", "الرياضيات - المصدر الأول")
+            createBook(firstRoot, "MATH", "الرياضيات - المصدر الأول")
             val first = repo.bindDirectWorkspace(firstRoot.absolutePath, "G04")
             assertEquals(existing.workspaceId, first.workspaceId)
 
@@ -2401,7 +2401,7 @@ class EduMiniCoreTest {
             id = "q-1",
             workspaceId = "ws-mastery",
             gradeKey = "G04",
-            bookKey = "G06|2026|MATH|BASE|P01",
+            bookKey = "MATH",
             unitKey = "unit_01",
             lessonKey = "lesson_01",
             lessonTitle = "الكسور",
@@ -3017,7 +3017,7 @@ class EduMiniCoreTest {
             id = id,
             workspaceId = "ws-review",
             gradeKey = "G04",
-            bookKey = "G06|2026|MATH|BASE|P01",
+            bookKey = "MATH",
             unitKey = "unit_01",
             lessonKey = "lesson_01",
             lessonTitle = "الكسور",
@@ -4671,7 +4671,7 @@ class EduMiniCoreTest {
         }
         try {
             val g04Dir = File(rootDir, "workspace/G04").apply { mkdirs() }
-            val g04Math = File(g04Dir, "G06|2026|MATH|BASE|P01").apply { mkdirs() }
+            val g04Math = File(g04Dir, "MATH").apply { mkdirs() }
             val g04Sci = File(g04Dir, "SCI").apply { mkdirs() }
             val g07Math = File(rootDir, "workspace/G07/MATH").apply { mkdirs() }
 
@@ -4698,9 +4698,9 @@ class EduMiniCoreTest {
                 )
             }
 
-            writeBook(g04Math, "G04", "G06|2026|MATH|BASE|P01", sliceUri = "custom_slices/l1.pdf")
+            writeBook(g04Math, "G04", "MATH", sliceUri = "custom_slices/l1.pdf")
             writeBook(g04Sci, "G04", "SCI")
-            writeBook(g07Math, "G07", "G06|2026|MATH|BASE|P01")
+            writeBook(g07Math, "G07", "MATH")
 
             val g04MathSlice = File(g04Math, "custom_slices/l1.pdf").apply {
                 parentFile?.mkdirs()
@@ -4719,7 +4719,7 @@ class EduMiniCoreTest {
 
             val binder = DirectWorkspaceBinder(context)
             val boundG04 = binder.bindSingleGrade(rootDir.absolutePath, "G04")
-            val mathLesson = boundG04.workspace.lessons.single { it.bookKey == "G06|2026|MATH|BASE|P01" }
+            val mathLesson = boundG04.workspace.lessons.single { it.bookKey == "MATH" }
             val sciLesson = boundG04.workspace.lessons.single { it.bookKey == "SCI" }
 
             // Book-relative sliceFile.workspaceUri resolves within G04/MATH without leaking SCI assets or G07 questions.
@@ -4752,7 +4752,7 @@ class EduMiniCoreTest {
         }
         try {
             val mathDir = File(rootDir, "workspace/G04/MATH").apply { mkdirs() }
-            File(mathDir, "book_manifest.json").writeText("""{"title":"الرياضيات","gradeKey":"G04","editionKey":"2026","subjectKey":"G06|2026|MATH|BASE|P01"}""")
+            File(mathDir, "book_manifest.json").writeText("""{"title":"الرياضيات","gradeKey":"G04","editionKey":"2026","subjectKey":"MATH"}""")
             File(mathDir, "index.json").writeText(
                 """
                 {
@@ -5351,7 +5351,7 @@ class EduMiniCoreTest {
     fun bookMetadataMapperUsesOnlyCanonicalCurriculumKeys() {
         val mapper = com.example.data.workspace.BookMetadataMapper
         assertEquals("الصف السابع الأساسي", mapper.gradeDisplayName("G07"))
-        assertEquals("الرياضيات", mapper.subjectDisplayName("G06|2026|MATH|BASE|P01"))
+        assertEquals("الرياضيات", mapper.subjectDisplayName("MATH"))
         assertEquals("الجغرافيا", mapper.componentDisplayName("GEO"))
         assertEquals("كتاب الطالب (Course)", mapper.componentDisplayName("COURSE"))
         assertEquals("العلوم والحياة", mapper.subjectDisplayName("SCI", "العلوم والحياة"))
@@ -5392,7 +5392,7 @@ class EduMiniCoreTest {
             File(mathDir, "P01/units/unit_01").mkdirs()
             File(mathDir, "P01/units/unit_01/lesson_01.pdf").writeText("%PDF-1.4 lesson 1")
             File(mathDir, "P01/units/unit_01/lesson_02.pdf").writeText("%PDF-1.4 lesson 2")
-            File(mathDir, "book_manifest.json").writeText("""{"title":"الرياضيات","gradeKey":"G04","editionKey":"2026","subjectKey":"G06|2026|MATH|BASE|P01"}""")
+            File(mathDir, "book_manifest.json").writeText("""{"title":"الرياضيات","gradeKey":"G04","editionKey":"2026","subjectKey":"MATH"}""")
             val indexV1 = """
                 {
                   "gradeKey": "G04",
@@ -5424,7 +5424,7 @@ class EduMiniCoreTest {
             assertEquals(1, boundV1.units.size)
             val savedIndexesV1 = dao.observeWorkspaceIndexes(boundV1.workspaceId).first()
             assertEquals(1, savedIndexesV1.size)
-            assertEquals("G06|2026|MATH|BASE|P01", savedIndexesV1.single().bookKey)
+            assertEquals("MATH", savedIndexesV1.single().bookKey)
 
             val lesson1 = boundV1.lessons.single()
             val savedDraft = repository.persistDraft(
