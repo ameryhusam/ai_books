@@ -781,7 +781,7 @@ class EduMiniRepository(
 
             onProgress("توليد index.json و book_manifest.json في المساحة المرحلية", 40)
             val sourcePdfFile = File(pdfInfo.storedPdfPath)
-            val stagingCoverFile = File(stagingCanonicalBookDir, "cover.png")
+            val stagingCoverFile = File(stagingCanonicalBookDir, "images/cover.png")
             val coverSaved = splitter.renderBookCoverPng(sourcePdfFile, stagingCoverFile)
 
             val canonicalIndexJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalIndexFromRoom(
@@ -826,7 +826,7 @@ class EduMiniRepository(
                 canonicalIndexPath = manifestCanonicalPath,
                 canonicalIndexSha256 = canonicalIndexSha,
                 partIndexSha256ByRelativePath = partIndexHashes,
-                coverRelativePath = if (coverSaved) "cover.png" else null
+                coverRelativePath = if (coverSaved) "images/cover.png" else null
             )
             stagingCanonicalManifestFile.parentFile?.mkdirs()
             stagingCanonicalManifestFile.writeText(canonicalManifestJson, Charsets.UTF_8)
