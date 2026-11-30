@@ -550,7 +550,7 @@ class DirectWorkspaceBinder(private val context: Context) {
             throw IllegalArgumentException("المجلد المختار فارغ ولا يحتوي ملفات المنهج.")
         }
         val entryMap = entries.associateBy { it.relativePath.lowercase() }
-        val slots = findBookIndexes(entries, folderDisplayName, entryMap)
+        val slots = findBookIndexes(entries, entryMap)
         if (slots.isEmpty()) {
             throw IllegalArgumentException(
                 "لم يتم العثور على index.json داخل المجلد. اختر مجلد مساحة العمل أو مجلد الصف (مثل G04 أو G07)."
