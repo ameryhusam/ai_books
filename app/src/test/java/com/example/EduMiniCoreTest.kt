@@ -1056,7 +1056,8 @@ class EduMiniCoreTest {
             title = "G04 • لغتي العربية",
             books = listOf(
                 BookRef(
-                    bookKey = "ARAB",
+                    bookKey = "G04|2026|ARAB|BASE|BOTH",
+                    editionKey = "2026",
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
                     relativePath = "G04/2026/ARAB/BOTH",
@@ -1072,7 +1073,7 @@ class EduMiniCoreTest {
                 id = "d1",
                 workspaceId = "ws-test",
                 gradeKey = "G04",
-                bookKey = "ARAB",
+                bookKey = "G04|2026|ARAB|BASE|BOTH",
                 unitKey = "unit_01",
                 lessonKey = "lesson_01",
                 task = "questions",
@@ -1087,7 +1088,7 @@ class EduMiniCoreTest {
         val progress = listOf(
             LessonProgressEntity(
                 workspaceId = "ws-test",
-                bookKey = "ARAB",
+                bookKey = "G04|2026|ARAB|BASE|BOTH",
                 unitKey = "unit_01",
                 lessonKey = "lesson_01",
                 completed = true,
@@ -1157,7 +1158,8 @@ class EduMiniCoreTest {
             title = "G04 • لغتي العربية",
             books = listOf(
                 BookRef(
-                    bookKey = "ARAB",
+                    bookKey = "G04|2026|ARAB|BASE|BOTH",
+                    editionKey = "2026",
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
                     relativePath = "G04/2026/ARAB/BOTH",
@@ -1182,8 +1184,8 @@ class EduMiniCoreTest {
         assertEquals(4, lockedSummary.badges.first { it.id == "badge_5_day_streak" }.currentProgress)
 
         val fullProgress = listOf(
-            LessonProgressEntity("ws-streak", "ARAB", "unit_01", "lesson_01", completed = true, pointsEarned = 50, completedAt = today.toString()),
-            LessonProgressEntity("ws-streak", "ARAB", "unit_01", "lesson_02", completed = true, pointsEarned = 50, completedAt = today.toString())
+            LessonProgressEntity("ws-streak", "G04|2026|ARAB|BASE|BOTH", "unit_01", "lesson_01", completed = true, pointsEarned = 50, completedAt = today.toString()),
+            LessonProgressEntity("ws-streak", "G04|2026|ARAB|BASE|BOTH", "unit_01", "lesson_02", completed = true, pointsEarned = 50, completedAt = today.toString())
         )
         val unlockedSummary = repo.computeDashboardSummary(
             workspace = ws,
@@ -1370,7 +1372,8 @@ class EduMiniCoreTest {
             title = "G04 • لغتي العربية",
             books = listOf(
                 BookRef(
-                    bookKey = "ARAB",
+                    bookKey = "G04|2026|ARAB|BASE|BOTH",
+                    editionKey = "2026",
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
                     relativePath = "G04/2026/ARAB/BOTH",
@@ -1877,7 +1880,8 @@ class EduMiniCoreTest {
             title = "G04 • اختبار شامل",
             books = listOf(
                 BookRef(
-                    bookKey = "ARAB",
+                    bookKey = "G04|2026|ARAB|BASE|BOTH",
+                    editionKey = "2026",
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
                     relativePath = "G04/2026/ARAB/BOTH",
@@ -2486,7 +2490,7 @@ class EduMiniCoreTest {
             gradeKey = "G04",
             rootPath = "/tmp/$wsId",
             title = "اختبار بوابة الإكمال",
-            books = listOf(BookRef("ARAB", "لغتي", "ARAB", null, "ARAB", 1)),
+            books = listOf(BookRef(bookKey = "G04|2026|ARAB|BASE|BOTH", editionKey = "2026", title = "لغتي", subjectKey = "ARAB", componentKey = null, relativePath = "G04/2026/ARAB/BOTH", lessonsCount = 1)),
             lessons = listOf(lesson),
             filesCount = 1,
             warnings = emptyList()
@@ -2621,7 +2625,7 @@ class EduMiniCoreTest {
                 gradeKey = "G04",
                 rootPath = wsDir.absolutePath,
                 title = "تصدير SHA256",
-                books = listOf(BookRef("ARAB", "كتاب الاختبار", "ARAB", null, ".", 1)),
+                books = listOf(BookRef(bookKey = "G04|2026|ARAB|BASE|BOTH", editionKey = "2026", title = "كتاب الاختبار", subjectKey = "ARAB", componentKey = null, relativePath = "G04/2026/ARAB/BOTH", lessonsCount = 1)),
                 lessons = listOf(sampleLesson().copy(rootPath = wsDir.absolutePath, workspaceId = "ws-export")),
                 filesCount = 1,
                 warnings = emptyList()
@@ -2690,7 +2694,8 @@ class EduMiniCoreTest {
             title = "G04 • العلوم",
             books = listOf(
                 BookRef(
-                    bookKey = "ARAB",
+                    bookKey = "G04|2026|ARAB|BASE|BOTH",
+                    editionKey = "2026",
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
                     relativePath = "G04/2026/ARAB/BOTH",
@@ -2784,7 +2789,8 @@ class EduMiniCoreTest {
             title = "G04 • العلوم",
             books = listOf(
                 BookRef(
-                    bookKey = "ARAB",
+                    bookKey = "G04|2026|ARAB|BASE|BOTH",
+                    editionKey = "2026",
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
                     relativePath = "G04/2026/ARAB/BOTH",
@@ -4124,7 +4130,7 @@ class EduMiniCoreTest {
     private fun sampleLesson() = LessonRef(
         grade = "G04",
         rootPath = "/tmp/ws",
-        bookKey = "ARAB",
+        bookKey = "G04|2026|ARAB|BASE|BOTH",
         bookTitle = "لغتي العربية",
         subjectKey = "ARAB",
         unitKey = "unit_01",
@@ -5319,7 +5325,7 @@ class EduMiniCoreTest {
             lesson = LessonRef(
                 grade = "G04",
                 rootPath = "",
-                bookKey = "ARAB",
+                bookKey = "G04|2026|ARAB|BASE|BOTH",
                 bookTitle = "اللغة العربية",
                 subjectKey = "ARAB",
                 unitKey = "unit_01",
@@ -5369,7 +5375,7 @@ class EduMiniCoreTest {
             val lesson = LessonRef(
                 grade = "G04",
                 rootPath = "",
-                bookKey = "ARAB",
+                bookKey = "G04|2026|ARAB|BASE|BOTH",
                 bookTitle = "اللغة العربية",
                 subjectKey = "ARAB",
                 unitKey = "unit_01",
