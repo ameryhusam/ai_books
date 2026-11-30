@@ -63,6 +63,19 @@ class WorkspacePathContractTest {
         assertTrue(WorkspacePathContract.parse("G07/ED2026/SCI?/P01") is WorkspacePathContract.ParseResult.Invalid)
     }
 
+    @Test fun editionKeyIsCanonicalizedToUppercase() {
+        val resolved = WorkspacePathContract.parse("G07/ed2026/ARAB/P01")
+            as WorkspacePathContract.ParseResult.Resolved
+        assertEquals("ED2026", resolved.value.editionKey)
+        assertEquals("G07/ED2026/ARAB/P01", resolved.value.normalizedRelativePath)
+    }
+
+    @Test fun rejectsReservedCrossPlatformPathNames() {
+        assertTrue(WorkspacePathContract.parse("G07/CON/ARAB/P01") is WorkspacePathContract.ParseResult.Invalid)
+        assertTrue(WorkspacePathContract.parse("G07/ED2026/NUL/P01") is WorkspacePathContract.ParseResult.Invalid)
+        assertTrue(WorkspacePathContract.parse("G07/ED2026/ARAB/LPT1") is WorkspacePathContract.ParseResult.Invalid)
+    }
+
     @Test fun rejectsComponentThatDoesNotBelongToSubject() {
         assertTrue(
             WorkspacePathContract.parse("G07/ED2026/ARAB/COURSE/P01")
