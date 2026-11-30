@@ -1805,7 +1805,7 @@ class MainViewModel(
                 it.copy(
                     isBusy = true,
                     workspaceOperation = WorkspaceOperationProgress(
-                        title = "اعتماد الفهرس وتقطيع الكتاب",
+                        title = "اعتماد الفهرس وتجهيز ملفات الدروس",
                         stage = "حفظ الفهرس المعتمد في Room...",
                         percent = 12
                     )
@@ -1819,7 +1819,7 @@ class MainViewModel(
                         _uiState.update { state ->
                             state.copy(
                                 workspaceOperation = WorkspaceOperationProgress(
-                                    title = "اعتماد الفهرس وتقطيع ${draftToApprove.bookTitle}",
+                                    title = "اعتماد الفهرس وتجهيز دروس ${draftToApprove.bookTitle}",
                                     stage = stage,
                                     percent = pct
                                 )
@@ -1849,7 +1849,7 @@ class MainViewModel(
                         selectedBookKey = approvedBookKey,
                         selectedLesson = firstBookLesson,
                         packageSourcePages = firstBookLesson?.pageRange.orEmpty(),
-                        toastMessage = "تم حفظ الفهرس المعتمد وتقطيع ${updatedWorkspace.lessons.count { l -> l.bookKey == approvedBookKey }} درساً بنجاح"
+                        toastMessage = "تم اعتماد الفهرس واستخراج صفحات ${updatedWorkspace.lessons.count { l -> l.bookKey == approvedBookKey }} درساً بنجاح"
                     )
                 }
             } catch (e: CancellationException) {
@@ -1858,8 +1858,8 @@ class MainViewModel(
                 _uiState.update {
                     it.copy(
                         alert = AlertMessage(
-                            title = "تعذر اعتماد الفهرس وتقطيع الكتاب",
-                            message = e.message ?: "حدث خطأ غير متوقع أثناء الحفظ أو التقطيع"
+                            title = "تعذر اعتماد الفهرس وتجهيز ملفات الدروس",
+                            message = e.message ?: "حدث خطأ غير متوقع أثناء حفظ الفهرس أو استخراج صفحات الدروس"
                         )
                     )
                 }
