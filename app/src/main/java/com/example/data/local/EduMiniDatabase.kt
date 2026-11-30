@@ -1071,13 +1071,16 @@ interface EduMiniDao {
         AssessmentEntity::class,
         AssessmentAttemptEntity::class,
         TeacherNoteEntity::class,
-        PromptTemplateEntity::class
+        PromptTemplateEntity::class,
+        CurriculumCatalogEntryEntity::class,
+        CurriculumCatalogAliasEntity::class
     ],
-    version = 20,
+    version = 21,
     exportSchema = true
 )
 abstract class EduMiniDatabase : RoomDatabase() {
     abstract fun eduMiniDao(): EduMiniDao
+    abstract fun curriculumCatalogDao(): CurriculumCatalogDao
 
     companion object {
         @Volatile
@@ -1604,6 +1607,35 @@ abstract class EduMiniDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS curriculum_catalog_entries (
+                        kind TEXT NOT NULL,
+                        catalog_key TEXT NOT NULL,
+                        canonical_name TEXT NOT NULL,
+                        display_name TEXT NOT NULL,
+                        is_enabled INTEGER NOT NULL DEFAULT 1,
+                        is_built_in INTEGER NOT NULL DEFAULT 1,
+                        PRIMARY KEY(kind, catalog_key)
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS curriculum_catalog_aliases (
+                        kind TEXT NOT NULL,
+                        normalized_alias TEXT NOT NULL,
+                        target_key TEXT NOT NULL,
+                        is_built_in INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(kind, normalized_alias)
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    CREATE INDEX IF NOT EXISTS idx_curriculum_alias_target
+                    ON curriculum_catalog_aliases (kind, target_key)
+                """.trimIndent())
+            }
+        }
+
         fun getInstance(context: Context): EduMiniDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -1630,8 +1662,10 @@ abstract class EduMiniDatabase : RoomDatabase() {
                         MIGRATION_16_17,
                         MIGRATION_17_18,
                         MIGRATION_18_19,
-                        MIGRATION_19_20
+                        MIGRATION_19_20,
+                        MIGRATION_20_21
                     )
+                    .addCallback(CurriculumCatalogSeedCallback())
                     .build()
                     .also { instance = it }
             }
