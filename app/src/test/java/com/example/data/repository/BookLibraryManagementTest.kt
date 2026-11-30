@@ -275,7 +275,7 @@ class BookLibraryManagementTest {
             relativePath = "books/SCI_P01",
             lessonsCount = 2
         )
-        dao.upsertWorkspace(
+        dao.insertWorkspace(
             WorkspaceEntity("ws-g07", "G07", "", "الصف السابع", 2, "[]", 100L)
         )
         dao.insertBooks(
