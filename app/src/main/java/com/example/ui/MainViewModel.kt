@@ -3920,16 +3920,16 @@ class MainViewModel(
                 _uiState.update { it.copy(alert = AlertMessage("حدد الدرس", "اختر درساً من المكتبة أولاً.")) }
                 return
             }
-            val hasPdfSource = snapshot.attachPdfPages && !lesson.pdfPath.isNullOrBlank()
+            val hasImageSource = snapshot.attachPdfPages && lesson.pdfPageStart != null && lesson.pdfPageEnd != null && lesson.pdfPageEnd >= lesson.pdfPageStart
             if (snapshot.studioGenerationOperation != StudioGenerationOperation.GENERATE && snapshot.generatedResult.isBlank()) {
                 _uiState.update {
                     it.copy(alert = AlertMessage("لا يوجد محتوى سابق", "حمّل مسودة أو ولّد محتوى أولاً قبل التحديث أو المراجعة."))
                 }
                 return
             }
-            if (snapshot.sourceText.trim().isEmpty() && !hasPdfSource) {
+            if (snapshot.sourceText.trim().isEmpty() && !hasImageSource) {
                 _uiState.update {
-                    it.copy(alert = AlertMessage("أدخل نص المصدر", "اكتب نص الدرس أو فعّل إرفاق صفحات PDF."))
+                    it.copy(alert = AlertMessage("أدخل نص المصدر", "اكتب نص الدرس أو فعّل إرفاق صور صفحات الكتاب."))
                 }
                 return
             }
@@ -4384,8 +4384,9 @@ class MainViewModel(
                         }
                     } else plannedTasks
 
-                    if (source.isBlank() && lesson.pdfPath.isNullOrBlank()) {
-                        failures += lesson.title + ": لا يوجد نص محفوظ أو ملف PDF يمكن استخراج النص منه."
+                    val hasImageSource = lesson.pdfPageStart != null && lesson.pdfPageEnd != null && lesson.pdfPageEnd >= lesson.pdfPageStart
+                    if (source.isBlank() && !hasImageSource) {
+                        failures += lesson.title + ": لا يوجد نص محفوظ أو نطاق صور صفحات صالح لهذا الدرس."
                         return@forEachIndexed
                     }
 
@@ -4436,7 +4437,7 @@ class MainViewModel(
                                 }
                             }
                         }
-                        val requestAttachPdf = sourceForRequest.isBlank() && !lesson.pdfPath.isNullOrBlank()
+                        val requestAttachImages = sourceForRequest.isBlank() && lesson.pdfPageStart != null && lesson.pdfPageEnd != null && lesson.pdfPageEnd >= lesson.pdfPageStart
                         try {
                             val output = repository.generateContent(
                                 workspaceId = workspace.workspaceId,
@@ -4449,7 +4450,7 @@ class MainViewModel(
                                 selectedModelId = selectedModelId,
                                 selectedProfileId = apiKey.id,
                                 questionCount = snapshot.questionCount,
-                                attachPdfPages = requestAttachPdf,
+                                attachPdfPages = requestAttachImages,
                                 questionTypeIds = snapshot.selectedQuestionTypeIds,
                                 questionLanguage = snapshot.questionLanguage,
                                 questionStyleHint = snapshot.questionStyle,
