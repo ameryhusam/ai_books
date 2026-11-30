@@ -511,16 +511,19 @@ class WorkspaceImporter(private val context: Context) {
                 zipNameSet = zipNameSet
             )
 
-            val missingLessonPdfs = parsedLessons.filter { it.pdfPath.isNullOrBlank() }
-            val unreadableLessonPdfs = parsedLessons.filter { lesson ->
-                !lesson.pdfPath.isNullOrBlank() && !isReadablePdf(lesson.pdfPath)
+            val missingLessonImages = parsedLessons.filter { lesson ->
+                val imagePaths = RoomBookIndexProjection.lessonPageImageRelativePaths(
+                    bookRelativePath = bookRel,
+                    pdfPageStart = lesson.pdfPageStart,
+                    pdfPageEnd = lesson.pdfPageEnd
+                )
+                imagePaths.isEmpty() || imagePaths.any { relative ->
+                    zipNameSet.none { it.equals(relative, ignoreCase = true) }
+                }
             }
-            if (validation.canonicalContract && (missingLessonPdfs.isNotEmpty() || unreadableLessonPdfs.isNotEmpty())) {
-                warningsOut.add("$bookRel: تعذر فتح أو مطابقة ملفات PDF لبعض الدروس؛ تم إيقاف استيراد هذا الكتاب.")
+            if (validation.canonicalContract && missingLessonImages.isNotEmpty()) {
+                warningsOut.add("$bookRel: صور صفحات بعض الدروس مفقودة أو غير مكتملة؛ تم إيقاف استيراد هذا الكتاب.")
                 continue
-            }
-            unreadableLessonPdfs.forEach { lesson ->
-                warningsOut.add("$bookRel: ملف PDF غير قابل للفتح للدرس ${lesson.title}.")
             }
 
             val manifestCover = manifestObj?.str("cover")
@@ -780,32 +783,7 @@ class WorkspaceImporter(private val context: Context) {
                     if (num >= 0) num.toString().padStart(2, '0') else "-1"
                 }
 
-                val candidates = WorkspaceContractValidator.lessonPdfCandidates(
-                    lesson = l,
-                    unit = u,
-                    lessonPart = p,
-                    bookRelativePath = bookRel,
-                    expectedGrade = grade,
-                    expectedSubject = subjectKey
-                )
-                val matchedPdfRel = candidates.firstNotNullOfOrNull { candidate ->
-                    val normCand = candidate.replace('\\', '/').trim().trimStart('/').lowercase(Locale.ROOT)
-                    bookEntries[normCand]
-                        ?: (if (cleanBookPrefix.isNotEmpty() && !normCand.startsWith(cleanBookPrefix)) bookEntries["$cleanBookPrefix$normCand"] else null)
-                        ?: bookEntries.entries.firstOrNull { (k, _) -> k.endsWith("/$normCand") }?.value
-                }
-                val txtCandidates = buildList {
-                    if (p == "P01" || p == "P02") {
-                        add("$bookRel/$p/units/$unitFolderKey/lesson_$lessonNumStr.txt")
-                        add("$bookRel/$p/units/$unitFolderKey/lesson_$lessonNumStr.md")
-                        add("$bookRel/$p/units/$unitFolderKey/$lk.txt")
-                    }
-                    add("$bookRel/P01/units/$unitFolderKey/lesson_$lessonNumStr.txt")
-                    add("$bookRel/P02/units/$unitFolderKey/lesson_$lessonNumStr.txt")
-                    add("$bookRel/units/$unitFolderKey/lesson_$lessonNumStr.txt")
-                    add("$bookRel/units/$unitFolderKey/lesson_$lessonNumStr.md")
-                }
-                val matchedTxtRel = txtCandidates.firstOrNull { it in zipNameSet }
+
                 val htmlCandidates = buildList {
                     if (p == "P01" || p == "P02") {
                         add("$bookRel/$p/units/$unitFolderKey/lesson_$lessonNumStr/index.html")
@@ -834,8 +812,8 @@ class WorkspaceImporter(private val context: Context) {
                         title = lt,
                         partKey = p.ifBlank { null },
                         pageRange = pageRange,
-                        pdfPath = matchedPdfRel?.let { File(rootPath, it).absolutePath },
-                        sourceTextPath = matchedTxtRel?.let { File(rootPath, it).absolutePath },
+                        pdfPath = null,
+                        sourceTextPath = null,
                         interactivePath = matchedHtmlRel?.let { File(rootPath, it).absolutePath },
                         printedPageRange = printedPageRange,
                         printedPageStart = printedStartPage.toIntOrNull(),
