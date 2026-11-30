@@ -64,12 +64,66 @@ class WorkspacePathContractTest {
         assertTrue(WorkspacePathContract.parse("G07/2026/SCI?/P01") is WorkspacePathContract.ParseResult.Invalid)
     }
 
-    @Test fun editionKeyIsCanonicalizedToUppercase() {
-        val resolved = WorkspacePathContract.parse("G07/2026/ARAB/P01")
+    @Test fun arabicAndPersianYearDigitsNormalizeToAsciiWithoutChangingSourcePath() {
+        val arabic = WorkspacePathContract.parse("G07/٢٠٢٦/ARAB/P01")
             as WorkspacePathContract.ParseResult.Resolved
-        assertEquals("2026", resolved.value.editionKey)
-        assertEquals("G07/2026/ARAB/P01", resolved.value.normalizedRelativePath)
-        assertEquals("G07/2026/ARAB/P01", resolved.value.canonicalRelativePath)
+        assertEquals("2026", arabic.value.editionKey)
+        assertEquals("G07/٢٠٢٦/ARAB/P01", arabic.value.normalizedRelativePath)
+        assertEquals("G07/2026/ARAB/P01", arabic.value.canonicalRelativePath)
+
+        val persian = WorkspacePathContract.parse("G07/۲۰۲۶/SCI/P01")
+            as WorkspacePathContract.ParseResult.Resolved
+        assertEquals("2026", persian.value.editionKey)
+        assertEquals("G07/2026/SCI/P01", persian.value.canonicalRelativePath)
+    }
+
+    @Test fun rejectsOldEditionPrefixAndNonYearKeys() {
+        assertTrue(WorkspacePathContract.parse("G07/ED2026/SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
+        assertTrue(WorkspacePathContract.parse("G07/26/SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
+        assertTrue(WorkspacePathContract.parse("G07/202A/SCI/P01") is WorkspacePathContract.ParseResult.Invalid)
+    }
+
+    @Test fun canonicalBookKeyIsIsolatedByEditionYear() {
+        fun identity(year: String, subject: String = "SCI", component: String? = null) =
+            RoomBookIndexProjection.canonicalBookIdentity(
+                gradeKey = "G07",
+                editionKey = year,
+                subjectKey = subject,
+                componentKey = component,
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                partKey = "P01"
+            )
+
+        val oldEdition = identity("2025")
+        val newEdition = identity("2026")
+        assertEquals("G07|2025|SCI|BASE|P01", oldEdition.bookKey)
+        assertEquals("G07|2026|SCI|BASE|P01", newEdition.bookKey)
+        assertNotEquals(oldEdition.bookKey, newEdition.bookKey)
+        assertEquals("G07/2026/SCI/P01", newEdition.canonicalBookRel)
+
+        val arabic = identity("2026", "ARAB")
+        assertNull(arabic.componentKey)
+        assertEquals("G07/2026/ARAB/P01", arabic.canonicalBookRel)
+
+        val english = identity("2026", "ENG", "COURSE")
+        assertEquals("G07/2026/ENG/COURSE/P01", english.canonicalBookRel)
+    }
+
+    @Test fun canonicalIdentityRejectsMissingOrPrefixedEdition() {
+        val missing = runCatching {
+            RoomBookIndexProjection.canonicalBookIdentity(
+                gradeKey = "G07", editionKey = "", subjectKey = "SCI",
+                componentKey = null, sourceLayout = IndexSourceLayout.SINGLE_PART_FILE, partKey = "P01"
+            )
+        }
+        val prefixed = runCatching {
+            RoomBookIndexProjection.canonicalBookIdentity(
+                gradeKey = "G07", editionKey = "ED2026", subjectKey = "SCI",
+                componentKey = null, sourceLayout = IndexSourceLayout.SINGLE_PART_FILE, partKey = "P01"
+            )
+        }
+        assertTrue(missing.isFailure)
+        assertTrue(prefixed.isFailure)
     }
 
     @Test fun rejectsReservedCrossPlatformPathNames() {
