@@ -1,0 +1,142 @@
+package com.example.data.workspace
+
+import android.content.Context
+import android.graphics.Bitmap
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.rendering.PDFRenderer
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * One PDF engine owns both page counting and rasterization.
+ *
+ * This avoids mixing Android PdfRenderer's page count with PDFBox rendering,
+ * which can disagree in Robolectric and across different PDF implementations.
+ * Pages are rendered sequentially so only one full-resolution bitmap is held
+ * at a time. PDF page 1 is the optional cover; subsequent pages are numbered
+ * contiguously from images/1.png.
+ */
+object PdfBoxBookImageRenderer {
+
+    data class Result(
+        val totalPdfPages: Int,
+        val coverFile: File?,
+        val pageImageCount: Int
+    )
+
+    fun countPages(context: Context, pdfFile: File): Int {
+        require(pdfFile.isFile && pdfFile.length() > 0L) { "ملف PDF غير موجود أو فارغ." }
+        PDFBoxResourceLoader.init(context.applicationContext)
+        return PDDocument.load(pdfFile, MemoryUsageSetting.setupTempFileOnly()).use { document ->
+            document.numberOfPages.also {
+                require(it > 0) { "ملف PDF لا يحتوي صفحات صالحة." }
+            }
+        }
+    }
+
+    fun renderAllPages(
+        context: Context,
+        pdfFile: File,
+        imagesDir: File,
+        expectedPdfPages: Int
+    ): Result {
+        require(pdfFile.isFile && pdfFile.length() > 0L) { "ملف PDF الأصلي غير موجود أو فارغ." }
+        require(expectedPdfPages > 0) { "عدد صفحات PDF المتوقع غير صالح." }
+        PDFBoxResourceLoader.init(context.applicationContext)
+
+        return PDDocument.load(pdfFile, MemoryUsageSetting.setupTempFileOnly()).use { document ->
+            val pageCount = document.numberOfPages
+            require(pageCount > 0) { "ملف PDF لا يحتوي صفحات صالحة." }
+            require(pageCount == expectedPdfPages) {
+                "عدد صفحات PDF تغير بين الفحص والتحويل: المتوقع $expectedPdfPages، الفعلي $pageCount"
+            }
+
+            imagesDir.mkdirs()
+            imagesDir.listFiles()
+                ?.filter { it.isFile && (it.name == "cover.png" || it.name.matches(Regex("\\d+\\.png"))) }
+                ?.forEach { old ->
+                    check(old.delete()) { "تعذر استبدال صورة Workspace القديمة: ${old.name}" }
+                }
+
+            val renderer = PDFRenderer(document)
+            val numbering = PdfImageNumbering()
+            var cover: File? = null
+            val coverPage = numbering.coverPdfPage
+            if (coverPage != null && coverPage in 1..pageCount) {
+                val coverTarget = File(imagesDir, "cover.png")
+                runCatching {
+                    renderPageAtomically(
+                        renderer = renderer,
+                        document = document,
+                        pageIndex = coverPage - 1,
+                        outputFile = coverTarget,
+                        maxDimensionPx = 1000,
+                        maxDpi = 96f
+                    )
+                }.onSuccess { cover = coverTarget }
+                    .onFailure { coverTarget.delete() }
+            }
+
+            var generated = 0
+            numbering.numberedPdfPages(pageCount).forEach { pdfPage ->
+                val imageNumber = requireNotNull(numbering.imageSequenceForPdfPage(pdfPage))
+                val output = File(imagesDir, "$imageNumber.png")
+                renderPageAtomically(
+                    renderer = renderer,
+                    document = document,
+                    pageIndex = pdfPage - 1,
+                    outputFile = output,
+                    maxDimensionPx = 2400,
+                    maxDpi = 180f
+                )
+                generated++
+            }
+
+            Result(
+                totalPdfPages = pageCount,
+                coverFile = cover,
+                pageImageCount = generated
+            )
+        }
+    }
+
+    private fun renderPageAtomically(
+        renderer: PDFRenderer,
+        document: PDDocument,
+        pageIndex: Int,
+        outputFile: File,
+        maxDimensionPx: Int,
+        maxDpi: Float
+    ) {
+        require(pageIndex in 0 until document.numberOfPages)
+        val mediaBox = document.getPage(pageIndex).mediaBox
+        val longestDimensionPoints = maxOf(mediaBox.width, mediaBox.height).coerceAtLeast(1f)
+        val dimensionLimitedDpi = maxDimensionPx * 72f / longestDimensionPoints
+        val dpi = minOf(maxDpi, dimensionLimitedDpi).coerceAtLeast(36f)
+        val bitmap = renderer.renderImageWithDPI(pageIndex, dpi)
+        val temporary = File(outputFile.parentFile, ".${outputFile.name}.tmp")
+        try {
+            FileOutputStream(temporary).use { stream ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                    "تعذر ضغط صفحة PDF رقم ${pageIndex + 1} إلى PNG."
+                }
+                stream.flush()
+                stream.fd.sync()
+            }
+            check(temporary.isFile && temporary.length() > 0L) {
+                "صورة صفحة PDF رقم ${pageIndex + 1} فارغة."
+            }
+            if (outputFile.exists()) {
+                check(outputFile.delete()) { "تعذر استبدال صورة الصفحة: ${outputFile.name}" }
+            }
+            check(temporary.renameTo(outputFile)) {
+                "تعذر تثبيت صورة صفحة PDF رقم ${pageIndex + 1}."
+            }
+        } finally {
+            bitmap.recycle()
+            temporary.delete()
+        }
+    }
+}
