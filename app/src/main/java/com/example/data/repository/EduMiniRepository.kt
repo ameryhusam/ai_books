@@ -1323,6 +1323,61 @@ class EduMiniRepository(
     }
 
     private fun toWorkspaceCatalogGraph(imported: ImportedWorkspace): WorkspaceCatalogGraph {
+        // Validate every imported BookRef against the same canonical identity used by
+        // PDF approval, direct binding and ZIP parsing. Never persist a valid year with
+        // a legacy or mismatched bookKey: dependent Room rows are isolated by this key.
+        val canonicalBookKeys = imported.books.map { book ->
+            val edition = requireNotNull(
+                com.example.data.workspace.WorkspacePathContract.normalizeEditionYear(book.editionKey)
+            ) {
+                "كتاب مستورد بلا سنة طبعة صالحة: ${book.relativePath}"
+            }
+            val parsedPath = com.example.data.workspace.WorkspacePathContract.parse(book.relativePath)
+                as? com.example.data.workspace.WorkspacePathContract.ParseResult.Resolved
+                ?: throw IllegalArgumentException("مسار الكتاب المستورد لا يطابق عقد الصف/الطبعة/المادة/المكوّن/الجزء: ${book.relativePath}")
+            val pathIdentity = parsedPath.value
+            require(pathIdentity.gradeKey.equals(imported.gradeKey, ignoreCase = true)) {
+                "الصف في مسار الكتاب لا يطابق مساحة العمل: ${book.relativePath}"
+            }
+            require(pathIdentity.editionKey == edition) {
+                "سنة الطبعة في مسار الكتاب لا تطابق بياناته: ${book.relativePath}"
+            }
+            require(pathIdentity.subjectKey.equals(book.subjectKey, ignoreCase = true) &&
+                pathIdentity.componentKey.equals(book.componentKey, ignoreCase = true)
+            ) {
+                "المادة أو المكوّن في مسار الكتاب لا يطابق بياناته: ${book.relativePath}"
+            }
+            val layout = if (pathIdentity.partKey == "BOTH") {
+                com.example.data.workspace.IndexSourceLayout.MERGED_PARTS_FILE
+            } else {
+                com.example.data.workspace.IndexSourceLayout.SINGLE_PART_FILE
+            }
+            val identity = com.example.data.workspace.RoomBookIndexProjection.canonicalBookIdentity(
+                gradeKey = pathIdentity.gradeKey,
+                editionKey = edition,
+                subjectKey = pathIdentity.subjectKey,
+                componentKey = pathIdentity.componentKey,
+                sourceLayout = layout,
+                partKey = pathIdentity.partKey
+            )
+            require(book.bookKey == identity.bookKey) {
+                "مفتاح الكتاب لا يطابق هويته المركبة. المتوقع ${identity.bookKey}، المستلم ${book.bookKey}."
+            }
+            identity.bookKey
+        }.toSet()
+        require(canonicalBookKeys.size == imported.books.size) {
+            "توجد هويات كتب مكررة داخل مساحة العمل المستوردة."
+        }
+        require(imported.lessons.all { it.bookKey in canonicalBookKeys }) {
+            "يوجد درس مرتبط بمفتاح كتاب غير موجود في مساحة العمل المستوردة."
+        }
+        require(imported.indexRecords.all { it.bookKey in canonicalBookKeys }) {
+            "يوجد فهرس مرتبط بمفتاح كتاب غير موجود في مساحة العمل المستوردة."
+        }
+        require(imported.units.all { it.bookKey in canonicalBookKeys }) {
+            "توجد وحدة مرتبطة بمفتاح كتاب غير موجود في مساحة العمل المستوردة."
+        }
+
         val workspaceEntity = WorkspaceEntity(
             workspaceId = imported.workspaceId,
             gradeKey = imported.gradeKey,
