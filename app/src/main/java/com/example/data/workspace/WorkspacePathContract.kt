@@ -79,7 +79,7 @@ object WorkspacePathContract {
 
     fun normalizeRelativePath(raw: String): String? {
         val value = raw.trim().replace('\\', '/')
-        if (value.isEmpty() || value.startsWith('/') ||
+        if (value.isEmpty() || value.startsWith('/') || value.endsWith('/') ||
             Regex("^[A-Za-z]:/").containsMatchIn(value) ||
             value.contains("://")
         ) return null
