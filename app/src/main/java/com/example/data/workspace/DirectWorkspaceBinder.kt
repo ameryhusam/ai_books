@@ -53,9 +53,12 @@ class DirectWorkspaceBinder(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
 
     data class IndexedEntry(
+        /** Logical path used for matching and contract validation. */
         val relativePath: String,
         val uriOrPath: String,
-        val sizeBytes: Long
+        val sizeBytes: Long,
+        /** Source-relative path, unchanged when a grade-root prefix is added virtually. */
+        val physicalRelativePath: String = relativePath
     )
 
     fun takePersistableReadPermission(treeUri: Uri) {
@@ -334,9 +337,9 @@ class DirectWorkspaceBinder(private val context: Context) {
                 WorkspaceIndexRef(
                     bookKey = slot.bookKey,
                     indexUriOrPath = slot.indexEntry.uriOrPath,
-                    indexRelativePath = slot.indexEntry.relativePath,
+                    indexRelativePath = slot.indexEntry.physicalRelativePath,
                     manifestUriOrPath = manifestEntry?.uriOrPath,
-                    manifestRelativePath = manifestEntry?.relativePath,
+                    manifestRelativePath = manifestEntry?.physicalRelativePath,
                     indexSha256 = sha256(indexRaw),
                     manifestSha256 = manifestRaw?.let(::sha256),
                     sourceSha256 = manifestObj?.str("sourceSha256")?.takeIf { it.isNotBlank() },
@@ -374,7 +377,7 @@ class DirectWorkspaceBinder(private val context: Context) {
                     title = bookTitle,
                     subjectKey = slot.subjectKey,
                     componentKey = slot.componentKey,
-                    relativePath = bookRel.ifBlank { slot.bookKey },
+                    relativePath = slot.physicalBookRelPath.ifBlank { slot.bookKey },
                     lessonsCount = parsedLessons.size,
                     coverPath = resolvedCoverEntry?.uriOrPath,
                     sourcePdfPath = resolvedBookPdfEntry?.uriOrPath,
@@ -757,6 +760,7 @@ class DirectWorkspaceBinder(private val context: Context) {
         val componentMetadataMismatch: Boolean,
         val bookKey: String,
         val bookRelPath: String,
+        val physicalBookRelPath: String,
         val indexEntry: IndexedEntry
     )
 
@@ -852,6 +856,8 @@ class DirectWorkspaceBinder(private val context: Context) {
                     componentMetadataMismatch = componentMetadataMismatch,
                     bookKey = identity.bookKey,
                     bookRelPath = bookRel,
+                    physicalBookRelPath = entry.physicalRelativePath.substringBeforeLast('/')
+                        .takeIf { it != entry.physicalRelativePath }.orEmpty(),
                     indexEntry = entry
                 )
             )
