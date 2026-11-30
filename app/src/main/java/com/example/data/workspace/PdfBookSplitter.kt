@@ -26,45 +26,52 @@ class PdfBookSplitter(private val context: Context) {
         get() = File(context.filesDir, "edumini/workspaces")
 
     suspend fun ingestBookPdf(uri: Uri): PdfBookInfo = withContext(Dispatchers.IO) {
-        val fileName = queryFileName(uri) ?: "book_${System.currentTimeMillis()}.pdf"
+        val fileName = queryFileName(uri) ?: "book.pdf"
         val dir = booksStorageDir.apply { mkdirs() }
-        val storedFile = File(dir, "book_${System.currentTimeMillis()}.pdf")
+        val storedFile = File(dir, "book_${java.util.UUID.randomUUID()}.pdf")
+        val partialFile = File(dir, ".${storedFile.name}.part")
 
-        val stream = context.contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException("تعذر فتح ملف PDF المختار")
-
-        val digest = MessageDigest.getInstance("SHA-256")
-        var totalBytes = 0L
-        stream.use { input ->
-            FileOutputStream(storedFile).use { out ->
-                val buf = ByteArray(16 * 1024)
-                while (true) {
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    totalBytes += read
-                    if (totalBytes > MAX_BOOK_PDF_BYTES) {
-                        storedFile.delete()
-                        throw IllegalArgumentException("حجم الكتاب يتجاوز الحد الأقصى (150 MB)")
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            var totalBytes = 0L
+            val stream = context.contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("تعذر فتح ملف PDF المختار")
+            stream.use { input ->
+                FileOutputStream(partialFile).buffered().use { output ->
+                    val buffer = ByteArray(32 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        totalBytes += read
+                        require(totalBytes <= MAX_BOOK_PDF_BYTES) {
+                            "حجم الكتاب يتجاوز الحد الأقصى (150 MB)"
+                        }
+                        digest.update(buffer, 0, read)
+                        output.write(buffer, 0, read)
                     }
-                    digest.update(buf, 0, read)
-                    out.write(buf, 0, read)
+                    output.flush()
                 }
             }
-        }
 
-        val pageCount = countPages(storedFile)
-        if (pageCount <= 0) {
+            require(totalBytes > 0L && partialFile.isFile) { "ملف PDF المختار فارغ." }
+            check(partialFile.renameTo(storedFile)) { "تعذر تثبيت نسخة PDF المؤقتة بعد اكتمال نسخها." }
+
+            val pageCount = countPages(storedFile)
+            require(pageCount > 0) { "ملف PDF لا يحتوي صفحات صالحة." }
+            val shaHex = digest.digest().joinToString("") { "%02x".format(it) }
+
+            PdfBookInfo(
+                fileName = fileName,
+                storedPdfPath = storedFile.absolutePath,
+                totalPages = pageCount,
+                sha256 = shaHex
+            )
+        } catch (error: Throwable) {
+            partialFile.delete()
             storedFile.delete()
-            throw IllegalArgumentException("ملف PDF لا يحتوي صفحات صالحة")
+            throw error
         }
-
-        val shaHex = digest.digest().joinToString("") { "%02x".format(it) }
-        PdfBookInfo(
-            fileName = fileName,
-            storedPdfPath = storedFile.absolutePath,
-            totalPages = pageCount,
-            sha256 = shaHex
-        )
     }
 
     /**
@@ -282,90 +289,17 @@ class PdfBookSplitter(private val context: Context) {
         imagesDir: File,
         totalPdfPages: Int
     ): Pair<File?, Int> {
-        imagesDir.mkdirs()
-        imagesDir.listFiles()
-            ?.filter { it.isFile && it.name.matches(Regex("\\d+\\.png")) }
-            ?.forEach { file ->
-                check(file.delete()) { "تعذر استبدال صورة Workspace القديمة: ${file.name}" }
-            }
-
-        val numbering = PdfImageNumbering()
-        val coverFile = File(imagesDir, "cover.png")
-        var cover: File? = null
-        var generatedCount = 0
-
-        ParcelFileDescriptor.open(sourcePdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
-                require(renderer.pageCount == totalPdfPages) {
-                    "عدد صفحات PDF تغير أثناء إنشاء صور الكتاب"
-                }
-
-                if (coverFile.exists()) {
-                    check(coverFile.delete()) { "تعذر استبدال صورة الغلاف القديمة." }
-                }
-                if (renderer.pageCount >= 1 && renderRendererPage(renderer, 1, coverFile, 640)) {
-                    cover = coverFile
-                } else {
-                    coverFile.delete()
-                }
-
-                numbering.numberedPdfPages(totalPdfPages).forEach { pdfPage ->
-                    val imageNumber = requireNotNull(numbering.imageSequenceForPdfPage(pdfPage))
-                    val imageFile = File(imagesDir, "$imageNumber.png")
-                    check(renderRendererPage(renderer, pdfPage, imageFile, 1600)) {
-                        "فشل إنشاء صورة صفحة PDF رقم $pdfPage: ${imageFile.name}"
-                    }
-                    generatedCount++
-                }
-            }
-        }
-        return cover to generatedCount
+        val result = PdfBoxBookImageRenderer.renderAllPages(
+            context = context,
+            pdfFile = sourcePdf,
+            imagesDir = imagesDir,
+            expectedPdfPages = totalPdfPages
+        )
+        return result.coverFile to result.pageImageCount
     }
 
-    private fun renderRendererPage(
-        renderer: PdfRenderer,
-        pdfPageNumber: Int,
-        outputFile: File,
-        targetWidthPx: Int
-    ): Boolean = runCatching {
-        require(pdfPageNumber in 1..renderer.pageCount)
-        outputFile.parentFile?.mkdirs()
-        renderer.openPage(pdfPageNumber - 1).use { page ->
-            val scale = (targetWidthPx.toFloat() / page.width.coerceAtLeast(1))
-                .coerceIn(0.5f, 2.5f)
-            val width = (page.width * scale).toInt().coerceAtLeast(1)
-            val height = (page.height * scale).toInt().coerceAtLeast(1)
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            try {
-                bitmap.eraseColor(Color.WHITE)
-                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                FileOutputStream(outputFile).use { stream ->
-                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-                        "تعذر ضغط صورة الصفحة إلى PNG"
-                    }
-                    stream.flush()
-                }
-            } finally {
-                bitmap.recycle()
-            }
-        }
-        outputFile.isFile && outputFile.length() > 0L
-    }.getOrDefault(false)
-
-    private fun countPages(pdfFile: File): Int {
-        val androidRendererCount = runCatching {
-            ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                PdfRenderer(pfd).use { renderer ->
-                    renderer.pageCount
-                }
-            }
-        }.getOrDefault(0)
-        if (androidRendererCount > 0) return androidRendererCount
-        return runCatching {
-            PDFBoxResourceLoader.init(context.applicationContext)
-            PDDocument.load(pdfFile, MemoryUsageSetting.setupTempFileOnly()).use { it.numberOfPages }
-        }.getOrDefault(0)
-    }
+    private fun countPages(pdfFile: File): Int =
+        PdfBoxBookImageRenderer.countPages(context, pdfFile)
 
     private fun queryFileName(uri: Uri): String? {
         return runCatching {
