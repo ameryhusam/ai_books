@@ -51,6 +51,9 @@ interface CurriculumCatalogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putAlias(alias: CurriculumCatalogAliasEntity)
 
+    @Query("SELECT * FROM curriculum_catalog_aliases WHERE kind = :kind")
+    suspend fun getAliases(kind: String): List<CurriculumCatalogAliasEntity>
+
     @Query("SELECT * FROM curriculum_catalog_aliases WHERE kind = :kind AND normalized_alias = :alias LIMIT 1")
     suspend fun findAlias(kind: String, alias: String): CurriculumCatalogAliasEntity?
 
@@ -89,5 +92,26 @@ class CurriculumCatalogSeedCallback : androidx.room.RoomDatabase.Callback() {
         insert("GRADE", BookMetadataMapper.allGrades())
         insert("SUBJECT", BookMetadataMapper.allSubjects())
         insert("COMPONENT", BookMetadataMapper.allComponents())
+    }
+}
+
+/** Loads Room's enabled keys and explicit aliases before resolving a Workspace path. */
+class CurriculumCatalogPathResolver(private val dao: CurriculumCatalogDao) {
+    suspend fun parse(relativePath: String): com.example.data.workspace.WorkspacePathContract.ParseResult {
+        val kinds = listOf("GRADE", "SUBJECT", "COMPONENT")
+        val aliases = mutableMapOf<String, Map<String, String>>()
+        val enabled = mutableMapOf<String, Set<String>>()
+        kinds.forEach { kind ->
+            val entries = dao.getEntries(kind)
+            val enabledKeys = entries.filter { it.isEnabled }.map { it.catalogKey }.toSet()
+            enabled[kind] = enabledKeys
+            aliases[kind] = dao.getAliases(kind)
+                .filter { it.targetKey in enabledKeys }
+                .associate { it.normalizedAlias.trim().uppercase(java.util.Locale.ROOT) to it.targetKey }
+        }
+        return com.example.data.workspace.WorkspacePathContract.parse(
+            relativePath,
+            com.example.data.workspace.WorkspacePathContract.CatalogSnapshot(aliases, enabled)
+        )
     }
 }
