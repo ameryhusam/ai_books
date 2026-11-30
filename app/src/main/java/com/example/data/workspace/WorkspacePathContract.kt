@@ -103,7 +103,7 @@ object WorkspacePathContract {
                     segment.endsWith(".") ||
                     segment.endsWith(" ") ||
                     segment.any { ch ->
-                        ch.code < 32 || ch in setOf('<', '>', ':', '"', '|', '?', '*', '\\u0000')
+                        ch.code < 32 || ch in "<>:\"|?*"
                     }
             }) return null
         return parts.joinToString("/")
