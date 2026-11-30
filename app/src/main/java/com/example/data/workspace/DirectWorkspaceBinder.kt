@@ -610,8 +610,8 @@ class DirectWorkspaceBinder(private val context: Context) {
                 expectedSubject = slot.subjectKey,
                 bookRelativePath = slot.bookRelPath,
                 expectedEdition = slot.editionKey,
-                availableRelativePaths = entries.map { it.relativePath }.toSet(),
-                availableIndexSha256 = indexHashes(entries)
+                availableRelativePaths = contextualEntries.map { it.relativePath }.toSet()
+                availableIndexSha256 = indexHashes(contextualEntries)
             )
             warnings.addAll(validation.warnings.map { "$bookLabel: $it" })
             warnings.addAll(validation.reviewRequiredErrors.map { "$bookLabel: مراجعة مطلوبة قبل الاعتماد: $it" })
@@ -654,7 +654,7 @@ class DirectWorkspaceBinder(private val context: Context) {
                     subjectKey = slot.subjectKey,
                     componentKey = slot.componentKey,
                     bookRel = slot.bookRelPath,
-                    entries = entries,
+                    entries = contextualEntries,
                     entryMap = entryMap
                 )
             }.getOrElse {
