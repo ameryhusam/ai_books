@@ -4754,7 +4754,7 @@ class EduMiniCoreTest {
             mkdirs()
         }
         try {
-            val mathDir = File(rootDir, "workspace/G04/MATH").apply { mkdirs() }
+            val mathDir = File(rootDir, "G04/2026/MATH/P01").apply { mkdirs() }
             File(mathDir, "book_manifest.json").writeText("""{"title":"الرياضيات","gradeKey":"G04","editionKey":"2026","subjectKey":"MATH"}""")
             File(mathDir, "index.json").writeText(
                 """
@@ -4771,7 +4771,7 @@ class EduMiniCoreTest {
                 }
                 """.trimIndent()
             )
-            val htmlV1 = File(mathDir, "P01/units/unit_01/lesson_01_interactive.html").apply {
+            val htmlV1 = File(mathDir, "units/unit_01/lesson_01_interactive.html").apply {
                 parentFile?.mkdirs()
                 writeText("<!doctype html><html><body>V1</body></html>")
             }
@@ -4793,7 +4793,7 @@ class EduMiniCoreTest {
 
             // Replace HTML entry with folder-style index.html and re-bind in place.
             htmlV1.delete()
-            val htmlV2 = File(mathDir, "P01/units/unit_01/lesson_01/index.html").apply {
+            val htmlV2 = File(mathDir, "units/unit_01/lesson_01/index.html").apply {
                 parentFile?.mkdirs()
                 writeText("<!doctype html><html><body>V2</body></html>")
             }
