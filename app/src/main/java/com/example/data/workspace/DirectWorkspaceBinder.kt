@@ -950,6 +950,13 @@ class DirectWorkspaceBinder(private val context: Context) {
                     if (num >= 0) num.toString().padStart(2, '0') else "-1"
                 }
 
+                val bookEntries = if (bookRel.isBlank()) {
+                    entries
+                } else {
+                    val bookPrefix = "${bookRel.trim('/').lowercase()}/"
+                    entries.filter { it.relativePath.lowercase().startsWith(bookPrefix) }
+                }
+
                 val explicitHtmlRel = firstNonBlank(l.str("interactivePath"), l.str("htmlPath"))
                     .trim()
                     .replace('\\', '/')
