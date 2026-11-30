@@ -4958,7 +4958,7 @@ class EduMiniCoreTest {
             val gradeRootBook = gradeRootBound.workspace.books.single()
             assertEquals(book.bookKey, gradeRootBook.bookKey)
             assertEquals("2026/ENG/COURSE/P01", gradeRootBook.relativePath)
-            assertNotEquals(book.relativePath, gradeRootBook.relativePath)
+            assertFalse(book.relativePath == gradeRootBook.relativePath)
             assertNotNull(gradeRootBound.workspace.lessons.single().pdfPath)
         } finally {
             rootDir.deleteRecursively()
