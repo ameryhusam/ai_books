@@ -378,8 +378,7 @@ class WorkspaceImporter(private val context: Context) {
                     true
                 } else {
                     val parentRel = bookRel.substringBeforeLast('/')
-                    val parentIdentity = WorkspacePathContract.parse(parentRel)
-                        as? WorkspacePathContract.ParseResult.Resolved
+                    val parentIdentity = WorkspacePathContract.parse(parentRel) as? WorkspacePathContract.ParseResult.Resolved
                     !(parentIdentity?.value?.partKey == "BOTH" &&
                         zipNameSet.any { it.equals("$parentRel/index.json", ignoreCase = true) })
                 }
@@ -401,8 +400,7 @@ class WorkspaceImporter(private val context: Context) {
 
         for (indexPath in bookIndexPaths) {
             val bookRel = indexPath.removeSuffix("/index.json")
-            val parsedIdentity = WorkspacePathContract.parse(bookRel)
-                as? WorkspacePathContract.ParseResult.Resolved
+            val parsedIdentity = WorkspacePathContract.parse(bookRel) as? WorkspacePathContract.ParseResult.Resolved
             if (parsedIdentity == null) {
                 warningsOut.add("مسار الكتاب غير مطابق للعقد Gxx/YYYY/subject/[component]/part: $bookRel")
                 continue
