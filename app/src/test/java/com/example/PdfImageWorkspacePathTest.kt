@@ -56,6 +56,35 @@ class PdfImageWorkspacePathTest {
         assertNull(RoomBookIndexProjection.pageImageRelativePath(bookPath, 1))
     }
 
+    @Test
+    fun lessonPageRangeMapsDirectlyToNumberedImagesAndSkipsCover() {
+        val bookPath = "G07/2026/SCI/BOTH"
+
+        assertEquals(
+            listOf(
+                "$bookPath/images/1.png",
+                "$bookPath/images/2.png",
+                "$bookPath/images/3.png"
+            ),
+            RoomBookIndexProjection.lessonPageImageRelativePaths(bookPath, 2, 4)
+        )
+        assertEquals(
+            listOf("$bookPath/images/1.png", "$bookPath/images/2.png"),
+            RoomBookIndexProjection.lessonPageImageRelativePaths(bookPath, 1, 3)
+        )
+    }
+
+    @Test
+    fun missingLessonPageBoundsProduceNoImageReferences() {
+        assertTrue(
+            RoomBookIndexProjection.lessonPageImageRelativePaths(
+                "G07/2026/SCI/BOTH",
+                pdfPageStart = null,
+                pdfPageEnd = 3
+            ).isEmpty()
+        )
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun imagePathRejectsUnsafeRoomBookRelativePath() {
         RoomBookIndexProjection.pageImageRelativePath("../G07/2026/SCI/BOTH", 2)
