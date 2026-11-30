@@ -4960,6 +4960,26 @@ class EduMiniCoreTest {
             assertEquals("2026/ENG/COURSE/P01", gradeRootBook.relativePath)
             assertFalse(book.relativePath == gradeRootBook.relativePath)
             assertNotNull(gradeRootBound.workspace.lessons.single().pdfPath)
+
+            // ZIP export re-adds the selected grade key so import sees the canonical Gxx/YYYY root.
+            val gradeRootZip = ByteArrayOutputStream()
+            WorkspaceExporter.exportLegacyWorkspaceZip(
+                outputStream = gradeRootZip,
+                workspace = gradeRootBound.workspace,
+                drafts = emptyList(),
+                questions = emptyList()
+            )
+            val gradeRootZipNames = mutableListOf<String>()
+            java.util.zip.ZipInputStream(ByteArrayInputStream(gradeRootZip.toByteArray())).use { zip ->
+                var entry = zip.nextEntry
+                while (entry != null) {
+                    gradeRootZipNames.add(entry.name)
+                    zip.closeEntry()
+                    entry = zip.nextEntry
+                }
+            }
+            assertTrue(gradeRootZipNames.contains("G07/2026/ENG/COURSE/P01/index.json"))
+            assertFalse(gradeRootZipNames.contains("2026/ENG/COURSE/P01/index.json"))
         } finally {
             rootDir.deleteRecursively()
         }
