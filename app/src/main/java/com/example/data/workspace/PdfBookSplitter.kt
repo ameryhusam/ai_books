@@ -364,7 +364,7 @@ class PdfBookSplitter(private val context: Context) {
     ): Pair<File?, Int> {
         imagesDir.mkdirs()
         imagesDir.listFiles()
-            ?.filter { it.isFile && it.extension.equals("png", ignoreCase = true) }
+            ?.filter { it.isFile && it.name.matches(Regex("\\d+\\.png")) }
             ?.forEach { file ->
                 check(file.delete()) { "تعذر استبدال صورة Workspace القديمة: ${file.name}" }
             }
@@ -380,7 +380,10 @@ class PdfBookSplitter(private val context: Context) {
                     "عدد صفحات PDF تغير أثناء إنشاء صور الكتاب"
                 }
 
-                if (renderer.pageCount >= 1 && renderRendererPage(renderer, 1, coverFile, 640)) {
+                if (coverFile.isFile && coverFile.length() > 0L) {
+                    cover = coverFile
+                    generatedCount++
+                } else if (renderer.pageCount >= 1 && renderRendererPage(renderer, 1, coverFile, 640)) {
                     cover = coverFile
                     generatedCount++
                 } else {
