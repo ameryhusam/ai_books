@@ -78,6 +78,7 @@ jobs:
           gradle :app:testDebugUnitTest
           --tests com.example.data.workspace.WorkspaceContractValidatorTest
           --tests com.example.data.workspace.WorkspacePathContractTest
+          --tests com.example.data.workspace.PdfBoxBookImageRendererTest
           --tests com.example.data.local.CurriculumCatalogRoomTest
           --tests com.example.BookIndexPipelineEndToEndTest
           --tests com.example.BookIndexIntakeWorkflowTest
