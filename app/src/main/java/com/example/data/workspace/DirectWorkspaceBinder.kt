@@ -778,15 +778,13 @@ class DirectWorkspaceBinder(private val context: Context) {
             val pathSegments = bookRel.split('/').filter { it.isNotBlank() }
             if (pathSegments.lastOrNull() in setOf("P01", "P02")) {
                 val parentRel = bookRel.substringBeforeLast('/')
-                val parentIdentity = WorkspacePathContract.parse(parentRel)
-                    as? WorkspacePathContract.ParseResult.Resolved
+                val parentIdentity = WorkspacePathContract.parse(parentRel) as? WorkspacePathContract.ParseResult.Resolved
                 if (parentIdentity?.value?.partKey == "BOTH" &&
                     firstExisting(entryMap, joinRel(parentRel, "index.json")) != null
                 ) continue
             }
 
-            val parsed = WorkspacePathContract.parse(bookRel)
-                as? WorkspacePathContract.ParseResult.Resolved ?: continue
+            val parsed = WorkspacePathContract.parse(bookRel) as? WorkspacePathContract.ParseResult.Resolved ?: continue
             val path = parsed.value
             val layout = if (path.partKey == "BOTH") {
                 IndexSourceLayout.MERGED_PARTS_FILE
