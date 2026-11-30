@@ -80,7 +80,7 @@ class BookLibraryManagementTest {
 
         try {
             val dao = db.eduMiniDao()
-            dao.upsertWorkspace(
+            dao.insertWorkspace(
                 WorkspaceEntity(
                     workspaceId = "ws-g07",
                     gradeKey = "G07",
@@ -151,7 +151,7 @@ class BookLibraryManagementTest {
                     )
                 )
             )
-            dao.upsertWorkspaceUnits(
+            dao.insertWorkspaceUnits(
                 listOf(
                     WorkspaceUnitEntity(
                         workspaceId = "ws-g07",
@@ -173,7 +173,7 @@ class BookLibraryManagementTest {
                     )
                 )
             )
-            dao.upsertWorkspaceIndexes(
+            dao.insertWorkspaceIndexes(
                 listOf(
                     WorkspaceIndexEntity("ws-g07", "SCI_P01", "u1", "books/SCI_P01/index.json", null, null, "sha1", null, null, "v2", null, 100L),
                     WorkspaceIndexEntity("ws-g07", "MATH_P01", "u2", "books/MATH_P01/index.json", null, null, "sha2", null, null, "v2", null, 100L)
@@ -197,8 +197,9 @@ class BookLibraryManagementTest {
                     createdAt = "2026-01-01"
                 )
             )
-            dao.insertQuestion(
-                QuestionEntity(
+            dao.insertQuestions(
+                listOf(
+                    QuestionEntity(
                     id = "q-sci",
                     workspaceId = "ws-g07",
                     gradeKey = "G07",
@@ -212,8 +213,11 @@ class BookLibraryManagementTest {
                     correctAnswer = "أ",
                     rationale = "تعليل",
                     difficulty = "easy",
+                    sourcePages = null,
+                    fingerprint = "q-sci-fingerprint",
                     reviewed = false,
                     createdAt = "2026-01-01"
+                    )
                 )
             )
 
@@ -224,11 +228,11 @@ class BookLibraryManagementTest {
                 rootPath = workspaceRoot.absolutePath
             )
 
-            val remainingBooks = dao.getBooksForWorkspace("ws-g07")
+            val remainingBooks = dao.getBooksForWorkspaceSnapshot("ws-g07")
             assertEquals(listOf("MATH_P01"), remainingBooks.map { it.bookKey })
-            assertEquals(listOf("MATH_P01"), dao.getLessonsForWorkspace("ws-g07").map { it.bookKey })
-            assertEquals(listOf("MATH_P01"), dao.getWorkspaceIndexes("ws-g07").map { it.bookKey })
-            assertTrue(dao.observeDraftsForWorkspace("ws-g07").first().isEmpty())
+            assertEquals(listOf("MATH_P01"), dao.getLessonsForWorkspaceSnapshot("ws-g07").map { it.bookKey })
+            assertEquals(listOf("MATH_P01"), dao.observeWorkspaceIndexes("ws-g07").first().map { it.bookKey })
+            assertTrue(dao.observeDraftsForWorkspace("ws-g07", "ws-g07").first().isEmpty())
             assertTrue(dao.observeQuestionsForWorkspace("ws-g07").first().isEmpty())
             assertFalse(sciBookDir.exists())
             assertTrue(mathBookDir.exists())
