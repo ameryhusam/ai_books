@@ -36,7 +36,8 @@ object WorkspaceContractValidator {
         expectedSubject: String,
         bookRelativePath: String,
         availableRelativePaths: Set<String>,
-        availableIndexSha256: Map<String, String> = emptyMap()
+        availableIndexSha256: Map<String, String> = emptyMap(),
+        expectedEdition: String? = null
     ): WorkspaceContractValidation {
         val errors = mutableListOf<String>()
         val warnings = mutableListOf<String>()
@@ -103,6 +104,15 @@ object WorkspaceContractValidator {
         validateIdentityField(index, "gradeKey", expectedGrade, "index.json", errors)
         validateIdentityField(manifest, "subjectKey", expectedSubject, "book_manifest.json", errors)
         validateIdentityField(index, "subjectKey", expectedSubject, "index.json", errors)
+        expectedEdition?.let { edition ->
+            validateIdentityField(manifest, "editionKey", edition, "book_manifest.json", errors, required = canonical)
+            validateIdentityField(index, "editionKey", edition, "index.json", errors, required = canonical)
+            val parsedPath = WorkspacePathContract.parse(bookRelativePath)
+                as? WorkspacePathContract.ParseResult.Resolved
+            if (parsedPath == null || parsedPath.value.editionKey != edition) {
+                errors.add("[Workspace path → editionKey] سنة الطبعة في المسار لا تطابق الهوية المتوقعة '$edition'.")
+            }
+        }
 
         if (canonical) {
             if (manifestLayout.isNotBlank() && indexLayout.isNotBlank() && !manifestLayout.equals(indexLayout, ignoreCase = true)) {
@@ -151,7 +161,7 @@ object WorkspaceContractValidator {
                     if (bookPathLeaf.isNotBlank() && !bookPathLeaf.equals(manifestPartKey, ignoreCase = true)) {
                         errors.add("[book_manifest.json → sourceLayout] فهرس المصدر المستقل يجب أن يكون داخل مجلد الجزء نفسه، لا في جذر الكتاب.")
                     }
-                    val expectedPath = "$manifestPartKey/index.json"
+                    val expectedPath = "index.json"
                     if (canonicalIndexPath.isNotBlank() && !canonicalIndexPath.equals(expectedPath, ignoreCase = true)) {
                         errors.add("[book_manifest.json → canonicalIndexPath] المسار '$canonicalIndexPath' لا يطابق الفهرس المستقل المتوقع '$expectedPath'.")
                     }
@@ -548,10 +558,19 @@ object WorkspaceContractValidator {
         return candidates.toList()
     }
 
-    private fun validateIdentityField(source: JsonObject?, field: String, expected: String, sourceLabel: String, errors: MutableList<String>) {
+    private fun validateIdentityField(
+        source: JsonObject?,
+        field: String,
+        expected: String,
+        sourceLabel: String,
+        errors: MutableList<String>,
+        required: Boolean = false
+    ) {
         val metadata = source?.get("metadata") as? JsonObject
         val actual = firstNonBlank(source?.string(field), metadata?.string(field))
-        if (actual.isNotBlank() && !actual.equals(expected, ignoreCase = true)) {
+        if (actual.isBlank() && required) {
+            errors.add("[$sourceLabel → $field] الحقل مطلوب في عقد الكتاب الحالي.")
+        } else if (actual.isNotBlank() && !actual.equals(expected, ignoreCase = true)) {
             errors.add("[$sourceLabel → $field] القيمة '$actual' لا تطابق مسار الكتاب المتوقع '$expected'.")
         }
     }
