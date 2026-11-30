@@ -8,7 +8,7 @@ Status: implementation specification for `feat/unified-book-index-contract`. Thi
 - `index.json` is the canonical portable projection of approved Room rows.
 - `book_manifest.json` describes the same book/edition/source and binds the exact canonical index bytes by SHA-256.
 - indexer2 compatibility is provided by an explicit export/import adapter. Android storage names must not be forced to mirror indexer2 database table names.
-- Never infer academic numbering from list position or `sortOrder`.
+- Never infer academic numbering from list position or `sortOrder`. `unitNumber` is the explicit academic number (1, 2, 13, ...), extracted from a visible numeric/ordinal label in the TOC or entered/confirmed by the reviewer.
 
 ## 2. Field mapping matrix
 
@@ -46,23 +46,32 @@ Status: implementation specification for `feat/unified-book-index-contract`. Thi
 
 Fields marked “to add” are intentional schema work, not values to be fabricated by the serializer. Legacy rows without those values remain null/needs-review until explicitly reviewed or matched to an authoritative catalogue.
 
-## 3. Identity rules
+## 3. Identity and source-layout rules
 
-1. `stableBookKey` identifies the textbook independent of a particular source PDF revision.
-2. `editionKey` identifies a specific edition/revision of that textbook. A source PDF SHA-256 identifies file bytes, not an edition.
-3. For `SINGLE_PART_FILE`, the part is part of the source/book representation identity; P01 and P02 must not collide.
-4. For `MERGED_PARTS_FILE`, keep one stable book and one edition for the merged source; represent P01/P02 at unit/part level. Do not create a second textbook merely because the merged index contains two parts.
-5. Do not generate edition identity from a guessed year. Missing edition identity remains unresolved and requires review or a stable explicit user/catalogue value.
+1. `stableBookKey` identifies the textbook independently of a particular PDF byte revision.
+2. `editionKey` identifies a specific edition/revision. `sourceSha256` identifies exact PDF bytes; it is not an edition identifier.
+3. `sourceLayout` describes the physical PDF package, not the part assigned to an individual unit:
+   - `SINGLE_PART_FILE`: one PDF representing one confirmed standalone part (P01 or P02). Its source-level `partKey` must be P01 or P02, and all approved units in that source must match it.
+   - `MERGED_PARTS_FILE`: one PDF containing both P01 and P02. Its source-level `partKey` is `BOTH`; keep one textbook/source identity and one canonical root index. Units are assigned individually to P01 or P02.
+   - `UNKNOWN_REVIEW`: intake/review state only, not a third final layout value. In the canonical contract, unresolved layout is null/omitted and `sourceReviewStatus=NEEDS_REVIEW`. It cannot be approved/exported as a final source.
+4. `BOTH` is a `PartKey` for the merged source, not a `SourceLayout`. `P01` and `P02` are part keys, not source layouts. There is no `MULTIPLE_PART_FILE` enum in the indexer2 contract; the exact value is `MERGED_PARTS_FILE`.
+5. A cover label P01/P02 is evidence of a candidate part, not proof that the PDF contains only that part. Confirm `SINGLE_PART_FILE` only when the cover, PDF structure, TOC, or reviewer explicitly establishes a standalone one-part source. Evidence that both parts are present establishes `MERGED_PARTS_FILE`.
+6. If the book has no term/part label on its cover or in its TOC, do not let AI invent a source layout. Keep layout unresolved until the reviewer confirms what the uploaded PDF represents. The review UI may prefill a *proposal* of P01 for convenience, but this must be represented as `proposedPartKey=P01`, `assignmentSource=DEFAULT_PROPOSAL`, `assignmentStatus=need_review`; it is not a confirmed `partKey`, must not be exported as an approved assignment, and must not enable file generation.
+7. The reviewer may change each proposed unit assignment to P01 or P02. On confirmation, persist `partKey`, `assignmentStatus=assigned`, `assignmentSource=REVIEWER`, and non-empty `assignmentEvidence`. The chosen assignments must also be consistent with the confirmed source layout. If units are intentionally split across P01/P02, the source must be confirmed as a merged source; do not call a single-part source merged merely to bypass validation.
+8. If a book truly has no academic part distinction, do not fabricate P02. The reviewer should confirm the one-part representation and P01 assignment, with evidence that the PDF is a single standalone book. If this cannot be established, keep it in review.
+9. For `SINGLE_PART_FILE`, P01 and P02 are separate source packages with separate identities, manifests, and source hashes. For `MERGED_PARTS_FILE`, use one source identity and one edition; represent P01/P02 at unit level. Do not create duplicate textbook identities for derived part views.
+10. Never derive `editionKey` from a guessed year. Missing edition identity remains unresolved until explicitly reviewed or matched to a trusted catalogue.
 
-## 4. Canonical enums and nullability
+## 4. Canonical enums, unit numbering, and nullability
 
-- `sourceLayout`: only `SINGLE_PART_FILE` or `MERGED_PARTS_FILE` is a resolved value. Unknown is represented as JSON null/omitted with `sourceReviewStatus=NEEDS_REVIEW`; do not serialize Android's `UNKNOWN` as a final indexer2 source layout.
+- `sourceLayout`: final values are exactly `SINGLE_PART_FILE` and `MERGED_PARTS_FILE`. An unresolved value is null/omitted with `sourceReviewStatus=NEEDS_REVIEW`. `UNKNOWN_REVIEW` may be used internally as a transient review state only; it is not serialized as a final layout.
+- `PartKey`: source-level `P01`, `P02`, or `BOTH` (BOTH only for a merged source); unit-level `P01` or `P02`. An unresolved unit assignment is null/unknown, optionally accompanied by `proposedPartKey`.
 - `sourceReviewStatus`: `NEEDS_REVIEW`, `VERIFIED`, or `REJECTED`.
-- `partKey`: `P01`, `P02`, `BOTH` at source level; unit-level part is `P01` or `P02`. An unknown unit part remains null and needs review.
 - `assignmentStatus`: `assigned` or `need_review`.
-- `assignmentSource`: preserve only canonical evidence values supported by both contracts; map app-only reviewer/default/legacy values through a documented adapter. Never convert a proposal or legacy unknown into confirmed evidence.
-- Optional metadata stays absent/null when unknown. Do not emit empty strings as substitutes for unknown canonical identifiers.
-- `unitNumber` is nullable and is populated only from an explicit TOC number, reviewed user input, or trusted curriculum catalogue. It is never computed from `sortOrder`, array position, or a generated key.
+- `assignmentSource`: `INDEX_EVIDENCE`, `REVIEWER`, `DEFAULT_PROPOSAL`, or `LEGACY_UNVERIFIED`; a default proposal can never be treated as an approved assignment.
+- `unitNumber`: nullable positive integer representing the actual academic unit number. Examples: “الوحدة الأولى” → 1, “الوحدة الثانية” → 2, “الوحدة الثالثة عشرة” → 13. Extract it only when the TOC explicitly supplies the number as a numeral or an unambiguous written ordinal, or when the reviewer/catalogue supplies it. Do not derive it from array position, `sortOrder`, `unitKey`, or lesson count. If the source says only “الوحدة” without a number, keep it null and request review.
+- `sortOrder`: presentation order only; it is independent from `unitNumber`. A book may have unitNumber 13 at sortOrder 4.
+- Optional metadata remains absent/null when unknown. Do not substitute empty strings or fabricated identifiers.
 
 ## 5. Printed-page to PDF-page mapping
 
@@ -88,12 +97,23 @@ Example: printed page 25 and physical PDF page 31 imply offset +6. Therefore pri
 
 The prompt/schema must request:
 - textbook title, grade/subject display names and catalogue-backed keys;
-- source-layout/part evidence, not unsupported guesses;
-- unit title, explicit unit number only if visibly printed, unit-to-part evidence;
-- lesson title and exact printed start/end page numbers from the TOC;
+- evidence describing whether the uploaded PDF is a standalone P01/P02 source or one merged P01+P02 source; a cover part label alone is insufficient to prove a standalone file;
+- unit title and explicit academic unit number only when present as a numeral or unambiguous written ordinal (for example “الثالثة عشرة” = 13); never number units from array order;
+- unit part evidence and assignment confidence; when no evidence exists, return null partKey and optionally proposedPartKey=P01 with DEFAULT_PROPOSAL + need_review;
+- lesson title and exact printed start/end page numbers from all supplied TOC pages;
 - evidence and uncertainty for every ambiguous field.
 
-The prompt/schema must not request model-computed physical PDF pages or a guessed offset. App code applies the selected offset after parsing. For a TOC spanning pages, inspect all supplied TOC pages and preserve source order. If a lesson has only a start page, do not invent an end page; require an explicit end-page rule or human review.
+The prompt/schema must NOT ask the model to calculate or return `offset`, `pdfPageStart`, or `pdfPageEnd`. The model extracts printed page coordinates only. The app/reviewer calibrates a signed offset from a verified page anchor and applies `pdfPage = printedPage + offset` exactly once. Existing verified physical PDF coordinates, if ever supplied by a trusted non-AI source, are preserved without re-offsetting. For a TOC spanning pages, inspect all supplied TOC pages and preserve source order. If a lesson has only a start page, do not invent an end page; require an explicit end-page rule or human review.
+
+## 7. User-facing terminology
+
+Do not use the Arabic word “تقطيع” in UI labels, progress messages, dialogs, toasts, or documentation intended for end users. Prefer precise terms:
+- “استخراج صفحات الدروس” for creating each lesson's PDF page-range file;
+- “تجهيز ملفات الدروس” for the overall operation;
+- “حفظ الفهرس وإنشاء ملفات الدروس” for the approval action;
+- “جارٍ استخراج صفحات الدروس…” for progress.
+Keep internal class/function names such as `PdfBookSplitter` unchanged unless a separate refactor is justified; internal identifiers are not user-facing terminology.
+
 
 ## 7. Acceptance criteria
 
@@ -101,5 +121,5 @@ The prompt/schema must not request model-computed physical PDF pages or a guesse
 - Round-trip fixture tests export canonical Android data, map it through the indexer2 adapter, and assert all identity, unit-number, part, assignment, and page fields.
 - Migration tests prove existing rows survive and their new identity/unit-number fields remain null or explicitly review-required.
 - Offset tests cover positive, zero, and negative offsets; already-physical coordinates; mismatch; out-of-bounds; and no double application.
-- Prompt tests assert that model output is limited to printed page coordinates and does not ask for offset or PDF physical page calculation.
+- Prompt tests assert that model output is limited to printed page coordinates and does not ask for offset or PDF physical page calculation; tests also cover Arabic ordinal unit numbers and null unit numbers.
 - Real PDF validation covers text-based Arabic TOCs, scanned/OCR TOCs, multi-page TOCs, and merged P01/P02 sources.
