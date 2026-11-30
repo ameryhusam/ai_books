@@ -3,12 +3,12 @@ package com.example.data.workspace
 import java.util.Locale
 
 /**
- * Canonical curriculum catalog curriculum metadata catalog.
+ * Canonical curriculum metadata defaults and key validation.
  *
  * Keys are identifiers, not display labels. Unknown keys are never guessed,
  * normalized from arbitrary text, or replaced with a default subject/grade.
- * Update this catalog only when the curriculum catalog detection rules or a canonical
- * template establish a new key.
+ * Add built-in keys only when the curriculum model explicitly defines them; administrator aliases
+ * are stored separately in Room and never change canonical identifiers.
  */
 object BookMetadataMapper {
     const val CATALOG_VERSION = "curriculum-catalog.v3"
@@ -53,7 +53,7 @@ object BookMetadataMapper {
     )
 
     // These component keys are evidenced by curriculum catalog detection rules and/or
-    // canonical template filenames. No display-only or legacy aliases are admitted.
+    // canonical curriculum definitions. Aliases are managed separately in Room.
     private val components = linkedMapOf(
         "GEO" to "الجغرافيا",
         "HIST" to "التاريخ",
