@@ -21,6 +21,7 @@ class BookIndexIntakeWorkflowTest {
         bookTitle = "Science",
         gradeKey = "G07",
         gradeName = "الصف السابع",
+        editionKey = "2026",
         subjectKey = "SCI",
         subjectName = "العلوم",
         sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
