@@ -10,10 +10,6 @@ import android.provider.OpenableColumns
 import com.example.model.PdfBookInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.File
 import java.io.FileOutputStream
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -22,8 +18,6 @@ import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import java.security.MessageDigest
 
 class PdfBookSplitter(private val context: Context) {
-
-    private val json = Json { prettyPrint = true }
 
     private val booksStorageDir: File
         get() = File(context.filesDir, "edumini/source_books")
@@ -129,6 +123,11 @@ class PdfBookSplitter(private val context: Context) {
      * Supports both `SINGLE_PART_FILE` and `MERGED_PARTS_FILE` (P01 + P02 in one source PDF).
      * Lesson page ranges are read directly from Room/staging entities (`pdfPageStart..pdfPageEnd`) without re-applying offset.
      */
+    /**
+     * Materializes an approved source PDF as canonical page images only.
+     * Room remains the source of lesson ranges and part assignments; no lesson
+     * PDFs, extracted TXT files, or extraction sidecars are written to Workspace.
+     */
     suspend fun splitApprovedBookFromDatabase(
         workspace: com.example.data.local.WorkspaceEntity,
         book: com.example.data.local.BookEntity,
@@ -148,33 +147,28 @@ class PdfBookSplitter(private val context: Context) {
             "بنية مصدر الكتاب غير محددة للتقطيع: ${book.sourceLayout}"
         }
         val sourcePdf = File(pdfInfo.storedPdfPath)
-        require(sourcePdf.isFile) { "ملف PDF الأصلي غير موجود" }
+        require(sourcePdf.isFile) { "ملف PDF الأصلي المؤقت غير موجود" }
 
-        onProgress("التحقق من بصمة SHA-256 وملف PDF وصفحاته", 58)
+        onProgress("التحقق من بصمة ملف المصدر وعدد صفحاته", 58)
         val expectedPdfSha = pdfInfo.sha256.trim().lowercase(java.util.Locale.ROOT)
         require(expectedPdfSha.matches(Regex("^[a-f0-9]{64}$"))) {
-            "بصمة SHA-256 لملف PDF المرفق غير صالحة."
+            "بصمة SHA-256 لملف المصدر غير صالحة."
         }
         val expectedBookSha = book.sourceSha256?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty()
         if (expectedBookSha.isNotBlank()) {
             require(expectedBookSha == expectedPdfSha) {
-                "تعارض بصمة SHA-256 بين سجل الكتاب ($expectedBookSha) وملف PDF المرحلي ($expectedPdfSha)."
+                "تعارض بصمة SHA-256 بين سجل الكتاب والملف المرحلي."
             }
         }
         val actualPdfSha = computeSha256Hex(sourcePdf)
         require(actualPdfSha == expectedPdfSha) {
-            "تغيرت بصمة SHA-256 لملف PDF المصدر أو تلف الملف قبل التقطيع (المتوقع $expectedPdfSha، الفعلي $actualPdfSha)."
+            "تغيرت بصمة ملف المصدر أو تلف قبل إنشاء الصور."
         }
 
-        PDFBoxResourceLoader.init(context.applicationContext)
-        val actualPageCount = runCatching {
-            PDDocument.load(sourcePdf, MemoryUsageSetting.setupTempFileOnly()).use { it.numberOfPages }
-        }.getOrElse { error ->
-            throw IllegalArgumentException("ملف PDF غير صالح أو غير قابل للقراءة: ${error.message ?: "خطأ غير معروف"}", error)
-        }
-        require(actualPageCount > 0) { "ملف PDF لا يحتوي صفحات" }
+        val actualPageCount = countPages(sourcePdf)
+        require(actualPageCount > 0) { "ملف المصدر لا يحتوي صفحات صالحة" }
         require(actualPageCount == pdfInfo.totalPages) {
-            "عدد صفحات PDF لا يطابق بيانات الملف: المتوقع ${pdfInfo.totalPages}، الفعلي $actualPageCount"
+            "عدد صفحات ملف المصدر لا يطابق بيانات الاستيراد: المتوقع ${pdfInfo.totalPages}، الفعلي $actualPageCount"
         }
 
         val identity = RoomBookIndexProjection.canonicalBookIdentity(
@@ -191,22 +185,19 @@ class PdfBookSplitter(private val context: Context) {
         require(roomBookRelativePath == identity.canonicalBookRel) {
             "مسار الكتاب في Room لا يطابق الهوية المعتمدة: $roomBookRelativePath != ${identity.canonicalBookRel}"
         }
-        val bookRootDir = File(destDir, roomBookRelativePath).apply { mkdirs() }
-        val finalBookRootDir = File(finalRootDir, roomBookRelativePath)
 
         val imagesRelativeDir = RoomBookIndexProjection.coverImageRelativePath(book).substringBeforeLast('/')
         val imagesDir = File(destDir, imagesRelativeDir).apply { mkdirs() }
-        val (existingCover, generatedPageImagesCount) =
-            renderBookImages(sourcePdf, imagesDir, actualPageCount)
+        onProgress("إنشاء صور صفحات الكتاب", 62)
+        val (coverFile, pageImageCount) = renderBookImages(sourcePdf, imagesDir, actualPageCount)
 
         val unitSortByKey = units.sortedBy { it.sortOrder }
             .mapIndexed { index, unit -> unit.unitKey to index }
             .toMap()
         val unitPartByKey = units.associate { it.unitKey to (it.partKey ?: "") }
+        val seenLessonKeys = HashSet<String>()
         val warnings = mutableListOf<String>()
         val updatedLessons = mutableListOf<com.example.data.local.LessonEntity>()
-        var generatedFilesCount = generatedPageImagesCount + if (existingCover != null) 1 else 0
-
         val sortedLessons = lessons.sortedWith(
             compareBy<com.example.data.local.LessonEntity> { unitSortByKey[it.unitKey] ?: Int.MAX_VALUE }
                 .thenBy { it.sortOrder }
@@ -214,125 +205,66 @@ class PdfBookSplitter(private val context: Context) {
         )
         require(sortedLessons.isNotEmpty()) { "لا توجد دروس معتمدة للكتاب ${book.title}" }
 
-        onProgress("تقطيع صفحات الدروس واستخراج النصوص", 64)
-        val seenOutputPaths = HashSet<String>()
-        PDDocument.load(sourcePdf, MemoryUsageSetting.setupTempFileOnly()).use { sourceDocument ->
-            val total = sortedLessons.size.coerceAtLeast(1)
-            sortedLessons.forEachIndexed { idx, lesson ->
-                val startPage = lesson.pdfPageStart
-                val endPage = lesson.pdfPageEnd
-                require(startPage != null && endPage != null && startPage >= 1 && endPage >= startPage && endPage <= sourceDocument.numberOfPages) {
-                    "نطاق صفحات PDF غير صالح للدرس ${lesson.title}: ${startPage ?: 0}–${endPage ?: 0} (إجمالي ${sourceDocument.numberOfPages})"
-                }
-                val resolvedPart = (lesson.partKey?.takeIf { it in setOf("P01", "P02") }
+        onProgress("التحقق من نطاقات الدروس وربطها بصور الصفحات", 68)
+        val total = sortedLessons.size.coerceAtLeast(1)
+        sortedLessons.forEachIndexed { idx, lesson ->
+            val startPage = lesson.pdfPageStart
+            val endPage = lesson.pdfPageEnd
+            require(startPage != null && endPage != null &&
+                startPage >= 1 && endPage >= startPage && endPage <= actualPageCount
+            ) {
+                "نطاق صفحات المصدر غير صالح للدرس ${lesson.title}: ${startPage ?: 0}–${endPage ?: 0} (إجمالي $actualPageCount)"
+            }
+            val resolvedPart = (
+                lesson.partKey?.takeIf { it in setOf("P01", "P02") }
                     ?: unitPartByKey[lesson.unitKey]?.takeIf { it in setOf("P01", "P02") }
                     ?: book.partKey?.takeIf { it in setOf("P01", "P02") }
-                    ?: throw IllegalStateException("تعذر تحديد الجزء (P01/P02) للدرس ${lesson.title}"))
-                    .uppercase()
-                if (layout == IndexSourceLayout.SINGLE_PART_FILE) {
-                    require(resolvedPart == book.partKey?.uppercase()) {
-                        "الجزء $resolvedPart للدرس ${lesson.title} لا يطابق جزء الكتاب المستقل ${book.partKey}"
-                    }
+                    ?: throw IllegalStateException("تعذر تحديد الجزء (P01/P02) للدرس ${lesson.title}")
+                ).uppercase()
+            if (layout == IndexSourceLayout.SINGLE_PART_FILE) {
+                require(resolvedPart == book.partKey?.uppercase()) {
+                    "الجزء $resolvedPart للدرس ${lesson.title} لا يطابق جزء الكتاب المستقل ${book.partKey}"
                 }
-
-                val unitOrder = unitSortByKey[lesson.unitKey] ?: 0
-                val unitFolder = RoomBookIndexProjection.unitFolderKey(lesson.unitKey, unitOrder)
-                val lessonNum = RoomBookIndexProjection.extractTrailingNumber(lesson.lessonKey, lesson.sortOrder + 1)
-                val partPrefix = if (book.partKey.equals("BOTH", ignoreCase = true)) "$resolvedPart/" else ""
-                val baseRel = "${partPrefix}units/$unitFolder/lesson_${lessonNum.toString().padStart(2, '0')}"
-                if (!seenOutputPaths.add(baseRel)) {
-                    throw IllegalStateException(
-                        "تعارض مسار التقطيع '$baseRel.pdf' بين أكثر من درس في نفس الوحدة (${lesson.title})."
-                    )
-                }
-                val outPdf = File(bookRootDir, "$baseRel.pdf")
-                val outText = File(bookRootDir, "$baseRel.txt")
-                val outMeta = File(bookRootDir, "$baseRel.extraction.json")
-                outPdf.parentFile?.mkdirs()
-
-                val pct = 64 + ((idx + 1) * 28 / total)
-                onProgress("تقطيع ${lesson.title} (${idx + 1}/$total)", pct.coerceAtMost(92))
-
-                PDDocument().use { lessonDocument ->
-                    for (pageNumber in startPage..endPage) {
-                        val sourcePage = sourceDocument.getPage(pageNumber - 1)
-                        val importedPage = lessonDocument.importPage(sourcePage)
-                        sourcePage.resources?.let { resources -> importedPage.setResources(resources) }
-                    }
-                    lessonDocument.save(outPdf)
-                }
-
-                val expectedSlicePages = endPage - startPage + 1
-                check(outPdf.isFile && outPdf.length() > 0L) {
-                    "فشل حفظ ملف PDF المقطع للدرس ${lesson.title}: ${outPdf.name}"
-                }
-                val actualSlicePages = runCatching {
-                    PDDocument.load(outPdf, MemoryUsageSetting.setupTempFileOnly()).use { savedDoc ->
-                        savedDoc.numberOfPages
-                    }
-                }.getOrElse { err ->
-                    throw IllegalStateException(
-                        "ملف PDF الناتج للدرس ${lesson.title} غير قابل للقراءة بعد الحفظ: ${err.message ?: "خطأ غير معروف"}",
-                        err
-                    )
-                }
-                check(actualSlicePages == expectedSlicePages) {
-                    "عدد صفحات شريحة الدرس ${lesson.title} لا يطابق النطاق المعتمد (المتوقع $expectedSlicePages، الفعلي $actualSlicePages)"
-                }
-
-                val extracted = runCatching {
-                    PdfTextExtractor(context).extract(
-                        pdfFile = sourcePdf,
-                        startPage = startPage,
-                        endPage = endPage
-                    )
-                }.getOrElse { err ->
-                    PdfTextExtractionResult(
-                        text = "",
-                        method = "error",
-                        ocrPages = 0,
-                        warning = "تعذر استخراج النص: ${err.message ?: "خطأ غير معروف"}"
-                    )
-                }
-                outText.writeText(extracted.text, Charsets.UTF_8)
-                val extractionMeta = buildJsonObject {
-                    put("method", extracted.method)
-                    put("ocrPages", extracted.ocrPages)
-                    put("warning", extracted.warning ?: "")
-                    put("pdfPageStart", startPage)
-                    put("pdfPageEnd", endPage)
-                    if (lesson.printedPageStart != null) put("printedPageStart", lesson.printedPageStart)
-                    if (lesson.printedPageEnd != null) put("printedPageEnd", lesson.printedPageEnd)
-                    put("partKey", resolvedPart)
-                }
-                outMeta.writeText(json.encodeToString(extractionMeta), Charsets.UTF_8)
-                check(outText.isFile && outMeta.isFile) {
-                    "فشل كتابة ملفات النص أو البيانات الوصفية للدرس ${lesson.title}"
-                }
-
-                if (extracted.warning != null) warnings.add("${lesson.title}: ${extracted.warning}")
-                if (extracted.text.isBlank()) warnings.add("${lesson.title}: لم يتم استخراج نص؛ راجع صفحات PDF يدوياً.")
-
-                generatedFilesCount += listOf(outPdf, outText, outMeta).count { it.isFile }
-                val finalPdfFile = File(finalBookRootDir, "$baseRel.pdf")
-                val finalTextFile = File(finalBookRootDir, "$baseRel.txt")
-                updatedLessons.add(
-                    lesson.copy(
-                        rootPath = finalRootDir.absolutePath,
-                        partKey = resolvedPart,
-                        pageRange = "$startPage–$endPage",
-                        pdfPath = finalPdfFile.absolutePath,
-                        sourceTextPath = finalTextFile.absolutePath
-                    )
-                )
             }
+
+            val unitOrder = unitSortByKey[lesson.unitKey] ?: 0
+            val unitFolder = RoomBookIndexProjection.unitFolderKey(lesson.unitKey, unitOrder)
+            val lessonNum = RoomBookIndexProjection.extractTrailingNumber(lesson.lessonKey, lesson.sortOrder + 1)
+            val lessonIdentity = "$resolvedPart/$unitFolder/$lessonNum"
+            require(seenLessonKeys.add(lessonIdentity)) {
+                "تكرار هوية الدرس في الفهرس: ${lesson.title}"
+            }
+            val imagePaths = RoomBookIndexProjection.lessonPageImageRelativePaths(
+                bookRelativePath = roomBookRelativePath,
+                pdfPageStart = startPage,
+                pdfPageEnd = endPage
+            )
+            require(imagePaths.isNotEmpty()) {
+                "نطاق الدرس ${lesson.title} لا يحتوي صفحات مرقمة؛ صفحة الغلاف وحدها لا تكفي لعرض الدرس."
+            }
+            imagePaths.forEach { relative ->
+                val imageFile = File(destDir, relative)
+                check(imageFile.isFile && imageFile.length() > 0L) {
+                    "صورة صفحة الدرس غير موجودة أو فارغة: $relative"
+                }
+            }
+
+            val percent = 68 + ((idx + 1) * 22 / total)
+            onProgress("التحقق من صفحات ${lesson.title} (${idx + 1}/$total)", percent.coerceAtMost(92))
+            updatedLessons.add(
+                lesson.copy(
+                    rootPath = finalRootDir.absolutePath,
+                    partKey = resolvedPart,
+                    pageRange = "$startPage–$endPage",
+                    pdfPath = null,
+                    sourceTextPath = null
+                )
+            )
         }
 
-        val finalCoverPath = if (existingCover != null) {
+        val finalCoverPath = if (coverFile != null) {
             File(finalRootDir, RoomBookIndexProjection.coverImageRelativePath(book)).absolutePath
-        } else {
-            book.coverPath
-        }
+        } else null
         val updatedBook = book.copy(
             lessonsCount = updatedLessons.size,
             coverPath = finalCoverPath,
@@ -341,11 +273,10 @@ class PdfBookSplitter(private val context: Context) {
         ApprovedBookSplitResult(
             updatedBook = updatedBook,
             updatedLessons = updatedLessons,
-            filesCount = generatedFilesCount,
-            warnings = warnings.distinct()
+            filesCount = pageImageCount + if (coverFile != null) 1 else 0,
+            warnings = warnings
         )
     }
-
 
     /**
      * Materializes the source PDF as page images under the Room-derived canonical book path.
