@@ -2094,7 +2094,7 @@ class EduMiniCoreTest {
         }
 
         try {
-            val g04Math = File(rootDir, "workspace/G04/MATH").apply { mkdirs() }
+            val g04Math = File(rootDir, "G04/2026/MATH/BOTH").apply { mkdirs() }
             File(g04Math, "book_manifest.json").writeText("""{"title":"الرياضيات - الرابع"}""")
             File(g04Math, "index.json").writeText(
                 """
@@ -2139,9 +2139,8 @@ class EduMiniCoreTest {
             )
 
             fun addBookFixture(subjectKey: String, componentKey: String?, title: String) {
-                val componentFolder = componentKey ?: ""
-                val componentPath = if (componentKey == null) "" else componentKey + "/"
-                val bookDir = File(rootDir, "workspace/G07/" + subjectKey + "/" + componentFolder).apply { mkdirs() }
+                val componentPath = componentKey?.let { "$it/" }.orEmpty()
+                val bookDir = File(rootDir, "G07/2026/$subjectKey/${componentPath}P01").apply { mkdirs() }
                 val componentJson = componentKey?.let { "\"$it\"" } ?: "null"
                 val componentLabel = componentKey ?: "BASE"
                 val indexRaw = """
@@ -2229,7 +2228,13 @@ class EduMiniCoreTest {
                 boundScience.workspace.books.filter { it.subjectKey == "SOC" }.mapNotNull { it.componentKey }.toSet()
             )
             assertEquals(
-                setOf("SCI", "ENG/COURSE", "SOC/GEO", "SOC/HIST", "SOC/TARBIA"),
+                setOf(
+                    "G07|2026|SCI|BASE|P01",
+                    "G07|2026|ENG|COURSE|P01",
+                    "G07|2026|SOC|GEO|P01",
+                    "G07|2026|SOC|HIST|P01",
+                    "G07|2026|SOC|TARBIA|P01"
+                ),
                 boundScience.workspace.books.map { it.bookKey }.toSet()
             )
             val englishCourse = boundScience.workspace.books.single { it.subjectKey == "ENG" && it.componentKey == "COURSE" }
@@ -2245,12 +2250,10 @@ class EduMiniCoreTest {
             assertEquals("الدراسات الاجتماعية", tarbiaBook.subjectName)
             assertEquals("التربية الوطنية", tarbiaBook.title)
 
-            // Binding the selected component folder itself must retain its identity from index.json.
-            val courseRoot = File(rootDir, "G07/2026/ENG/COURSE/P01")
-            val courseRootBound = binder.bindSingleGrade(courseRoot.absolutePath, "G07")
-            assertEquals(1, courseRootBound.workspace.books.size)
-            assertEquals("ENG/COURSE", courseRootBound.workspace.books.single().bookKey)
-            assertEquals("COURSE", courseRootBound.workspace.books.single().componentKey)
+            // Binding starts at the workspace root to preserve grade/year/component context.
+            assertEquals("G07|2026|ENG|COURSE|P01", englishCourse.bookKey)
+            assertEquals("2026", englishCourse.editionKey)
+            assertEquals("COURSE", englishCourse.componentKey)
 
             // Verify zero-copy: PDF file was NOT duplicated inside filesDir/edumini/workspaces
             val privateWorkspacesDir = File(context.filesDir, "edumini/workspaces/${bound.workspace.workspaceId}")
