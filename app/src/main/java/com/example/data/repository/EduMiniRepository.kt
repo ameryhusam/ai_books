@@ -780,10 +780,6 @@ class EduMiniRepository(
             val stagingCanonicalManifestFile = File(stagingDir, canonicalManifestRelPath)
 
             onProgress("توليد index.json و book_manifest.json في المساحة المرحلية", 40)
-            val sourcePdfFile = File(pdfInfo.storedPdfPath)
-            val stagingCoverFile = File(stagingCanonicalBookDir, "images/cover.png")
-            val coverSaved = splitter.renderBookCoverPng(sourcePdfFile, stagingCoverFile)
-
             val canonicalIndexJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalIndexFromRoom(
                 workspace = stagedWorkspace,
                 book = initialBundle.book,
@@ -819,19 +815,6 @@ class EduMiniRepository(
                 }
             }
 
-            val manifestCanonicalPath = "index.json"
-            val canonicalManifestJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalManifestFromRoom(
-                workspace = stagedWorkspace,
-                book = initialBundle.book,
-                canonicalIndexPath = manifestCanonicalPath,
-                canonicalIndexSha256 = canonicalIndexSha,
-                partIndexSha256ByRelativePath = partIndexHashes,
-                coverRelativePath = if (coverSaved) "images/cover.png" else null
-            )
-            stagingCanonicalManifestFile.parentFile?.mkdirs()
-            stagingCanonicalManifestFile.writeText(canonicalManifestJson, Charsets.UTF_8)
-            val canonicalManifestSha = sha256Full(canonicalManifestJson)
-
             // Slice into isolated stagingDir while resolving Room entity paths to live destDir.
             val splitResult = splitter.splitApprovedBookFromDatabase(
                 workspace = stagedWorkspace,
@@ -843,6 +826,19 @@ class EduMiniRepository(
                 finalRootDir = destDir,
                 onProgress = onProgress
             )
+
+            val manifestCanonicalPath = "index.json"
+            val canonicalManifestJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalManifestFromRoom(
+                workspace = stagedWorkspace,
+                book = initialBundle.book,
+                canonicalIndexPath = manifestCanonicalPath,
+                canonicalIndexSha256 = canonicalIndexSha,
+                partIndexSha256ByRelativePath = partIndexHashes,
+                coverRelativePath = if (splitResult.updatedBook.coverPath != null) "images/cover.png" else null
+            )
+            stagingCanonicalManifestFile.parentFile?.mkdirs()
+            stagingCanonicalManifestFile.writeText(canonicalManifestJson, Charsets.UTF_8)
+            val canonicalManifestSha = sha256Full(canonicalManifestJson)
 
             onProgress("التحقق التعاقدي من المخرجات قبل التثبيت النهائي", 94)
             val availableRelativePaths = stagingDir.walkTopDown()
