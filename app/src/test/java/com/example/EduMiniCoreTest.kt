@@ -5140,7 +5140,7 @@ class EduMiniCoreTest {
             )
 
             // 3. Binding a direct folder for G05 upgrades/replaces the empty placeholder without duplicates
-            val bookDir = File(rootDir, "workspace/G05/SCI").apply { mkdirs() }
+            val bookDir = File(rootDir, "G05/2026/SCI/P01").apply { mkdirs() }
             File(bookDir, "book_manifest.json").writeText(
                 """{"title":"العلوم 5","gradeKey":"G05","editionKey":"2026","subjectKey":"SCI"}"""
             )
@@ -5391,7 +5391,7 @@ class EduMiniCoreTest {
             mkdirs()
         }
         try {
-            val mathDir = File(rootDir, "workspace/G04/MATH").apply { mkdirs() }
+            val mathDir = File(rootDir, "G04/2026/MATH/BOTH").apply { mkdirs() }
             File(mathDir, "P01/units/unit_01").mkdirs()
             File(mathDir, "P01/units/unit_01/lesson_01.pdf").writeText("%PDF-1.4 lesson 1")
             File(mathDir, "P01/units/unit_01/lesson_02.pdf").writeText("%PDF-1.4 lesson 2")
@@ -5427,7 +5427,7 @@ class EduMiniCoreTest {
             assertEquals(1, boundV1.units.size)
             val savedIndexesV1 = dao.observeWorkspaceIndexes(boundV1.workspaceId).first()
             assertEquals(1, savedIndexesV1.size)
-            assertEquals("MATH", savedIndexesV1.single().bookKey)
+            assertEquals("G04|2026|MATH|BASE|BOTH", savedIndexesV1.single().bookKey)
 
             val lesson1 = boundV1.lessons.single()
             val savedDraft = repository.persistDraft(
