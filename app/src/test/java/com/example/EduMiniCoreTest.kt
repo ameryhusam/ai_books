@@ -4673,10 +4673,10 @@ class EduMiniCoreTest {
             mkdirs()
         }
         try {
-            val g04Dir = File(rootDir, "workspace/G04").apply { mkdirs() }
-            val g04Math = File(g04Dir, "MATH").apply { mkdirs() }
-            val g04Sci = File(g04Dir, "SCI").apply { mkdirs() }
-            val g07Math = File(rootDir, "workspace/G07/MATH").apply { mkdirs() }
+            val g04Dir = rootDir
+            val g04Math = File(rootDir, "G04/2026/MATH/P01").apply { mkdirs() }
+            val g04Sci = File(rootDir, "G04/2026/SCI/P01").apply { mkdirs() }
+            val g07Math = File(rootDir, "G07/2026/MATH/P01").apply { mkdirs() }
 
             fun writeBook(dir: File, grade: String, subject: String, sliceUri: String? = null) {
                 val sliceJson = if (sliceUri != null) ""","sliceFile":{"workspaceUri":"$sliceUri"}""" else ""
@@ -4709,11 +4709,11 @@ class EduMiniCoreTest {
                 parentFile?.mkdirs()
                 writeText("%PDF-1.4 math")
             }
-            val sciTxt = File(g04Sci, "P01/units/unit_01/lesson_01.txt").apply {
+            val sciTxt = File(g04Sci, "units/unit_01/lesson_01.txt").apply {
                 parentFile?.mkdirs()
                 writeText("نص العلوم فقط")
             }
-            val sciHtml = File(g04Sci, "P01/units/unit_01/lesson_01_interactive.html").apply {
+            val sciHtml = File(g04Sci, "units/unit_01/lesson_01_interactive.html").apply {
                 writeText("<!doctype html><html><body>SCI</body></html>")
             }
             File(g07Math, "questions/unit_01/lesson_01").apply { mkdirs() }
@@ -4722,8 +4722,8 @@ class EduMiniCoreTest {
 
             val binder = DirectWorkspaceBinder(context)
             val boundG04 = binder.bindSingleGrade(rootDir.absolutePath, "G04")
-            val mathLesson = boundG04.workspace.lessons.single { it.bookKey == "MATH" }
-            val sciLesson = boundG04.workspace.lessons.single { it.bookKey == "SCI" }
+            val mathLesson = boundG04.workspace.lessons.single { it.bookKey == "G04|2026|MATH|BASE|P01" }
+            val sciLesson = boundG04.workspace.lessons.single { it.bookKey == "G04|2026|SCI|BASE|P01" }
 
             // Book-relative sliceFile.workspaceUri resolves within G04/MATH without leaking SCI assets or G07 questions.
             assertEquals(g04MathSlice.absolutePath, mathLesson.pdfPath)
@@ -4733,9 +4733,9 @@ class EduMiniCoreTest {
             assertEquals(sciTxt.absolutePath, sciLesson.sourceTextPath)
             assertEquals(sciHtml.absolutePath, sciLesson.interactivePath)
 
-            // Direct binding when user picks workspace/G04 itself reports positive non-zero filesCount.
+            // Direct binding from the workspace root reports positive non-zero filesCount.
             val directGradeInspection = binder.inspectDirectory(g04Dir)
-            assertEquals(1, directGradeInspection.grades.size)
+            assertEquals(2, directGradeInspection.grades.size)
             val directGradeBound = binder.bindSingleGrade(g04Dir.absolutePath, "G04")
             assertTrue(directGradeBound.workspace.filesCount >= 6)
         } finally {
