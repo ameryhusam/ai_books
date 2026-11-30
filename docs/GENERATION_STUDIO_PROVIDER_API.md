@@ -729,7 +729,7 @@ All AI feature families use the same task-neutral execution service. Each featur
 
 | Feature | Input to AI | Feature-owned processing |
 |---|---|---|
-| Book index intake | Selected original-book PDF pages, curriculum context and discovery prompt | Parse index JSON, validate titles/pages/part evidence, create editable intake draft, apply offset and request approval |
+| Book index intake | Explicitly selected TOC/index page images from a registered Workspace | Parse and validate index JSON, preserve Workspace identity, create an editable draft, and persist canonical Room records only after approval |
 | Question bank | Selected lesson source, requested count/types/difficulty and question prompt | Validate count/type/difficulty/answers, map question content, add app metadata, detect duplicates, save and render the bank |
 | Lesson authoring | Lesson source and explanation/summary/objective/activity prompt | Validate source grounding and task structure, save draft or publish reviewed activity |
 | Student performance assessment | Aggregated attempts, assessment outcomes, concept indicators and relevant learner context | Interpret evidence, identify strengths/support needs, qualify uncertainty and present an adult-reviewable assessment |
@@ -756,90 +756,6 @@ Safeguards:
 - send only the minimum learner data required and avoid unnecessary direct identifiers.
 
 The learning-assessment/recommendation feature processes this output. AiGenerationService only transports the request and returns raw response plus execution metadata.
-
-
-## 19. Indexer2 versus ai_books: verified behavior and response-delivery diagnosis
-
-### 19.1 User-confirmed Indexer2 behavior
-
-The user confirmed a successful manual Indexer2 test: select a specific lesson and subject, request a question bank, receive JSON, and display the questions on the question-bank page using that page's normal UI. This proves the tested Indexer2 lesson-question workflow end to end. It does not prove that Indexer2's separate book-index extraction route was tested.
-
-### 19.2 Current ai_books execution path
-
-The current Android question-generation path is:
-
-1. MainViewModel captures the selected lesson/task and calls EduMiniRepository.generateContent().
-2. EduMiniRepository prepares the source, PDF attachment, prompt, and database-derived response contract.
-3. The compatibility method AiGenerationService.generate(lesson, task, ...) prepares the legacy lesson prompt and delegates to task-neutral AiGenerationService.execute(AiExecutionRequest).
-4. execute() performs same-provider routing/retries, dispatches the provider request, extracts provider content, and returns GeneratedResult. It does not parse questions, index data, student performance, or UI models.
-5. EduMiniRepository validates the returned content. Contract/domain findings are attached to GeneratedResult.validationIssues; they do not cause the raw response to be discarded.
-6. MainViewModel persists the returned text as a draft, attempts task-specific persistence separately, and updates generatedResult so the received content remains viewable.
-
-### 19.3 Failure categories and current behavior
-
-Provider/request failures and response-validation failures are separate outcomes.
-
-**Failures before a usable provider response**
-- Request preparation: missing/unreadable PDF, invalid attachment, invalid local input, or invalid response schema before dispatch.
-- Provider authentication/quota: invalid key, confirmed daily/project quota exhaustion, or disabled/unavailable profile.
-- Provider saturation: rate limiting, overload, 5xx or network failures after bounded retries.
-- Empty/blocked response: HTTP success without extractable text; the provider's finish/block reason is retained in the diagnostic when available.
-
-These are execution failures. `AiExecutionException` exposes a typed failure kind (quota exhausted, rate limited, invalid credentials, invalid request, empty response, network error, model unavailable, or provider unavailable). MainViewModel gives these failures distinct alert titles and shows the provider/profile/model/retry/failover details. They are not reported as JSON or Room validation failures.
-
-**Provider returned content, but the feature rejected it**
-- Malformed JSON or unexpected root structure.
-- Missing/extra fields, wrong field types, invalid enum values, or required-field violations.
-- Question count/type distribution/difficulty mismatch.
-- Empty question/answer text, invalid choices, answer not matching an option, or duplicate question fingerprints.
-- Mapping/adapter errors or Room insertion/transaction failures.
-
-These are feature/data-contract failures, not API transport failures. The raw response is retained in the GeneratedResult/draft, exposed through generatedResult, and accompanied by validationIssues and a review-required alert. The question-bank insertion attempt remains separate; an invalid batch is not inserted, but the received content remains available for review. No automatic mutation of the AI response is performed.
-
-### 19.4 Current code-level behavior after the correction
-
-- AiGenerationService.execute(AiExecutionRequest) is task-neutral and owns provider transport, same-provider retries/failover, response extraction and execution metadata.
-- Gemini transient overload/rate-limit/network/server failures receive up to three actual dispatches per catalogue model, then advance to the next enabled Gemini catalogue model. Confirmed quota exhaustion or invalid credentials skip the current API key and try another enabled Gemini key.
-- OpenAI-compatible requests keep the selected model. Transient failures receive up to three actual dispatches before the next enabled OpenAI-compatible API key is tried; confirmed quota exhaustion or invalid credentials skip the current key immediately.
-- Provider isolation remains strict: no Gemini-to-OpenAI or OpenAI-to-Gemini fallback.
-- ProviderStorage blocks a provider-confirmed quota-exhausted API key for the remainder of its configured quota day; the quota status resets when that key's timezone advances to the next day. The local dailyRequestLimit value is not used to infer provider quota. OpenAI-compatible rate-limited keys also receive a bounded cooldown after their three attempts; an explicit Retry-After header is honored.
-- OpenAI-compatible message.content may be a string or an array of text segments. Gemini no-text responses include finishReason/blockReason where returned.
-- EduMiniRepository no longer throws away a successful provider response because TemplateOutputValidator or QuestionBankEngine reports content issues. It attaches the findings to GeneratedResult.validationIssues and records RESPONSE_REVIEW_REQUIRED.
-- MainViewModel saves the response draft and displays the content plus diagnostics. Question-bank insertion remains blocked when validation fails and its failure is shown separately.
-
-### 19.5 Remaining verification and regression tests
-
-The source changes are in place, but behavior is not considered verified until the Android test/CI run passes. Required tests include:
-
-- Gemini transient overload: exactly three requests for model A, then configured model B; no provider crossing.
-- Gemini confirmed quota exhaustion: skip current API key immediately and try the next enabled Gemini key; no repeated calls on the exhausted key.
-- Gemini invalid API key: skip current key and try the next Gemini key.
-- OpenAI confirmed quota exhaustion/invalid key: rotate to the next OpenAI-compatible key without changing provider or model.
-- OpenAI transient failures: bounded three-dispatch retry before same-provider key failover.
-- Quota-exhausted keys remain skipped during the same configured quota day and become eligible after that key's quota-day rollover.
-- Gemini model cooldown does not block sibling models on the same profile.
-- A provider-success response with malformed JSON or a question-domain error is returned with raw text and validationIssues, saved as a reviewable draft, and not inserted into Room.
-- A valid question response reaches the question-bank feature, maps to Room entities, inserts transactionally and appears in the question-bank UI.
-- OpenAI string and content-array responses both extract correctly; Gemini finish/block diagnostics remain distinguishable from content-contract errors.
-
-### 8.2.1 Gemini model catalogue correction — 2026-11-27
-
-- Provider identity is `Gemini`; model identity is a separate exact Google model ID.
-- Default model: `gemini-3.5-flash` (display: `Gemini 3.5 Flash`).
-- Other built-in Gemini models: `gemini-3.6-flash`, `gemini-3.7-flash`, and `gemini-3.8-flash` (display names retain the Gemini family/version).
-- The four built-in entries are enabled and user-manageable in the model catalog. The selected default is the initial model; Gemini fallback candidates are resolved from enabled catalogue entries at request time, independently of API keys.
-- Adding a Gemini API key does not ask for or store a model. The generation-time picker chooses the primary model for each request, and model fallback candidates are resolved from the catalogue.
-- The central Firestore collection is still authoritative. Missing built-in entries are merged into the central collection only for a user whose `system_admins/{uid}` record grants `manage_ai_models`; a normal teacher/admin role is not sufficient. Non-authorized users must not silently substitute a local catalogue for the central one.
-- Local SharedPreferences catalog migration restores missing built-in metadata for legacy installs without overwriting custom entries or API credentials.
-- The configured model IDs are `gemini-3.5-flash`, `gemini-3.6-flash`, `gemini-3.7-flash`, and `gemini-3.8-flash`; availability and access are determined by the user's Google API account. See the official [Gemini model list](https://ai.google.dev/gemini-api/docs/models) and [pricing/model IDs](https://ai.google.dev/gemini-api/docs/pricing).
-
-### 8.2.2 Four built-in Gemini models — 2026-11-27
-
-- Seed exactly these four model IDs in the editable catalog: `gemini-3.5-flash`, `gemini-3.6-flash`, `gemini-3.7-flash`, `gemini-3.8-flash`.
-- Keep `gemini-3.5-flash` as the initial default to match the configured rollout order requested for this application.
-- Do not hardcode explanations or provider policy paragraphs into the UI as part of this catalog change. The model test controls and default-model selection remain concise UI elements.
-- Increment the local catalog seed version so existing installations receive the newly added 3.7 entry without clearing custom models or API credentials.
-- These entries are configured candidates; successful use depends on model availability and permissions for the user's Google API key. Do not claim that every account can invoke every candidate without a live API test.
 
 
 ## Provider connection test in Settings
@@ -873,3 +789,42 @@ Gemini uses its own `x-goog-api-key` header and generateContent endpoint. OpenAI
 - Google project ownership is not inferred from API-key strings or Google account identity. Since the current key record has no verified Google project ID, same-provider key rotation remains enabled when project association is unknown. If trusted project IDs become available later, keys confirmed to share one project quota can be skipped as a group for that quota window.
 - Model selection is not stored on an API-key record. The requested model is selected from the provider's model catalogue; Gemini fallback candidates are loaded from that catalogue at request time. OpenAI-compatible key rotation keeps the selected model unchanged.
 - Replacing an existing key resets only that key's runtime quota/error state. Adding, removing, enabling, disabling or reordering keys does not alter the provider's model catalogue.
+
+
+## Lesson-page source attachments for existing AI Generation
+
+### Purpose
+
+An approved lesson may provide its assigned source pages to the existing Generation Studio for either lesson explanation/content or question generation. This section documents only the source-resolution and attachment boundary. It does not redefine the functioning generation pipeline.
+
+### Supported attachment forms
+
+The caller resolves the lesson's approved image-sequence range from Workspace and prepares one of these forms:
+
+1. **Direct image inputs:** attach the exact selected page images individually, in source order.
+2. **One combined PDF:** assemble exactly those images, in source order, into a single PDF attachment.
+
+Both forms represent the same lesson source. The combined PDF is a request artifact unless an existing product contract explicitly requires retention. It must not replace the image archive or mutate the approved index/lesson range.
+
+### Integration contract
+
+- Reuse the current task-specific Generation Studio entry point and shared `AiExecutionRequest` / `AiGenerationService.execute()` transport path.
+- The source adapter supplies attachments; the selected task continues to supply its existing prompt, response schema, and feature context.
+- Preserve the current question-generation and lesson-authoring task types, prompt/template selection, provider/model/key policy, bounded retries, response extraction, validators, raw-response retention, draft/review lifecycle, and persistence/approval behavior.
+- Preserve behavior for existing generation requests that do not include lesson-page attachments.
+- Do not introduce a second provider client, generation service, prompt registry, response parser, or persistence pipeline.
+- Generation remains an explicit administrator action. Index approval and page-range assignment must not automatically trigger generation.
+- Source preparation must validate that every page in the assigned range exists and is readable. Do not silently truncate, reorder, or substitute pages.
+- Report missing/corrupt images, PDF assembly errors, and attachment/request-size limits as source-preparation errors, distinct from provider/transport errors and response-contract/Room-mapping errors.
+- If direct images exceed supported request limits, the caller may offer the one-PDF mode when it can be prepared within limits; otherwise ask the user to revise the range. Never silently omit pages.
+- Temporary PDFs must not overwrite source images, the canonical index, or a retained learner-facing lesson PDF.
+
+### Regression requirements
+
+Focused tests must verify:
+- direct image attachments contain exactly the lesson's assigned pages in source order;
+- combined PDF contains exactly the same pages in the same order;
+- missing/corrupt pages and assembly failures stop before provider dispatch;
+- provider-size limits produce an actionable source-preparation diagnostic;
+- existing AI Generation requests without Workspace image attachments behave as before;
+- valid question-generation and lesson-content responses still pass through the existing parsers, validators, draft/review handling, and persistence rules without contract changes.
