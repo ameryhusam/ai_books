@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 class CurriculumCatalogRoomTest {
     @Test fun seedsDefaultsAndPreservesOverridesAndAliasesAcrossReopen() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val databaseName = "curriculum-catalog-test-${'$'}{System.nanoTime()}.db"
+        val databaseName = "curriculum-catalog-test-${System.nanoTime()}.db"
         try {
             var db = Room.databaseBuilder(context, EduMiniDatabase::class.java, databaseName)
                 .addCallback(CurriculumCatalogSeedCallback())
