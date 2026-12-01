@@ -706,7 +706,7 @@ class DirectWorkspaceBinder(
         )
     }
 
-    private fun applyGradeRootContext(
+    private suspend fun applyGradeRootContext(
         entries: List<IndexedEntry>,
         candidateGradeKey: String?
     ): List<IndexedEntry> {
@@ -716,11 +716,15 @@ class DirectWorkspaceBinder(
             }
         ) return entries
 
-        val containsGradeRelativeBook = entries.any { entry ->
+        var containsGradeRelativeBook = false
+        for (entry in entries) {
             val relative = entry.relativePath.trimStart('/')
-            if (!relative.endsWith("/index.json", ignoreCase = true)) return@any false
+            if (!relative.endsWith("/index.json", ignoreCase = true)) continue
             val bookRelative = relative.substringBeforeLast('/')
-            WorkspacePathContract.parse("${gradeKey}/$bookRelative") is WorkspacePathContract.ParseResult.Resolved
+            if (parseCatalogPath("${gradeKey}/$bookRelative") is WorkspacePathContract.ParseResult.Resolved) {
+                containsGradeRelativeBook = true
+                break
+            }
         }
         if (!containsGradeRelativeBook) return entries
 
