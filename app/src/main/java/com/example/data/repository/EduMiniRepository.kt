@@ -3136,6 +3136,10 @@ class EduMiniRepository(
         val studyDays = dao.observeAllStudyDays().first()
         val templates = dao.observePromptTemplates().first()
         val lessonTexts = dao.observeLessonTextsForWorkspace(workspace.workspaceId, workspace.rootPath).first()
+        val workspaceCatalog = dao.getWorkspaceByIdSnapshot(workspace.workspaceId)
+        val catalogBooks = dao.getBooksForWorkspaceSnapshot(workspace.workspaceId)
+        val catalogUnits = dao.observeWorkspaceUnits(workspace.workspaceId).first()
+        val catalogLessons = dao.getLessonsForWorkspaceSnapshot(workspace.workspaceId)
         val fullBackup = WorkspaceExporter.serializeFullBackup(
             workspaceId = workspace.workspaceId,
             drafts = drafts,
@@ -3149,7 +3153,11 @@ class EduMiniRepository(
             questionAttempts = qAttempts,
             learnerProfiles = learnerProfiles,
             activeLearnerId = activeLearnerId,
-            lessonTexts = lessonTexts
+            lessonTexts = lessonTexts,
+            workspace = workspaceCatalog,
+            books = catalogBooks,
+            units = catalogUnits,
+            lessons = catalogLessons
         )
         WorkspaceExporter.exportLegacyWorkspaceZip(
             outputStream = outputStream,
@@ -3179,6 +3187,10 @@ class EduMiniRepository(
         val studyDays = dao.observeAllStudyDays().first()
         val templates = dao.observePromptTemplates().first()
         val lessonTexts = dao.observeLessonTextsForWorkspace(workspace.workspaceId, workspace.rootPath).first()
+        val workspaceCatalog = dao.getWorkspaceByIdSnapshot(workspace.workspaceId)
+        val catalogBooks = dao.getBooksForWorkspaceSnapshot(workspace.workspaceId)
+        val catalogUnits = dao.observeWorkspaceUnits(workspace.workspaceId).first()
+        val catalogLessons = dao.getLessonsForWorkspaceSnapshot(workspace.workspaceId)
         val payload = WorkspaceExporter.serializeFullBackup(
             workspaceId = workspace.workspaceId,
             drafts = drafts,
@@ -3192,7 +3204,11 @@ class EduMiniRepository(
             questionAttempts = qAttempts,
             learnerProfiles = learnerProfiles,
             activeLearnerId = activeLearnerId,
-            lessonTexts = lessonTexts
+            lessonTexts = lessonTexts,
+            workspace = workspaceCatalog,
+            books = catalogBooks,
+            units = catalogUnits,
+            lessons = catalogLessons
         )
         outputStream.writer(Charsets.UTF_8).use { writer ->
             writer.write(payload)
@@ -3207,6 +3223,96 @@ class EduMiniRepository(
         val bundle = WorkspaceExporter.parseFullBackup(rawJson)
         val wsId = targetWorkspaceId.ifBlank { bundle.workspaceId }
         val remapIds = wsId != bundle.workspaceId
+
+        bundle.workspaceCatalog?.let { catalog ->
+            val existingWorkspace = dao.getWorkspaceByIdSnapshot(wsId)
+            val localRoot = existingWorkspace?.rootPath
+                ?: java.io.File(appContext.filesDir, "edumini/workspaces/$wsId").absolutePath
+            val restoredWorkspace = WorkspaceEntity(
+                workspaceId = wsId,
+                gradeKey = catalog.gradeKey,
+                rootPath = localRoot,
+                title = catalog.title,
+                filesCount = catalog.filesCount,
+                warningsJson = catalog.warningsJson,
+                importedAt = catalog.importedAt
+            )
+            val restoredBooks = bundle.books.map { book ->
+                BookEntity(
+                    workspaceId = wsId,
+                    bookKey = book.bookKey,
+                    editionKey = book.editionKey,
+                    title = book.title,
+                    subjectKey = book.subjectKey,
+                    componentKey = book.componentKey,
+                    relativePath = book.relativePath,
+                    lessonsCount = book.lessonsCount,
+                    coverPath = null,
+                    sourcePdfPath = null,
+                    subjectName = book.subjectName,
+                    schemaVersion = book.schemaVersion,
+                    gradeName = book.gradeName,
+                    sourceLayout = book.sourceLayout,
+                    sourceLayoutEvidence = book.sourceLayoutEvidence,
+                    partKey = book.partKey,
+                    offset = book.offset,
+                    approvalStatus = book.approvalStatus,
+                    requiresReview = book.requiresReview,
+                    totalPdfPages = book.totalPdfPages,
+                    sourceFileName = book.sourceFileName,
+                    sourceSha256 = book.sourceSha256,
+                    sourceReviewStatus = book.sourceReviewStatus
+                )
+            }
+            val restoredUnits = bundle.units.map { unit ->
+                WorkspaceUnitEntity(
+                    workspaceId = wsId,
+                    bookKey = unit.bookKey,
+                    unitKey = unit.unitKey,
+                    title = unit.title,
+                    partKey = unit.partKey,
+                    sortOrder = unit.sortOrder,
+                    sourceIndexPath = "",
+                    proposedPartKey = unit.proposedPartKey,
+                    assignmentStatus = unit.assignmentStatus,
+                    assignmentSource = unit.assignmentSource,
+                    assignmentEvidence = unit.assignmentEvidence
+                )
+            }
+            val restoredLessons = bundle.lessons.map { lesson ->
+                LessonEntity(
+                    workspaceId = wsId,
+                    grade = lesson.grade,
+                    rootPath = localRoot,
+                    bookKey = lesson.bookKey,
+                    bookTitle = lesson.bookTitle,
+                    subjectKey = lesson.subjectKey,
+                    componentKey = lesson.componentKey,
+                    unitKey = lesson.unitKey,
+                    unitTitle = lesson.unitTitle,
+                    lessonKey = lesson.lessonKey,
+                    title = lesson.title,
+                    partKey = lesson.partKey,
+                    pageRange = lesson.pageRange,
+                    pdfPath = null,
+                    sourceTextPath = null,
+                    interactivePath = null,
+                    printedPageRange = lesson.printedPageRange,
+                    printedPageStart = lesson.printedPageStart,
+                    printedPageEnd = lesson.printedPageEnd,
+                    pdfPageStart = lesson.pdfPageStart,
+                    pdfPageEnd = lesson.pdfPageEnd,
+                    sortOrder = lesson.sortOrder
+                )
+            }
+            dao.syncDirectWorkspaceCatalog(
+                workspace = restoredWorkspace,
+                books = restoredBooks,
+                lessons = restoredLessons,
+                indexes = emptyList(),
+                units = restoredUnits
+            )
+        }
         val draftIdMap = bundle.drafts.associate { it.id to if (remapIds) "draft-import-${UUID.randomUUID()}" else it.id }
         val questionIdMap = bundle.questions.associate { it.id to if (remapIds) "q-import-${UUID.randomUUID()}" else it.id }
         val assessmentIdMap = bundle.assessments.associate { it.id to if (remapIds) "assessment-import-${UUID.randomUUID()}" else it.id }
