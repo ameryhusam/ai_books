@@ -85,13 +85,17 @@ data class BookIndexIntakeDraft(
     val reviewerConfirmed: Boolean = false,
     val reviewerId: String? = null,
     val reviewNotes: String = "",
+    /** New AI-approved indexes use printed page numbers as image filenames directly. */
+    val directImageNumbering: Boolean = false,
     val editionKey: String = ""
 ) {
     fun physicalStartPage(lesson: BookIndexLessonDraft): Int? =
-        lesson.pdfPageStart ?: lesson.printedPageStart?.plus(offset)
+        if (directImageNumbering) lesson.printedPageStart
+        else lesson.pdfPageStart ?: lesson.printedPageStart?.plus(offset)
 
     fun physicalEndPage(lesson: BookIndexLessonDraft): Int? =
-        lesson.pdfPageEnd ?: lesson.printedPageEnd?.plus(offset)
+        if (directImageNumbering) lesson.printedPageEnd
+        else lesson.pdfPageEnd ?: lesson.printedPageEnd?.plus(offset)
 
     fun validationErrors(): List<String> = buildList {
         if (sourceFileName.isBlank()) add("اسم ملف المصدر مطلوب")
@@ -147,8 +151,11 @@ data class BookIndexIntakeDraft(
                 if (lesson.title.isBlank()) add("اسم الدرس مطلوب في الوحدة ${unit.title}")
                 val start = physicalStartPage(lesson)
                 val end = physicalEndPage(lesson)
-                if (start == null || end == null || start < 2 || end < start || end > totalPdfPages) {
-                    add("نطاق صفحات PDF غير صالح للدرس ${lesson.title} في الوحدة ${unit.title}؛ يجب ألا يتضمن صفحة الغلاف (PDF 1)")
+                val maxPage = if (directImageNumbering) totalPdfPages - 1 else totalPdfPages
+                val minPage = if (directImageNumbering) 1 else 2
+                if (start == null || end == null || start < minPage || end < start || end > maxPage) {
+                    val numberingLabel = if (directImageNumbering) "رقم صورة الصفحة" else "رقم صفحة PDF"
+                    add("نطاق $numberingLabel غير صالح للدرس ${lesson.title} في الوحدة ${unit.title}؛ النطاق المسموح ${minPage}–${maxPage}")
                 } else {
                     val label = "${unit.title.ifBlank { unit.unitKey }} › ${lesson.title.ifBlank { lesson.lessonKey }} ($start–$end)"
                     validRanges += Triple(start, end, label)
@@ -284,8 +291,9 @@ object BookIndexAiResponseParser {
                     title = lesson.text("title"),
                     printedPageStart = lesson.number("printedPageStart")?.takeIf { it > 0 },
                     printedPageEnd = lesson.number("printedPageEnd")?.takeIf { it > 0 },
-                    pdfPageStart = lesson.number("pdfPageStart")?.takeIf { it > 0 },
-                    pdfPageEnd = lesson.number("pdfPageEnd")?.takeIf { it > 0 },
+                    // AI discovery page ranges are printed page/image numbers, never PDF pages.
+                    pdfPageStart = null,
+                    pdfPageEnd = null,
                     assignmentStatus = status(lesson.text("assignmentStatus")),
                     assignmentSource = IndexAssignmentSource.INDEX_EVIDENCE,
                     assignmentEvidence = lesson.text("assignmentEvidence")
@@ -319,7 +327,8 @@ object BookIndexAiResponseParser {
             sourceLayout = layout,
             sourceLayoutEvidence = root.text("sourceLayoutEvidence"),
             partKey = sourcePart,
-            offset = root.number("offset") ?: 1,
+            offset = 0,
+            directImageNumbering = true,
             selectedTemplateId = "ai_book_index_discovery",
             discoveryMethod = IndexDiscoveryMethod.AI_PROMPT,
             discoveryConfidence = (root["discoveryConfidence"] as? JsonPrimitive)?.doubleOrNull,
