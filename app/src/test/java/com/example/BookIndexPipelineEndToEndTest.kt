@@ -2093,7 +2093,7 @@ editionKey = "2026",
         try {
             server.start()
             val bookDir = File(root, relativePath).apply { mkdirs() }
-            listOf("cover.png", "1.png", "2.png").forEach { name ->
+            listOf("cover.png", "1.png", "2.png", "3.png").forEach { name ->
                 val bitmap = Bitmap.createBitmap(32, 48, Bitmap.Config.ARGB_8888)
                 try {
                     File(bookDir, name).outputStream().use { output ->
