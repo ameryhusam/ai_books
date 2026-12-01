@@ -48,7 +48,10 @@ data class BookIndexReviewUiState(
     val aiModel: String? = null,
     val discoveryError: String? = null,
     val discoveryValidationIssues: List<String> = emptyList(),
-    val isDiscovering: Boolean = false
+    val isDiscovering: Boolean = false,
+    val coverPreviewPath: String? = null,
+    val isRegistrationStage: Boolean = true,
+    val isRegistered: Boolean = false
 )
 
 enum class StudioGenerationMode(val labelAr: String) {
