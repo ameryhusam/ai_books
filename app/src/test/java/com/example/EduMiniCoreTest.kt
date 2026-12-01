@@ -4799,12 +4799,11 @@ class EduMiniCoreTest {
             assertTrue(directGradeBound.workspace.filesCount >= 6)
         } finally {
             rootDir.deleteRecursively()
-            db.close()
         }
     }
 
     @Test
-    fun directWorkspaceCatalogRefreshUpdatesPreloadedHtmlPackageInPlace() = runBlocking {
+    fun directWorkspaceCatalogRefreshUpdatesPreloadedHtmlPackageInPlace = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val database = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
             .allowMainThreadQueries()
