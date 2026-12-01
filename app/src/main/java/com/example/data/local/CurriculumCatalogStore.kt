@@ -35,6 +35,16 @@ data class CurriculumCatalogAliasEntity(
     @ColumnInfo(name = "is_built_in", defaultValue = "0") val isBuiltIn: Boolean = false
 )
 
+@Entity(
+    tableName = "curriculum_subject_components",
+    primaryKeys = ["subject_key", "component_key"],
+    indices = [androidx.room.Index(name = "index_curriculum_subject_components_component_key", value = ["component_key"])]
+)
+data class CurriculumSubjectComponentEntity(
+    @ColumnInfo(name = "subject_key") val subjectKey: String,
+    @ColumnInfo(name = "component_key") val componentKey: String
+)
+
 @Dao
 interface CurriculumCatalogDao {
     @Query("SELECT * FROM curriculum_catalog_entries WHERE kind = :kind ORDER BY catalog_key")
@@ -52,26 +62,52 @@ interface CurriculumCatalogDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertEntry(entry: CurriculumCatalogEntryEntity)
 
-    /** Register an explicit administrator-defined component for any subject. */
+    @Query("""
+        SELECT entry.* FROM curriculum_catalog_entries AS entry
+        INNER JOIN curriculum_subject_components AS link
+          ON link.component_key = entry.catalog_key
+        WHERE entry.kind = 'COMPONENT'
+          AND link.subject_key = :subjectKey
+          AND entry.is_enabled = 1
+        ORDER BY entry.catalog_key
+    """)
+    suspend fun getComponentsForSubject(subjectKey: String): List<CurriculumCatalogEntryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSubjectComponent(link: CurriculumSubjectComponentEntity)
+
+    /** Register a component and bind it to the selected subject in one transaction. */
     @Transaction
-    suspend fun registerCustomComponent(key: String, displayName: String) {
+    suspend fun registerCustomComponent(subjectKey: String, key: String, displayName: String) {
+        val normalizedSubject = subjectKey.trim().uppercase(java.util.Locale.ROOT)
         val normalizedKey = key.trim().uppercase(java.util.Locale.ROOT)
         val normalizedName = displayName.trim()
+        require(getEntry("SUBJECT", normalizedSubject)?.isEnabled == true) {
+            "Selected subject does not exist or is disabled"
+        }
         require(Regex("^[A-Z][A-Z0-9_]{1,31}$").matches(normalizedKey)) {
             "Component key must contain 2–32 uppercase letters, digits or underscores"
         }
         require(normalizedName.isNotBlank()) { "Component display name cannot be blank" }
-        require(getEntry("COMPONENT", normalizedKey) == null) { "Component key already exists" }
-        insertEntry(
-            CurriculumCatalogEntryEntity(
-                kind = "COMPONENT",
-                catalogKey = normalizedKey,
-                canonicalName = normalizedName,
-                displayName = normalizedName,
-                isEnabled = true,
-                isBuiltIn = false
+        val existing = getEntry("COMPONENT", normalizedKey)
+        if (existing == null) {
+            insertEntry(
+                CurriculumCatalogEntryEntity(
+                    kind = "COMPONENT",
+                    catalogKey = normalizedKey,
+                    canonicalName = normalizedName,
+                    displayName = normalizedName,
+                    isEnabled = true,
+                    isBuiltIn = false
+                )
             )
-        )
+        } else {
+            require(existing.canonicalName.equals(normalizedName, ignoreCase = true) ||
+                existing.isBuiltIn || existing.displayName == normalizedName) {
+                "Component key already exists with a different name"
+            }
+        }
+        insertSubjectComponent(CurriculumSubjectComponentEntity(normalizedSubject, normalizedKey))
     }
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
@@ -150,6 +186,16 @@ class CurriculumCatalogSeedCallback : androidx.room.RoomDatabase.Callback() {
         insert("GRADE", BookMetadataMapper.allGrades())
         insert("SUBJECT", BookMetadataMapper.allSubjects())
         insert("COMPONENT", BookMetadataMapper.allComponents())
+        val defaultLinks = listOf(
+            "SOC" to "GEO", "SOC" to "HIST", "SOC" to "TARBIA",
+            "ENG" to "COURSE", "ENG" to "WORKBOOK", "SCI" to "COURSE"
+        )
+        defaultLinks.forEach { (subject, component) ->
+            db.execSQL(
+                "INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key) VALUES (?, ?)",
+                arrayOf(subject, component)
+            )
+        }
     }
 }
 
@@ -167,9 +213,16 @@ class CurriculumCatalogPathResolver(private val dao: CurriculumCatalogDao) {
                 .filter { it.targetKey in enabledKeys }
                 .associate { it.normalizedAlias.trim().uppercase(java.util.Locale.ROOT) to it.targetKey }
         }
+        val subjectComponents = dao.getEntries("SUBJECT").associate { subject ->
+            subject.catalogKey to dao.getComponentsForSubject(subject.catalogKey).map { it.catalogKey }.toSet()
+        }
         return com.example.data.workspace.WorkspacePathContract.parse(
             relativePath,
-            com.example.data.workspace.WorkspacePathContract.CatalogSnapshot(aliases, enabled)
+            com.example.data.workspace.WorkspacePathContract.CatalogSnapshot(
+                aliasesByKind = aliases,
+                enabledKeysByKind = enabled,
+                componentKeysBySubject = subjectComponents
+            )
         )
     }
 }
