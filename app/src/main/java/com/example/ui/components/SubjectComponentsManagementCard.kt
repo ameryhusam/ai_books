@@ -13,6 +13,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +35,7 @@ fun SubjectComponentsManagementCard(
     onRegisterComponent: (subjectKey: String, componentKey: String, displayName: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val focusManager = LocalFocusManager.current
     val subjectKeys = remember(subjects) { subjects.keys.sorted() }
     var selectedSubject by remember(subjectKeys) { mutableStateOf(subjectKeys.firstOrNull().orEmpty()) }
     var componentKey by remember { mutableStateOf("") }
@@ -98,6 +103,8 @@ fun SubjectComponentsManagementCard(
                     onValueChange = { displayName = it },
                     label = { Text("اسم القسم") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     modifier = Modifier.fillMaxWidth().testTag("catalog_component_name_input")
                 )
                 Button(
