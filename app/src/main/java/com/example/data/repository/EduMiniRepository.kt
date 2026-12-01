@@ -3125,12 +3125,13 @@ class EduMiniRepository(
         learnerProfiles: List<LearnerProfile> = emptyList(),
         activeLearnerId: String = LearnerProfile.DEFAULT_USER_ID
     ): ExportReceipt = withContext(Dispatchers.IO) {
+        val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب لتصدير صور مساحة العمل.")
         // Workspace archive is intentionally image-only. Room catalog and learning
         // records are exported separately through exportFullBackupJson().
         WorkspaceExporter.exportWorkspaceImagesZip(
             outputStream = outputStream,
             workspace = workspace,
-            context = appContext
+            context = context
         )
     }
 
@@ -3183,6 +3184,7 @@ class EduMiniRepository(
         rawJson: String,
         targetWorkspaceId: String
     ): String = withContext(Dispatchers.IO) {
+        val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب لاستعادة النسخة الاحتياطية.")
         val bundle = WorkspaceExporter.parseFullBackup(rawJson)
         val wsId = targetWorkspaceId.ifBlank { bundle.workspaceId }
         val remapIds = wsId != bundle.workspaceId
@@ -3190,7 +3192,7 @@ class EduMiniRepository(
         bundle.workspaceCatalog?.let { catalog ->
             val existingWorkspace = dao.getWorkspaceByIdSnapshot(wsId)
             val localRoot = existingWorkspace?.rootPath
-                ?: java.io.File(appContext.filesDir, "edumini/workspaces/$wsId").absolutePath
+                ?: java.io.File(context.filesDir, "edumini/workspaces/$wsId").absolutePath
             val restoredWorkspace = WorkspaceEntity(
                 workspaceId = wsId,
                 gradeKey = catalog.gradeKey,
