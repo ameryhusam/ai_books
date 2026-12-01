@@ -14,11 +14,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -85,6 +88,7 @@ import com.example.ui.components.EduPanel
 import com.example.ui.components.EduPill
 import com.example.ui.components.EduYellowButton
 import com.example.ui.components.LibraryBookTreeView
+import com.example.ui.components.BookTocImageSelector
 import com.example.ui.components.SubjectComponentsManagementCard
 import com.example.ui.components.LocalPdfTextbookPickerCard
 import com.example.ui.theme.EduFieldBg
@@ -127,6 +131,7 @@ fun LibraryScreen(
     onDeleteWorkspace: (String, String) -> Unit = { _, _ -> },
     onSelectBook: (String) -> Unit,
     onPreviewBookCover: (BookRef) -> Unit = {},
+    onSaveTocPageRange: (BookRef, Int, Int) -> Unit = { _, _, _ -> },
     onOpenLesson: (LessonRef) -> Unit,
     onOpenBookInStudio: (String, StudioGenerationMode) -> Unit = { _, _ -> },
     onDeleteBook: (BookRef) -> Unit = {},
@@ -143,12 +148,22 @@ fun LibraryScreen(
     modifier: Modifier = Modifier
 ) {
     var confirmDeleteWorkspace by remember { mutableStateOf(false) }
+    var archiveBook by remember { mutableStateOf<BookRef?>(null) }
+    var archiveTocStart by remember(archiveBook?.bookKey) {
+        mutableStateOf(archiveBook?.tocPdfPageStart?.toString().orEmpty())
+    }
+    var archiveTocEnd by remember(archiveBook?.bookKey) {
+        mutableStateOf(archiveBook?.tocPdfPageEnd?.toString().orEmpty())
+    }
     var toolsExpanded by remember(workspace?.workspaceId, workspace?.warnings?.size) {
         mutableStateOf(workspace?.warnings?.isNotEmpty() == true)
     }
 
     val books = workspace?.books.orEmpty()
     val lessons = workspace?.lessons.orEmpty()
+    val selectedArchiveBook = books.firstOrNull { it.bookKey == selectedBookKey }
+    val archiveRootIsLocal = workspace != null &&
+        !UriIO.isContentUri(workspace.rootPath) && !workspace.rootPath.startsWith("safroot::")
     val imageReadyLessonsCount = remember(lessons) { lessons.count { it.pdfPageStart != null && it.pdfPageEnd != null } }
     val reviewNeededBooks = remember(books) {
         books.filter { it.requiresReview || !it.approvalStatus.equals("APPROVED", ignoreCase = true) }
@@ -283,6 +298,35 @@ fun LibraryScreen(
                 )
             }
 
+            if (isAdmin && selectedArchiveBook != null) {
+                item(key = "selected_book_archive_browser") {
+                    EduPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("أرشيف صور الكتاب", style = MaterialTheme.typography.titleSmall, color = EduInk, fontWeight = FontWeight.Bold)
+                            Text(
+                                "${selectedArchiveBook.title} • ${selectedArchiveBook.totalPdfPages.coerceAtLeast(0)} صفحة PDF مسجلة",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduMuted
+                            )
+                            OutlinedButton(
+                                onClick = { archiveBook = selectedArchiveBook },
+                                enabled = !isBusy && archiveRootIsLocal && selectedArchiveBook.totalPdfPages > 1,
+                                modifier = Modifier.fillMaxWidth().testTag("open_registered_book_archive_button")
+                            ) {
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("استعراض الصور وتحديد صفحات الفهرس")
+                            }
+                            if (!archiveRootIsLocal) {
+                                Text("هذا المجلد مرتبط بمصدر SAF خارجي. استورد الصور إلى مساحة العمل المحلية أولاً حتى يعمل العارض دون الاعتماد على URI خارجي.", style = MaterialTheme.typography.bodySmall, color = EduOrange)
+                            } else if (selectedArchiveBook.totalPdfPages <= 1) {
+                                Text("لا توجد صفحات محتوى مسجلة بعد الغلاف.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                            }
+                        }
+                    }
+                }
+            }
+
             item(key = "workspace_tools_drawer") {
                 WorkspaceMaintenanceDrawer(
                     workspace = workspace,
@@ -304,6 +348,41 @@ fun LibraryScreen(
                 )
             }
         }
+    }
+
+    archiveBook?.let { book ->
+        val rootPath = workspace?.rootPath.orEmpty()
+        AlertDialog(
+            onDismissRequest = { archiveBook = null },
+            title = { Text("استعراض أرشيف ${book.title}") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("اختر نطاقاً متتابعاً من صور الفهرس. الغلاف cover.png مستثنى دائماً؛ أرقام الصفحات المعروضة هي أرقام صفحات PDF المسجلة، والصفحة 2 تقابل الصورة 1.png.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                    BookTocImageSelector(
+                        workspaceRoot = rootPath,
+                        bookRelativePath = book.relativePath,
+                        totalPdfPages = book.totalPdfPages,
+                        startPage = archiveTocStart,
+                        endPage = archiveTocEnd,
+                        onRangeChanged = { start, end ->
+                            archiveTocStart = start
+                            archiveTocEnd = end
+                            val startValue = start.toIntOrNull()
+                            val endValue = end.toIntOrNull()
+                            if (startValue != null && endValue != null) {
+                                onSaveTocPageRange(book, startValue, endValue)
+                            }
+                        }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { archiveBook = null }) { Text("إغلاق") }
+            }
+        )
     }
 
     if (confirmDeleteWorkspace && workspace != null) {

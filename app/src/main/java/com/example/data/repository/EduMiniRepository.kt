@@ -245,6 +245,23 @@ class EduMiniRepository(
     suspend fun getWorkspaceSnapshot(workspaceId: String? = null): ImportedWorkspace? =
         observeWorkspace(workspaceId).first()
 
+    suspend fun updateBookTocPageRange(
+        workspaceId: String,
+        bookKey: String,
+        startPage: Int,
+        endPage: Int
+    ) = withContext(Dispatchers.IO) {
+        val book = dao.getBookSnapshot(workspaceId, bookKey)
+            ?: throw IllegalArgumentException("الكتاب المحدد غير مسجل في Room.")
+        require(book.totalPdfPages >= 2) { "لا توجد صفحات محتوى مسجلة لهذا الكتاب." }
+        require(startPage >= 2 && endPage >= startPage && endPage <= book.totalPdfPages) {
+            "نطاق الفهرس يجب أن يكون متتابعاً بين الصفحة 2 و${book.totalPdfPages}، مع استثناء الغلاف."
+        }
+        check(dao.updateBookTocPageRange(workspaceId, bookKey, startPage, endPage) == 1) {
+            "تعذر حفظ نطاق صفحات الفهرس في Room."
+        }
+    }
+
     suspend fun bindWorkspacePageImageFolder(treeUri: Uri, workspaceId: String): ImportedWorkspace =
         withContext(Dispatchers.IO) {
             require(UriIO.isTreeUri(treeUri.toString())) { "يجب اختيار مجلد مساحة العمل وليس ملفاً منفرداً." }
@@ -3716,6 +3733,8 @@ class EduMiniRepository(
                     approvalStatus = book.approvalStatus,
                     requiresReview = book.requiresReview,
                     totalPdfPages = book.totalPdfPages,
+                    tocPdfPageStart = book.tocPdfPageStart,
+                    tocPdfPageEnd = book.tocPdfPageEnd,
                     sourceFileName = book.sourceFileName,
                     sourceSha256 = book.sourceSha256,
                     sourceReviewStatus = book.sourceReviewStatus
@@ -4549,6 +4568,8 @@ class EduMiniRepository(
         partKey = partKey,
         offset = offset,
         totalPdfPages = totalPdfPages,
+        tocPdfPageStart = tocPdfPageStart,
+        tocPdfPageEnd = tocPdfPageEnd,
         sourceFileName = sourceFileName,
         sourceSha256 = sourceSha256
     )

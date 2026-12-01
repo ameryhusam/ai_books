@@ -1116,6 +1116,38 @@ class MainViewModel(
         }
     }
 
+    fun saveBookTocPageRange(book: BookRef, startPage: Int, endPage: Int) {
+        val snapshot = _uiState.value
+        val workspace = snapshot.workspace ?: return
+        if (snapshot.userRole != UserRole.ADMIN) {
+            _uiState.update { it.copy(alert = AlertMessage("غير مسموح", "تحديد صفحات الفهرس متاح للمسؤول فقط.")) }
+            return
+        }
+        if (book.totalPdfPages < 2 || startPage < 2 || endPage < startPage || endPage > book.totalPdfPages) {
+            _uiState.update { it.copy(alert = AlertMessage("نطاق غير صالح", "اختر نطاقاً متتابعاً من صفحات المحتوى بعد الغلاف.")) }
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                repository.updateBookTocPageRange(workspace.workspaceId, book.bookKey, startPage, endPage)
+            }.onSuccess {
+                _uiState.update { state ->
+                    val currentWorkspace = state.workspace ?: return@update state
+                    state.copy(workspace = currentWorkspace.copy(
+                        books = currentWorkspace.books.map { current ->
+                            if (current.bookKey == book.bookKey) current.copy(
+                                tocPdfPageStart = startPage,
+                                tocPdfPageEnd = endPage
+                            ) else current
+                        }
+                    ), toastMessage = "تم حفظ نطاق الفهرس: $startPage–$endPage")
+                }
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر حفظ نطاق الفهرس", error.message ?: "حدث خطأ أثناء الحفظ.")) }
+            }
+        }
+    }
+
     fun selectDashboardBookFilter(bookKey: String) {
         _studentDashboardState.update { it.copy(selectedBookKey = bookKey) }
     }

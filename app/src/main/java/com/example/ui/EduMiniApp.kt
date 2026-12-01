@@ -747,6 +747,7 @@ private fun AuthenticatedEduMiniContent(
                                             onDeleteWorkspace = viewModel::deleteWorkspace,
                                             onSelectBook = viewModel::selectBook,
                                             onPreviewBookCover = viewModel::openBookCoverPreview,
+                                            onSaveTocPageRange = viewModel::saveBookTocPageRange,
                                             onOpenLesson = viewModel::selectLessonAndOpenStudio,
                                             onOpenBookInStudio = viewModel::openBookInStudio,
                                             onDeleteBook = viewModel::deleteBookFromWorkspace,

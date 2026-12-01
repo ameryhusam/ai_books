@@ -60,6 +60,8 @@ data class BookEntity(
     @ColumnInfo(defaultValue = "'LEGACY_UNVERIFIED'") val approvalStatus: String = "LEGACY_UNVERIFIED",
     @ColumnInfo(defaultValue = "1") val requiresReview: Boolean = true,
     @ColumnInfo(defaultValue = "0") val totalPdfPages: Int = 0,
+    @ColumnInfo(defaultValue = "NULL") val tocPdfPageStart: Int? = null,
+    @ColumnInfo(defaultValue = "NULL") val tocPdfPageEnd: Int? = null,
     val sourceFileName: String? = null,
     val sourceSha256: String? = null,
     @ColumnInfo(defaultValue = "'UNKNOWN'") val sourceReviewStatus: String = "UNKNOWN"
@@ -495,7 +497,13 @@ interface EduMiniDao {
         }
         val existingBooksByKey = existingBooks.associateBy { it.bookKey }
         val stableBooks = incomingBooks.map { incoming ->
-            existingBooksByKey[incoming.bookKey]?.let { incoming.copy(rowId = it.rowId) } ?: incoming
+            existingBooksByKey[incoming.bookKey]?.let { existing ->
+                incoming.copy(
+                    rowId = existing.rowId,
+                    tocPdfPageStart = existing.tocPdfPageStart,
+                    tocPdfPageEnd = existing.tocPdfPageEnd
+                )
+            } ?: incoming
         }
 
         val existingLessons = getLessonsForWorkspaceSnapshot(workspace.workspaceId)
@@ -555,6 +563,9 @@ interface EduMiniDao {
     @Query("SELECT * FROM books WHERE workspaceId = :workspaceId AND bookKey = :bookKey LIMIT 1")
     suspend fun getBookSnapshot(workspaceId: String, bookKey: String): BookEntity?
 
+    @Query("UPDATE books SET tocPdfPageStart = :startPage, tocPdfPageEnd = :endPage WHERE workspaceId = :workspaceId AND bookKey = :bookKey")
+    suspend fun updateBookTocPageRange(workspaceId: String, bookKey: String, startPage: Int, endPage: Int): Int
+
     @Query("SELECT * FROM workspace_units WHERE workspace_id = :workspaceId AND book_key = :bookKey ORDER BY sort_order ASC")
     suspend fun getWorkspaceUnitsForBookSnapshot(workspaceId: String, bookKey: String): List<WorkspaceUnitEntity>
 
@@ -577,8 +588,12 @@ interface EduMiniDao {
     ) {
         insertWorkspace(workspace)
         val existingBook = getBookSnapshot(workspace.workspaceId, book.bookKey)
-        val bookToSave = if (existingBook != null && book.rowId == 0L) {
-            book.copy(rowId = existingBook.rowId)
+        val bookToSave = if (existingBook != null) {
+            book.copy(
+                rowId = if (book.rowId == 0L) existingBook.rowId else book.rowId,
+                tocPdfPageStart = existingBook.tocPdfPageStart,
+                tocPdfPageEnd = existingBook.tocPdfPageEnd
+            )
         } else {
             book
         }
@@ -1076,7 +1091,7 @@ interface EduMiniDao {
         CurriculumCatalogAliasEntity::class,
         CurriculumSubjectComponentEntity::class
     ],
-    version = 25,
+    version = 26,
     exportSchema = true
 )
 abstract class EduMiniDatabase : RoomDatabase() {
@@ -1162,6 +1177,13 @@ abstract class EduMiniDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE books ADD COLUMN tocPdfPageStart INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE books ADD COLUMN tocPdfPageEnd INTEGER DEFAULT NULL")
+            }
+        }
+
         @Volatile
         private var instance: EduMiniDatabase? = null
 
@@ -1172,7 +1194,7 @@ abstract class EduMiniDatabase : RoomDatabase() {
                     EduMiniDatabase::class.java,
                     "edu-mini-local.db"
                 )
-                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25)
+                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26)
                     .fallbackToDestructiveMigration()
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .addCallback(CurriculumCatalogSeedCallback())
