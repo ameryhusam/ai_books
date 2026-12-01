@@ -642,15 +642,8 @@ private fun AuthenticatedEduMiniContent(
                                             onDismissCompletedUnitBanner = viewModel::dismissCompletedUnitBanner,
                                             onOpenLessonInStudio = viewModel::selectLessonAndOpenStudio,
                                             onOpenStudentStudy = viewModel::openStudentStudy,
-                                            onPreviewLessonPdf = { lesson ->
-                                                lesson.pdfPath?.takeIf { it.isNotBlank() }?.let { pdf ->
-                                                    viewModel.openPdfPreview(
-                                                        path = pdf,
-                                                        title = lesson.title,
-                                                        subtitle = "${lesson.bookTitle} • ${lesson.unitTitle}"
-                                                    )
-                                                }
-                                            },
+                                             onPreviewLessonPdf = viewModel::openStudentStudy,
+
                                             onLaunchConceptReinforcement = viewModel::launchConceptReinforcement,
                                             onGenerateConceptRemediation = viewModel::generateConceptRemediation,
                                             onOpenGlobalSearch = viewModel::openGlobalSearch,
