@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.unit.LayoutDirection
@@ -455,6 +456,7 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onNodeWithTag("component_manager_test_scroll")
             .performScrollToNode(hasTestTag("catalog_component_name_input"))
         composeRule.onNodeWithTag("catalog_component_name_input").performTextInput("كتاب الأنشطة")
+        composeRule.onNodeWithTag("catalog_component_name_input").performImeAction()
         composeRule.onNodeWithTag("component_manager_test_scroll")
             .performScrollToNode(hasTestTag("catalog_register_component_button"))
         composeRule.onNodeWithTag("catalog_register_component_button").assertIsEnabled().performClick()
