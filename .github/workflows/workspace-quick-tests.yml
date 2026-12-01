@@ -26,6 +26,7 @@ on:
       - 'app/src/main/java/com/example/ui/EduMiniApp.kt'
       - 'app/src/main/java/com/example/ui/components/StudentStudyDialog.kt'
       - 'app/src/main/java/com/example/ui/components/BookTocImageSelector.kt'
+      - 'app/src/main/java/com/example/ui/components/BookIndexReviewScreen.kt'
       - 'app/src/main/java/com/example/ui/screens/DashboardScreen.kt'
       - 'app/src/main/java/com/example/ui/screens/AdminDashboardScreen.kt'
       - 'app/src/main/java/com/example/ui/screens/StudioScreen.kt'
