@@ -70,8 +70,6 @@ object BookMetadataMapper {
 
     fun isDefaultComponentForSubject(subjectKey: String?, componentKey: String?): Boolean = false
 
-    fun isDefaultComponentForSubject(subjectKey: String?, componentKey: String?): Boolean = false
-
 
     private val basicGrades = (1..9).map { "G%02d".format(Locale.ROOT, it) }.toSet()
     private val COMPONENT_KEY_REGEX = Regex("^[A-Z][A-Z0-9_]{1,31}$")
