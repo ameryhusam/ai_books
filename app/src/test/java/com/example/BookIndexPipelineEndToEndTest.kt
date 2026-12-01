@@ -97,6 +97,7 @@ class BookIndexPipelineEndToEndTest {
             pdfBookSplitter = PdfBookSplitter(context),
             interactivePackageImporter = InteractivePackageImporter(context),
             directWorkspaceBinder = DirectWorkspaceBinder(context, db.curriculumCatalogDao()),
+            curriculumCatalogDao = db.curriculumCatalogDao(),
             appContext = context
         )
 
