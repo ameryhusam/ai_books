@@ -33,6 +33,7 @@ fun BookIndexReviewDialog(
     onPreviewPdf: () -> Unit,
     onApproveAndSplit: () -> Unit,
     onRegisterBookOnly: () -> Unit = {},
+    availableGrades: Map<String, String> = BookMetadataMapper.allGrades(),
     availableSubjects: Map<String, String> = BookMetadataMapper.allSubjects(),
     availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     onDismiss: () -> Unit
@@ -66,6 +67,7 @@ fun BookIndexReviewDialog(
                 onPreviewPdf = onPreviewPdf,
                 onApproveAndSplit = onApproveAndSplit,
                 onRegisterBookOnly = onRegisterBookOnly,
+                availableGrades = availableGrades,
                 availableSubjects = availableSubjects,
                 availableComponentsBySubject = availableComponentsBySubject,
                 onClose = onDismiss,
