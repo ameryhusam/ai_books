@@ -4663,7 +4663,7 @@ class EduMiniCoreTest {
                 interactivePackageImporter = InteractivePackageImporter(context),
                 appContext = context
             )
-            val lesson = sampleLesson().copy(pdfPath = null)
+            val lesson = sampleLesson()
             val template = PromptTemplateRecord(
                 id = "tpl-invalid-question-batch",
                 title = "Invalid question batch",
