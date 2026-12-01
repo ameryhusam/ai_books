@@ -642,7 +642,6 @@ private fun AuthenticatedEduMiniContent(
                                             onDismissCompletedUnitBanner = viewModel::dismissCompletedUnitBanner,
                                             onOpenLessonInStudio = viewModel::selectLessonAndOpenStudio,
                                             onOpenStudentStudy = viewModel::openStudentStudy,
-                                             onPreviewLessonPdf = viewModel::openStudentStudy,
 
                                             onLaunchConceptReinforcement = viewModel::launchConceptReinforcement,
                                             onGenerateConceptRemediation = viewModel::generateConceptRemediation,
