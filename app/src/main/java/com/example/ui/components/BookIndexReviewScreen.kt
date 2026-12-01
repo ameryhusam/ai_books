@@ -62,6 +62,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import com.example.R
 import com.example.data.workspace.BookIndexDraftEditor
 import com.example.data.workspace.BookIndexIntakeDraft
+import com.example.data.workspace.BookMetadataMapper
 import com.example.data.workspace.BookIndexTemplate
 import com.example.data.workspace.IndexAssignmentStatus
 import com.example.data.workspace.IndexDiscoveryMethod
