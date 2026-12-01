@@ -94,7 +94,7 @@ class CurriculumCatalogRoomTest {
             dao.registerCustomComponent("ENG", "GRAMMAR", "النحو")
             dao.registerCustomComponent("SCI", "LAB", "المختبر")
             dao.registerCustomComponent("MATH", "EXTRA", "إثراء")
-            dao.setEnabled("MATH", "EXTRA", false)
+            dao.setEnabled("COMPONENT", "EXTRA", false)
             dao.insertEntry(CurriculumCatalogEntryEntity("COMPONENT", "ORPHAN", "غير مرتبط", "غير مرتبط"))
 
             assertEquals(setOf("ARAB", "ENG"), dao.getSubjectsForComponent("GRAMMAR").toSet())
