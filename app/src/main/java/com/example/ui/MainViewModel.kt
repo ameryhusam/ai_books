@@ -1875,6 +1875,7 @@ class MainViewModel(
         ) }
         try {
             val generated = repository.discoverBookIndexFromWorkspaceImages(
+                workspaceId = workspace.workspaceId,
                 sourceFileName = sourceName,
                 sourcePdfSha256 = sourceHash,
                 totalPdfPages = book.totalPdfPages,
