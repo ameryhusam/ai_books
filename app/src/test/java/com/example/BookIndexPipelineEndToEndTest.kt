@@ -1614,6 +1614,14 @@ editionKey = "2026",
             vm.runSelectedBookIndexTemplateDiscovery()
             val errorMsg = vm.uiState.value.bookIndexReview?.discoveryError.orEmpty()
             assertTrue(errorMsg.contains("24–26"))
+            assertTrue(errorMsg.contains("2..25"))
+
+            // PDF page 1 is the cover and must never be accepted as a TOC content page.
+            vm.updateBookIndexTocPageRange("١", "٢")
+            vm.runSelectedBookIndexTemplateDiscovery()
+            val coverRangeError = vm.uiState.value.bookIndexReview?.discoveryError.orEmpty()
+            assertTrue(coverRangeError.contains("1–2"))
+            assertTrue(coverRangeError.contains("2..25"))
 
             vm.dismissBookIndexReview()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
