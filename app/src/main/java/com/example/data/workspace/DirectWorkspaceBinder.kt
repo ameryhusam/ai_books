@@ -305,8 +305,8 @@ class DirectWorkspaceBinder(
             val missingLessonImages = parsedLessons.filter { lesson ->
                 val imagePaths = RoomBookIndexProjection.lessonPageImageRelativePaths(
                     bookRelativePath = slot.bookRelPath,
-                    pageStart = if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
-                    pageEnd = if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
+                    pdfPageStart = if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
+                    pdfPageEnd = if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
                     directImageNumbering = directImageNumbering
                 )
                 imagePaths.isEmpty() || imagePaths.any { relative ->
