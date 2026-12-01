@@ -6,7 +6,7 @@ import com.example.data.local.WorkspaceEntity
 import com.example.data.local.WorkspaceUnitEntity
 import com.example.model.LearnerProfile
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class WorkspaceCatalogBackupTest {
@@ -103,12 +103,9 @@ class WorkspaceCatalogBackupTest {
         assertEquals("P01", restored.units.single().partKey)
         assertEquals(2, restored.lessons.single().pdfPageStart)
         assertEquals(4, restored.lessons.single().pdfPageEnd)
-        assertNull(restored.lessons.singleOrNull()?.let { null })
         assertFalse(raw.contains("/old/device"))
         assertFalse(raw.contains("lesson.pdf"))
         assertFalse(raw.contains("lesson.txt"))
         assertFalse(raw.contains("index.json"))
     }
-
-    private fun assertFalse(value: Boolean) = org.junit.Assert.assertFalse(value)
 }
