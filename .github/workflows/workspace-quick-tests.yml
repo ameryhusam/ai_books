@@ -85,6 +85,7 @@ jobs:
           --tests com.example.data.workspace.WorkspaceContractValidatorTest
           --tests com.example.data.workspace.WorkspacePathContractTest
           --tests com.example.data.workspace.PdfBoxBookImageRendererTest
+          --tests com.example.data.workspace.WorkspaceImageArchiveTest
           --tests com.example.data.local.CurriculumCatalogRoomTest
           --tests 'com.example.ui.LibraryStudioIntegrationUiTest.subjectComponentManagerShowsRoomScopedOptionsAndRegistersUnderSelectedSubject'
           --tests 'com.example.ui.components.BookTocImageSelectorTest.*'

@@ -133,7 +133,9 @@ fun BookIndexReviewScreen(
     }
     val validationErrors = remember(draft) { draft.validationErrors() }
     val coverageSummary = remember(draft) { BookIndexDraftEditor.summarize(draft) }
-    val canApprove = validationErrors.isEmpty() && !isBusy && !state.isDiscovering
+    val awaitingArchiveViewer = state.isRegistered && draft.units.isEmpty()
+    val canApprove = validationErrors.isEmpty() && !isBusy && !state.isDiscovering &&
+        !awaitingArchiveViewer && draft.units.isNotEmpty()
     val registrationErrors = remember(
         draft, state.coverPreviewPath, availableGrades, availableSubjects, availableComponentsBySubject
     ) {
@@ -273,7 +275,7 @@ fun BookIndexReviewScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         CoverPreviewCard(state.coverPreviewPath)
-                        if (state.isRegistered && !workspaceRoot.isNullOrBlank() && registeredBookRelativePath != null) {
+                        if (state.isRegistered && !awaitingArchiveViewer && !workspaceRoot.isNullOrBlank() && registeredBookRelativePath != null) {
                             BookTocImageSelector(
                                 workspaceRoot = workspaceRoot,
                                 bookRelativePath = registeredBookRelativePath,
@@ -283,7 +285,7 @@ fun BookIndexReviewScreen(
                                 onRangeChanged = onUpdateTocPageRange
                             )
                         }
-                        if (!state.isRegistrationStage) {
+                        if (!state.isRegistrationStage && !awaitingArchiveViewer) {
                         ReviewQuickToolsPanel(
                             state = state,
                             draft = draft,
@@ -304,14 +306,16 @@ fun BookIndexReviewScreen(
                             }
                         )
                         }
-                        BookMetadataReviewCard(
-                            draft = draft,
-                            onUpdateDraft = onUpdateDraft,
-                            availableGrades = availableGrades,
-                            availableSubjects = availableSubjects,
-                            availableComponentsBySubject = availableComponentsBySubject
-                        )
-                        SourceLayoutAndPartsCard(draft = draft, onUpdateDraft = onUpdateDraft)
+                        if (!awaitingArchiveViewer) {
+                            BookMetadataReviewCard(
+                                draft = draft,
+                                onUpdateDraft = onUpdateDraft,
+                                availableGrades = availableGrades,
+                                availableSubjects = availableSubjects,
+                                availableComponentsBySubject = availableComponentsBySubject
+                            )
+                            SourceLayoutAndPartsCard(draft = draft, onUpdateDraft = onUpdateDraft)
+                        }
                         Spacer(modifier = Modifier.height(6.dp))
                     }
 
@@ -321,8 +325,15 @@ fun BookIndexReviewScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text("مرحلة تسجيل الكتاب", style = MaterialTheme.typography.titleMedium, color = EduInk, fontWeight = FontWeight.Bold)
-                            Text("راجع معاينة الغلاف وأدخل بيانات الكتاب ومكوّن المادة والجزء. لن يتم تشغيل الذكاء الاصطناعي أو OCR ولن ينشأ فهرس أو دروس في هذه الخطوة.", style = MaterialTheme.typography.bodyMedium, color = EduMuted)
+                            Text("راجع معاينة الغلاف وأدخل بيانات الكتاب وأقسام المادة والجزء. لن يتم تشغيل الذكاء الاصطناعي أو OCR ولن ينشأ فهرس أو دروس في هذه الخطوة.", style = MaterialTheme.typography.bodyMedium, color = EduMuted)
                             registrationErrors.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = EduRed) }
+                        }
+                    } else if (awaitingArchiveViewer) {
+                        Column(
+                            modifier = Modifier.weight(0.57f).fillMaxHeight().padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            RegistrationCompleteNotice(totalPdfPages = state.pdfInfo.totalPages)
                         }
                     } else {
                     LazyColumn(
@@ -403,7 +414,7 @@ fun BookIndexReviewScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         item(key = "cover_preview") { CoverPreviewCard(state.coverPreviewPath) }
-                        if (state.isRegistered && !workspaceRoot.isNullOrBlank() && registeredBookRelativePath != null) {
+                        if (state.isRegistered && !awaitingArchiveViewer && !workspaceRoot.isNullOrBlank() && registeredBookRelativePath != null) {
                             item(key = "book_toc_image_selector") {
                                 BookTocImageSelector(
                                     workspaceRoot = workspaceRoot,
@@ -415,7 +426,7 @@ fun BookIndexReviewScreen(
                                 )
                             }
                         }
-                        if (!state.isRegistrationStage) item(key = "tools_bar") {
+                        if (!state.isRegistrationStage && !awaitingArchiveViewer) item(key = "tools_bar") {
                             ReviewQuickToolsPanel(
                                 state = state,
                                 draft = draft,
@@ -429,7 +440,7 @@ fun BookIndexReviewScreen(
                                 onRetryAiDiscovery = onRetryAiDiscovery
                             )
                         }
-                        if (!state.isRegistrationStage) item(key = "coverage_summary") {
+                        if (!state.isRegistrationStage && !awaitingArchiveViewer) item(key = "coverage_summary") {
                             BookIndexCoverageSummaryCard(
                                 draft = draft,
                                 summary = coverageSummary,
@@ -438,19 +449,25 @@ fun BookIndexReviewScreen(
                                 }
                             )
                         }
-                        item(key = "book_metadata_editor") {
-                            BookMetadataReviewCard(
-                                draft = draft,
-                                onUpdateDraft = onUpdateDraft,
-                                availableGrades = availableGrades,
-                                availableSubjects = availableSubjects,
-                                availableComponentsBySubject = availableComponentsBySubject
-                            )
+                        if (!awaitingArchiveViewer) {
+                            item(key = "book_metadata_editor") {
+                                BookMetadataReviewCard(
+                                    draft = draft,
+                                    onUpdateDraft = onUpdateDraft,
+                                    availableGrades = availableGrades,
+                                    availableSubjects = availableSubjects,
+                                    availableComponentsBySubject = availableComponentsBySubject
+                                )
+                            }
+                            item(key = "layout_offset_editor") {
+                                SourceLayoutAndPartsCard(draft = draft, onUpdateDraft = onUpdateDraft)
+                            }
+                        } else {
+                            item(key = "registration_complete_notice") {
+                                RegistrationCompleteNotice(totalPdfPages = state.pdfInfo.totalPages)
+                            }
                         }
-                        item(key = "layout_offset_editor") {
-                            SourceLayoutAndPartsCard(draft = draft, onUpdateDraft = onUpdateDraft)
-                        }
-                        if (!state.isRegistrationStage) {
+                        if (!state.isRegistrationStage && !awaitingArchiveViewer) {
                         item(key = "units_header") {
                             UnitsSectionHeader(
                                 draft = draft,
@@ -536,6 +553,24 @@ fun BookIndexReviewScreen(
                         enabled = canRegister,
                         icon = Icons.Rounded.Verified,
                         testTag = "book_register_images_only_button"
+                    )
+                }
+            } else if (awaitingArchiveViewer) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "تم تسجيل الكتاب والتحقق من جميع الصور وحذف PDF الأصلي. سيُتاح اختيار صفحات الفهرس بعد اكتمال عارض أرشيف الكتاب.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduMuted
+                    )
+                    EduYellowButton(
+                        text = "إغلاق",
+                        onClick = onClose,
+                        enabled = !isBusy,
+                        icon = Icons.Rounded.Verified,
+                        testTag = "book_registration_complete_close_button"
                     )
                 }
             } else {
@@ -966,5 +1001,41 @@ private fun CoverPreviewCard(path: String?) {
             }
         }
     }
+@Composable
+private fun RegistrationCompleteNotice(totalPdfPages: Int) {
+    Surface(
+        color = EduWhite,
+        border = BorderStroke(1.dp, EduLine),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "تم تسجيل الكتاب بنجاح",
+                style = MaterialTheme.typography.titleMedium,
+                color = EduGreenDark,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "تم حفظ الغلاف و" + (totalPdfPages - 1).coerceAtLeast(0) + " صورة محتوى في مساحة العمل، والتحقق من سلامتها.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = EduInk
+            )
+            Text(
+                "حُذف ملف PDF الأصلي بعد اكتمال التسجيل. لا يوجد فهرس أو دروس حتى الآن.",
+                style = MaterialTheme.typography.bodySmall,
+                color = EduMuted
+            )
+            Text(
+                "الخطوة التالية ستكون عرض أرشيف صور الكتاب واختيار صفحات الفهرس، ثم استخراج الفهرس بصورة مستقلة.",
+                style = MaterialTheme.typography.bodySmall,
+                color = EduMuted
+            )
+        }
+    }
+}
+
 }
 
