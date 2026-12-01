@@ -2488,7 +2488,7 @@ class EduMiniCoreTest {
             }.exceptionOrNull()
             assertTrue(duplicateBookFailure is IllegalArgumentException)
             assertEquals(1, dao.observeBooksForWorkspace(workspace.workspaceId).first().size)
-            assertEquals("الكتاب", dao.observeBooksForWorkspace(workspace.workspaceId).first().single().title)
+            assertEquals("العلوم والحياة", dao.observeBooksForWorkspace(workspace.workspaceId).first().single().title)
 
             val duplicateLessonFailure = runCatching {
                 dao.syncDirectWorkspaceCatalog(
