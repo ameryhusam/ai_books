@@ -552,7 +552,6 @@ class EduMiniRepository(
         val pageImages = if (selectedProvider == ProviderType.OPENAI_COMPATIBLE || nativePdf == null || clampedTocRange != null) {
             runCatching {
                 aiGenerationService.extractLessonPdfPageImagesBase64(
-                    pdfPath = pdfInfo.storedPdfPath,
                     maxPages = 20,
                     sampleAcrossDocument = false,
                     pageRange = clampedTocRange
@@ -1479,8 +1478,6 @@ class EduMiniRepository(
                 title = lesson.title,
                 partKey = lesson.partKey,
                 pageRange = lesson.pageRange,
-                pdfPath = lesson.pdfPath,
-                sourceTextPath = lesson.sourceTextPath,
                 interactivePath = lesson.interactivePath,
                 printedPageRange = lesson.printedPageRange,
                 printedPageStart = lesson.printedPageStart,
@@ -3293,8 +3290,6 @@ class EduMiniRepository(
                     title = lesson.title,
                     partKey = lesson.partKey,
                     pageRange = lesson.pageRange,
-                    pdfPath = null,
-                    sourceTextPath = null,
                     interactivePath = null,
                     printedPageRange = lesson.printedPageRange,
                     printedPageStart = lesson.printedPageStart,
@@ -4110,9 +4105,7 @@ class EduMiniRepository(
         title = title,
         partKey = partKey,
         pageRange = pageRange,
-        pdfPath = pdfPath,
         workspaceId = wsId,
-        sourceTextPath = sourceTextPath,
         interactivePath = interactivePath,
         printedPageRange = printedPageRange,
         printedPageStart = printedPageStart,
