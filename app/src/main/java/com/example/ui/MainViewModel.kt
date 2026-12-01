@@ -2291,6 +2291,10 @@ class MainViewModel(
 
     fun approveAndSplitBookIndex() {
         val review = _uiState.value.bookIndexReview ?: return
+        if (review.isRegistered) {
+            approveRegisteredBookIndexDraft()
+            return
+        }
         val reviewerId = review.draft.reviewerId?.takeIf { it.isNotBlank() } ?: resolveReviewerIdentity()
         val draftToApprove = review.draft.copy(reviewerId = reviewerId)
         val errors = draftToApprove.validationErrors()
@@ -2371,6 +2375,86 @@ class MainViewModel(
                         )
                     )
                 }
+            } finally {
+                _uiState.update { it.copy(isBusy = false, workspaceOperation = null) }
+            }
+        }
+    }
+
+
+    /** Persists a reviewed index for an existing image archive without reopening or splitting PDF. */
+    private fun approveRegisteredBookIndexDraft() {
+        val snapshot = _uiState.value
+        val review = snapshot.bookIndexReview ?: return
+        val workspace = snapshot.workspace
+        if (workspace == null) {
+            _uiState.update { it.copy(alert = AlertMessage("مساحة العمل غير متاحة", "أعد فتح مساحة العمل قبل اعتماد الفهرس.")) }
+            return
+        }
+        if (snapshot.userRole != UserRole.ADMIN) {
+            _uiState.update { it.copy(alert = AlertMessage("غير مسموح", "اعتماد فهرس الكتاب متاح لمسؤول المحتوى فقط.")) }
+            return
+        }
+        val book = workspace.books.firstOrNull {
+            it.sourceSha256.equals(review.draft.sourceSha256, ignoreCase = true) &&
+                it.sourceFileName == review.draft.sourceFileName
+        }
+        if (book == null) {
+            _uiState.update { it.copy(alert = AlertMessage("الكتاب غير موجود", "تعذر مطابقة مسودة الفهرس مع سجل الكتاب الحالي في Room.")) }
+            return
+        }
+        val draftToApprove = review.draft.copy(
+            reviewerId = review.draft.reviewerId?.takeIf { it.isNotBlank() } ?: resolveReviewerIdentity()
+        )
+        val errors = draftToApprove.validationErrors()
+        if (errors.isNotEmpty()) {
+            _uiState.update { it.copy(alert = AlertMessage(
+                "لا يمكن اعتماد الفهرس قبل استكمال المراجعة",
+                errors.joinToString("\n") { "• " + it }
+            )) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(
+                isBusy = true,
+                workspaceOperation = WorkspaceOperationProgress(
+                    title = "اعتماد فهرس " + book.title,
+                    stage = "التحقق من صور الدروس وهوية الكتاب...",
+                    percent = 10
+                )
+            ) }
+            try {
+                val updatedWorkspace = repository.approveRegisteredBookIndexDraft(
+                    draft = draftToApprove,
+                    workspaceId = workspace.workspaceId,
+                    expectedBookRelativePath = book.relativePath,
+                    onProgress = { stage, percent ->
+                        _uiState.update { state -> state.copy(
+                            workspaceOperation = WorkspaceOperationProgress(
+                                title = "اعتماد فهرس " + book.title,
+                                stage = stage,
+                                percent = percent
+                            )
+                        ) }
+                    }
+                )
+                val firstLesson = updatedWorkspace.lessons.firstOrNull { it.bookKey == book.bookKey }
+                _uiState.update { state -> state.copy(
+                    workspace = updatedWorkspace,
+                    selectedWorkspaceId = updatedWorkspace.workspaceId,
+                    selectedBookKey = book.bookKey,
+                    selectedLesson = firstLesson ?: state.selectedLesson,
+                    packageSourcePages = firstLesson?.pageRange.orEmpty(),
+                    bookIndexReview = null,
+                    toastMessage = "تم اعتماد الفهرس وحفظ وحداته ودروسه في Room دون إعادة تقطيع PDF"
+                ) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _uiState.update { it.copy(alert = AlertMessage(
+                    "تعذر اعتماد فهرس الكتاب المسجل",
+                    error.message ?: "حدث خطأ أثناء التحقق من الأرشيف أو حفظ الفهرس في Room."
+                )) }
             } finally {
                 _uiState.update { it.copy(isBusy = false, workspaceOperation = null) }
             }
