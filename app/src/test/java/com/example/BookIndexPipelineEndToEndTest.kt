@@ -109,6 +109,11 @@ class BookIndexPipelineEndToEndTest {
             .digest(raw.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
 
+    private fun sha256Bytes(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
     @Test
     fun stage3_discoverySchemaIsProjectedFromRoomEntitiesAndPreservesContract() {
         val projected = RoomBookIndexProjection.buildDiscoveryResponseSchemaJson()
@@ -1875,7 +1880,7 @@ editionKey = "2026",
             )
 
             val originalArchiveFiles = bookDir.walkTopDown().filter { it.isFile }
-                .associate { it.name to sha256Hex(it.readBytes()) }
+                .associate { it.name to sha256Bytes(it.readBytes()) }
             val saved = repo.approveRegisteredBookIndexDraft(draft, workspaceId, relativePath)
 
             val persistedBook = dao.getBookSnapshot(workspaceId, identity.bookKey)!!
@@ -1900,7 +1905,7 @@ editionKey = "2026",
             assertEquals("", index.indexUri)
             assertEquals(1, saved.lessons.count { it.bookKey == identity.bookKey })
             assertEquals(originalArchiveFiles, bookDir.walkTopDown().filter { it.isFile }
-                .associate { it.name to sha256Hex(it.readBytes()) })
+                .associate { it.name to sha256Bytes(it.readBytes()) })
         } finally {
             root.deleteRecursively()
             db.close()
