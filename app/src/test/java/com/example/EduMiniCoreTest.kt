@@ -2474,6 +2474,34 @@ class EduMiniCoreTest {
             assertEquals("الدرس الأول المعدل", dao.observeLessonsForWorkspace(workspace.workspaceId).first().single().title)
             assertEquals("c".repeat(64), dao.observeWorkspaceIndexes(workspace.workspaceId).first().single().indexSha256)
             assertEquals("الوحدة الأولى المعدلة", dao.observeWorkspaceUnits(workspace.workspaceId).first().single().title)
+
+            // Re-importing the same catalog identities updates in place; conflicting duplicate
+            // identities in one payload are rejected instead of being silently collapsed.
+            val duplicateBookFailure = runCatching {
+                dao.syncDirectWorkspaceCatalog(
+                    workspace.copy(importedAt = 3L),
+                    listOf(book, book.copy(title = "نسخة متعارضة")),
+                    listOf(changedLesson),
+                    listOf(changedIndex),
+                    listOf(changedUnit)
+                )
+            }.exceptionOrNull()
+            assertTrue(duplicateBookFailure is IllegalArgumentException)
+            assertEquals(1, dao.observeBooksForWorkspace(workspace.workspaceId).first().size)
+            assertEquals("الكتاب", dao.observeBooksForWorkspace(workspace.workspaceId).first().single().title)
+
+            val duplicateLessonFailure = runCatching {
+                dao.syncDirectWorkspaceCatalog(
+                    workspace.copy(importedAt = 4L),
+                    listOf(book),
+                    listOf(changedLesson, changedLesson.copy(title = "درس متعارض")),
+                    listOf(changedIndex),
+                    listOf(changedUnit)
+                )
+            }.exceptionOrNull()
+            assertTrue(duplicateLessonFailure is IllegalArgumentException)
+            assertEquals(1, dao.observeLessonsForWorkspace(workspace.workspaceId).first().size)
+            assertEquals("الدرس الأول المعدل", dao.observeLessonsForWorkspace(workspace.workspaceId).first().single().title)
         } finally {
             database.close()
         }
