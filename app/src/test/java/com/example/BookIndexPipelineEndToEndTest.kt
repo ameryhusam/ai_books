@@ -371,7 +371,7 @@ editionKey = "2026",
             assertTrue(contract.errors.isEmpty())
             assertTrue(contract.reviewRequiredErrors.isEmpty())
 
-            val binder = DirectWorkspaceBinder(context)
+            val binder = DirectWorkspaceBinder(context, db.curriculumCatalogDao())
             val inspection = binder.inspectDirectory(destDir)
             assertEquals(1, inspection.grades.size)
             assertEquals(1, inspection.grades.single().booksCount)
@@ -513,7 +513,7 @@ editionKey = "2026",
             assertTrue(mergedImagePaths.isNotEmpty())
             assertTrue(mergedImagePaths.all { relative -> File(destDir, relative).isFile })
 
-            val binder = DirectWorkspaceBinder(context)
+            val binder = DirectWorkspaceBinder(context, db.curriculumCatalogDao())
             val inspection = binder.inspectDirectory(destDir)
             assertEquals(1, inspection.grades.size)
             assertEquals(1, inspection.grades.single().booksCount)
