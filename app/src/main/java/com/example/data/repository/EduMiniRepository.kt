@@ -945,9 +945,10 @@ class EduMiniRepository(
             }
             val stagedArtifacts = stagingCanonicalBookDir.walkTopDown().filter { it.isFile }.toList()
             check(stagedArtifacts.isNotEmpty() && stagedArtifacts.all {
-                it.parentFile?.name == "images" && it.extension.equals("png", ignoreCase = true)
+                it.parentFile?.canonicalFile == stagingCanonicalBookDir.canonicalFile &&
+                    it.extension.equals("png", ignoreCase = true)
             }) {
-                "مساحة الكتاب المرحلية يجب أن تحتوي صور PNG فقط داخل images/."
+                "مساحة الكتاب المرحلية يجب أن تحتوي cover.png وصور PNG المرقمة مباشرة داخل مجلد الجزء."
             }
             val canonicalIndexSha = roomCatalogFingerprint(
                 splitResult.updatedBook,
@@ -1341,7 +1342,7 @@ class EduMiniRepository(
         }
         val files = expectedFiles.keys
         check(files.isNotEmpty() && files.all { path ->
-            path.startsWith("images/") && path.endsWith(".png", ignoreCase = true)
+            !path.contains('/') && path.endsWith(".png", ignoreCase = true)
         }) { "مجلد الكتاب يحتوي ملفات غير صور PNG ضمن عقد Workspace الجديد." }
 
         val root = bookDir.canonicalFile
@@ -1351,7 +1352,7 @@ class EduMiniRepository(
                 ?: throw IllegalStateException("بداية نطاق صفحات الدرس مفقودة: ${lesson.title}.")
             val endPage = lesson.pdfPageEnd
                 ?: throw IllegalStateException("نهاية نطاق صفحات الدرس مفقودة: ${lesson.title}.")
-            check(startPage > 0 && endPage >= startPage) {
+            check(startPage >= 2 && endPage >= startPage) {
                 "نطاق صفحات المصدر غير صالح للدرس: ${lesson.title}"
             }
             val imageNumbers = (startPage..endPage).mapNotNull(numbering::imageSequenceForPdfPage)
@@ -1359,10 +1360,10 @@ class EduMiniRepository(
                 "لا يحتوي نطاق الدرس ${lesson.title} صفحات مرقمة قابلة للعرض."
             }
             imageNumbers.forEach { imageNumber ->
-                val image = File(root, "images/$imageNumber.png")
+                val image = File(root, "$imageNumber.png")
                 check(image.isFile && image.length() > 0L &&
                     image.canonicalPath.startsWith(root.path + File.separator)) {
-                    "صورة صفحة الدرس غير موجودة أو خارج مجلد الكتاب: ${lesson.title} • images/$imageNumber.png"
+                    "صورة صفحة الدرس غير موجودة أو خارج مجلد الكتاب: ${lesson.title} • $imageNumber.png"
                 }
             }
         }
@@ -1387,7 +1388,7 @@ class EduMiniRepository(
                 ?: throw IllegalStateException("بداية نطاق صفحات الدرس مفقودة: ${lesson.title}.")
             val endPage = lesson.pdfPageEnd
                 ?: throw IllegalStateException("نهاية نطاق صفحات الدرس مفقودة: ${lesson.title}.")
-            check(startPage > 0 && endPage >= startPage) {
+            check(startPage >= 2 && endPage >= startPage) {
                 "نطاق صفحات المصدر غير صالح للدرس: ${lesson.title}"
             }
             val imageNumbers = (startPage..endPage).mapNotNull(numbering::imageSequenceForPdfPage)
@@ -1395,10 +1396,10 @@ class EduMiniRepository(
                 "لا يحتوي نطاق الدرس ${lesson.title} صفحات مرقمة قابلة للعرض."
             }
             imageNumbers.forEach { imageNumber ->
-                val image = File(root, "images/$imageNumber.png")
+                val image = File(root, "$imageNumber.png")
                 check(image.isFile && image.length() > 0L &&
                     image.canonicalPath.startsWith(root.path + File.separator)) {
-                    "صورة صفحة الدرس غير موجودة أو خارج مجلد الكتاب: ${lesson.title} • images/$imageNumber.png"
+                    "صورة صفحة الدرس غير موجودة أو خارج مجلد الكتاب: ${lesson.title} • $imageNumber.png"
                 }
             }
         }
