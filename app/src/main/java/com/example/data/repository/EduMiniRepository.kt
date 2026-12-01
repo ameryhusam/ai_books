@@ -725,7 +725,12 @@ class EduMiniRepository(
                 setProperty("totalPdfPages", pdfInfo.totalPages.toString())
                 setProperty("phase", "PREPARING")
             }
-            writeBookRegistrationJournal(journalFile, journal)
+            try {
+                writeBookRegistrationJournal(journalFile, journal)
+            } catch (error: Throwable) {
+                stagingDir.deleteRecursively()
+                throw error
+            }
             registrationRecoveryComplete = false
 
             try {
@@ -1492,6 +1497,12 @@ class EduMiniRepository(
         if (registrationRecoveryComplete) return@withContext
         val context = appContext ?: run { registrationRecoveryComplete = true; return@withContext }
         val dir = File(context.filesDir, "edumini/book-registration-recovery")
+        dir.listFiles { candidate -> candidate.isFile && candidate.name.endsWith(".tmp") }
+            .orEmpty().forEach { stale ->
+                check(stale.delete() || !stale.exists()) {
+                    "تعذر تنظيف ملف سجل استعادة تسجيل كتاب غير مكتمل: ${stale.name}"
+                }
+            }
         dir.listFiles { candidate -> candidate.isFile && candidate.name.endsWith(".properties") }
             .orEmpty().forEach { recoverBookRegistrationJournal(it) }
         registrationRecoveryComplete = true
