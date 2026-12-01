@@ -76,7 +76,7 @@ jobs:
           gradle-version: '9.3.1'
       - name: Run focused workspace and PDF index intake tests (no APK assembly)
         env:
-          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.id=gcs-maven-central -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2/
         run: >-
           gradle :app:testDebugUnitTest
           --stacktrace
@@ -85,6 +85,7 @@ jobs:
           --tests com.example.data.workspace.PdfBoxBookImageRendererTest
           --tests com.example.data.local.CurriculumCatalogRoomTest
           --tests 'com.example.ui.LibraryStudioIntegrationUiTest.subjectComponentManagerShowsRoomScopedOptionsAndRegistersUnderSelectedSubject'
+          --tests 'com.example.ui.components.BookTocImageSelectorTest.*'
           --tests com.example.data.local.EduMiniDatabaseFreshSchemaTest
           --tests com.example.data.workspace.BookMetadataMapperComponentTest
           --tests com.example.BookIndexPipelineEndToEndTest
