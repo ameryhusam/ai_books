@@ -1376,7 +1376,7 @@ editionKey = "2026",
     }
 
     @Test
-    fun stage1And2_deterministicTocDiscoveryStartsOnlyAfterBookRegistration() = runBlocking {
+    fun registrationUiDoesNotStartIndexDiscoveryAfterPdfHasBeenDeleted() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
             .addCallback(CurriculumCatalogSeedCallback())
@@ -1471,60 +1471,21 @@ editionKey = "2026",
             assertTrue(vm.uiState.value.workspace!!.books.any { it.bookKey == "G07|2026|SCI|BASE|P01" })
             assertTrue(vm.uiState.value.workspace!!.lessons.isEmpty())
 
-            // Discovery is an explicit second action; only the selected TOC page is analyzed.
-            vm.selectBookIndexTemplate("table_of_contents")
-            vm.updateBookIndexTocPageRange("23", "23")
+            // Index extraction waits for the image archive viewer and explicit page selection.
+            assertFalse(File(registeredReview.pdfInfo.storedPdfPath).exists())
             vm.runSelectedBookIndexTemplateDiscovery()
-            val discoveryDeadline = System.currentTimeMillis() + 12_000L
-            while (System.currentTimeMillis() < discoveryDeadline && vm.uiState.value.isBusy) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(40)
-            }
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-
-            val review = vm.uiState.value.bookIndexReview!!
-            assertEquals(1, review.draft.units.size)
-            assertEquals(2, review.draft.units.single().lessons.size)
-            assertEquals(2, review.draft.units.single().lessons[0].printedPageStart)
-            assertEquals(8, review.draft.units.single().lessons[0].printedPageEnd)
-            assertFalse(review.draft.reviewerConfirmed)
-            assertNotNull(review.lastAuditReportPath)
-            val auditFile = File(review.lastAuditReportPath!!)
-            assertTrue(auditFile.isFile)
-            val auditJson = json.parseToJsonElement(auditFile.readText()).jsonObject
-            assertEquals(review.pdfInfo.sha256, auditJson["sourceSha256"]?.jsonPrimitive?.content)
-            assertEquals("table_of_contents", auditJson["templateId"]?.jsonPrimitive?.content)
-
-            // Confirm the detected unit, then rerun a different local template preserving the human assignment.
-            vm.updateBookIndexDraft { draft ->
-                val confirmed = com.example.data.workspace.BookIndexDraftEditor.confirmUnitAndLessons(
-                    com.example.data.workspace.BookIndexDraftEditor.setOffset(draft, 2),
-                    0
-                )
-                confirmed.copy(
-                    sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
-                    partKey = "P01",
-                    sourceLayoutEvidence = "تحقق المراجع من الغلاف"
-                )
-            }
-            vm.selectBookIndexTemplate("standard_units_lessons")
-            vm.updateBookIndexTocPageRange("23", "23")
-            vm.setPreserveConfirmedOnRegenerate(true)
-            vm.runSelectedBookIndexTemplateDiscovery()
-
-            val rerunDeadline = System.currentTimeMillis() + 8_000L
-            while (System.currentTimeMillis() < rerunDeadline && vm.uiState.value.isBusy) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(40)
-            }
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-
-            val afterRerun = vm.uiState.value.bookIndexReview!!
-            assertEquals("standard_units_lessons", afterRerun.selectedTemplateId)
-            assertEquals(2, afterRerun.draft.offset)
-            assertEquals(IndexSourceLayout.SINGLE_PART_FILE, afterRerun.draft.sourceLayout)
-            assertEquals(IndexAssignmentSource.REVIEWER, afterRerun.draft.units.single().assignmentSource)
-            assertEquals(IndexAssignmentStatus.ASSIGNED, afterRerun.draft.units.single().assignmentStatus)
+            val discoveryMessage = vm.uiState.value.bookIndexReview?.discoveryError.orEmpty()
+            assertTrue(discoveryMessage.contains("عارض الكتاب"))
+            val registeredBook = db.eduMiniDao().getBookSnapshot(
+                vm.uiState.value.workspace!!.workspaceId, "G07|2026|SCI|BASE|P01"
+            )
+            assertNotNull(registeredBook)
+            assertEquals(null, db.eduMiniDao().getWorkspaceIndexForBook(
+                vm.uiState.value.workspace!!.workspaceId, "G07|2026|SCI|BASE|P01"
+            ))
+            assertTrue(db.eduMiniDao().getLessonsForBookSnapshot(
+                vm.uiState.value.workspace!!.workspaceId, "G07|2026|SCI|BASE|P01"
+            ).isEmpty())
 
             vm.dismissBookIndexReview()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -1537,102 +1498,61 @@ editionKey = "2026",
     }
 
     @Test
-    fun stage1And2_targetedPageRangeValidationRunsAfterExplicitRegistration() = runBlocking {
+    fun contentPageResolverRejectsCoverAndMapsPdfPagesToNumberedImages() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
             .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "range_pages_${System.currentTimeMillis()}.pdf")
-        var stagedPdf: com.example.model.PdfBookInfo? = null
         var registeredRoot: File? = null
+        var stagedPdf: com.example.model.PdfBookInfo? = null
         try {
-            createSamplePdf(tempSrc, pageCount = 25)
-            val service = AiGenerationService(context)
-            val targetedImages = service.extractLessonPdfPageImagesBase64(
-                pdfPath = tempSrc.absolutePath,
-                maxPages = 20,
-                sampleAcrossDocument = false,
-                pageRange = 22..24
-            )
-            assertEquals(3, targetedImages.size)
-
+            createSamplePdf(tempSrc, pageCount = 5)
+            val splitter = PdfBookSplitter(context)
+            val pdfInfo = splitter.ingestBookPdf(Uri.fromFile(tempSrc))
+            stagedPdf = pdfInfo
             val repo = buildTestRepository(context, db)
-            val vm = MainViewModel(
-                repository = repo,
-                firestoreSync = FirestoreSyncRepository(db = null, auth = null),
-                currentUserId = "range_tester",
-                isCloudAuthenticated = false,
-                analyticsTracker = AnalyticsTracker(context)
+            val draft = BookIndexIntakeDraft(
+                sourceFileName = pdfInfo.fileName,
+                sourceSha256 = pdfInfo.sha256,
+                totalPdfPages = pdfInfo.totalPages,
+                bookTitle = "العلوم",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                editionKey = "2026",
+                subjectKey = "SCI",
+                subjectName = "العلوم",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "غلاف الجزء الأول",
+                partKey = "P01"
             )
-            vm.startBookPdfDiscoveryIntake(Uri.fromFile(tempSrc))
-            val intakeDeadline = System.currentTimeMillis() + 8_000L
-            while (System.currentTimeMillis() < intakeDeadline && vm.uiState.value.bookIndexReview == null) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(40)
+
+            val registered = repo.registerBookImagesOnly(draft, pdfInfo)
+            registeredRoot = File(registered.rootPath)
+            val book = db.eduMiniDao().getBookSnapshot(registered.workspaceId, "G07|2026|SCI|BASE|P01")
+            assertNotNull(book)
+            assertFalse(File(pdfInfo.storedPdfPath).exists())
+
+            val coverRangeFailure = runCatching {
+                RoomBookIndexProjection.lessonPageImageRelativePaths(book!!.relativePath, 1, 2)
             }
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-
-            val initialReview = vm.uiState.value.bookIndexReview!!
-            stagedPdf = initialReview.pdfInfo
-            assertTrue(initialReview.isRegistrationStage)
-            assertEquals(IndexSourceLayout.UNKNOWN, initialReview.draft.sourceLayout)
-            assertEquals("", initialReview.draft.subjectKey)
-            assertTrue(initialReview.draft.units.isEmpty())
-
-            vm.updateBookIndexDraft { draft ->
-                draft.copy(
-                    bookTitle = "كتاب اختبار النطاق",
-                    gradeKey = "G07",
-                    gradeName = "الصف السابع الأساسي",
-                    editionKey = "2026",
-                    subjectKey = "SCI",
-                    subjectName = "العلوم",
-                    sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
-                    sourceLayoutEvidence = "غلاف الجزء الأول",
-                    partKey = "P01"
-                )
-            }
-            vm.registerBookImagesOnly()
-            val registrationDeadline = System.currentTimeMillis() + 15_000L
-            while (System.currentTimeMillis() < registrationDeadline &&
-                vm.uiState.value.bookIndexReview?.isRegistrationStage != false &&
-                vm.uiState.value.alert == null
-            ) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(40)
-            }
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            assertFalse(vm.uiState.value.bookIndexReview!!.isRegistrationStage)
-            registeredRoot = File(vm.uiState.value.workspace!!.rootPath)
-
-            // Out-of-bounds range must fail before any discovery request is run.
-            // Arabic-Indic numerals must be normalized before validating the PDF page range.
-            vm.updateBookIndexTocPageRange("٢٤", "٢٦")
-            assertEquals("24", vm.uiState.value.bookIndexReview?.tocPageStartInput)
-            assertEquals("26", vm.uiState.value.bookIndexReview?.tocPageEndInput)
-            vm.runSelectedBookIndexTemplateDiscovery()
-            val errorMsg = vm.uiState.value.bookIndexReview?.discoveryError.orEmpty()
-            assertTrue(errorMsg.contains("24–26"))
-            assertTrue(errorMsg.contains("2..25"))
-
-            // PDF page 1 is the cover and must never be accepted as a TOC content page.
-            vm.updateBookIndexTocPageRange("١", "٢")
-            vm.runSelectedBookIndexTemplateDiscovery()
-            val coverRangeError = vm.uiState.value.bookIndexReview?.discoveryError.orEmpty()
-            assertTrue(coverRangeError.contains("1–2"))
-            assertTrue(coverRangeError.contains("2..25"))
-
-            vm.dismissBookIndexReview()
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertTrue("Content ranges must reject physical PDF page 1 (cover)", coverRangeFailure.isFailure)
+            assertEquals(
+                listOf(
+                    "${book!!.relativePath}/1.png",
+                    "${book.relativePath}/2.png",
+                    "${book.relativePath}/3.png"
+                ),
+                RoomBookIndexProjection.lessonPageImageRelativePaths(book.relativePath, 2, 4)
+            )
         } finally {
-            stagedPdf?.let { PdfBookSplitter(context).discardIngestedBookPdf(it) }
+            stagedPdf?.let { File(it.storedPdfPath).delete() }
             registeredRoot?.deleteRecursively()
             tempSrc.delete()
             db.close()
         }
     }
-
 
     @Test
     fun registrationPersistsCoverAndNumberedImagesWithoutIndexOrLessonsBeforeExplicitApproval() = runBlocking {
@@ -1724,5 +1644,140 @@ editionKey = "2026",
         }
     }
 
+
+
+    private fun writeRegistrationJournalForTest(
+        context: Context,
+        workspaceId: String,
+        bookKey: String,
+        root: File,
+        relativePath: String,
+        finalDir: File,
+        stagingDir: File,
+        sourcePdf: File,
+        sourceSha256: String,
+        totalPdfPages: Int
+    ): File {
+        val dir = File(context.filesDir, "edumini/book-registration-recovery").apply { mkdirs() }
+        val journal = File(dir, "test-${System.nanoTime()}.properties")
+        val properties = Properties().apply {
+            setProperty("workspaceId", workspaceId)
+            setProperty("bookKey", bookKey)
+            setProperty("gradeKey", "G07")
+            setProperty("rootPath", root.canonicalPath)
+            setProperty("relativePath", relativePath)
+            setProperty("finalDir", finalDir.canonicalPath)
+            setProperty("stagingDir", stagingDir.canonicalPath)
+            setProperty("sourcePdfPath", sourcePdf.canonicalPath)
+            setProperty("sourceSha256", sourceSha256)
+            setProperty("totalPdfPages", totalPdfPages.toString())
+            setProperty("phase", "FILES_PROMOTED")
+        }
+        FileOutputStream(journal).use { output ->
+            properties.store(output, "registration recovery test")
+            output.fd.sync()
+        }
+        return journal
+    }
+
+    @Test
+    fun recoveryRollsBackPromotedImagesWhenRoomWasNotCommitted() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        val source = File(context.cacheDir, "recovery_before_room_${System.nanoTime()}.pdf")
+        val splitter = PdfBookSplitter(context)
+        var staged: com.example.model.PdfBookInfo? = null
+        try {
+            createSamplePdf(source, 3)
+            val pdfInfo = splitter.ingestBookPdf(Uri.fromFile(source))
+            staged = pdfInfo
+            val workspaceId = "recovery-before-room"
+            val root = splitter.managedWorkspacePath(workspaceId).apply { mkdirs() }
+            val relative = "G07/2026/SCI/P01"
+            val finalDir = File(root, relative).apply { mkdirs() }
+            File(finalDir, "1.png").writeText("partial promotion")
+            val staging = splitter.createStagingWorkspaceDir(workspaceId)
+            val journal = writeRegistrationJournalForTest(
+                context, workspaceId, "G07|2026|SCI|BASE|P01", root, relative,
+                finalDir, staging, File(pdfInfo.storedPdfPath), pdfInfo.sha256, pdfInfo.totalPages
+            )
+
+            val restartedRepository = buildTestRepository(context, db)
+            restartedRepository.observeWorkspace(null).first()
+
+            assertFalse("Uncommitted promoted files must be rolled back", finalDir.exists())
+            assertFalse("Staging files must be removed", staging.exists())
+            assertFalse("Recovered journal must be removed", journal.exists())
+            assertTrue("Source PDF must remain available for retry", File(pdfInfo.storedPdfPath).isFile)
+            assertEquals(null, db.eduMiniDao().getBookSnapshot(workspaceId, "G07|2026|SCI|BASE|P01"))
+        } finally {
+            staged?.let { File(it.storedPdfPath).delete() }
+            source.delete()
+            db.close()
+        }
+    }
+
+    @Test
+    fun recoveryFinishesCleanupWhenRoomAndImageArchiveWereAlreadyCommitted() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        val source = File(context.cacheDir, "recovery_after_room_${System.nanoTime()}.pdf")
+        val splitter = PdfBookSplitter(context)
+        var rootToClean: File? = null
+        try {
+            createSamplePdf(source, 4)
+            val pdfInfo = splitter.ingestBookPdf(Uri.fromFile(source))
+            val originalPdf = File(pdfInfo.storedPdfPath)
+            val backupPdf = File(context.cacheDir, "recovery_source_backup_${System.nanoTime()}.pdf")
+            originalPdf.copyTo(backupPdf, overwrite = true)
+            val draft = BookIndexIntakeDraft(
+                sourceFileName = pdfInfo.fileName,
+                sourceSha256 = pdfInfo.sha256,
+                totalPdfPages = pdfInfo.totalPages,
+                bookTitle = "العلوم",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                editionKey = "2026",
+                subjectKey = "SCI",
+                subjectName = "العلوم",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "الجزء الأول",
+                partKey = "P01"
+            )
+            val repo = buildTestRepository(context, db)
+            val registered = repo.registerBookImagesOnly(draft, pdfInfo)
+            rootToClean = File(registered.rootPath)
+            assertFalse(originalPdf.exists())
+
+            backupPdf.copyTo(originalPdf, overwrite = true)
+            val book = db.eduMiniDao().getBookSnapshot(registered.workspaceId, "G07|2026|SCI|BASE|P01")!!
+            val staging = splitter.createStagingWorkspaceDir(registered.workspaceId)
+            val finalDir = File(registered.rootPath, book.relativePath)
+            val journal = writeRegistrationJournalForTest(
+                context, registered.workspaceId, book.bookKey, File(registered.rootPath),
+                book.relativePath, finalDir, staging, originalPdf, pdfInfo.sha256, pdfInfo.totalPages
+            )
+
+            val restartedRepository = buildTestRepository(context, db)
+            restartedRepository.observeWorkspace(null).first()
+
+            assertTrue("Committed image archive must remain available", File(finalDir, "cover.png").isFile)
+            assertFalse("Recovery must delete the retained source PDF", originalPdf.exists())
+            assertFalse(staging.exists())
+            assertFalse(journal.exists())
+            assertNotNull(db.eduMiniDao().getBookSnapshot(registered.workspaceId, book.bookKey))
+            backupPdf.delete()
+        } finally {
+            rootToClean?.deleteRecursively()
+            source.delete()
+            db.close()
+        }
+    }
 
 }

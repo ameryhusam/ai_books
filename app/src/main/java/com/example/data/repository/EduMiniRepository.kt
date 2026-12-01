@@ -889,7 +889,12 @@ class EduMiniRepository(
         val stagingDir = File(props.getProperty("stagingDir").orEmpty()).canonicalFile
         val stagingRoot = File(context.filesDir, "edumini/staging").canonicalFile
         val sourcePdf = File(props.getProperty("sourcePdfPath").orEmpty()).canonicalFile
+        val sourceRoot = File(context.filesDir, "edumini/source_books").canonicalFile
+        val sourceRootPrefix = sourceRoot.path + File.separator
         val sourceSha = props.getProperty("sourceSha256").orEmpty()
+        require(sourcePdf.path.startsWith(sourceRootPrefix)) {
+            "مسار PDF في سجل الاستعادة خارج مجلد المصادر المؤقتة."
+        }
         val totalPages = props.getProperty("totalPdfPages").toIntOrNull()
             ?: error("عدد صفحات PDF في سجل الاستعادة غير صالح.")
         require(workspaceId.isNotBlank() && bookKey.isNotBlank() && sourceSha.isNotBlank()) {

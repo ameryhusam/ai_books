@@ -1491,10 +1491,14 @@ class MainViewModel(
 
     fun runSelectedBookIndexTemplateDiscovery() {
         val current = _uiState.value.bookIndexReview ?: return
-        if (current.isRegistrationStage) {
+        if (current.isRegistrationStage || current.isRegistered) {
             _uiState.update {
                 it.copy(bookIndexReview = current.copy(
-                    discoveryError = "سجل الكتاب واحفظ صوره أولاً. اكتشاف الفهرس خطوة مستقلة تبدأ بعد التسجيل."
+                    discoveryError = if (current.isRegistrationStage) {
+                        "سجل الكتاب واحفظ صوره أولاً. اكتشاف الفهرس خطوة مستقلة."
+                    } else {
+                        "تم حذف PDF بعد التسجيل. سيبدأ استخراج الفهرس من صور الأرشيف بعد إتاحة عارض الكتاب واختيار صفحات الفهرس."
+                    }
                 ))
             }
             return

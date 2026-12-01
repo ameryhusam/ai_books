@@ -2,6 +2,7 @@ package com.example.data.workspace
 
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
+import android.graphics.Bitmap
 import com.example.model.ImportedWorkspace
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -27,7 +28,13 @@ class WorkspaceImageArchiveTest {
         val workspaceRoot = File(root, "workspace").apply { mkdirs() }
         val bookPath = "G07/2026/SCI/P01"
         try {
-            val png = byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0)
+            val png = ByteArrayOutputStream().use { output ->
+                Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply {
+                    compress(Bitmap.CompressFormat.PNG, 100, output)
+                    recycle()
+                }
+                output.toByteArray()
+            }
             java.util.zip.ZipOutputStream(archive.outputStream()).use { zip ->
                 listOf("cover.png", "1.png").forEachIndexed { index, relative ->
                     zip.putNextEntry(java.util.zip.ZipEntry("$bookPath/$relative"))
@@ -47,6 +54,38 @@ class WorkspaceImageArchiveTest {
             assertTrue(File(workspaceRoot, "$bookPath/cover.png").isFile)
             assertTrue(File(workspaceRoot, "$bookPath/1.png").isFile)
             assertFalse(File(workspaceRoot, "$bookPath/index.json").exists())
+        } finally {
+            archive.delete()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun signatureOnlyPngIsRejectedBecauseItCannotBeDecoded() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val root = kotlin.io.path.createTempDirectory("workspace-image-invalid-").toFile()
+        val archive = File(root.parentFile, "workspace-images-invalid-${System.nanoTime()}.zip")
+        val workspaceRoot = File(root, "workspace").apply { mkdirs() }
+        val bookPath = "G07/2026/SCI/P01"
+        try {
+            val invalidPng = byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0)
+            java.util.zip.ZipOutputStream(archive.outputStream()).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("$bookPath/1.png"))
+                zip.write(invalidPng)
+                zip.closeEntry()
+            }
+
+            val failure = runCatching {
+                WorkspaceImporter(context).importPageImagesZip(
+                    uri = android.net.Uri.fromFile(archive),
+                    workspaceRootPath = workspaceRoot.absolutePath,
+                    knownBookRelativePaths = setOf(bookPath),
+                    requiredImageRelativePaths = setOf("$bookPath/1.png")
+                )
+            }
+
+            assertTrue("A PNG signature without decodable image data must be rejected", failure.isFailure)
+            assertFalse(File(workspaceRoot, "$bookPath/1.png").exists())
         } finally {
             archive.delete()
             root.deleteRecursively()

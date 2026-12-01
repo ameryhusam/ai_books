@@ -83,6 +83,19 @@ class PdfBoxBookImageRendererTest {
     }
 
     @Test
+    fun pngValidationRejectsSignatureOnlyFiles() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val invalid = File(context.cacheDir, "invalid_png_${System.nanoTime()}.png")
+        try {
+            invalid.writeBytes(byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0))
+            val failure = runCatching { PdfBoxBookImageRenderer.validatePngFile(invalid) }
+            assertTrue("PNG signature alone must not pass image integrity validation", failure.isFailure)
+        } finally {
+            invalid.delete()
+        }
+    }
+
+    @Test
     fun pageCountMismatchIsRejectedBeforeExistingWorkspaceImagesAreTouched() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val source = File(context.cacheDir, "pdfbox_mismatch_${System.nanoTime()}.pdf")
