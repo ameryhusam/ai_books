@@ -1091,6 +1091,7 @@ private fun AuthenticatedEduMiniContent(
                             )
                         },
                         onApproveAndSplit = viewModel::approveAndSplitBookIndex,
+                        availableComponentsBySubject = state.curriculumComponentsBySubject,
                         onDismiss = viewModel::dismissBookIndexReview
                     )
                 }
