@@ -505,7 +505,9 @@ class EduMiniCoreTest {
     @Test
     fun importerSupportsIndependentPartSourceDirectory() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val importer = WorkspaceImporter(context)
+        val catalogDao = EduMiniDatabase.getInstance(context).curriculumCatalogDao()
+        catalogDao.registerCustomComponent("ENG", "COURSE", "كتاب الطالب (Course)")
+        val importer = WorkspaceImporter(context, catalogDao)
         val zipBytes = createTestZip(
             mapOf(
                 "G07/2026/ENG/COURSE/P01/book_manifest.json" to """{"title":"English Part One"}""",
@@ -533,7 +535,9 @@ class EduMiniCoreTest {
     @Test
     fun importerAcceptsStandalonePartLocalCanonicalIndexAndUsesExplicitLessonUri() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val importer = WorkspaceImporter(context)
+        val catalogDao = EduMiniDatabase.getInstance(context).curriculumCatalogDao()
+        catalogDao.registerCustomComponent("ENG", "COURSE", "كتاب الطالب (Course)")
+        val importer = WorkspaceImporter(context, catalogDao)
         val indexRaw = """
             {
               "gradeKey": "G07",
