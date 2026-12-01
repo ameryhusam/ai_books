@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Looper
 import androidx.room.Room
@@ -9,6 +10,7 @@ import com.example.data.ai.AiGenerationService
 import com.example.data.firebase.AnalyticsTracker
 import com.example.data.firebase.FirestoreSyncRepository
 import com.example.data.local.EduMiniDatabase
+import com.example.data.local.BookEntity
 import com.example.data.local.CurriculumCatalogSeedCallback
 import com.example.data.local.WorkspaceEntity
 import com.example.data.local.WorkspaceIndexEntity
@@ -1752,6 +1754,264 @@ editionKey = "2026",
         } finally {
             rootToClean?.deleteRecursively()
             source.delete()
+            db.close()
+        }
+    }
+
+    @Test
+    fun registeredImageBookIndexApprovalPersistsRoomCatalogWithoutPdfSplitter() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        val workspaceId = "ws-registered-image-approval"
+        val root = File(context.cacheDir, workspaceId).apply { deleteRecursively(); mkdirs() }
+        val relativePath = "G07/2026/SCI/P01"
+        val identity = RoomBookIndexProjection.canonicalBookIdentity(
+            gradeKey = "G07",
+            editionKey = "2026",
+            subjectKey = "SCI",
+            componentKey = null,
+            sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+            partKey = "P01"
+        )
+        val sourceHash = "a".repeat(64)
+        try {
+            val bookDir = File(root, relativePath).apply { mkdirs() }
+            listOf("cover.png", "1.png", "2.png", "3.png").forEach { name ->
+                val bitmap = Bitmap.createBitmap(32, 48, Bitmap.Config.ARGB_8888)
+                try {
+                    File(bookDir, name).outputStream().use { output ->
+                        assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            val dao = db.eduMiniDao()
+            dao.insertWorkspace(WorkspaceEntity(
+                workspaceId = workspaceId,
+                gradeKey = "G07",
+                rootPath = root.absolutePath,
+                title = "الصف السابع",
+                filesCount = 4,
+                warningsJson = "[]",
+                importedAt = 1L
+            ))
+            dao.insertBooks(listOf(BookEntity(
+                workspaceId = workspaceId,
+                bookKey = identity.bookKey,
+                editionKey = "2026",
+                title = "العلوم",
+                subjectKey = "SCI",
+                componentKey = null,
+                relativePath = relativePath,
+                lessonsCount = 0,
+                coverPath = "$relativePath/cover.png",
+                subjectName = "العلوم",
+                gradeName = "الصف السابع الأساسي",
+                sourceLayout = "SINGLE_PART_FILE",
+                sourceLayoutEvidence = "عنوان الغلاف يحدد الجزء الأول",
+                partKey = "P01",
+                offset = 1,
+                approvalStatus = "DRAFT",
+                requiresReview = true,
+                totalPdfPages = 4,
+                tocPdfPageStart = 2,
+                tocPdfPageEnd = 3,
+                sourceFileName = "science.pdf",
+                sourceSha256 = sourceHash,
+                sourceReviewStatus = "VERIFIED"
+            )))
+
+            val repo = EduMiniRepository(
+                dao = dao,
+                providerStorage = ProviderStorage(context),
+                workspaceImporter = WorkspaceImporter(context, db.curriculumCatalogDao()),
+                aiGenerationService = AiGenerationService(context),
+                pdfBookSplitter = null,
+                interactivePackageImporter = InteractivePackageImporter(context),
+                directWorkspaceBinder = DirectWorkspaceBinder(context, db.curriculumCatalogDao()),
+                appContext = context,
+                curriculumCatalogDao = db.curriculumCatalogDao()
+            )
+            val draft = BookIndexIntakeDraft(
+                sourceFileName = "science.pdf",
+                sourceSha256 = sourceHash,
+                totalPdfPages = 4,
+                bookTitle = "العلوم",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                subjectKey = "SCI",
+                subjectName = "العلوم",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "تم التحقق من غلاف الجزء الأول",
+                partKey = "P01",
+                offset = 1,
+                editionKey = "2026",
+                units = listOf(BookIndexUnitDraft(
+                    unitKey = "unit_01",
+                    title = "الوحدة الأولى",
+                    partKey = "P01",
+                    assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                    assignmentSource = IndexAssignmentSource.REVIEWER,
+                    assignmentEvidence = "تأكيد المراجع",
+                    lessons = listOf(BookIndexLessonDraft(
+                        lessonKey = "lesson_01",
+                        title = "الدرس الأول",
+                        printedPageStart = 1,
+                        printedPageEnd = 2,
+                        pdfPageStart = 2,
+                        pdfPageEnd = 3,
+                        assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                        assignmentSource = IndexAssignmentSource.REVIEWER,
+                        assignmentEvidence = "مطابقة صفحات الدرس مع صور الأرشيف"
+                    ))
+                )),
+                discoveryMethod = IndexDiscoveryMethod.AI_PROMPT,
+                reviewerConfirmed = true,
+                reviewerId = "reviewer_test"
+            )
+
+            val originalArchiveFiles = bookDir.walkTopDown().filter { it.isFile }
+                .associate { it.name to sha256Hex(it.readBytes()) }
+            val saved = repo.approveRegisteredBookIndexDraft(draft, workspaceId, relativePath)
+
+            val persistedBook = dao.getBookSnapshot(workspaceId, identity.bookKey)!!
+            assertEquals("APPROVED", persistedBook.approvalStatus)
+            assertFalse(persistedBook.requiresReview)
+            assertEquals(2, persistedBook.tocPdfPageStart)
+            assertEquals(3, persistedBook.tocPdfPageEnd)
+            assertEquals(relativePath, persistedBook.relativePath)
+            assertEquals(sourceHash, persistedBook.sourceSha256)
+            assertEquals(1, persistedBook.lessonsCount)
+
+            val persistedUnits = dao.getWorkspaceUnitsForBookSnapshot(workspaceId, identity.bookKey)
+            val persistedLessons = dao.getLessonsForBookSnapshot(workspaceId, identity.bookKey)
+            val index = dao.getWorkspaceIndexForBook(workspaceId, identity.bookKey)
+            assertEquals(1, persistedUnits.size)
+            assertEquals("assigned", persistedUnits.single().assignmentStatus)
+            assertEquals(1, persistedLessons.size)
+            assertEquals(2, persistedLessons.single().pdfPageStart)
+            assertEquals(3, persistedLessons.single().pdfPageEnd)
+            assertNotNull(index)
+            assertTrue(index!!.indexSha256.isNotBlank())
+            assertEquals("", index.indexUri)
+            assertEquals(1, saved.lessons.count { it.bookKey == identity.bookKey })
+            assertEquals(originalArchiveFiles, bookDir.walkTopDown().filter { it.isFile }
+                .associate { it.name to sha256Hex(it.readBytes()) })
+        } finally {
+            root.deleteRecursively()
+            db.close()
+        }
+    }
+
+    @Test
+    fun registeredImageBookIndexApprovalRejectsMissingLessonImageWithoutRoomWrites() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        val workspaceId = "ws-registered-image-missing"
+        val root = File(context.cacheDir, workspaceId).apply { deleteRecursively(); mkdirs() }
+        val relativePath = "G07/2026/SCI/P01"
+        val identity = RoomBookIndexProjection.canonicalBookIdentity(
+            "G07", "2026", "SCI", null, IndexSourceLayout.SINGLE_PART_FILE, "P01"
+        )
+        val sourceHash = "b".repeat(64)
+        try {
+            val bookDir = File(root, relativePath).apply { mkdirs() }
+            listOf("cover.png", "1.png").forEach { name ->
+                val bitmap = Bitmap.createBitmap(24, 36, Bitmap.Config.ARGB_8888)
+                try {
+                    File(bookDir, name).outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            val dao = db.eduMiniDao()
+            dao.insertWorkspace(WorkspaceEntity(workspaceId, "G07", root.absolutePath, "الصف السابع", 2, "[]", 1L))
+            dao.insertBooks(listOf(BookEntity(
+                workspaceId = workspaceId,
+                bookKey = identity.bookKey,
+                editionKey = "2026",
+                title = "العلوم",
+                subjectKey = "SCI",
+                componentKey = null,
+                relativePath = relativePath,
+                lessonsCount = 0,
+                subjectName = "العلوم",
+                sourceLayout = "SINGLE_PART_FILE",
+                sourceLayoutEvidence = "غلاف الجزء الأول",
+                partKey = "P01",
+                offset = 1,
+                approvalStatus = "DRAFT",
+                requiresReview = true,
+                totalPdfPages = 4,
+                sourceFileName = "science.pdf",
+                sourceSha256 = sourceHash,
+                sourceReviewStatus = "VERIFIED"
+            )))
+            val repo = EduMiniRepository(
+                dao = dao,
+                providerStorage = ProviderStorage(context),
+                workspaceImporter = WorkspaceImporter(context, db.curriculumCatalogDao()),
+                aiGenerationService = AiGenerationService(context),
+                pdfBookSplitter = null,
+                interactivePackageImporter = InteractivePackageImporter(context),
+                directWorkspaceBinder = DirectWorkspaceBinder(context, db.curriculumCatalogDao()),
+                appContext = context,
+                curriculumCatalogDao = db.curriculumCatalogDao()
+            )
+            val draft = BookIndexIntakeDraft(
+                sourceFileName = "science.pdf",
+                sourceSha256 = sourceHash,
+                totalPdfPages = 4,
+                bookTitle = "العلوم",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                subjectKey = "SCI",
+                subjectName = "العلوم",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "تم التحقق من غلاف الجزء الأول",
+                partKey = "P01",
+                offset = 1,
+                editionKey = "2026",
+                units = listOf(BookIndexUnitDraft(
+                    unitKey = "unit_01",
+                    title = "الوحدة الأولى",
+                    partKey = "P01",
+                    assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                    assignmentSource = IndexAssignmentSource.REVIEWER,
+                    assignmentEvidence = "تأكيد المراجع",
+                    lessons = listOf(BookIndexLessonDraft(
+                        lessonKey = "lesson_01",
+                        title = "الدرس الأول",
+                        pdfPageStart = 2,
+                        pdfPageEnd = 3,
+                        assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                        assignmentSource = IndexAssignmentSource.REVIEWER,
+                        assignmentEvidence = "نطاق معتمد"
+                    ))
+                )),
+                discoveryMethod = IndexDiscoveryMethod.AI_PROMPT,
+                reviewerConfirmed = true,
+                reviewerId = "reviewer_test"
+            )
+
+            val failure = runCatching {
+                repo.approveRegisteredBookIndexDraft(draft, workspaceId, relativePath)
+            }.exceptionOrNull()
+            assertNotNull(failure)
+            assertTrue(failure!!.message.orEmpty().contains("2.png"))
+            assertEquals("DRAFT", dao.getBookSnapshot(workspaceId, identity.bookKey)!!.approvalStatus)
+            assertTrue(dao.getWorkspaceUnitsForBookSnapshot(workspaceId, identity.bookKey).isEmpty())
+            assertTrue(dao.getLessonsForBookSnapshot(workspaceId, identity.bookKey).isEmpty())
+            assertEquals(null, dao.getWorkspaceIndexForBook(workspaceId, identity.bookKey))
+        } finally {
+            root.deleteRecursively()
             db.close()
         }
     }
