@@ -305,11 +305,12 @@ object RoomBookIndexProjection {
             sourceLayout = approved.sourceLayout,
             partKey = approved.partKey
         )
-        val cleanBookTitle = approved.bookTitle.trim()
         val cleanGradeName = BookMetadataMapper.gradeDisplayName(identity.gradeKey, approved.gradeName)
             ?: approved.gradeName.trim()
         val cleanSubjectName = BookMetadataMapper.subjectDisplayName(identity.subjectKey, approved.subjectName)
             ?: approved.subjectName.trim()
+        require(cleanSubjectName.isNotBlank()) { "اسم المادة مطلوب لإنشاء عنوان الكتاب" }
+        val cleanBookTitle = cleanSubjectName
 
         val totalLessonsCount = approved.units.sumOf { it.lessons.size }
         val bookPartKey = when (approved.sourceLayout) {
