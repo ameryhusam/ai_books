@@ -1095,6 +1095,7 @@ private fun AuthenticatedEduMiniContent(
                         availableGrades = state.curriculumGrades,
                         availableSubjects = state.curriculumSubjects,
                         availableComponentsBySubject = state.curriculumComponentsBySubject,
+                        workspaceRoot = state.workspace?.rootPath,
                         onDismiss = viewModel::dismissBookIndexReview
                     )
                 }
