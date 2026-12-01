@@ -3690,17 +3690,67 @@ class MainViewModel(
             try {
                 val raw = repository.readUtf8FromUri(uri)
                     ?: throw IllegalStateException("تعذر قراءة ملف النسخة الاحتياطية")
+                val targetWorkspaceId = _uiState.value.workspace?.workspaceId
                 val summaryMsg = repository.importFullBackupJson(
                     rawJson = raw,
-                    targetWorkspaceId = _uiState.value.workspace?.workspaceId.orEmpty()
+                    targetWorkspaceId = targetWorkspaceId.orEmpty()
                 )
                 loadLearnerProfiles()
+                val restoredWorkspace = repository.getWorkspaceSnapshot(targetWorkspaceId)
+                    ?: repository.getWorkspaceSnapshot()
+                val diskBytes = restoredWorkspace?.let { repository.computeWorkspaceDiskBytes(it.rootPath) } ?: 0L
                 _uiState.update {
-                    it.copy(alert = AlertMessage("تمت الاستعادة", summaryMsg))
+                    it.copy(
+                        selectedWorkspaceId = restoredWorkspace?.workspaceId,
+                        workspace = restoredWorkspace,
+                        activeWorkspaceDiskBytes = diskBytes,
+                        selectedBookKey = restoredWorkspace?.books?.firstOrNull()?.bookKey.orEmpty(),
+                        selectedLesson = null,
+                        alert = AlertMessage("تمت استعادة نسخة Room", summaryMsg)
+                    )
                 }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(alert = AlertMessage("فشلت الاستعادة", e.message ?: "ملف النسخة الاحتياطية غير صالح"))
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun importWorkspacePageImagesZip(uri: Uri) {
+        val workspaceId = _uiState.value.workspace?.workspaceId
+            ?: _uiState.value.selectedWorkspaceId
+        if (workspaceId.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(alert = AlertMessage(
+                    "استعادة صور الصفحات",
+                    "استعد ملف النسخة الاحتياطية لقاعدة Room أولاً، ثم استورد أرشيف صور الصفحات."
+                ))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            try {
+                val importedCount = repository.importWorkspacePageImagesZip(uri, workspaceId)
+                val refreshed = repository.getWorkspaceSnapshot(workspaceId)
+                val diskBytes = refreshed?.let { repository.computeWorkspaceDiskBytes(it.rootPath) } ?: 0L
+                _uiState.update {
+                    it.copy(
+                        workspace = refreshed,
+                        selectedWorkspaceId = refreshed?.workspaceId ?: workspaceId,
+                        activeWorkspaceDiskBytes = diskBytes,
+                        alert = AlertMessage(
+                            "تم استيراد صور الصفحات",
+                            "تم استيراد $importedCount صورة وربطها ببيانات الكتب والدروس المحفوظة في Room."
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(alert = AlertMessage("تعذر استيراد صور الصفحات", e.message ?: "أرشيف الصور غير صالح"))
                 }
             } finally {
                 _uiState.update { it.copy(isBusy = false) }
