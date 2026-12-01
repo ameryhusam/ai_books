@@ -486,11 +486,26 @@ interface EduMiniDao {
         indexes: List<WorkspaceIndexEntity>,
         units: List<WorkspaceUnitEntity>
     ) {
+        // Reject ambiguous input instead of silently dropping duplicate catalog rows.
+        // This protects Room restore/import from masking conflicting book or lesson records.
+        require(books.map { it.bookKey }.distinct().size == books.size) {
+            "الحزمة تحتوي هويات كتب مكررة داخل مساحة العمل."
+        }
+        require(lessons.map { Triple(it.bookKey, it.unitKey, it.lessonKey) }.distinct().size == lessons.size) {
+            "الحزمة تحتوي هويات دروس مكررة داخل الكتاب أو الوحدة."
+        }
+        require(units.map { it.bookKey to it.unitKey }.distinct().size == units.size) {
+            "الحزمة تحتوي هويات وحدات مكررة داخل الكتاب."
+        }
+        require(indexes.map { it.bookKey }.distinct().size == indexes.size) {
+            "الحزمة تحتوي أكثر من سجل فهرس للكتاب نفسه."
+        }
+
         insertWorkspace(workspace)
 
         // Keep stable Room row IDs for identities that still exist in the refreshed index.
         val existingBooks = getBooksForWorkspaceSnapshot(workspace.workspaceId)
-        val incomingBooks = books.distinctBy { it.bookKey }
+        val incomingBooks = books
         val incomingBookKeys = incomingBooks.map { it.bookKey }.toSet()
         existingBooks.filterNot { it.bookKey in incomingBookKeys }.forEach {
             deleteBookByRowId(it.rowId)
@@ -507,9 +522,7 @@ interface EduMiniDao {
         }
 
         val existingLessons = getLessonsForWorkspaceSnapshot(workspace.workspaceId)
-        val incomingLessons = lessons.distinctBy {
-            Triple(it.bookKey, it.unitKey, it.lessonKey)
-        }
+        val incomingLessons = lessons
         val incomingLessonKeys = incomingLessons.map {
             Triple(it.bookKey, it.unitKey, it.lessonKey)
         }.toSet()
