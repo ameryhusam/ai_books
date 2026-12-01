@@ -314,8 +314,8 @@ class AiGenerationService(
         require(maxPages > 0) { "عدد صفحات الصور المطلوب يجب أن يكون أكبر من صفر" }
         val paths = RoomBookIndexProjection.lessonPageImageRelativePaths(
             bookRelativePath = bookRelativePath,
-            pageStart = pdfPageStart,
-            pageEnd = pdfPageEnd,
+            pdfPageStart = pdfPageStart,
+            pdfPageEnd = pdfPageEnd,
             directImageNumbering = directImageNumbering
         )
         require(paths.isNotEmpty()) { "لا توجد صور صفحات صالحة مرتبطة بنطاق هذا الدرس." }
