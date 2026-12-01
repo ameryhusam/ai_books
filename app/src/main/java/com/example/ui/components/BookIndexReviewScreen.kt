@@ -1001,6 +1001,8 @@ private fun CoverPreviewCard(path: String?) {
             }
         }
     }
+}
+
 @Composable
 private fun RegistrationCompleteNotice(totalPdfPages: Int) {
     Surface(
@@ -1037,5 +1039,4 @@ private fun RegistrationCompleteNotice(totalPdfPages: Int) {
     }
 }
 
-}
 
