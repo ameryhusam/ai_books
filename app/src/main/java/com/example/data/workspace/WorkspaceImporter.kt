@@ -810,20 +810,21 @@ class WorkspaceImporter(
                     l.str("name"),
                     lk
                 )
-                val startPage = firstNonBlank(
+                val directImageNumbering = index.string("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)
+                val printedStartPage = l.str("printedPageStart")
+                val printedEndPage = l.str("printedPageEnd")
+                val startPage = if (directImageNumbering) printedStartPage else firstNonBlank(
                     l.str("pdfPageStart"),
                     l.str("pdfPage"),
                     l.str("pageStart"),
                     l.str("startPage")
                 )
-                val endPage = firstNonBlank(
+                val endPage = if (directImageNumbering) printedEndPage else firstNonBlank(
                     l.str("pdfPageEnd"),
                     l.str("pdfPage"),
                     l.str("pageEnd"),
                     l.str("endPage")
                 )
-                val printedStartPage = l.str("printedPageStart")
-                val printedEndPage = l.str("printedPageEnd")
                 val printedPageRange = if (printedStartPage.isNotBlank() && printedEndPage.isNotBlank()) {
                     "$printedStartPage–$printedEndPage"
                 } else null
@@ -865,8 +866,8 @@ class WorkspaceImporter(
                         printedPageRange = printedPageRange,
                         printedPageStart = printedStartPage.toIntOrNull(),
                         printedPageEnd = printedEndPage.toIntOrNull(),
-                        pdfPageStart = startPage.toIntOrNull(),
-                        pdfPageEnd = endPage.toIntOrNull(),
+                        pdfPageStart = startPage.toIntOrNull().takeUnless { directImageNumbering },
+                        pdfPageEnd = endPage.toIntOrNull().takeUnless { directImageNumbering },
                         sortOrder = l.str("sortOrder").toIntOrNull() ?: li
                     )
                 )
