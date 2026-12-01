@@ -95,8 +95,6 @@ data class LessonEntity(
     val title: String,
     val partKey: String?,
     val pageRange: String?,
-    val pdfPath: String?,
-    @ColumnInfo(name = "source_text_path") val sourceTextPath: String? = null,
     @ColumnInfo(name = "interactive_path") val interactivePath: String? = null,
     @ColumnInfo(name = "printed_page_range") val printedPageRange: String? = null,
     @ColumnInfo(name = "printed_page_start") val printedPageStart: Int? = null,
@@ -1078,7 +1076,7 @@ interface EduMiniDao {
         CurriculumCatalogAliasEntity::class,
         CurriculumSubjectComponentEntity::class
     ],
-    version = 23,
+    version = 24,
     exportSchema = true
 )
 abstract class EduMiniDatabase : RoomDatabase() {
@@ -1103,6 +1101,60 @@ abstract class EduMiniDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS lessons_new")
+                db.execSQL(
+                    """
+                    CREATE TABLE lessons_new (
+                        rowId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        workspaceId TEXT NOT NULL,
+                        grade TEXT NOT NULL,
+                        rootPath TEXT NOT NULL,
+                        bookKey TEXT NOT NULL,
+                        bookTitle TEXT NOT NULL,
+                        subjectKey TEXT NOT NULL,
+                        componentKey TEXT,
+                        unitKey TEXT NOT NULL,
+                        unitTitle TEXT NOT NULL,
+                        lessonKey TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        partKey TEXT,
+                        pageRange TEXT,
+                        interactive_path TEXT,
+                        printed_page_range TEXT,
+                        printed_page_start INTEGER,
+                        printed_page_end INTEGER,
+                        pdf_page_start INTEGER,
+                        pdf_page_end INTEGER,
+                        sort_order INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO lessons_new (
+                        rowId, workspaceId, grade, rootPath, bookKey, bookTitle, subjectKey,
+                        componentKey, unitKey, unitTitle, lessonKey, title, partKey, pageRange,
+                        interactive_path, printed_page_range, printed_page_start, printed_page_end,
+                        pdf_page_start, pdf_page_end, sort_order
+                    )
+                    SELECT
+                        rowId, workspaceId, grade, rootPath, bookKey, bookTitle, subjectKey,
+                        componentKey, unitKey, unitTitle, lessonKey, title, partKey, pageRange,
+                        interactive_path, printed_page_range, printed_page_start, printed_page_end,
+                        pdf_page_start, pdf_page_end, sort_order
+                    FROM lessons
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE lessons")
+                db.execSQL("ALTER TABLE lessons_new RENAME TO lessons")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_lessons_workspaceId_bookKey ON lessons(workspaceId, bookKey)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_lessons_workspaceId_bookKey_unitKey_lessonKey ON lessons(workspaceId, bookKey, unitKey, lessonKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_lessons_workspace_book_unit_sort ON lessons(workspaceId, bookKey, unitKey, sort_order)")
+            }
+        }
+
         @Volatile
         private var instance: EduMiniDatabase? = null
 
@@ -1113,7 +1165,7 @@ abstract class EduMiniDatabase : RoomDatabase() {
                     EduMiniDatabase::class.java,
                     "edu-mini-local.db"
                 )
-                    .addMigrations(MIGRATION_22_23)
+                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24)
                     .fallbackToDestructiveMigration()
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .addCallback(CurriculumCatalogSeedCallback())
