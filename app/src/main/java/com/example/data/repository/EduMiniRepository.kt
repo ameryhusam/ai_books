@@ -845,7 +845,8 @@ class EduMiniRepository(
             writeApprovalJournal(
                 approvalJournalFile, workspaceId, splitResult.updatedBook.bookKey,
                 finalCanonicalBookDir, backupBookDir, stagingDir,
-                canonicalIndexSha, canonicalManifestSha, existedBeforePromotion, previousBookSha, "PREPARED"
+                canonicalIndexSha, canonicalManifestSha, existedBeforePromotion, previousBookSha, "PREPARED",
+                catalogOnly = true
             )
 
             try {
@@ -999,7 +1000,7 @@ class EduMiniRepository(
     private fun writeApprovalJournal(
         file: File, workspaceId: String, bookKey: String, finalDir: File, backupDir: File?,
         stagingDir: File, indexSha: String, manifestSha: String, hadPrevious: Boolean,
-        previousBookSha: String, phase: String
+        previousBookSha: String, phase: String, catalogOnly: Boolean = false
     ) {
         val props = Properties().apply {
             setProperty("workspaceId", workspaceId)
@@ -1009,6 +1010,7 @@ class EduMiniRepository(
             setProperty("stagingDir", stagingDir.absolutePath)
             setProperty("indexSha256", indexSha)
             setProperty("manifestSha256", manifestSha)
+            setProperty("catalogOnly", catalogOnly.toString())
             setProperty("hadPrevious", hadPrevious.toString())
             setProperty("previousBookSha256", previousBookSha)
             setProperty("phase", phase)
@@ -1057,6 +1059,7 @@ class EduMiniRepository(
                 val stagingDir = File(props.getProperty("stagingDir").orEmpty())
                 val expectedIndexSha = props.getProperty("indexSha256").orEmpty()
                 val expectedManifestSha = props.getProperty("manifestSha256").orEmpty()
+                val catalogOnly = props.getProperty("catalogOnly", "false").toBoolean()
                 val expectedPreviousBookSha = props.getProperty("previousBookSha256").orEmpty()
                 val hadPrevious = props.getProperty("hadPrevious", "false").toBoolean()
                 require(workspaceId.isNotBlank() && bookKey.isNotBlank() &&
@@ -1074,14 +1077,24 @@ class EduMiniRepository(
                     }
                 }
                 val roomIndex = dao.getWorkspaceIndexForBook(workspaceId, bookKey)
-                if (roomIndex?.indexSha256 == expectedIndexSha) {
+                if (catalogOnly && roomIndex?.indexSha256 == expectedIndexSha) {
+                    val book = dao.getBookSnapshot(workspaceId, bookKey)
+                        ?: error("سجل الكتاب غير موجود في Room أثناء استعادة اعتماد الصور.")
+                    val units = dao.getWorkspaceUnitsForBookSnapshot(workspaceId, bookKey)
+                    val lessons = dao.getLessonsForBookSnapshot(workspaceId, bookKey)
+                    check(roomCatalogFingerprint(book, units, lessons) == expectedIndexSha) {
+                        "بصمة كتالوج Room لا تطابق سجل الاستعادة؛ تم الاحتفاظ بالنسخة الاحتياطية."
+                    }
+                    verifyInstalledBookImages(finalDir, expectedManifestSha, lessons, snapshotFiles(finalDir))
+                    backupDir?.let { if (it.exists()) check(it.deleteRecursively()) }
+                } else if (!catalogOnly && roomIndex?.indexSha256 == expectedIndexSha) {
                     val lessons = dao.getLessonsForBookSnapshot(workspaceId, bookKey)
                     val indexFile = File(finalDir, "index.json").takeIf { it.isFile }
                         ?: finalDir.walkTopDown().firstOrNull { it.isFile && it.name == "index.json" }
                     val manifestFile = File(finalDir, "book_manifest.json").takeIf { it.isFile }
                         ?: finalDir.walkTopDown().firstOrNull { it.isFile && it.name == "book_manifest.json" }
                     check(indexFile != null && manifestFile != null) {
-                        "Room يشير إلى الفهرس الجديد لكن ملفات index/manifest غير موجودة. حُفظت النسخة الاحتياطية وسجل الاستعادة دون حذفهما."
+                        "Room يشير إلى الفهرس القديم لكن ملفات index/manifest غير موجودة. حُفظت النسخة الاحتياطية وسجل الاستعادة دون حذفهما."
                     }
                     verifyInstalledBookFiles(
                         finalDir, indexFile, manifestFile, expectedIndexSha, expectedManifestSha,
@@ -1143,6 +1156,74 @@ class EduMiniRepository(
             "$path|${metadata.first}|${metadata.second}"
         }
         return sha256Full(entries)
+    }
+
+    private fun roomCatalogFingerprint(
+        book: BookEntity,
+        units: List<WorkspaceUnitEntity>,
+        lessons: List<LessonEntity>
+    ): String = sha256Full(buildString {
+        append(book.bookKey).append('|').append(book.editionKey).append('|')
+            .append(book.title).append('|').append(book.subjectKey).append('|')
+            .append(book.componentKey.orEmpty()).append('|').append(book.relativePath).append('|')
+            .append(book.partKey.orEmpty()).append('|').append(book.offset).append('|')
+            .append(book.approvalStatus).append('|').append(book.requiresReview).append('|')
+            .append(book.sourceSha256.orEmpty()).append('\\n')
+        units.sortedWith(compareBy<WorkspaceUnitEntity> { it.sortOrder }.thenBy { it.unitKey }).forEach { unit ->
+            append(unit.unitKey).append('|').append(unit.title).append('|')
+                .append(unit.partKey.orEmpty()).append('|').append(unit.proposedPartKey.orEmpty()).append('|')
+                .append(unit.assignmentStatus).append('|').append(unit.assignmentSource).append('|')
+                .append(unit.assignmentEvidence).append('\\n')
+        }
+        lessons.sortedWith(compareBy<LessonEntity> { it.sortOrder }.thenBy { it.unitKey }.thenBy { it.lessonKey }).forEach { lesson ->
+            append(lesson.unitKey).append('|').append(lesson.lessonKey).append('|')
+                .append(lesson.title).append('|').append(lesson.partKey.orEmpty()).append('|')
+                .append(lesson.printedPageStart ?: 0).append('|').append(lesson.printedPageEnd ?: 0).append('|')
+                .append(lesson.pdfPageStart ?: 0).append('|').append(lesson.pdfPageEnd ?: 0).append('|')
+                .append(lesson.sortOrder).append('\\n')
+        }
+    })
+
+    private fun verifyInstalledBookImages(
+        bookDir: File,
+        expectedImagesFingerprint: String,
+        lessons: List<LessonEntity>,
+        expectedFiles: Map<String, Pair<Long, String>>
+    ) {
+        check(bookDir.isDirectory) { "مجلد صور الكتاب غير موجود بعد التثبيت." }
+        check(directoryFingerprint(bookDir) == expectedImagesFingerprint) {
+            "فشلت مطابقة بصمة صور صفحات الكتاب بعد التثبيت."
+        }
+        check(snapshotFiles(bookDir) == expectedFiles) {
+            "تغيرت صور الكتاب أثناء النقل إلى مساحة العمل النشطة."
+        }
+        val files = expectedFiles.keys
+        check(files.isNotEmpty() && files.all { path ->
+            path.startsWith("images/") && path.endsWith(".png", ignoreCase = true)
+        }) { "مجلد الكتاب يحتوي ملفات غير صور PNG ضمن عقد Workspace الجديد." }
+
+        val root = bookDir.canonicalFile
+        val numbering = com.example.data.workspace.PdfImageNumbering()
+        lessons.forEach { lesson ->
+            val startPage = lesson.pdfPageStart
+                ?: throw IllegalStateException("بداية نطاق صفحات الدرس مفقودة: ${lesson.title}.")
+            val endPage = lesson.pdfPageEnd
+                ?: throw IllegalStateException("نهاية نطاق صفحات الدرس مفقودة: ${lesson.title}.")
+            check(startPage > 0 && endPage >= startPage) {
+                "نطاق صفحات المصدر غير صالح للدرس: ${lesson.title}"
+            }
+            val imageNumbers = (startPage..endPage).mapNotNull(numbering::imageSequenceForPdfPage)
+            check(imageNumbers.isNotEmpty()) {
+                "لا يحتوي نطاق الدرس ${lesson.title} صفحات مرقمة قابلة للعرض."
+            }
+            imageNumbers.forEach { imageNumber ->
+                val image = File(root, "images/$imageNumber.png")
+                check(image.isFile && image.length() > 0L &&
+                    image.canonicalPath.startsWith(root.path + File.separator)) {
+                    "صورة صفحة الدرس غير موجودة أو خارج مجلد الكتاب: ${lesson.title} • images/$imageNumber.png"
+                }
+            }
+        }
     }
 
     private fun verifyInstalledBookFiles(
