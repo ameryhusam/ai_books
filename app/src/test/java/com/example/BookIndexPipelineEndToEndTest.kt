@@ -353,35 +353,13 @@ editionKey = "2026",
             assertTrue(persistedLessonImages.any { it.endsWith("/images/2.png") })
             assertTrue(persistedLessonImages.all { relative -> File(destDir, relative).isFile })
 
-            // 5. Verify WorkspaceContractValidator & DirectWorkspaceBinder round-trip
-            val availablePaths = destDir.walkTopDown()
-                .filter { it.isFile }
-                .map { destDir.toPath().relativize(it.toPath()).toString().replace('\\', '/') }
-                .toSet()
-            val contract = WorkspaceContractValidator.validate(
-                indexRaw = indexRaw,
-                manifestRaw = manifestRaw,
-                expectedGrade = "G07",
-                expectedSubject = "SCI",
-                bookRelativePath = "G07/2026/SCI/P01",
-                availableRelativePaths = availablePaths,
-                availableIndexSha256 = mapOf("g07/2026/sci/p01/index.json" to sha256Hex(indexRaw))
-            )
-            assertTrue(contract.isValid)
-            assertTrue(contract.errors.isEmpty())
-            assertTrue(contract.reviewRequiredErrors.isEmpty())
-
-            val binder = DirectWorkspaceBinder(context, db.curriculumCatalogDao())
-            val inspection = binder.inspectDirectory(destDir)
-            assertEquals(1, inspection.grades.size)
-            assertEquals(1, inspection.grades.single().booksCount)
-            assertTrue(inspection.errors.isEmpty())
-            assertTrue(inspection.warnings.isEmpty())
-
-            val bound = binder.bindSingleGrade(destDir.absolutePath, "G07")
-            assertEquals(1, bound.workspace.books.size)
-            assertEquals(2, bound.workspace.lessons.size)
-            assertTrue(bound.workspace.lessons.all { it.pdfPageStart != null && it.pdfPageEnd != null })
+            // 5. The book folder contains only page images; approved index metadata stays in Room.
+            val bookDir = File(destDir, persistedBookRelativePath)
+            val bookFiles = bookDir.walkTopDown().filter { it.isFile }.toList()
+            assertTrue(bookFiles.isNotEmpty())
+            assertTrue(bookFiles.all { it.parentFile?.name == "images" && it.extension == "png" })
+            assertFalse(File(bookDir, "index.json").exists())
+            assertFalse(File(bookDir, "book_manifest.json").exists())
         } finally {
             generatedRootDir?.deleteRecursively()
             tempSrc.delete()
@@ -487,11 +465,8 @@ editionKey = "2026",
             assertEquals("room.catalog.v1", roomIndex!!.indexSchemaVersion)
             assertTrue(roomIndex.indexRelativePath.isBlank())
 
-            // Manifest records canonical root index + SHA hashes for P01 & P02 derived indexes
-            val manifestObj = json.parseToJsonElement(rootManifestFile.readText()).jsonObject
-            assertEquals("index.json", manifestObj["canonicalIndexPath"]?.jsonPrimitive?.content)
-            val partIndexes = manifestObj["partIndexes"]!!.jsonArray
-            assertEquals(2, partIndexes.size)
+            assertTrue(roomIndex.manifestRelativePath.isNullOrBlank())
+            assertTrue(roomIndex.manifestSha256.matches(Regex("^[a-f0-9]{64}$")))
 
             // Lessons are linked to contiguous page images; no lesson PDFs are generated.
             val mergedLessons = dao.getLessonsForBookSnapshot(workspace.workspaceId, "G08|2026|SOC|GEO|BOTH")
@@ -507,18 +482,10 @@ editionKey = "2026",
             assertTrue(mergedImagePaths.isNotEmpty())
             assertTrue(mergedImagePaths.all { relative -> File(destDir, relative).isFile })
 
-            val binder = DirectWorkspaceBinder(context, db.curriculumCatalogDao())
-            val inspection = binder.inspectDirectory(destDir)
-            assertEquals(1, inspection.grades.size)
-            assertEquals(1, inspection.grades.single().booksCount)
-            assertTrue(inspection.errors.isEmpty())
-            assertTrue(inspection.warnings.isEmpty())
-
-            val bound = binder.bindSingleGrade(destDir.absolutePath, "G08")
-            assertEquals(1, bound.workspace.books.size)
-            assertEquals(2, bound.workspace.lessons.size)
-            assertTrue(bound.workspace.lessons.any { it.partKey == "P01" && it.pdfPageStart != null })
-            assertTrue(bound.workspace.lessons.any { it.partKey == "P02" && it.pdfPageStart != null })
+            val mergedBookDir = File(destDir, persistedBook.relativePath)
+            val mergedFiles = mergedBookDir.walkTopDown().filter { it.isFile }.toList()
+            assertTrue(mergedFiles.isNotEmpty())
+            assertTrue(mergedFiles.all { it.parentFile?.name == "images" && it.extension == "png" })
         } finally {
             generatedRootDir?.deleteRecursively()
             tempSrc.delete()
