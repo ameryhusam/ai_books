@@ -2,11 +2,18 @@ package com.example.data.workspace
 
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.graphics.Bitmap
 import com.example.model.ImportedWorkspace
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipInputStream
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -14,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowContentResolver
 import kotlinx.coroutines.runBlocking
 
 @RunWith(RobolectricTestRunner::class)
@@ -21,7 +29,7 @@ import kotlinx.coroutines.runBlocking
 class WorkspaceImageArchiveTest {
 
     @Test
-    fun imageArchiveRestoresOnlyRoomKnownBookImagesAndChecksRequiredPages() = runBlocking {
+    fun zipArchiveReplacesImagesForOneRoomKnownBookAndPreservesBookMetadata() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val root = kotlin.io.path.createTempDirectory("workspace-image-restore-").toFile()
         val archive = File(root.parentFile, "workspace-images-${System.nanoTime()}.zip")
@@ -35,8 +43,12 @@ class WorkspaceImageArchiveTest {
                 }
                 output.toByteArray()
             }
+            val bookDir = File(workspaceRoot, bookPath).apply { mkdirs() }
+            File(bookDir, "index.json").writeText("{\"preserve\":true}")
+            File(bookDir, "cover.png").writeBytes(png)
+            File(bookDir, "1.png").writeBytes(png)
             java.util.zip.ZipOutputStream(archive.outputStream()).use { zip ->
-                listOf("cover.png", "1.png").forEachIndexed { index, relative ->
+                listOf("cover.png", "1.png").forEach { relative ->
                     zip.putNextEntry(java.util.zip.ZipEntry("$bookPath/$relative"))
                     zip.write(png)
                     zip.closeEntry()
@@ -46,14 +58,13 @@ class WorkspaceImageArchiveTest {
             val imported = WorkspaceImporter(context).importPageImagesZip(
                 uri = android.net.Uri.fromFile(archive),
                 workspaceRootPath = workspaceRoot.absolutePath,
-                knownBookRelativePaths = setOf(bookPath),
-                requiredImageRelativePaths = setOf("$bookPath/1.png")
+                knownBookPageCounts = mapOf(bookPath to 2)
             )
 
             assertEquals(2, imported)
-            assertTrue(File(workspaceRoot, "$bookPath/cover.png").isFile)
-            assertTrue(File(workspaceRoot, "$bookPath/1.png").isFile)
-            assertFalse(File(workspaceRoot, "$bookPath/index.json").exists())
+            assertTrue(File(bookDir, "cover.png").isFile)
+            assertTrue(File(bookDir, "1.png").isFile)
+            assertEquals("{\"preserve\":true}", File(bookDir, "index.json").readText())
         } finally {
             archive.delete()
             root.deleteRecursively()
@@ -79,8 +90,7 @@ class WorkspaceImageArchiveTest {
                 WorkspaceImporter(context).importPageImagesZip(
                     uri = android.net.Uri.fromFile(archive),
                     workspaceRootPath = workspaceRoot.absolutePath,
-                    knownBookRelativePaths = setOf(bookPath),
-                    requiredImageRelativePaths = setOf("$bookPath/1.png")
+                    knownBookPageCounts = mapOf(bookPath to 2)
                 )
             }
 
@@ -88,6 +98,155 @@ class WorkspaceImageArchiveTest {
             assertFalse(File(workspaceRoot, "$bookPath/1.png").exists())
         } finally {
             archive.delete()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun incompleteZipArchiveDoesNotReplacePreviousBookImages() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val root = kotlin.io.path.createTempDirectory("workspace-image-incomplete-").toFile()
+        val archive = File(root.parentFile, "workspace-images-incomplete-${System.nanoTime()}.zip")
+        val workspaceRoot = File(root, "workspace").apply { mkdirs() }
+        val bookPath = "G07/2026/SCI/P01"
+        val bookDir = File(workspaceRoot, bookPath).apply { mkdirs() }
+        try {
+            val png = ByteArrayOutputStream().use { output ->
+                Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply {
+                    compress(Bitmap.CompressFormat.PNG, 100, output)
+                    recycle()
+                }
+                output.toByteArray()
+            }
+            val oldCover = png.copyOf()
+            val oldPage = png.reversedArray()
+            File(bookDir, "cover.png").writeBytes(oldCover)
+            File(bookDir, "1.png").writeBytes(oldPage)
+            File(bookDir, "index.json").writeText("keep-index")
+            java.util.zip.ZipOutputStream(archive.outputStream()).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("$bookPath/cover.png"))
+                zip.write(png)
+                zip.closeEntry()
+                zip.putNextEntry(java.util.zip.ZipEntry("$bookPath/1.png"))
+                zip.write(png)
+                zip.closeEntry()
+            }
+
+            val failure = runCatching {
+                WorkspaceImporter(context).importPageImagesZip(
+                    uri = android.net.Uri.fromFile(archive),
+                    workspaceRootPath = workspaceRoot.absolutePath,
+                    knownBookPageCounts = mapOf(bookPath to 3)
+                )
+            }
+
+            assertTrue("A complete contiguous image set is required", failure.isFailure)
+            assertArrayEquals(oldCover, File(bookDir, "cover.png").readBytes())
+            assertArrayEquals(oldPage, File(bookDir, "1.png").readBytes())
+            assertEquals("keep-index", File(bookDir, "index.json").readText())
+            assertFalse(File(bookDir, "2.png").exists())
+        } finally {
+            archive.delete()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun oneZipCannotUpdateImagesForMultipleRegisteredBooks() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val root = kotlin.io.path.createTempDirectory("workspace-image-multiple-").toFile()
+        val archive = File(root.parentFile, "workspace-images-multiple-${System.nanoTime()}.zip")
+        val workspaceRoot = File(root, "workspace").apply { mkdirs() }
+        val first = "G07/2026/SCI/P01"
+        val second = "G07/2026/SCI/P02"
+        try {
+            val png = ByteArrayOutputStream().use { output ->
+                Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply {
+                    compress(Bitmap.CompressFormat.PNG, 100, output)
+                    recycle()
+                }
+                output.toByteArray()
+            }
+            java.util.zip.ZipOutputStream(archive.outputStream()).use { zip ->
+                listOf(first, second).forEach { bookPath ->
+                    listOf("cover.png", "1.png").forEach { name ->
+                        zip.putNextEntry(java.util.zip.ZipEntry("$bookPath/$name"))
+                        zip.write(png)
+                        zip.closeEntry()
+                    }
+                }
+            }
+
+            val failure = runCatching {
+                WorkspaceImporter(context).importPageImagesZip(
+                    uri = android.net.Uri.fromFile(archive),
+                    workspaceRootPath = workspaceRoot.absolutePath,
+                    knownBookPageCounts = mapOf(first to 2, second to 2)
+                )
+            }
+
+            assertTrue("An image-only import must target exactly one registered book", failure.isFailure)
+            assertFalse(File(workspaceRoot, first).exists())
+            assertFalse(File(workspaceRoot, second).exists())
+        } finally {
+            archive.delete()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun safTreeFolderImportsCompleteImagesForSelectedRegisteredBook() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val root = kotlin.io.path.createTempDirectory("workspace-image-saf-success-").toFile()
+        val source = File(root, "source").apply { mkdirs() }
+        val workspaceRoot = File(root, "workspace").apply { mkdirs() }
+        val bookPath = "G07/2026/SCI/P01"
+        try {
+            val png = ByteArrayOutputStream().use { output ->
+                Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply {
+                    compress(Bitmap.CompressFormat.PNG, 100, output)
+                    recycle()
+                }
+                output.toByteArray()
+            }
+            val cover = File(source, "cover.png").apply { writeBytes(png) }
+            val page = File(source, "1.png").apply { writeBytes(png) }
+            val authority = "com.example.test.bookimages." + System.nanoTime()
+            val provider = FakeImageTreeProvider(mapOf("cover-doc" to cover, "page-doc" to page))
+            ShadowContentResolver.registerProviderInternal(authority, provider)
+            val treeUri = DocumentsContract.buildTreeDocumentUri(authority, "root")
+
+            val imported = WorkspaceImporter(context).importPageImagesFromTreeUri(
+                treeUri = treeUri,
+                workspaceRootPath = workspaceRoot.absolutePath,
+                registeredBookRelativePath = bookPath,
+                totalPdfPages = 2
+            )
+
+            assertEquals(2, imported)
+            assertTrue(File(workspaceRoot, "$bookPath/cover.png").isFile)
+            assertTrue(File(workspaceRoot, "$bookPath/1.png").isFile)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun safFolderImportRejectsNonTreeUris() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val root = kotlin.io.path.createTempDirectory("workspace-image-saf-").toFile()
+        try {
+            val importer = WorkspaceImporter(context)
+            val failure = runCatching {
+                importer.importPageImagesFromTreeUri(
+                    treeUri = android.net.Uri.fromFile(root),
+                    workspaceRootPath = root.absolutePath,
+                    registeredBookRelativePath = "G07/2026/SCI/P01",
+                    totalPdfPages = 2
+                )
+            }
+            assertTrue(failure.isFailure)
+        } finally {
             root.deleteRecursively()
         }
     }
@@ -143,4 +302,53 @@ class WorkspaceImageArchiveTest {
             root.deleteRecursively()
         }
     }
+    private class FakeImageTreeProvider(
+        private val documents: Map<String, File>
+    ) : ContentProvider() {
+        override fun onCreate(): Boolean = true
+
+        override fun query(
+            uri: android.net.Uri,
+            projection: Array<out String>?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+            sortOrder: String?
+        ): Cursor {
+            val columns = projection ?: arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            )
+            val cursor = MatrixCursor(columns)
+            documents.forEach { (id, file) ->
+                val row = cursor.newRow()
+                columns.forEach { column ->
+                    row.add(column, when (column) {
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID -> id
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME -> file.name
+                        DocumentsContract.Document.COLUMN_MIME_TYPE -> "image/png"
+                        else -> null
+                    })
+                }
+            }
+            return cursor
+        }
+
+        override fun getType(uri: android.net.Uri): String = "image/png"
+        override fun insert(uri: android.net.Uri, values: ContentValues?): android.net.Uri? = null
+        override fun delete(uri: android.net.Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+        override fun update(
+            uri: android.net.Uri,
+            values: ContentValues?,
+            selection: String?,
+            selectionArgs: Array<out String>?
+        ): Int = 0
+
+        override fun openFile(uri: android.net.Uri, mode: String): ParcelFileDescriptor {
+            val id = uri.lastPathSegment.orEmpty()
+            val file = documents[id] ?: throw java.io.FileNotFoundException(id)
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+    }
+
 }

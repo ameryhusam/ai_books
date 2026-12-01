@@ -329,31 +329,48 @@ class EduMiniRepository(
             val workspace = dao.getWorkspaceByIdSnapshot(workspaceId)
                 ?: throw IllegalStateException("يجب استعادة نسخة Room الاحتياطية أولاً؛ لا توجد مساحة عمل بهذا المعرّف.")
             val books = dao.getBooksForWorkspaceSnapshot(workspaceId)
-            val lessons = dao.getLessonsForWorkspaceSnapshot(workspaceId)
-            val bookPathsByKey = books.associate { it.bookKey to it.relativePath }
-            val requiredImages = lessons.flatMap { lesson ->
-                val bookPath = bookPathsByKey[lesson.bookKey]
-                    ?: throw IllegalStateException("الدرس ${lesson.title} لا يرتبط بكتاب موجود في Room.")
-                com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
-                    bookPath,
-                    lesson.pdfPageStart,
-                    lesson.pdfPageEnd
-                )
-            }.toSet()
+            val knownBookPageCounts = books.associate { it.relativePath to it.totalPdfPages }
+            require(knownBookPageCounts.isNotEmpty()) {
+                "لا توجد كتب مسجلة في Room لاستقبال أرشيف الصور."
+            }
             val importedCount = workspaceImporter.importPageImagesZip(
                 uri = uri,
                 workspaceRootPath = workspace.rootPath,
-                knownBookRelativePaths = books.map { it.relativePath }.toSet(),
-                requiredImageRelativePaths = requiredImages
+                knownBookPageCounts = knownBookPageCounts
             )
-            val updatedFileCount = if (UriIO.isContentUri(workspace.rootPath)) {
-                workspace.filesCount + importedCount
-            } else {
-                File(workspace.rootPath).walkTopDown().count { it.isFile }
-            }
-            dao.insertWorkspace(workspace.copy(filesCount = updatedFileCount, importedAt = System.currentTimeMillis()))
+            val updatedFileCount = File(workspace.rootPath).walkTopDown().count { it.isFile }
+            dao.insertWorkspace(workspace.copy(
+                filesCount = updatedFileCount,
+                importedAt = System.currentTimeMillis()
+            ))
             importedCount
         }
+
+    suspend fun importWorkspaceBookImagesFolder(
+        treeUri: Uri,
+        workspaceId: String,
+        bookKey: String
+    ): Int = withContext(Dispatchers.IO) {
+        val workspace = dao.getWorkspaceByIdSnapshot(workspaceId)
+            ?: throw IllegalStateException("لا توجد مساحة عمل مسجلة في Room بهذا المعرّف.")
+        val book = dao.getBookSnapshot(workspaceId, bookKey)
+            ?: throw IllegalArgumentException("لا يمكن استيراد الصور؛ الكتاب المحدد غير مسجل في Room.")
+        require(book.totalPdfPages > 0) {
+            "بيانات عدد صفحات الكتاب غير متاحة في Room؛ لا يمكن اعتماد أرشيف صور غير مكتمل."
+        }
+        val importedCount = workspaceImporter.importPageImagesFromTreeUri(
+            treeUri = treeUri,
+            workspaceRootPath = workspace.rootPath,
+            registeredBookRelativePath = book.relativePath,
+            totalPdfPages = book.totalPdfPages
+        )
+        val updatedFileCount = File(workspace.rootPath).walkTopDown().count { it.isFile }
+        dao.insertWorkspace(workspace.copy(
+            filesCount = updatedFileCount,
+            importedAt = System.currentTimeMillis()
+        ))
+        importedCount
+    }
 
     suspend fun inspectWorkspaceZip(
         uri: Uri,
@@ -1491,6 +1508,7 @@ class EduMiniRepository(
     private suspend fun ensureApprovalRecovery() = approvalOperationMutex.withLock {
         recoverApprovalJournalUnderLock()
         recoverBookRegistrationJournalsUnderLock()
+        workspaceImporter.recoverInterruptedBookImageImports()
     }
 
     private suspend fun recoverBookRegistrationJournalsUnderLock() = withContext(Dispatchers.IO) {

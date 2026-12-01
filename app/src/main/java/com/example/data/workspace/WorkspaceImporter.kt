@@ -38,6 +38,7 @@ class WorkspaceImporter(
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val registeredBookImageArchiveImporter = RegisteredBookImageArchiveImporter(context)
 
     private val workspacesRoot: File
         get() = File(context.filesDir, "edumini/workspaces")
@@ -335,130 +336,38 @@ class WorkspaceImporter(
      * Catalog identity is supplied by Room; this archive is never allowed to create
      * or mutate book/unit/lesson metadata.
      */
+    /**
+     * Restores a complete image archive for exactly one book already registered in Room.
+     * The caller supplies the canonical book paths and page counts from Room.
+     */
     suspend fun importPageImagesZip(
         uri: Uri,
         workspaceRootPath: String,
-        knownBookRelativePaths: Set<String>,
-        requiredImageRelativePaths: Set<String>
-    ): Int = withContext(Dispatchers.IO) {
-        require(!UriIO.isContentUri(workspaceRootPath)) {
-            "استيراد صور الأرشيف إلى مجلد SAF غير مدعوم في هذا المسار بعد؛ اختر مساحة عمل محلية أو اربط المجلد مباشرة."
-        }
-        val workspaceRoot = File(workspaceRootPath).canonicalFile
-        require(workspaceRoot.isDirectory) { "مجلد مساحة العمل المحلي غير موجود." }
-        val normalizedBooks = knownBookRelativePaths.mapNotNull(WorkspacePathContract::normalizeRelativePath).toSet()
-        require(normalizedBooks.isNotEmpty()) { "لا توجد كتب مسجلة في Room لاستقبال صور الصفحات." }
+        knownBookPageCounts: Map<String, Int>
+    ): Int = registeredBookImageArchiveImporter.importZip(
+        uri = uri,
+        workspaceRootPath = workspaceRootPath,
+        knownBookPageCounts = knownBookPageCounts
+    )
 
-        val stageRoot = File(context.cacheDir, "workspace-image-import-${System.currentTimeMillis()}")
-        if (stageRoot.exists()) stageRoot.deleteRecursively()
-        check(stageRoot.mkdirs()) { "تعذر إنشاء مجلد الاستيراد المؤقت للصور." }
-        val importedPaths = linkedSetOf<String>()
-        var expandedBytes = 0L
-        try {
-            val input = context.contentResolver.openInputStream(uri)
-                ?: throw IllegalStateException("تعذر فتح ملف صور مساحة العمل.")
-            ZipInputStream(BufferedInputStream(input)).use { zip ->
-                val buffer = ByteArray(16 * 1024)
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    if (entry.isDirectory) {
-                        zip.closeEntry()
-                        continue
-                    }
-                    val relative = safePath(entry.name)
-                    require(relative.matches(Regex("""(?i).+/(?:cover|[1-9][0-9]*)\.png"""))) {
-                        "أرشيف الصور يحتوي ملفاً خارج عقد الصور: $relative"
-                    }
-                    val bookRelativePath = relative.substringBeforeLast('/')
-                    require(bookRelativePath in normalizedBooks) {
-                        "الأرشيف يحتوي صوراً لكتاب غير مسجل في Room: $bookRelativePath"
-                    }
-                    require(importedPaths.add(relative)) { "الأرشيف يحتوي صورة مكررة: $relative" }
-                    val target = File(stageRoot, relative)
-                    val stageCanonical = stageRoot.canonicalPath + File.separator
-                    require(target.canonicalPath.startsWith(stageCanonical)) { "مسار صورة غير آمن: $relative" }
-                    target.parentFile?.mkdirs()
-                    FileOutputStream(target).use { output ->
-                        while (true) {
-                            val read = zip.read(buffer)
-                            if (read <= 0) break
-                            expandedBytes += read
-                            require(expandedBytes <= MAX_EXPANDED_BYTES) {
-                                "حجم صور الأرشيف بعد فك الضغط يتجاوز الحد المسموح."
-                            }
-                            output.write(buffer, 0, read)
-                        }
-                    }
-                    try {
-                        PdfBoxBookImageRenderer.validatePngFile(target)
-                    } catch (failure: Exception) {
-                        throw IllegalArgumentException(
-                            "صورة PNG غير قابلة للفك أو تتجاوز الحدود الآمنة: $relative",
-                            failure
-                        )
-                    }
-                    zip.closeEntry()
-                }
-            }
-            require(importedPaths.isNotEmpty()) { "أرشيف الصور فارغ." }
+    /**
+     * Imports a folder selected through Android SAF into one existing Room-registered book.
+     * The external folder is a temporary source only; files are copied into Workspace.
+     */
+    suspend fun importPageImagesFromTreeUri(
+        treeUri: Uri,
+        workspaceRootPath: String,
+        registeredBookRelativePath: String,
+        totalPdfPages: Int
+    ): Int = registeredBookImageArchiveImporter.importTreeFolder(
+        treeUri = treeUri,
+        workspaceRootPath = workspaceRootPath,
+        registeredBookRelativePath = registeredBookRelativePath,
+        totalPdfPages = totalPdfPages
+    )
 
-            val missingBeforeInstall = requiredImageRelativePaths.filter { relative ->
-                val normalized = WorkspacePathContract.normalizeRelativePath(relative) ?: return@filter true
-                !File(stageRoot, normalized).isFile && !File(workspaceRoot, normalized).isFile
-            }
-            require(missingBeforeInstall.isEmpty()) {
-                "صور صفحات مطلوبة غير موجودة في الأرشيف أو مساحة العمل الحالية: ${missingBeforeInstall.take(5).joinToString("، ")}"
-            }
-
-            val affectedBooks = importedPaths.map { it.substringBeforeLast('/') }.distinct()
-            affectedBooks.forEach { bookRelativePath ->
-                val stagedBookDir = File(stageRoot, bookRelativePath)
-                val bookDir = File(workspaceRoot, bookRelativePath).canonicalFile
-                val rootPrefix = workspaceRoot.canonicalPath + File.separator
-                require(bookDir.canonicalPath.startsWith(rootPrefix)) {
-                    "مسار الكتاب خارج مساحة العمل: $bookRelativePath"
-                }
-                check(bookDir.exists() || bookDir.mkdirs()) {
-                    "تعذر إنشاء مجلد الجزء لاستعادة الصور: $bookRelativePath"
-                }
-                val bookImages = importedPaths.filter { it.substringBeforeLast('/') == bookRelativePath }
-                val backups = linkedMapOf<File, File?>()
-                try {
-                    bookImages.forEach { relative ->
-                        val fileName = relative.substringAfterLast('/')
-                        val stagedFile = File(stagedBookDir, fileName)
-                        val targetFile = File(bookDir, fileName)
-                        val backupFile = if (targetFile.isFile) {
-                            File(bookDir, ".$fileName.backup_${System.nanoTime()}").also {
-                                check(targetFile.copyTo(it, overwrite = true).isFile) {
-                                    "تعذر حفظ نسخة احتياطية مؤقتة للصورة: $relative"
-                                }
-                            }
-                        } else null
-                        backups[targetFile] = backupFile
-                        check(stagedFile.copyTo(targetFile, overwrite = true).isFile) {
-                            "تعذر تثبيت صورة Workspace: $relative"
-                        }
-                    }
-                    val requiredForBook = requiredImageRelativePaths.filter { it.startsWith("$bookRelativePath/") }
-                    val missingAfterInstall = requiredForBook.filterNot { File(workspaceRoot, it).isFile }
-                    check(missingAfterInstall.isEmpty()) {
-                        "صور الدروس غير مكتملة بعد الاستيراد للكتاب $bookRelativePath: ${missingAfterInstall.take(5).joinToString("، ")}"
-                    }
-                    backups.values.filterNotNull().forEach { it.delete() }
-                } catch (failure: Throwable) {
-                    backups.forEach { (target, backup) ->
-                        if (backup != null && backup.isFile) backup.copyTo(target, overwrite = true)
-                        else target.delete()
-                    }
-                    throw failure
-                }
-            }
-            importedPaths.size
-        } finally {
-            stageRoot.deleteRecursively()
-        }
-    }
+    suspend fun recoverInterruptedBookImageImports() =
+        registeredBookImageArchiveImporter.recoverInterruptedImports()
 
     suspend fun importFromUri(uri: Uri): ImportedWorkspace =
         importFirstGrade(inspectZipFromUri(uri))

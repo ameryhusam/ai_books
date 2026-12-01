@@ -121,6 +121,7 @@ fun LibraryScreen(
     onBindDirectFolder: () -> Unit = {},
     onRefreshIndex: () -> Unit = {},
     onPickZip: () -> Unit = {},
+    onPickImagesFolder: () -> Unit = {},
     onPickStandalonePdf: () -> Unit = {},
     onSelectWorkspace: (String) -> Unit,
     onDeleteWorkspace: (String, String) -> Unit = { _, _ -> },
@@ -285,6 +286,7 @@ fun LibraryScreen(
             item(key = "workspace_tools_drawer") {
                 WorkspaceMaintenanceDrawer(
                     workspace = workspace,
+                    selectedBookKey = selectedBookKey,
                     diskUsageBytes = diskUsageBytes,
                     cloudDraftsState = cloudDraftsState,
                     cloudProgressState = cloudProgressState,
@@ -293,6 +295,7 @@ fun LibraryScreen(
                     onSyncWorkspaceToCloud = onSyncWorkspaceToCloud,
                     onRefreshIndex = onRefreshIndex,
                     onPickZip = onPickZip,
+                    onPickImagesFolder = onPickImagesFolder,
                     onExportBackupJson = onExportBackupJson,
                     onRestoreBackupJson = onRestoreBackupJson,
                     onExportWorkspace = onExportWorkspace,
@@ -680,6 +683,7 @@ private fun LibraryPriorityActionCard(
 @Composable
 private fun WorkspaceMaintenanceDrawer(
     workspace: ImportedWorkspace?,
+    selectedBookKey: String,
     diskUsageBytes: Long,
     cloudDraftsState: SyncUiState<List<CloudDraft>>,
     cloudProgressState: SyncUiState<List<LessonProgress>>,
@@ -688,6 +692,7 @@ private fun WorkspaceMaintenanceDrawer(
     onSyncWorkspaceToCloud: () -> Unit,
     onRefreshIndex: () -> Unit,
     onPickZip: () -> Unit,
+    onPickImagesFolder: () -> Unit,
     onExportBackupJson: () -> Unit,
     onRestoreBackupJson: () -> Unit,
     onExportWorkspace: () -> Unit,
@@ -908,7 +913,7 @@ private fun WorkspaceMaintenanceDrawer(
                     }
 
                     Text(
-                        text = "استعد نسخة قاعدة البيانات أولاً، ثم استورد أرشيف صور الصفحات لاستعادة محتوى الكتب على هذا الجهاز.",
+                        text = "استورد ZIP يحتوي صور كتاب واحد مسجل مسبقاً في Room، أو اختر مجلد الصور للكتاب المحدد. لا ينشئ هذا المسار كتاباً جديداً.",
                         style = MaterialTheme.typography.bodySmall,
                         color = EduMuted,
                         modifier = Modifier.fillMaxWidth()
@@ -973,6 +978,27 @@ private fun WorkspaceMaintenanceDrawer(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("حذف الصف", color = EduRed, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    if (workspace != null && selectedBookKey.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = onPickImagesFolder,
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, EduLine),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("import_selected_book_images_folder_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOpen,
+                                contentDescription = null,
+                                tint = EduInk,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("استيراد مجلد صور الكتاب المحدد", color = EduInk, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }

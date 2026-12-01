@@ -5019,13 +5019,56 @@ class MainViewModel(
                         activeWorkspaceDiskBytes = diskBytes,
                         alert = AlertMessage(
                             "تم استيراد صور الصفحات",
-                            "تم استيراد $importedCount صورة وربطها ببيانات الكتب والدروس المحفوظة في Room."
+                            "تم التحقق من صور كتاب واحد وربطها بالكتاب المسجل مسبقاً في Room (" + importedCount + " صورة)."
                         )
                     )
                 }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(alert = AlertMessage("تعذر استيراد صور الصفحات", e.message ?: "أرشيف الصور غير صالح"))
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun importWorkspaceBookImagesFolder(uri: Uri) {
+        val current = _uiState.value
+        val workspaceId = current.workspace?.workspaceId ?: current.selectedWorkspaceId
+        val bookKey = current.selectedBookKey
+        if (workspaceId.isNullOrBlank() || bookKey.isBlank()) {
+            _uiState.update {
+                it.copy(alert = AlertMessage(
+                    "استيراد صور الكتاب",
+                    "حدد مساحة عمل وكتاباً مسجلاً في Room أولاً."
+                ))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            try {
+                val importedCount = repository.importWorkspaceBookImagesFolder(uri, workspaceId, bookKey)
+                val refreshed = repository.getWorkspaceSnapshot(workspaceId)
+                val diskBytes = refreshed?.let { repository.computeWorkspaceDiskBytes(it.rootPath) } ?: 0L
+                _uiState.update {
+                    it.copy(
+                        workspace = refreshed,
+                        selectedWorkspaceId = refreshed?.workspaceId ?: workspaceId,
+                        activeWorkspaceDiskBytes = diskBytes,
+                        alert = AlertMessage(
+                            "تم استيراد صور الكتاب",
+                            "تم التحقق من " + importedCount + " صورة وربطها بالكتاب المسجل في Room."
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(alert = AlertMessage(
+                        "تعذر استيراد صور الكتاب",
+                        e.message ?: "مجلد الصور غير صالح أو لا يطابق الكتاب المحدد."
+                    ))
                 }
             } finally {
                 _uiState.update { it.copy(isBusy = false) }

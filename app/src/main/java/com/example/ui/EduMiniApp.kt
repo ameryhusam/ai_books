@@ -409,6 +409,14 @@ private fun AuthenticatedEduMiniContent(
         }
     }
 
+    val pageImageFolderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.importWorkspaceBookImagesFolder(uri)
+        }
+    }
+
     val exportZipLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
     ) { uri: Uri? ->
@@ -728,6 +736,9 @@ private fun AuthenticatedEduMiniContent(
                                                         "application/octet-stream"
                                                     )
                                                 )
+                                            },
+                                            onPickImagesFolder = {
+                                                pageImageFolderPickerLauncher.launch(null)
                                             },
                                             onPickStandalonePdf = {
                                                 standalonePdfPickerLauncher.launch(arrayOf("application/pdf"))
