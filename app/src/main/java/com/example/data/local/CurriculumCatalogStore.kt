@@ -102,8 +102,10 @@ interface CurriculumCatalogDao {
                 )
             )
         } else {
-            require(existing.canonicalName.equals(normalizedName, ignoreCase = true) ||
-                existing.isBuiltIn || existing.displayName == normalizedName) {
+            require(
+                existing.canonicalName.equals(normalizedName, ignoreCase = true) ||
+                    existing.displayName == normalizedName
+            ) {
                 "Component key already exists with a different name"
             }
         }
