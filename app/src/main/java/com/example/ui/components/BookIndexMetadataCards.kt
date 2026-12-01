@@ -224,15 +224,12 @@ fun BookMetadataReviewCard(
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold
         )
-        ReviewTextField(
-            label = "عنوان الكتاب",
-            value = draft.bookTitle,
-            onValueChange = { title ->
-                onUpdateDraft { BookIndexDraftEditor.updateBookMetadata(it, bookTitle = title) }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("review_book_title_input")
+        Text(
+            text = "عنوان الكتاب: ${subjects[draft.subjectKey.uppercase()].orEmpty()}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.testTag("review_book_title_readonly")
         )
         ReviewTextField(
             label = "سنة الطبعة (4 أرقام)",
@@ -279,6 +276,7 @@ fun BookMetadataReviewCard(
                             val allowed = availableComponentsBySubject[sKey].orEmpty().keys
                             BookIndexDraftEditor.updateBookMetadata(
                                 it,
+                                bookTitle = sName,
                                 subjectKey = sKey,
                                 subjectName = sName,
                                 componentKey = it.componentKey?.takeIf { key -> key in allowed }
