@@ -660,11 +660,20 @@ class EduMiniRepository(
             sourceLayout = layout,
             partKey = draft.partKey
         )
-        curriculumCatalogDao?.let { catalog ->
+        val canonicalSubjectName = curriculumCatalogDao?.let { catalog ->
+            val subject = requireNotNull(catalog.getEntry("SUBJECT", identity.subjectKey)) {
+                "المادة المحددة غير موجودة في كتالوج Room."
+            }
+            require(subject.isEnabled) { "المادة المحددة معطلة في كتالوج Room." }
             val resolved = CurriculumCatalogPathResolver(catalog).parse(identity.canonicalBookRel)
             require(resolved is com.example.data.workspace.WorkspacePathContract.ParseResult.Resolved) {
                 "المكوّن المحدد غير مرتبط بالمادة في كتالوج Room أو أن مسار الكتاب غير صالح."
             }
+            subject.displayName.trim().also {
+                require(it.isNotBlank()) { "اسم المادة العربية فارغ في كتالوج Room." }
+            }
+        } ?: draft.subjectName.trim().also {
+            require(it.isNotBlank()) { "اسم المادة مطلوب." }
         }
 
         val sourcePdf = File(pdfInfo.storedPdfPath)
@@ -742,14 +751,14 @@ class EduMiniRepository(
             }
             val book = BookRef(
                 bookKey = identity.bookKey,
-                title = draft.bookTitle.trim(),
+                title = canonicalSubjectName,
                 subjectKey = identity.subjectKey,
                 componentKey = identity.componentKey,
                 relativePath = identity.canonicalBookRel,
                 lessonsCount = 0,
                 coverPath = com.example.data.workspace.RoomBookIndexProjection.coverImageRelativePath(identity.canonicalBookRel),
                 sourcePdfPath = pdfInfo.storedPdfPath,
-                subjectName = draft.subjectName.trim(),
+                subjectName = canonicalSubjectName,
                 approvalStatus = "REGISTERED",
                 requiresReview = true,
                 sourceReviewStatus = "PENDING_INDEX",
