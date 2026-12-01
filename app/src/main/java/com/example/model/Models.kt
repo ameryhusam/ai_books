@@ -1115,7 +1115,7 @@ enum class LibraryPartFilter(val labelAr: String) {
     ALL("الكل"),
     P01("الفصل الأول P01"),
     P02("الفصل الثاني P02"),
-    WITH_PDF("PDF متاح"),
+    WITH_IMAGES("صور الصفحات متاحة"),
     NEEDS_COMPLETION("تحتاج استكمال"),
     NEEDS_REVIEW("تحتاج مراجعة")
 }
