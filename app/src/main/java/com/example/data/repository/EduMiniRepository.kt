@@ -211,6 +211,85 @@ class EduMiniRepository(
     suspend fun getWorkspaceSnapshot(workspaceId: String? = null): ImportedWorkspace? =
         observeWorkspace(workspaceId).first()
 
+    suspend fun bindWorkspacePageImageFolder(treeUri: Uri, workspaceId: String): ImportedWorkspace =
+        withContext(Dispatchers.IO) {
+            require(UriIO.isTreeUri(treeUri.toString())) { "يجب اختيار مجلد مساحة العمل وليس ملفاً منفرداً." }
+            val workspace = dao.getWorkspaceByIdSnapshot(workspaceId)
+                ?: throw IllegalStateException("استعد نسخة قاعدة Room أولاً قبل ربط مجلد الصور.")
+            val books = dao.getBooksForWorkspaceSnapshot(workspaceId)
+            val lessons = dao.getLessonsForWorkspaceSnapshot(workspaceId)
+            val root = "safroot::$treeUri::"
+            val requiredImages = requiredLessonImagePaths(books, lessons)
+            val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب للتحقق من صور الصفحات.")
+            requiredImages.forEach { relative ->
+                val imageUri = DirectWorkspaceBinder.resolveSafPackageAssetUri(context, root, relative)
+                    ?: throw IllegalStateException("صورة صفحة مطلوبة غير موجودة في المجلد المختار: $relative")
+                context.contentResolver.openInputStream(imageUri).use { input ->
+                    val signature = ByteArray(8)
+                    check(input != null && input.read(signature) == 8 &&
+                        signature.contentEquals(byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10))) {
+                        "ملف صورة الصفحة غير صالح: $relative"
+                    }
+                }
+            }
+            dao.insertWorkspace(
+                workspace.copy(
+                    rootPath = root,
+                    filesCount = requiredImages.size,
+                    importedAt = System.currentTimeMillis()
+                )
+            )
+            observeWorkspace(workspaceId).first()
+                ?: throw IllegalStateException("تعذر إعادة تحميل مساحة العمل بعد ربط الصور.")
+        }
+
+    suspend fun validateWorkspacePageImages(workspaceId: String): Int = withContext(Dispatchers.IO) {
+        val workspace = dao.getWorkspaceByIdSnapshot(workspaceId)
+            ?: throw IllegalStateException("مساحة العمل غير موجودة في Room.")
+        val books = dao.getBooksForWorkspaceSnapshot(workspaceId)
+        val lessons = dao.getLessonsForWorkspaceSnapshot(workspaceId)
+        val requiredImages = requiredLessonImagePaths(books, lessons)
+        val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب للتحقق من صور الصفحات.")
+        requiredImages.forEach { relative ->
+            val readable = when {
+                workspace.rootPath.startsWith("safroot::") -> {
+                    val uri = DirectWorkspaceBinder.resolveSafPackageAssetUri(context, workspace.rootPath, relative)
+                    uri?.let { context.contentResolver.openInputStream(it)?.use { stream ->
+                        val signature = ByteArray(8)
+                        stream.read(signature) == 8 &&
+                            signature.contentEquals(byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10))
+                    } } == true
+                }
+                else -> {
+                    val image = File(workspace.rootPath, relative)
+                    image.isFile && image.length() >= 8L && image.inputStream().use { stream ->
+                        val signature = ByteArray(8)
+                        stream.read(signature) == 8 &&
+                            signature.contentEquals(byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10))
+                    }
+                }
+            }
+            check(readable) { "صورة صفحة مطلوبة مفقودة أو غير صالحة: $relative" }
+        }
+        requiredImages.size
+    }
+
+    private fun requiredLessonImagePaths(
+        books: List<BookEntity>,
+        lessons: List<LessonEntity>
+    ): Set<String> {
+        val bookPathsByKey = books.associate { it.bookKey to it.relativePath }
+        return lessons.flatMap { lesson ->
+            val bookPath = bookPathsByKey[lesson.bookKey]
+                ?: throw IllegalStateException("الدرس ${lesson.title} لا يرتبط بكتاب موجود في Room.")
+            com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
+                bookPath,
+                lesson.pdfPageStart,
+                lesson.pdfPageEnd
+            )
+        }.toSet()
+    }
+
     suspend fun importWorkspacePageImagesZip(uri: Uri, workspaceId: String): Int =
         withContext(Dispatchers.IO) {
             val workspace = dao.getWorkspaceByIdSnapshot(workspaceId)
