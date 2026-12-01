@@ -200,13 +200,15 @@ fun BookMetadataReviewCard(
     draft: BookIndexIntakeDraft,
     onUpdateDraft: ((BookIndexIntakeDraft) -> BookIndexIntakeDraft) -> Unit,
     modifier: Modifier = Modifier,
+    availableSubjects: Map<String, String> = BookMetadataMapper.allSubjects(),
     availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap()
 ) {
     val grades = remember { BookMetadataMapper.allGrades() }
-    val subjects = remember { BookMetadataMapper.allSubjects() }
+    val subjects = availableSubjects
     val components = availableComponentsBySubject[draft.subjectKey.uppercase()].orEmpty()
     val identityValid = remember(draft.gradeKey, draft.subjectKey, draft.componentKey, components) {
         BookMetadataMapper.isValidBookIdentity(draft.gradeKey, draft.subjectKey, draft.componentKey) &&
+            subjects.containsKey(draft.subjectKey.uppercase()) &&
             (draft.componentKey.isNullOrBlank() || components.containsKey(draft.componentKey.uppercase()))
     }
 
@@ -305,7 +307,7 @@ fun BookMetadataReviewCard(
                 onValueChange = { raw ->
                     val clean = raw.trim().uppercase()
                     onUpdateDraft {
-                        val resolvedName = BookMetadataMapper.subjectDisplayName(clean) ?: it.subjectName
+                        val resolvedName = subjects[clean] ?: BookMetadataMapper.subjectDisplayName(clean) ?: it.subjectName
                         val allowed = availableComponentsBySubject[clean].orEmpty().keys
                         BookIndexDraftEditor.updateBookMetadata(
                             it,
