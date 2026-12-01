@@ -80,6 +80,42 @@ class CurriculumCatalogRoomTest {
             context.deleteDatabase(databaseName)
         }
     }
+    @Test fun componentCanBelongToMultipleSubjectsAndOnlyLinkedEnabledComponentsAreReturned() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "curriculum-component-links-${System.nanoTime()}.db"
+        try {
+            val db = Room.databaseBuilder(context, EduMiniDatabase::class.java, databaseName)
+                .addCallback(CurriculumCatalogSeedCallback())
+                .allowMainThreadQueries()
+                .build()
+            val dao = db.curriculumCatalogDao()
+
+            dao.registerCustomComponent("ARAB", "GRAMMAR", "النحو")
+            dao.registerCustomComponent("ENG", "GRAMMAR", "النحو")
+            dao.registerCustomComponent("SCI", "LAB", "المختبر")
+            dao.registerCustomComponent("MATH", "EXTRA", "إثراء")
+            dao.setEnabled("MATH", "EXTRA", false)
+
+            assertEquals(setOf("ARAB", "ENG"), dao.getSubjectsForComponent("GRAMMAR").toSet())
+            assertEquals(setOf("GRAMMAR"), dao.getComponentsForSubject("ARAB").map { it.catalogKey }.toSet())
+            assertEquals(setOf("GRAMMAR"), dao.getComponentsForSubject("ENG").map { it.catalogKey }.toSet())
+            assertEquals(setOf("LAB"), dao.getComponentsForSubject("SCI").map { it.catalogKey }.toSet())
+            assertTrue(dao.getComponentsForSubject("SOC").isEmpty())
+            assertTrue(dao.getComponentsForSubject("MATH").isEmpty())
+
+            val resolver = CurriculumCatalogPathResolver(dao)
+            assertTrue(resolver.parse("G07/2026/ARAB/GRAMMAR/P01") is WorkspacePathContract.ParseResult.Resolved)
+            assertTrue(resolver.parse("G07/2026/ENG/GRAMMAR/P01") is WorkspacePathContract.ParseResult.Resolved)
+            assertTrue(resolver.parse("G07/2026/SCI/GRAMMAR/P01") is WorkspacePathContract.ParseResult.Invalid)
+            assertTrue(resolver.parse("G07/2026/SOC/GRAMMAR/P01") is WorkspacePathContract.ParseResult.Invalid)
+            assertTrue(resolver.parse("G07/2026/MATH/EXTRA/P01") is WorkspacePathContract.ParseResult.Invalid)
+            assertTrue(resolver.parse("G07/2026/SOC/P01") is WorkspacePathContract.ParseResult.Resolved)
+            db.close()
+        } finally {
+            context.deleteDatabase(databaseName)
+        }
+    }
+
     @Test
     fun migrationRemovesOnlyProvisionalExampleLinksAndPreservesExplicitAssociations() {
         val context = ApplicationProvider.getApplicationContext<Context>()
