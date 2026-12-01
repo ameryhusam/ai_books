@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -417,7 +418,8 @@ class LibraryStudioIntegrationUiTest {
 
         composeRule.onNodeWithTag("catalog_component_key_input").performTextInput("WORKBOOK")
         composeRule.onNodeWithTag("catalog_component_name_input").performTextInput("كتاب الأنشطة")
-        composeRule.onNodeWithTag("catalog_register_component_button").performClick()
+        composeRule.onNodeWithTag("catalog_register_component_button").assertIsEnabled().performClick()
+        composeRule.waitForIdle()
 
         assertEquals(Triple("ENG", "WORKBOOK", "كتاب الأنشطة"), registered)
     }
