@@ -418,6 +418,9 @@ class WorkspaceImporter(
                 require(bookDir.canonicalPath.startsWith(rootPrefix)) {
                     "مسار الكتاب خارج مساحة العمل: $bookRelativePath"
                 }
+                check(bookDir.exists() || bookDir.mkdirs()) {
+                    "تعذر إنشاء مجلد الجزء لاستعادة الصور: $bookRelativePath"
+                }
                 val bookImages = importedPaths.filter { it.substringBeforeLast('/') == bookRelativePath }
                 val backups = linkedMapOf<File, File?>()
                 try {

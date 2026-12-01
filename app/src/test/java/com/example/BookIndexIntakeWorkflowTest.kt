@@ -183,6 +183,19 @@ class BookIndexIntakeWorkflowTest {
     }
 
     @Test
+    fun lessonRangeCannotIncludePdfCoverPage() {
+        val draft = validDraft().copy(
+            units = validDraft().units.map { unit ->
+                unit.copy(lessons = unit.lessons.map { lesson ->
+                    lesson.copy(pdfPageStart = 1, pdfPageEnd = 5)
+                })
+            }
+        )
+        assertFalse(draft.canApprove())
+        assertTrue(draft.validationErrors().any { it.contains("صفحة الغلاف") })
+    }
+
+    @Test
     fun overlappingLessonPageRangesBlockApproval() {
         val base = validDraft()
         val overlappingDraft = base.copy(

@@ -61,6 +61,9 @@ class PdfBoxBookImageRendererTest {
             assertEquals(6, result.pageImageCount)
             assertNotNull(result.coverFile)
             assertTrue(File(images, "cover.png").isFile)
+            val coverBitmap = BitmapFactory.decodeFile(File(images, "cover.png").absolutePath)
+            assertNotNull("PDF page 1 must render as a valid cover preview", coverBitmap)
+            coverBitmap!!.recycle()
 
             // PDF page 1 is cover.png; PDF pages 2..7 become 1.png..6.png.
             for (imageNumber in 1..6) {

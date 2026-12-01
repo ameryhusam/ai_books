@@ -147,8 +147,8 @@ data class BookIndexIntakeDraft(
                 if (lesson.title.isBlank()) add("اسم الدرس مطلوب في الوحدة ${unit.title}")
                 val start = physicalStartPage(lesson)
                 val end = physicalEndPage(lesson)
-                if (start == null || end == null || start < 1 || end < start || end > totalPdfPages) {
-                    add("نطاق صفحات PDF غير صالح للدرس ${lesson.title} في الوحدة ${unit.title}")
+                if (start == null || end == null || start < 2 || end < start || end > totalPdfPages) {
+                    add("نطاق صفحات PDF غير صالح للدرس ${lesson.title} في الوحدة ${unit.title}؛ يجب ألا يتضمن صفحة الغلاف (PDF 1)")
                 } else {
                     val label = "${unit.title.ifBlank { unit.unitKey }} › ${lesson.title.ifBlank { lesson.lessonKey }} ($start–$end)"
                     validRanges += Triple(start, end, label)
