@@ -85,6 +85,7 @@ import com.example.ui.components.EduPanel
 import com.example.ui.components.EduPill
 import com.example.ui.components.EduYellowButton
 import com.example.ui.components.LibraryBookTreeView
+import com.example.ui.components.SubjectComponentsManagementCard
 import com.example.ui.components.LocalPdfTextbookPickerCard
 import com.example.ui.theme.EduFieldBg
 import com.example.ui.theme.EduGreen
@@ -134,6 +135,10 @@ fun LibraryScreen(
     onExportWorkspace: () -> Unit = {},
     onExportBackupJson: () -> Unit = {},
     onRestoreBackupJson: () -> Unit = {},
+    isAdmin: Boolean = false,
+    curriculumSubjects: Map<String, String> = emptyMap(),
+    curriculumComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
+    onRegisterCurriculumComponent: (String, String, String) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var confirmDeleteWorkspace by remember { mutableStateOf(false) }
@@ -184,6 +189,16 @@ fun LibraryScreen(
                     onSelectWorkspace = onSelectWorkspace,
                     onOpenGlobalSearch = onOpenGlobalSearch
                 )
+            }
+
+            if (isAdmin) {
+                item(key = "subject_components_management") {
+                    SubjectComponentsManagementCard(
+                        subjects = curriculumSubjects,
+                        componentsBySubject = curriculumComponentsBySubject,
+                        onRegisterComponent = onRegisterCurriculumComponent
+                    )
+                }
             }
 
             item(key = "pdf_textbook_picker") {
