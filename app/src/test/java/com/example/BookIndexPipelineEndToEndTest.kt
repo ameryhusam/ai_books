@@ -381,7 +381,7 @@ editionKey = "2026",
             val bound = binder.bindSingleGrade(destDir.absolutePath, "G07")
             assertEquals(1, bound.workspace.books.size)
             assertEquals(2, bound.workspace.lessons.size)
-            assertTrue(bound.workspace.lessons.all { it.pdfPath == null && it.sourceTextPath == null })
+            assertTrue(bound.workspace.lessons.all { it.pdfPageStart != null && it.pdfPageEnd != null })
         } finally {
             generatedRootDir?.deleteRecursively()
             tempSrc.delete()
@@ -501,7 +501,7 @@ editionKey = "2026",
             // Lessons are linked to contiguous page images; no lesson PDFs are generated.
             val mergedLessons = dao.getLessonsForBookSnapshot(workspace.workspaceId, "G08|2026|SOC|GEO|BOTH")
             assertEquals(2, mergedLessons.size)
-            assertTrue(mergedLessons.all { it.pdfPath == null && it.sourceTextPath == null })
+            assertTrue(mergedLessons.all { it.pdfPageStart != null && it.pdfPageEnd != null })
             val mergedImagePaths = mergedLessons.flatMap { lesson ->
                 RoomBookIndexProjection.lessonPageImageRelativePaths(
                     bookRelativePath = persistedBook.relativePath,
