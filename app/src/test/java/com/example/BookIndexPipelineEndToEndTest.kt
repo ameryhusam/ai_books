@@ -311,17 +311,19 @@ editionKey = "2026",
             assertEquals(6, persistedLessons[1].pdfPageEnd)
             assertFalse(persistedBook.coverPath?.contains("staging") == true)
             assertTrue(persistedLessons.all { lesson ->
-                lesson.pdfPath?.let { path ->
-                    !path.contains("staging") && File(path).isFile && File(path).length() > 0L
-                } == true
+                lesson.pdfPath == null && lesson.sourceTextPath == null
             })
-            assertTrue(persistedLessons.all { lesson ->
-                lesson.pdfPath?.let { path ->
-                    File(path).inputStream().use { input ->
-                        val signature = ByteArray(5)
-                        input.read(signature) == 5 && String(signature, Charsets.US_ASCII) == "%PDF-"
-                    }
-                } == true
+            val persistedBookRelativePath = persistedBook.relativePath
+            val persistedLessonImages = persistedLessons.flatMap { lesson ->
+                RoomBookIndexProjection.lessonPageImageRelativePaths(
+                    bookRelativePath = persistedBookRelativePath,
+                    pdfPageStart = lesson.pdfPageStart,
+                    pdfPageEnd = lesson.pdfPageEnd
+                )
+            }
+            assertTrue(persistedLessonImages.isNotEmpty())
+            assertTrue(persistedLessonImages.all { relative ->
+                File(destDir, relative).let { it.isFile && it.length() > 0L }
             })
             val stagingRoot = File(context.filesDir, "edumini/staging")
             assertTrue(stagingRoot.listFiles().orEmpty().isEmpty())
@@ -346,21 +348,10 @@ editionKey = "2026",
             assertEquals(sha256Hex(indexRaw), indexRecord!!.indexSha256)
             assertEquals(sha256Hex(manifestRaw), indexRecord.manifestSha256)
 
-            // 4. Verify sliced PDFs (no double offset!) & extracted text
-            val lesson1Pdf = File(destDir, "G07/2026/SCI/P01/units/unit_01/lesson_01.pdf")
-            val lesson2Pdf = File(destDir, "G07/2026/SCI/P01/units/unit_01/lesson_02.pdf")
-            val lesson1Txt = File(destDir, "G07/2026/SCI/P01/units/unit_01/lesson_01.txt")
-            assertTrue(lesson1Pdf.isFile)
-            assertTrue(lesson2Pdf.isFile)
-            assertTrue(lesson1Txt.isFile)
-            assertTrue(lesson1Txt.readText().contains("Sample textbook page 3"))
-
-            PDDocument.load(lesson1Pdf, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
-                assertEquals(2, doc.numberOfPages)
-            }
-            PDDocument.load(lesson2Pdf, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
-                assertEquals(2, doc.numberOfPages)
-            }
+            // 4. Verify image-only lesson source links; no per-lesson PDF or text files are created.
+            assertTrue(persistedLessons.all { it.pdfPath == null && it.sourceTextPath == null })
+            assertTrue(persistedLessonImages.any { it.endsWith("/images/2.png") })
+            assertTrue(persistedLessonImages.all { relative -> File(destDir, relative).isFile })
 
             // 5. Verify WorkspaceContractValidator & DirectWorkspaceBinder round-trip
             val availablePaths = destDir.walkTopDown()
@@ -390,8 +381,7 @@ editionKey = "2026",
             val bound = binder.bindSingleGrade(destDir.absolutePath, "G07")
             assertEquals(1, bound.workspace.books.size)
             assertEquals(2, bound.workspace.lessons.size)
-            assertEquals(lesson1Pdf.absolutePath, bound.workspace.lessons[0].pdfPath)
-            assertEquals(lesson1Txt.absolutePath, bound.workspace.lessons[0].sourceTextPath)
+            assertTrue(bound.workspace.lessons.all { it.pdfPath == null && it.sourceTextPath == null })
         } finally {
             generatedRootDir?.deleteRecursively()
             tempSrc.delete()
@@ -508,17 +498,19 @@ editionKey = "2026",
             val partIndexes = manifestObj["partIndexes"]!!.jsonArray
             assertEquals(2, partIndexes.size)
 
-            // Lesson PDFs sliced into P01/units/... and P02/units/... from the single merged PDF
-            val p01Pdf = File(destDir, "G08/2026/SOC/GEO/BOTH/P01/units/unit_01/lesson_01.pdf")
-            val p02Pdf = File(destDir, "G08/2026/SOC/GEO/BOTH/P02/units/unit_02/lesson_01.pdf")
-            assertTrue(p01Pdf.isFile)
-            assertTrue(p02Pdf.isFile)
-            PDDocument.load(p01Pdf, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
-                assertEquals(2, doc.numberOfPages)
+            // Lessons are linked to contiguous page images; no lesson PDFs are generated.
+            val mergedLessons = dao.getLessonsForBookSnapshot(workspace.workspaceId, "G08|2026|SOC|GEO|BOTH")
+            assertEquals(2, mergedLessons.size)
+            assertTrue(mergedLessons.all { it.pdfPath == null && it.sourceTextPath == null })
+            val mergedImagePaths = mergedLessons.flatMap { lesson ->
+                RoomBookIndexProjection.lessonPageImageRelativePaths(
+                    bookRelativePath = persistedBook.relativePath,
+                    pdfPageStart = lesson.pdfPageStart,
+                    pdfPageEnd = lesson.pdfPageEnd
+                )
             }
-            PDDocument.load(p02Pdf, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
-                assertEquals(3, doc.numberOfPages)
-            }
+            assertTrue(mergedImagePaths.isNotEmpty())
+            assertTrue(mergedImagePaths.all { relative -> File(destDir, relative).isFile })
 
             val binder = DirectWorkspaceBinder(context)
             val inspection = binder.inspectDirectory(destDir)
@@ -530,8 +522,8 @@ editionKey = "2026",
             val bound = binder.bindSingleGrade(destDir.absolutePath, "G08")
             assertEquals(1, bound.workspace.books.size)
             assertEquals(2, bound.workspace.lessons.size)
-            assertTrue(bound.workspace.lessons.any { it.partKey == "P01" && it.pdfPath == p01Pdf.absolutePath })
-            assertTrue(bound.workspace.lessons.any { it.partKey == "P02" && it.pdfPath == p02Pdf.absolutePath })
+            assertTrue(bound.workspace.lessons.any { it.partKey == "P01" && it.pdfPath == null })
+            assertTrue(bound.workspace.lessons.any { it.partKey == "P02" && it.pdfPath == null })
         } finally {
             generatedRootDir?.deleteRecursively()
             tempSrc.delete()
@@ -615,6 +607,7 @@ editionKey = "2026",
             vm.updateBookIndexDraft { d ->
                 com.example.data.workspace.BookIndexDraftEditor.confirmAllUnitsAndLessons(d).copy(
                     bookTitle = "العلوم المعدل",
+                    editionKey = "2026",
                     sourceLayoutEvidence = "تحقق المراجع من الغلاف",
                     reviewerConfirmed = true,
                     reviewerId = "tester"
@@ -704,6 +697,7 @@ editionKey = "2026",
             vm.updateBookIndexDraft { d ->
                 com.example.data.workspace.BookIndexDraftEditor.confirmAllUnitsAndLessons(d).copy(
                     bookTitle = "الرياضيات للصف الخامس",
+                    editionKey = "2026",
                     sourceLayoutEvidence = "اختار الطالب كتاب الرياضيات الجزء الأول",
                     reviewerConfirmed = true,
                     reviewerId = "student_01"
@@ -732,7 +726,7 @@ editionKey = "2026",
             assertNotNull(wsEntity)
             generatedRootDir = File(wsEntity!!.rootPath)
             assertTrue(File(generatedRootDir, "G05/2026/MATH/P01/index.json").isFile)
-            assertTrue(File(generatedRootDir, "G05/2026/MATH/P01/units/unit_01/lesson_01.pdf").isFile)
+            assertTrue(File(generatedRootDir, "G05/2026/MATH/P01/images/1.png").isFile)
         } finally {
             generatedRootDir?.deleteRecursively()
             tempSrc.delete()
@@ -899,8 +893,8 @@ editionKey = "2026",
                     )
                 }
                 assertTrue(midSplitFailure.isFailure)
-                // Lesson 1 slice existed in isolated staging only before exception; live destDir was untouched.
-                assertTrue(File(partialStageDir, "G07/2026/MATH/P01/units/unit_01/lesson_01.pdf").isFile)
+                // Page images are generated only in isolated staging before range validation fails.
+                assertTrue(File(partialStageDir, "G07/2026/MATH/P01/images/1.png").isFile)
                 assertFalse(File(destDir, "G07/2026/MATH").exists())
             } finally {
                 partialStageDir.deleteRecursively()
@@ -1061,7 +1055,7 @@ editionKey = "2026",
                 repo.approveBookIndexAndSplitWorkspace(draft, ingested)
             }
             assertTrue(failure.isFailure)
-            assertTrue(failure.exceptionOrNull()?.message?.contains("SHA-256") == true)
+            assertTrue(failure.exceptionOrNull()?.message?.contains("بصمة ملف المصدر") == true)
             assertEquals(0, db.eduMiniDao().observeAllWorkspaces().first().size)
             assertTrue(File(context.filesDir, "edumini/staging").listFiles().orEmpty().isEmpty())
             assertTrue(storedFile.isFile)
