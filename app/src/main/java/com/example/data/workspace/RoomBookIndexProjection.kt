@@ -574,11 +574,21 @@ object RoomBookIndexProjection {
      * already persisted in Room. No per-page/per-image Room rows are required.
      * PDF page 1 is the separate cover; PDF page 2 maps to 1.png in the part directory.
      */
-    fun pageImageRelativePath(book: BookEntity, pdfPageNumber: Int): String? =
-        pageImageRelativePath(book.relativePath, pdfPageNumber)
+    fun pageImageRelativePath(book: BookEntity, pageNumber: Int): String? =
+        pageImageRelativePath(
+            bookRelativePath = book.relativePath,
+            pageNumber = pageNumber,
+            directImageNumbering = book.schemaVersion == "edu.book_index.v3"
+        )
 
-    fun pageImageRelativePath(bookRelativePath: String, pdfPageNumber: Int): String? {
-        val imageNumber = PdfImageNumbering().imageSequenceForPdfPage(pdfPageNumber) ?: return null
+    fun pageImageRelativePath(
+        bookRelativePath: String,
+        pageNumber: Int,
+        directImageNumbering: Boolean = false
+    ): String? {
+        val imageNumber = if (directImageNumbering) pageNumber.takeIf { it >= 1 }
+        else PdfImageNumbering().imageSequenceForPdfPage(pageNumber)
+        imageNumber ?: return null
         val safeBookPath = requireNotNull(WorkspacePathContract.normalizeRelativePath(bookRelativePath)) {
             "مسار الكتاب النسبي المخزن في Room غير صالح: $bookRelativePath"
         }
