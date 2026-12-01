@@ -30,7 +30,8 @@ object WorkspacePathContract {
 
     data class CatalogSnapshot(
         val aliasesByKind: Map<String, Map<String, String>> = emptyMap(),
-        val enabledKeysByKind: Map<String, Set<String>> = emptyMap()
+        val enabledKeysByKind: Map<String, Set<String>> = emptyMap(),
+        val componentKeysBySubject: Map<String, Set<String>> = emptyMap()
     )
 
     fun normalizeEditionDigits(raw: String): String = buildString(raw.length) {
@@ -83,6 +84,17 @@ object WorkspacePathContract {
             resolve("COMPONENT", segments[3], BookMetadataMapper::normalizeComponentKey)
                 ?: return ParseResult.NeedsMapping(segments[3], 3)
         } else null
+
+        if (component != null) {
+            val belongsToSubject = if (catalog != null) {
+                component in catalog.componentKeysBySubject[subject].orEmpty()
+            } else {
+                BookMetadataMapper.isDefaultComponentForSubject(subject, component)
+            }
+            if (!belongsToSubject) {
+                return ParseResult.Invalid("Component $component is not associated with subject $subject")
+            }
+        }
 
         if (!BookMetadataMapper.isValidBookIdentity(grade, subject, component)) {
             return ParseResult.Invalid("The grade, subject and optional component combination is not supported")
