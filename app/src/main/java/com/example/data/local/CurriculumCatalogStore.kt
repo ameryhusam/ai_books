@@ -186,16 +186,6 @@ class CurriculumCatalogSeedCallback : androidx.room.RoomDatabase.Callback() {
         insert("GRADE", BookMetadataMapper.allGrades())
         insert("SUBJECT", BookMetadataMapper.allSubjects())
         insert("COMPONENT", BookMetadataMapper.allComponents())
-        val defaultLinks = listOf(
-            "SOC" to "GEO", "SOC" to "HIST", "SOC" to "TARBIA",
-            "ENG" to "COURSE", "ENG" to "WORKBOOK", "SCI" to "COURSE"
-        )
-        defaultLinks.forEach { (subject, component) ->
-            db.execSQL(
-                "INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key) VALUES (?, ?)",
-                arrayOf(subject, component)
-            )
-        }
     }
 }
 
