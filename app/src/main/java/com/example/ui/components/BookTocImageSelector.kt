@@ -52,8 +52,9 @@ fun BookTocImageSelector(
     onRangeChanged: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val lastContentPage = totalPdfPages.coerceAtLeast(1)
-    var currentPage by remember(workspaceRoot, bookRelativePath, totalPdfPages) {
+    // PDF page 1 is the cover; keep a safe sentinel page when the PDF has no content pages.
+    val lastContentPage = totalPdfPages.coerceAtLeast(2)
+    var currentPage by remember(workspaceRoot, bookRelativePath, totalPdfPages, startPage) {
         mutableIntStateOf(startPage.toIntOrNull()?.coerceIn(2, lastContentPage) ?: 2)
     }
     var bitmap by remember(workspaceRoot, bookRelativePath, currentPage) {
@@ -82,9 +83,13 @@ fun BookTocImageSelector(
                 }
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.absolutePath, bounds)
-                val sample = generateSequence(1) { it * 2 }
-                    .takeWhile { bounds.outWidth / it > 1800 || bounds.outHeight / it > 2600 }
-                    .lastOrNull() ?: 1
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+                    "تعذر قراءة أبعاد صورة صفحة PDF $currentPage."
+                }
+                // Pick the first power-of-two sample that keeps both dimensions within the UI budget.
+                val sample = generateSequence(1) { it * 2 }.firstOrNull {
+                    bounds.outWidth / it <= 1800 && bounds.outHeight / it <= 2600
+                } ?: 1
                 BitmapFactory.decodeFile(
                     file.absolutePath,
                     BitmapFactory.Options().apply {
@@ -113,7 +118,8 @@ fun BookTocImageSelector(
                 style = MaterialTheme.typography.titleSmall
             )
             Text(
-                "صفحة PDF $currentPage من $totalPdfPages",
+                if (totalPdfPages >= 2) "صفحة PDF $currentPage من $totalPdfPages"
+                else "لا توجد صفحات محتوى بعد صفحة الغلاف",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -147,7 +153,7 @@ fun BookTocImageSelector(
                     enabled = currentPage > 2,
                     modifier = Modifier.testTag("toc_image_previous_page")
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "الصفحة السابقة")
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "الصفحة السابقة")
                 }
                 Text(
                     "النطاق المحدد: ${startPage.ifBlank { "—" }} – ${endPage.ifBlank { "—" }}",
@@ -158,7 +164,7 @@ fun BookTocImageSelector(
                     enabled = currentPage < totalPdfPages,
                     modifier = Modifier.testTag("toc_image_next_page")
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "الصفحة التالية")
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "الصفحة التالية")
                 }
             }
             Row(
