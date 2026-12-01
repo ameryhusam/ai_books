@@ -85,7 +85,6 @@ class LibraryStudioIntegrationUiTest {
             title = "الخلايا والكائنات",
             partKey = "P01",
             pageRange = "10-16",
-            pdfPath = "/tmp/l1.pdf",
             sortOrder = 1
         ),
         LessonRef(
@@ -100,7 +99,6 @@ class LibraryStudioIntegrationUiTest {
             title = "الطاقة والحركة",
             partKey = "P02",
             pageRange = "17-22",
-            pdfPath = "/tmp/l2.pdf",
             sortOrder = 2
         ),
         LessonRef(
@@ -115,7 +113,6 @@ class LibraryStudioIntegrationUiTest {
             title = "الجمع والطرح",
             partKey = "P01",
             pageRange = "5-9",
-            pdfPath = null,
             sortOrder = 1
         )
     )
