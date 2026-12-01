@@ -143,7 +143,7 @@ fun LibraryScreen(
 
     val books = workspace?.books.orEmpty()
     val lessons = workspace?.lessons.orEmpty()
-    val pdfReadyLessonsCount = remember(lessons) { lessons.count { !it.pdfPath.isNullOrBlank() } }
+    val imageReadyLessonsCount = remember(lessons) { lessons.count { it.pdfPageStart != null && it.pdfPageEnd != null } }
     val reviewNeededBooks = remember(books) {
         books.filter { it.requiresReview || !it.approvalStatus.equals("APPROVED", ignoreCase = true) }
     }
@@ -223,7 +223,7 @@ fun LibraryScreen(
                     LibraryKpiCard(
                         value = lessons.size.toString(),
                         label = stringResource(R.string.stat_lessons_label),
-                        sublabel = "$pdfReadyLessonsCount بملف PDF",
+                        sublabel = "$imageReadyLessonsCount بنطاق صور",
                         modifier = Modifier
                             .weight(1f)
                             .testTag("library_kpi_lessons")
