@@ -64,6 +64,8 @@ class BookTocImageSelectorTest {
         composeRule.onNodeWithText("لا توجد صفحات محتوى قابلة للعرض بعد الغلاف.").assertIsDisplayed()
         composeRule.onNodeWithTag("toc_image_previous_page").assertIsNotEnabled()
         composeRule.onNodeWithTag("toc_image_next_page").assertIsNotEnabled()
+        composeRule.onNodeWithTag("toc_set_start_page").assertIsNotEnabled()
+        composeRule.onNodeWithTag("toc_set_end_page").assertIsNotEnabled()
     }
 
     @Test
