@@ -36,6 +36,7 @@ fun BookIndexReviewDialog(
     availableGrades: Map<String, String> = BookMetadataMapper.allGrades(),
     availableSubjects: Map<String, String> = BookMetadataMapper.allSubjects(),
     availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
+    workspaceRoot: String? = null,
     onDismiss: () -> Unit
 ) {
     Dialog(
@@ -70,6 +71,7 @@ fun BookIndexReviewDialog(
                 availableGrades = availableGrades,
                 availableSubjects = availableSubjects,
                 availableComponentsBySubject = availableComponentsBySubject,
+                workspaceRoot = workspaceRoot,
                 onClose = onDismiss,
                 applySystemBarsPadding = true
             )
