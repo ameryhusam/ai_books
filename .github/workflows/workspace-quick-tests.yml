@@ -105,6 +105,11 @@ jobs:
           --tests 'com.example.EduMiniCoreTest.questionBankEngineParsesJsonAndArabicTextDetectsDuplicatesAndGradesQuiz'
           --tests 'com.example.EduMiniCoreTest.pdfBookSplitterAutoSplitsAndCreatesWorkspaceWithLessonPdfs'
           --tests 'com.example.EduMiniCoreTest.importerAllowsIndexHashMismatchOnlyAfterExplicitReviewConsent'
+          --tests 'com.example.EduMiniCoreTest.importerSupportsIndependentPartSourceDirectory'
+          --tests 'com.example.EduMiniCoreTest.importerAcceptsStandalonePartLocalCanonicalIndexAndUsesExplicitLessonUri'
+          --tests 'com.example.EduMiniCoreTest.directWorkspaceBinderInspectsMultiGradeAndBindsSingleGradeInPlaceWithoutCopying'
+          --tests 'com.example.EduMiniCoreTest.directWorkspaceBinderRejectsComponentKeyThatConflictsWithIndexPath'
+          --tests 'com.example.EduMiniCoreTest.directBinderBindsStandalonePartLocalIndexWithoutTreatingPartFolderAsComponent'
           --tests 'com.example.EduMiniCoreTest.bookIndexPromptRegistryCoversAllTasksAndStandardSchemas'
           --tests 'com.example.EduMiniCoreTest.generatedQuestionPreviewUsesReadableQuestionCardsInsteadOfRawJson'
           -PallowMissingGoogleServices=true
