@@ -7,6 +7,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.workspace.BookMetadataMapper
 
@@ -76,6 +77,12 @@ interface CurriculumCatalogDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertSubjectComponent(link: CurriculumSubjectComponentEntity)
 
+    @Query("SELECT subject_key FROM curriculum_subject_components WHERE component_key = :componentKey")
+    suspend fun getSubjectsForComponent(componentKey: String): List<String>
+
+    @Update
+    suspend fun updateEntry(entry: CurriculumCatalogEntryEntity)
+
     /** Register a component and bind it to the selected subject in one transaction. */
     @Transaction
     suspend fun registerCustomComponent(subjectKey: String, key: String, displayName: String) {
@@ -102,11 +109,24 @@ interface CurriculumCatalogDao {
                 )
             )
         } else {
-            require(
-                existing.canonicalName.equals(normalizedName, ignoreCase = true) ||
-                    existing.displayName == normalizedName
-            ) {
-                "Component key already exists with a different name"
+            val linkedSubjects = getSubjectsForComponent(normalizedKey)
+            if (existing.isBuiltIn && linkedSubjects.isEmpty()) {
+                // Built-in component keys are suggestions only. Before the first subject
+                // association, the administrator may assign the canonical display name.
+                updateEntry(
+                    existing.copy(
+                        canonicalName = normalizedName,
+                        displayName = normalizedName,
+                        isBuiltIn = false
+                    )
+                )
+            } else {
+                require(
+                    existing.canonicalName.equals(normalizedName, ignoreCase = true) ||
+                        existing.displayName == normalizedName
+                ) {
+                    "Component key already exists with a different name"
+                }
             }
         }
         insertSubjectComponent(CurriculumSubjectComponentEntity(normalizedSubject, normalizedKey))
