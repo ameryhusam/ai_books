@@ -375,7 +375,7 @@ object WorkspaceExporter {
     }
 
     private fun isCanonicalPageImagePath(relativePath: String): Boolean {
-        val segments = relativePath.replace('\\\\', '/').trim('/').split('/')
+        val segments = relativePath.replace('\\', '/').trim('/').split('/')
         val fileName = segments.lastOrNull() ?: return false
         val partKey = segments.getOrNull(segments.lastIndex - 1)
         return partKey in setOf("P01", "P02", "BOTH") &&
