@@ -133,7 +133,6 @@ class BookLibraryManagementTest {
                         title = "درس العلوم",
                         partKey = "P01",
                         pageRange = "1-5",
-                        pdfPath = null,
                         sortOrder = 1
                     ),
                     LessonEntity(
@@ -150,7 +149,6 @@ class BookLibraryManagementTest {
                         title = "درس الرياضيات",
                         partKey = "P01",
                         pageRange = "1-5",
-                        pdfPath = null,
                         sortOrder = 1
                     )
                 )
@@ -379,8 +377,6 @@ class BookLibraryManagementTest {
             title = "الدرس الأول",
             partKey = "P01",
             pageRange = "2–4",
-            pdfPath = "/source/device/lesson.pdf",
-            sourceTextPath = "/source/device/lesson.txt",
             printedPageStart = 10,
             printedPageEnd = 12,
             pdfPageStart = 2,
@@ -418,8 +414,6 @@ class BookLibraryManagementTest {
         assertEquals("", restoredUnits.single().sourceIndexPath)
         assertEquals(2, restoredLessons.single().pdfPageStart)
         assertEquals(4, restoredLessons.single().pdfPageEnd)
-        assertNull(restoredLessons.single().pdfPath)
-        assertNull(restoredLessons.single().sourceTextPath)
         assertTrue(restoredLessons.single().rootPath.startsWith(context.filesDir.absolutePath))
     }
 
