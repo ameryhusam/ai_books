@@ -602,15 +602,28 @@ object RoomBookIndexProjection {
      */
     fun lessonPageImageRelativePaths(
         bookRelativePath: String,
-        pdfPageStart: Int?,
-        pdfPageEnd: Int?
+        pageStart: Int?,
+        pageEnd: Int?,
+        directImageNumbering: Boolean = false
     ): List<String> {
-        val start = pdfPageStart ?: return emptyList()
-        val end = pdfPageEnd ?: return emptyList()
-        require(start >= 2 && end >= start) {
-            "نطاق صفحات PDF للدرس غير صالح؛ يجب أن يبدأ من الصفحة 2 أو بعدها لأن الصفحة 1 هي الغلاف: $start..$end"
+        val start = pageStart ?: return emptyList()
+        val end = pageEnd ?: return emptyList()
+        val minimumPage = if (directImageNumbering) 1 else 2
+        require(start >= minimumPage && end >= start) {
+            if (directImageNumbering) {
+                "نطاق أرقام صور الدرس غير صالح: $start..$end"
+            } else {
+                "نطاق صفحات PDF للدرس غير صالح؛ يجب أن يبدأ من الصفحة 2 أو بعدها لأن الصفحة 1 هي الغلاف: $start..$end"
+            }
         }
-        return (start..end).mapNotNull { pageImageRelativePath(bookRelativePath, it) }
+        return if (directImageNumbering) {
+            val safeBookPath = requireNotNull(WorkspacePathContract.normalizeRelativePath(bookRelativePath)) {
+                "مسار الكتاب النسبي المخزن في Room غير صالح: $bookRelativePath"
+            }
+            (start..end).map { "$safeBookPath/$it.png" }
+        } else {
+            (start..end).mapNotNull { pageImageRelativePath(bookRelativePath, it) }
+        }
     }
 
     fun unitFolderKey(unitKey: String, index: Int): String {
