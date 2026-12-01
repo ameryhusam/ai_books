@@ -29,7 +29,7 @@ class EduMiniDatabaseFreshSchemaTest {
 
         try {
             val sqlite = database.openHelper.writableDatabase
-            assertEquals(22, sqlite.version)
+            assertEquals(23, sqlite.version)
 
             val tables = buildSet {
                 sqlite.query(
@@ -50,10 +50,15 @@ class EduMiniDatabaseFreshSchemaTest {
             assertTrue(tables.contains("lessons"))
             assertTrue(tables.contains("curriculum_catalog_entries"))
             assertTrue(tables.contains("curriculum_catalog_aliases"))
+            assertTrue(tables.contains("curriculum_subject_components"))
 
             val math = database.curriculumCatalogDao().getEntry("SUBJECT", "MATH")
             assertNotNull(math)
             assertEquals("الرياضيات", math?.canonicalName)
+            val englishComponents = database.curriculumCatalogDao().getComponentsForSubject("ENG").map { it.catalogKey }.toSet()
+            assertTrue(englishComponents.containsAll(setOf("COURSE", "WORKBOOK")))
+            val scienceComponents = database.curriculumCatalogDao().getComponentsForSubject("SCI").map { it.catalogKey }.toSet()
+            assertTrue(scienceComponents.contains("COURSE"))
         } finally {
             database.close()
         }
