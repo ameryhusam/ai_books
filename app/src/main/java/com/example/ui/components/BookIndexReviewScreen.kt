@@ -402,6 +402,7 @@ fun BookIndexReviewScreen(
                             BookMetadataReviewCard(
                                 draft = draft,
                                 onUpdateDraft = onUpdateDraft,
+                                availableGrades = availableGrades,
                                 availableSubjects = availableSubjects,
                                 availableComponentsBySubject = availableComponentsBySubject
                             )
