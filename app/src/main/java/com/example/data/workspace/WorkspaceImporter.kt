@@ -389,13 +389,13 @@ class WorkspaceImporter(
                             output.write(buffer, 0, read)
                         }
                     }
-                    require(target.length() >= 8L) { "صورة PNG فارغة أو تالفة: $relative" }
-                    target.inputStream().use { image ->
-                        val signature = ByteArray(8)
-                        require(image.read(signature) == 8 &&
-                            signature.contentEquals(byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10))) {
-                            "محتوى الملف ليس صورة PNG صالحة: $relative"
-                        }
+                    try {
+                        PdfBoxBookImageRenderer.validatePngFile(target)
+                    } catch (failure: Exception) {
+                        throw IllegalArgumentException(
+                            "صورة PNG غير قابلة للفك أو تتجاوز الحدود الآمنة: $relative",
+                            failure
+                        )
                     }
                     zip.closeEntry()
                 }

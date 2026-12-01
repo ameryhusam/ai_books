@@ -2,6 +2,7 @@ package com.example.data.workspace
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -111,6 +112,7 @@ object PdfBoxBookImageRenderer {
                     maxDimensionPx = 2400,
                     maxDpi = 180f
                 )
+                validatePngFile(output)
                 generated++
             }
 
@@ -120,6 +122,53 @@ object PdfBoxBookImageRenderer {
                 pageImageCount = generated
             )
         }
+    }
+
+
+    /**
+     * Performs a real decode, not merely a PNG signature check. Bounds are checked
+     * before allocating the bitmap so malformed or oversized archives fail safely.
+     */
+    fun validatePngFile(
+        file: File,
+        maxDimension: Int = 10_000,
+        maxPixels: Long = 12_000_000L
+    ) {
+        require(file.isFile && file.length() >= 8L) { "ملف الصورة غير موجود أو فارغ: ${file.name}" }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+            "تعذر قراءة أبعاد صورة PNG أو أن الملف تالف: ${file.name}"
+        }
+        require(bounds.outWidth <= maxDimension && bounds.outHeight <= maxDimension &&
+            bounds.outWidth.toLong() * bounds.outHeight.toLong() <= maxPixels) {
+            "أبعاد صورة PNG تتجاوز الحدود الآمنة: ${file.name} (${bounds.outWidth}×${bounds.outHeight})"
+        }
+        val decoded = BitmapFactory.decodeFile(file.absolutePath)
+            ?: throw IllegalArgumentException("تعذر فك ترميز صورة PNG: ${file.name}")
+        try {
+            require(decoded.width == bounds.outWidth && decoded.height == bounds.outHeight) {
+                "أبعاد الصورة بعد فك الترميز لا تطابق بياناتها: ${file.name}"
+            }
+        } finally {
+            decoded.recycle()
+        }
+    }
+
+    fun validateRenderedArchive(bookDir: File, totalPdfPages: Int) {
+        require(totalPdfPages > 0) { "عدد صفحات PDF غير صالح للتحقق من الأرشيف." }
+        require(bookDir.isDirectory) { "مجلد أرشيف الكتاب غير موجود." }
+        val expected = buildSet {
+            add("cover.png")
+            (1 until totalPdfPages).forEach { add("$it.png") }
+        }
+        val actual = bookDir.listFiles().orEmpty().filter { it.isFile }.map { it.name }.toSet()
+        require(actual == expected) {
+            val missing = (expected - actual).sorted()
+            val unexpected = (actual - expected).sorted()
+            "أرشيف صور الكتاب غير مكتمل. المفقود: ${missing.take(8)}؛ غير المتوقع: ${unexpected.take(8)}"
+        }
+        expected.forEach { name -> validatePngFile(File(bookDir, name)) }
     }
 
     private fun renderPageAtomically(
