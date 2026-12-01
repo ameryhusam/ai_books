@@ -12,8 +12,10 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.OkHttpClient
 import kotlinx.serialization.json.JsonPrimitive
 import com.example.model.ProviderType
+import com.example.model.PdfBookInfo
 import com.example.model.ProviderConfig
 import com.example.data.workspace.BookIndexDraftEditor
+import com.example.data.workspace.BookIndexAiResponseParser
 import com.example.data.ai.AiModelCatalogDefaults
 import com.example.data.firebase.AnalyticsTracker
 import com.example.data.firebase.FirestoreSyncRepository
