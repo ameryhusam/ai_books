@@ -108,8 +108,11 @@ object WorkspaceContractValidator {
         expectedEdition?.let { edition ->
             validateIdentityField(manifest, "editionKey", edition, "book_manifest.json", errors, required = strictProvenance)
             validateIdentityField(index, "editionKey", edition, "index.json", errors, required = strictProvenance)
-            val parsedPath = WorkspacePathContract.parse(canonicalBookRelativePath) as? WorkspacePathContract.ParseResult.Resolved
-            if (parsedPath == null || parsedPath.value.editionKey != edition) {
+            // This validator checks only the edition segment. Component ownership is
+            // validated by CurriculumCatalogPathResolver at the Workspace boundary.
+            val pathSegments = WorkspacePathContract.normalizeRelativePath(canonicalBookRelativePath)?.split('/')
+            val pathEdition = pathSegments?.getOrNull(1)?.let(WorkspacePathContract::normalizeEditionYear)
+            if (pathEdition != edition) {
                 errors.add("[Workspace path → editionKey] سنة الطبعة في المسار لا تطابق الهوية المتوقعة '$edition'.")
             }
         }
