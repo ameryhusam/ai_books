@@ -1798,6 +1798,7 @@ class EduMiniCoreTest {
             aiGenerationService = AiGenerationService(context),
             interactivePackageImporter = InteractivePackageImporter(context),
             directWorkspaceBinder = DirectWorkspaceBinder(context, db.curriculumCatalogDao()),
+            curriculumCatalogDao = db.curriculumCatalogDao(),
             appContext = context
         )
         val firstRoot = File(context.cacheDir, "direct_grade_source_a_${System.currentTimeMillis()}").apply { mkdirs() }
