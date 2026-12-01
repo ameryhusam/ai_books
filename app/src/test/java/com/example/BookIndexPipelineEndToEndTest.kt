@@ -180,7 +180,7 @@ editionKey = "2026",
                 sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
                 sourceLayoutEvidence = "غلاف الجزء الأول",
                 partKey = "P01",
-                offset = 0,
+                offset = 1,
                 units = listOf(
                     BookIndexUnitDraft(
                         unitKey = "unit_01",
@@ -334,23 +334,19 @@ editionKey = "2026",
             val recoveryRoot = File(context.filesDir, "edumini/approval-recovery")
             assertTrue(recoveryRoot.listFiles().orEmpty().none { it.name.endsWith(".properties") })
 
-            // 3. Verify canonical SINGLE_PART_FILE index & manifest under P01/
+            // 3. The approved index remains canonical in Room; Workspace contains page images only.
             val indexFile = File(destDir, "G07/2026/SCI/P01/index.json")
             val manifestFile = File(destDir, "G07/2026/SCI/P01/book_manifest.json")
-            assertTrue(indexFile.isFile)
-            assertTrue(manifestFile.isFile)
-
-            val indexRaw = indexFile.readText(Charsets.UTF_8)
-            val manifestRaw = manifestFile.readText(Charsets.UTF_8)
-            val manifestObj = json.parseToJsonElement(manifestRaw).jsonObject
-            assertEquals("edu.book_manifest.v2", manifestObj["manifestVersion"]?.jsonPrimitive?.content)
-            assertEquals("index.json", manifestObj["canonicalIndexPath"]?.jsonPrimitive?.content)
-            assertEquals(sha256Hex(indexRaw), manifestObj["canonicalIndexSha256"]?.jsonPrimitive?.content)
+            assertFalse(indexFile.exists())
+            assertFalse(manifestFile.exists())
 
             val indexRecord = dao.getWorkspaceIndexForBook(workspace.workspaceId, "G07|2026|SCI|BASE|P01")
             assertNotNull(indexRecord)
-            assertEquals(sha256Hex(indexRaw), indexRecord!!.indexSha256)
-            assertEquals(sha256Hex(manifestRaw), indexRecord.manifestSha256)
+            assertEquals("room.catalog.v1", indexRecord!!.indexSchemaVersion)
+            assertTrue(indexRecord.indexRelativePath.isBlank())
+            assertTrue(indexRecord.manifestRelativePath.isNullOrBlank())
+            assertTrue(indexRecord.indexSha256.matches(Regex("^[a-f0-9]{64}$")))
+            assertTrue(indexRecord.manifestSha256.matches(Regex("^[a-f0-9]{64}$")))
 
             // 4. Verify image-only lesson source links; no per-lesson PDF or text files are created.
             assertTrue(persistedLessons.all { it.pdfPageStart != null && it.pdfPageEnd != null })
@@ -481,22 +477,15 @@ editionKey = "2026",
             assertEquals("BOTH", persistedBook.partKey)
             assertEquals("APPROVED", persistedBook.approvalStatus)
 
-            val rootIndexFile = File(destDir, "G08/2026/SOC/GEO/BOTH/index.json")
-            val rootManifestFile = File(destDir, "G08/2026/SOC/GEO/BOTH/book_manifest.json")
-            val p01IndexFile = File(destDir, "G08/2026/SOC/GEO/BOTH/P01/index.json")
-            val p02IndexFile = File(destDir, "G08/2026/SOC/GEO/BOTH/P02/index.json")
-            assertTrue(rootIndexFile.isFile)
-            assertTrue(rootManifestFile.isFile)
-            assertTrue(p01IndexFile.isFile)
-            assertTrue(p02IndexFile.isFile)
-
-            // Derived part views filter units per part
-            val p01Units = json.parseToJsonElement(p01IndexFile.readText()).jsonObject["units"]!!.jsonArray
-            val p02Units = json.parseToJsonElement(p02IndexFile.readText()).jsonObject["units"]!!.jsonArray
-            assertEquals(1, p01Units.size)
-            assertEquals("unit_01", p01Units[0].jsonObject["unitKey"]?.jsonPrimitive?.content)
-            assertEquals(1, p02Units.size)
-            assertEquals("unit_02", p02Units[0].jsonObject["unitKey"]?.jsonPrimitive?.content)
+            // No derivative index or manifest files are written; Room owns the approved catalog.
+            assertFalse(File(destDir, "G08/2026/SOC/GEO/BOTH/index.json").exists())
+            assertFalse(File(destDir, "G08/2026/SOC/GEO/BOTH/book_manifest.json").exists())
+            assertFalse(File(destDir, "G08/2026/SOC/GEO/BOTH/P01/index.json").exists())
+            assertFalse(File(destDir, "G08/2026/SOC/GEO/BOTH/P02/index.json").exists())
+            val roomIndex = dao.getWorkspaceIndexForBook(workspace.workspaceId, "G08|2026|SOC|GEO|BOTH")
+            assertNotNull(roomIndex)
+            assertEquals("room.catalog.v1", roomIndex!!.indexSchemaVersion)
+            assertTrue(roomIndex.indexRelativePath.isBlank())
 
             // Manifest records canonical root index + SHA hashes for P01 & P02 derived indexes
             val manifestObj = json.parseToJsonElement(rootManifestFile.readText()).jsonObject
@@ -733,7 +722,7 @@ editionKey = "2026",
             val wsEntity = db.eduMiniDao().getWorkspaceByIdSnapshot(wsId!!)
             assertNotNull(wsEntity)
             generatedRootDir = File(wsEntity!!.rootPath)
-            assertTrue(File(generatedRootDir, "G05/2026/MATH/P01/index.json").isFile)
+            assertFalse(File(generatedRootDir, "G05/2026/MATH/P01/index.json").exists())
             assertTrue(File(generatedRootDir, "G05/2026/MATH/P01/images/1.png").isFile)
         } finally {
             generatedRootDir?.deleteRecursively()
@@ -959,7 +948,7 @@ editionKey = "2026",
                 repo.approveBookIndexAndSplitWorkspace(contractFailingDraft, mathPdfInfo)
             }
             assertTrue(pipelineFailure.isFailure)
-            assertTrue(pipelineFailure.exceptionOrNull() is IllegalStateException)
+            assertTrue(pipelineFailure.exceptionOrNull() is IllegalArgumentException)
 
             // Room must still contain ONLY the existing SCI|P01 book — zero partial MATH|P01 records
             val booksInRoom = dao.getBooksForWorkspaceSnapshot(existingWorkspace.workspaceId)
