@@ -63,6 +63,7 @@ object BookMetadataMapper {
     )
 
     private val basicGrades = (1..9).map { "G%02d".format(Locale.ROOT, it) }.toSet()
+    private val COMPONENT_KEY_REGEX = Regex("^[A-Z][A-Z0-9_]{1,31}$")
     private val secondaryGrades = setOf("G10", "G11", "G12")
 
     fun allGrades(): Map<String, String> = grades.toMap()
@@ -89,7 +90,7 @@ object BookMetadataMapper {
     fun normalizeComponentKey(raw: String?): String? {
         val clean = raw?.trim()?.uppercase(Locale.ROOT).orEmpty()
         if (clean.isEmpty() || clean == "NONE") return null
-        return clean.takeIf { components.containsKey(it) }
+        return clean.takeIf { COMPONENT_KEY_REGEX.matches(it) }
     }
 
     fun gradeDisplayName(gradeKey: String?, declaredGradeName: String? = null): String? {
