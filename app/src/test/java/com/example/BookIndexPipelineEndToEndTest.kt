@@ -624,12 +624,12 @@ editionKey = "2026",
             vm.startBookPdfDiscoveryIntake(Uri.fromFile(tempSrc))
             Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-            assertNull(vm.uiState.value.bookIndexReview)
+            assertEquals(null, vm.uiState.value.bookIndexReview)
             assertNotNull(vm.uiState.value.alert)
             assertEquals("غير مسموح بتسجيل الكتب", vm.uiState.value.alert?.title)
-            assertNull(vm.uiState.value.workspace)
-            assertNull(vm.uiState.value.selectedWorkspaceId)
-            assertTrue(vm.uiState.value.activeLearner.enrolledGradeKey.isBlank())
+            assertEquals(null, vm.uiState.value.workspace)
+            assertEquals(null, vm.uiState.value.selectedWorkspaceId)
+            assertTrue(vm.uiState.value.activeLearner.enrolledGradeKey.isNullOrBlank())
             assertTrue(tempSrc.isFile)
         } finally {
             tempSrc.delete()
