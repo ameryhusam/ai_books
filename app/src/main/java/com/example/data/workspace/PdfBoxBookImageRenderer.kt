@@ -26,6 +26,25 @@ object PdfBoxBookImageRenderer {
         val pageImageCount: Int
     )
 
+    fun renderCoverPreview(context: Context, pdfFile: File, outputFile: File): File {
+        require(pdfFile.isFile && pdfFile.length() > 0L) { "ملف PDF غير موجود أو فارغ." }
+        PDFBoxResourceLoader.init(context.applicationContext)
+        PDDocument.load(pdfFile, MemoryUsageSetting.setupTempFileOnly()).use { document ->
+            require(document.numberOfPages > 0) { "ملف PDF لا يحتوي صفحات صالحة." }
+            outputFile.parentFile?.mkdirs()
+            renderPageAtomically(
+                renderer = PDFRenderer(document),
+                document = document,
+                pageIndex = 0,
+                outputFile = outputFile,
+                maxDimensionPx = 1000,
+                maxDpi = 96f
+            )
+        }
+        check(outputFile.isFile && outputFile.length() > 0L) { "تعذر إنشاء معاينة غلاف الكتاب." }
+        return outputFile
+    }
+
     fun countPages(context: Context, pdfFile: File): Int {
         require(pdfFile.isFile && pdfFile.length() > 0L) { "ملف PDF غير موجود أو فارغ." }
         PDFBoxResourceLoader.init(context.applicationContext)
