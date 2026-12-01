@@ -404,7 +404,7 @@ private fun AuthenticatedEduMiniContent(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            viewModel.inspectWorkspaceZip(uri)
+            viewModel.importWorkspacePageImagesZip(uri)
         }
     }
 
