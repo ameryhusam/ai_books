@@ -62,6 +62,25 @@ object BookMetadataMapper {
         "WORKBOOK" to "كتاب الأنشطة (Workbook)"
     )
 
+    private val defaultComponentSubjects = mapOf(
+        "GEO" to setOf("SOC"),
+        "HIST" to setOf("SOC"),
+        "TARBIA" to setOf("SOC"),
+        "COURSE" to setOf("ENG", "SCI"),
+        "WORKBOOK" to setOf("ENG")
+    )
+
+    fun defaultComponentsForSubject(subjectKey: String?): Map<String, String> {
+        val subject = normalizeSubjectKey(subjectKey) ?: return emptyMap()
+        return components.filterKeys { key -> defaultComponentSubjects[key].orEmpty().contains(subject) }
+    }
+
+    fun isDefaultComponentForSubject(subjectKey: String?, componentKey: String?): Boolean {
+        val subject = normalizeSubjectKey(subjectKey) ?: return false
+        val component = normalizeComponentKey(componentKey) ?: return false
+        return defaultComponentSubjects[component].orEmpty().contains(subject)
+    }
+
     private val basicGrades = (1..9).map { "G%02d".format(Locale.ROOT, it) }.toSet()
     private val COMPONENT_KEY_REGEX = Regex("^[A-Z][A-Z0-9_]{1,31}$")
     private val secondaryGrades = setOf("G10", "G11", "G12")
