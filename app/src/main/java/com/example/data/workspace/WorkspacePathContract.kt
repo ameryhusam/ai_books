@@ -64,6 +64,7 @@ object WorkspacePathContract {
                 ?: catalog?.aliasesByKind?.get(kind)?.get(raw.trim().uppercase(Locale.ROOT))?.let(normalize)
                 ?: return null
             if (catalog != null && canonical !in catalog.enabledKeysByKind[kind].orEmpty()) return null
+            if (kind == "COMPONENT" && catalog == null && canonical !in BookMetadataMapper.allComponents().keys) return null
             return canonical
         }
 
