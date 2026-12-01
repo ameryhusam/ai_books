@@ -98,7 +98,7 @@ fun BookIndexReviewScreen(
     onRetryAiDiscovery: () -> Unit,
     onPreviewPdf: () -> Unit,
     onApproveAndSplit: () -> Unit,
-    availableComponentsBySubject: Map<String, Map<String, String>> = BookMetadataMapper.allSubjects().keys.associateWith { BookMetadataMapper.defaultComponentsForSubject(it) },
+    availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     applySystemBarsPadding: Boolean = false
