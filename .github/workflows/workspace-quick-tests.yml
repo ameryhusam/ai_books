@@ -116,6 +116,8 @@ jobs:
           --tests 'com.example.EduMiniCoreTest.directBinderBindsStandalonePartLocalIndexWithoutTreatingPartFolderAsComponent'
           --tests 'com.example.EduMiniCoreTest.bookIndexPromptRegistryCoversAllTasksAndStandardSchemas'
           --tests 'com.example.EduMiniCoreTest.generatedQuestionPreviewUsesReadableQuestionCardsInsteadOfRawJson'
+          --tests 'com.example.EduMiniCoreTest.tocPageRangePersistsAndSurvivesWorkspaceCatalogAndApprovalUpdates'
+          --tests 'com.example.EduMiniCoreTest.tocPageRangeMigrationAddsNullableColumnsWithoutChangingExistingBookRows'
           -PallowMissingGoogleServices=true
 
       - name: Upload focused test reports
