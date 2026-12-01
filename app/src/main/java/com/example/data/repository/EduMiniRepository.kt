@@ -646,7 +646,6 @@ class EduMiniRepository(
         require(layout != com.example.data.workspace.IndexSourceLayout.UNKNOWN) {
             "حدد بنية ملف المصدر قبل تسجيل الكتاب."
         }
-        require(draft.bookTitle.isNotBlank()) { "عنوان الكتاب مطلوب." }
         require(draft.gradeKey.isNotBlank()) { "الصف مطلوب." }
         require(draft.editionKey.isNotBlank()) { "سنة الطبعة مطلوبة." }
         require(draft.subjectKey.isNotBlank() && draft.subjectName.isNotBlank()) { "المادة مطلوبة." }
