@@ -1076,7 +1076,7 @@ interface EduMiniDao {
         CurriculumCatalogAliasEntity::class,
         CurriculumSubjectComponentEntity::class
     ],
-    version = 24,
+    version = 25,
     exportSchema = true
 )
 abstract class EduMiniDatabase : RoomDatabase() {
@@ -1092,12 +1092,6 @@ abstract class EduMiniDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_curriculum_subject_components_component_key ON curriculum_subject_components(component_key)"
                 )
-                db.execSQL("INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key) VALUES ('SOC', 'GEO')")
-                db.execSQL("INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key) VALUES ('SOC', 'HIST')")
-                db.execSQL("INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key) VALUES ('SOC', 'TARBIA')")
-                db.execSQL("INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key) VALUES ('ENG', 'COURSE')")
-                db.execSQL("INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key) VALUES ('ENG', 'WORKBOOK')")
-                db.execSQL("INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key) VALUES ('SCI', 'COURSE')")
             }
         }
 
@@ -1155,6 +1149,19 @@ abstract class EduMiniDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // These were provisional example links, not verified curriculum facts.
+                // Membership is now created explicitly by an administrator in Room.
+                db.execSQL("""
+                    DELETE FROM curriculum_subject_components
+                    WHERE (subject_key = 'SOC' AND component_key IN ('GEO', 'HIST', 'TARBIA'))
+                       OR (subject_key = 'ENG' AND component_key IN ('COURSE', 'WORKBOOK'))
+                       OR (subject_key = 'SCI' AND component_key = 'COURSE')
+                """.trimIndent())
+            }
+        }
+
         @Volatile
         private var instance: EduMiniDatabase? = null
 
@@ -1165,7 +1172,7 @@ abstract class EduMiniDatabase : RoomDatabase() {
                     EduMiniDatabase::class.java,
                     "edu-mini-local.db"
                 )
-                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24)
+                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25)
                     .fallbackToDestructiveMigration()
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .addCallback(CurriculumCatalogSeedCallback())
