@@ -929,8 +929,6 @@ class WorkspaceImporter(private val context: Context) {
                         title = lt,
                         partKey = p.ifBlank { null },
                         pageRange = pageRange,
-                        pdfPath = null,
-                        sourceTextPath = null,
                         interactivePath = matchedHtmlRel?.let { File(rootPath, it).absolutePath },
                         printedPageRange = printedPageRange,
                         printedPageStart = printedStartPage.toIntOrNull(),
