@@ -552,6 +552,7 @@ class EduMiniRepository(
         val pageImages = if (selectedProvider == ProviderType.OPENAI_COMPATIBLE || nativePdf == null || clampedTocRange != null) {
             runCatching {
                 aiGenerationService.extractLessonPdfPageImagesBase64(
+                    pdfPath = pdfInfo.storedPdfPath,
                     maxPages = 20,
                     sampleAcrossDocument = false,
                     pageRange = clampedTocRange
