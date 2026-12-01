@@ -215,9 +215,9 @@ class EduMiniCoreTest {
         assertEquals(1, imported.books.size)
         assertEquals("لغتي العربية", imported.books.single().title)
         assertEquals(2, imported.lessons.size)
-        assertNotNull(imported.lessons[0].pdfPath)
+        assertNotNull(imported.lessons[0].pdfPageStart)
         assertEquals("5–10", imported.lessons[0].pageRange)
-        assertNotNull(imported.lessons[1].pdfPath)
+        assertNotNull(imported.lessons[1].pdfPageStart)
         assertEquals("11–14", imported.lessons[1].pageRange)
         assertEquals(1, imported.indexRecords.size)
         assertEquals(indexHash, imported.indexRecords.single().indexSha256)
@@ -607,7 +607,7 @@ class EduMiniCoreTest {
         assertEquals("اللغة الإنجليزية", imported.books.single().subjectName)
         assertTrue(imported.books.single().relativePath.endsWith("/P01"))
         assertEquals(1, imported.lessons.size)
-        assertNotNull(imported.lessons.single().pdfPath)
+        assertNotNull(imported.lessons.single().pdfPageStart)
         assertEquals("3–7", imported.lessons.single().pageRange)
     }
 
@@ -964,9 +964,13 @@ class EduMiniCoreTest {
                 )
                 assertEquals(2, splitResult.updatedLessons.size)
                 splitResult.updatedLessons.forEach { lesson ->
-                    assertNotNull(lesson.pdfPath)
-                    assertTrue(File(lesson.pdfPath!!).isFile)
-                    assertTrue(File(lesson.sourceTextPath!!).isFile)
+                    val images = com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
+                        splitResult.updatedBook.relativePath,
+                        lesson.pdfPageStart,
+                        lesson.pdfPageEnd
+                    )
+                    assertTrue(images.isNotEmpty())
+                    assertTrue(images.all { File(destDir, it).isFile })
                 }
             } finally {
                 destDir.deleteRecursively()
@@ -2233,10 +2237,8 @@ class EduMiniCoreTest {
             assertEquals("الكسور", bound.workspace.units.first().title)
 
             val boundLesson = bound.workspace.lessons.first()
-            assertEquals(pdfFile.absolutePath, boundLesson.pdfPath)
             assertEquals("8–12", boundLesson.pageRange)
             assertEquals("6–10", boundLesson.printedPageRange)
-            assertEquals(txtFile.absolutePath, boundLesson.sourceTextPath)
             assertEquals(htmlFile.absolutePath, boundLesson.interactivePath)
             assertEquals(1, bound.preloadedInteractivePackages.size)
             assertEquals(1, bound.preloadedQuestions.size)
@@ -2379,7 +2381,6 @@ class EduMiniCoreTest {
                 title = "الدرس الأول",
                 partKey = "P01",
                 pageRange = "1–3",
-                pdfPath = "content://test/document/lesson01.pdf"
             )
             val index = WorkspaceIndexEntity(
                 workspaceId = workspace.workspaceId,
@@ -2939,7 +2940,6 @@ class EduMiniCoreTest {
                         title = "Lesson old",
                         partKey = "P01",
                         pageRange = "1-2",
-                        pdfPath = "lesson-old.pdf"
                     ),
                     LessonEntity(
                         workspaceId = workspaceId,
@@ -2955,7 +2955,6 @@ class EduMiniCoreTest {
                         title = "Lesson updated",
                         partKey = "P01",
                         pageRange = "1-3",
-                        pdfPath = "lesson-updated.pdf"
                     )
                 )
             )
@@ -4547,7 +4546,7 @@ class EduMiniCoreTest {
                 interactivePackageImporter = InteractivePackageImporter(context),
                 appContext = context
             )
-            val lessonWithoutPdf = sampleLesson().copy(pdfPath = null)
+            val lessonWithoutPdf = sampleLesson()
             val template = PromptTemplateRecord(
                 id = "tpl-text-only",
                 title = "Text Only",
@@ -4763,11 +4762,10 @@ class EduMiniCoreTest {
             val sciLesson = boundG04.workspace.lessons.single { it.bookKey == "G04|2026|SCI|BASE|P01" }
 
             // Book-relative sliceFile.workspaceUri resolves within G04/MATH without leaking SCI assets or G07 questions.
-            assertEquals(g04MathSlice.absolutePath, mathLesson.pdfPath)
-            assertNull(mathLesson.sourceTextPath)
+            assertNotNull(mathLesson.pdfPageStart)
             assertNull(mathLesson.interactivePath)
             assertTrue(boundG04.preloadedQuestions.isEmpty())
-            assertEquals(sciTxt.absolutePath, sciLesson.sourceTextPath)
+            assertNotNull(sciLesson.pdfPageStart)
             assertEquals(sciHtml.absolutePath, sciLesson.interactivePath)
 
             // Direct binding from the workspace root reports positive non-zero filesCount.
@@ -4984,7 +4982,7 @@ class EduMiniCoreTest {
             assertEquals("G07/2026/ENG/COURSE/P01", book.relativePath)
             assertEquals("اللغة الإنجليزية", book.subjectName)
             assertEquals(1, bound.workspace.lessons.size)
-            assertNotNull(bound.workspace.lessons.single().pdfPath)
+            assertNotNull(bound.workspace.lessons.single().pdfPageStart)
 
             // Selecting the grade folder preserves logical identity but keeps source-relative paths.
             val gradeRootBound = binder.bindSingleGrade(File(rootDir, "G07").absolutePath, "G07")
@@ -4992,7 +4990,7 @@ class EduMiniCoreTest {
             assertEquals(book.bookKey, gradeRootBook.bookKey)
             assertEquals("2026/ENG/COURSE/P01", gradeRootBook.relativePath)
             assertFalse(book.relativePath == gradeRootBook.relativePath)
-            assertNotNull(gradeRootBound.workspace.lessons.single().pdfPath)
+            assertNotNull(gradeRootBound.workspace.lessons.single().pdfPageStart)
 
             // ZIP export re-adds the selected grade key so import sees the canonical Gxx/YYYY root.
             val gradeRootZip = ByteArrayOutputStream()
