@@ -1699,11 +1699,19 @@ class MainViewModel(
                 _uiState.update { it.copy(bookIndexReview = current.copy(discoveryError = "تعذر العثور على سجل الكتاب المطابق في مساحة العمل الحالية.")) }
                 return
             }
-            val range = tocPageRange ?: parseTocPageRangeInputs(
-                current.tocPageStartInput, current.tocPageEndInput, current.pdfInfo.totalPages, maxPagesForAi = 20
-            ).getOrElse { error ->
-                _uiState.update { it.copy(bookIndexReview = current.copy(discoveryError = error.message)) }
-                return
+            val range: IntRange = if (tocPageRange != null) {
+                tocPageRange
+            } else {
+                val parsedRange = parseTocPageRangeInputs(
+                    current.tocPageStartInput, current.tocPageEndInput, current.pdfInfo.totalPages, maxPagesForAi = 20
+                ).getOrElse { error ->
+                    _uiState.update { it.copy(bookIndexReview = current.copy(discoveryError = error.message)) }
+                    return
+                }
+                parsedRange ?: run {
+                    _uiState.update { it.copy(bookIndexReview = current.copy(discoveryError = "احفظ نطاق صفحات الفهرس قبل إعادة الاكتشاف.")) }
+                    return
+                }
             }
             viewModelScope.launch {
                 runRegisteredBookIndexAiDiscovery(registeredBook, range, extraInstructions, preserveConfirmed, templateId)
