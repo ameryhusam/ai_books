@@ -1673,6 +1673,21 @@ class EduMiniCoreTest {
               "indexSha256":"${"b".repeat(64)}"
             }
         """.trimIndent()
+        val directValidation = WorkspaceContractValidator.validate(
+            indexRaw = indexRaw,
+            manifestRaw = manifestRaw,
+            expectedGrade = "G05",
+            expectedSubject = "SCI",
+            bookRelativePath = "G05/2026/SCI/BOTH",
+            availableRelativePaths = setOf("G05/2026/SCI/BOTH/images/1.png"),
+            expectedEdition = "2026"
+        )
+        assertTrue(
+            "Unexpected blocking validation errors: ${directValidation.errors.joinToString(" | ")}; " +
+                "review-only errors: ${directValidation.reviewRequiredErrors.joinToString(" | ")}",
+            directValidation.isImportableWithReview
+        )
+
         val zipBytes = createTestZip(
             mapOf(
                 "manifest.json" to """{"artifacts":[{"path":"G05/2026/SCI/BOTH/index.json","sha256":"${"c".repeat(64)}"}]}""",
