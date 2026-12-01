@@ -397,7 +397,8 @@ class DirectWorkspaceBinder(
                     sourceLayout = if (slot.partKey == "BOTH") "MERGED_PARTS_FILE" else "SINGLE_PART_FILE",
                     sourceLayoutEvidence = firstNonBlank(indexObj.str("sourceLayoutEvidence"), manifestObj?.str("sourceLayoutEvidence")),
                     partKey = slot.partKey,
-                    offset = firstNonBlank(indexObj.str("offset"), manifestObj?.str("offset")).toIntOrNull() ?: 1,
+                    offset = if (indexObj.str("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)) 0
+                    else firstNonBlank(indexObj.str("offset"), manifestObj?.str("offset")).toIntOrNull() ?: 1,
                     totalPdfPages = firstNonBlank(indexObj.str("totalPdfPages"), manifestObj?.str("totalPdfPages")).toIntOrNull() ?: 0,
                     sourceFileName = firstNonBlank(manifestObj?.str("sourceFileName"), indexObj.str("sourceFileName")).ifBlank { null },
                     sourceSha256 = firstNonBlank(manifestObj?.str("sourceSha256"), indexObj.str("sourceSha256")).ifBlank { null }
