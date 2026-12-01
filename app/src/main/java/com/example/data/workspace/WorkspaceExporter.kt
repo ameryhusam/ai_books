@@ -327,6 +327,7 @@ object WorkspaceExporter {
         context: android.content.Context
     ): ExportReceipt {
         var entriesCount = 0
+        var prefixGrade = false
         ZipOutputStream(outputStream).use { zos ->
             fun writeImage(relativePath: String, input: java.io.InputStream) {
                 val normalized = relativePath.replace('\\\\', '/').trimStart('/')
@@ -334,7 +335,7 @@ object WorkspaceExporter {
                     input.close()
                     return
                 }
-                zos.putNextEntry(ZipEntry(prefixGradePath(normalized, workspace.gradeKey, false)))
+                zos.putNextEntry(ZipEntry(prefixGradePath(normalized, workspace.gradeKey, prefixGrade)))
                 input.use { it.copyTo(zos, 32 * 1024) }
                 zos.closeEntry()
                 entriesCount++
@@ -343,6 +344,7 @@ object WorkspaceExporter {
             if (UriIO.isContentUri(workspace.rootPath)) {
                 val treeUri = android.net.Uri.parse(workspace.rootPath)
                 val rootDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                prefixGrade = shouldPrefixSelectedGradeSafRoot(context, treeUri, rootDocId, workspace.gradeKey)
                 streamSafTreeIntoZip(context, treeUri, rootDocId, "") { relative, documentUri ->
                     if (isCanonicalPageImagePath(relative)) {
                         context.contentResolver.openInputStream(documentUri)?.let {
@@ -355,6 +357,7 @@ object WorkspaceExporter {
                 require(root.isDirectory) { "Workspace image root is missing: ${workspace.rootPath}" }
                 val canonicalRoot = root.canonicalPath + File.separator
                 val rootPath = root.toPath()
+                prefixGrade = shouldPrefixSelectedGradeFileRoot(root, workspace.gradeKey)
                 root.walkTopDown().filter { it.isFile }.forEach { file ->
                     val canonical = file.canonicalPath
                     require(canonical.startsWith(canonicalRoot)) {
