@@ -108,6 +108,7 @@ fun BookIndexReviewScreen(
     availableGrades: Map<String, String> = BookMetadataMapper.allGrades(),
     availableSubjects: Map<String, String> = BookMetadataMapper.allSubjects(),
     availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
+    workspaceRoot: String? = null,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     applySystemBarsPadding: Boolean = false
@@ -115,6 +116,21 @@ fun BookIndexReviewScreen(
     BackHandler(enabled = !isBusy) { onClose() }
 
     val draft = state.draft
+    val registeredBookRelativePath = remember(
+        draft.gradeKey, draft.editionKey, draft.subjectKey, draft.componentKey,
+        draft.sourceLayout, draft.partKey, state.isRegistered
+    ) {
+        if (!state.isRegistered) null else runCatching {
+            com.example.data.workspace.RoomBookIndexProjection.canonicalBookIdentity(
+                gradeKey = draft.gradeKey,
+                editionKey = draft.editionKey,
+                subjectKey = draft.subjectKey,
+                componentKey = draft.componentKey,
+                sourceLayout = draft.sourceLayout,
+                partKey = draft.partKey
+            ).canonicalBookRel
+        }.getOrNull()
+    }
     val validationErrors = remember(draft) { draft.validationErrors() }
     val coverageSummary = remember(draft) { BookIndexDraftEditor.summarize(draft) }
     val canApprove = validationErrors.isEmpty() && !isBusy && !state.isDiscovering
@@ -257,6 +273,16 @@ fun BookIndexReviewScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         CoverPreviewCard(state.coverPreviewPath)
+                        if (state.isRegistered && !workspaceRoot.isNullOrBlank() && registeredBookRelativePath != null) {
+                            BookTocImageSelector(
+                                workspaceRoot = workspaceRoot,
+                                bookRelativePath = registeredBookRelativePath,
+                                totalPdfPages = state.pdfInfo.totalPages,
+                                startPage = state.tocPageStartInput,
+                                endPage = state.tocPageEndInput,
+                                onRangeChanged = onUpdateTocPageRange
+                            )
+                        }
                         if (!state.isRegistrationStage) {
                         ReviewQuickToolsPanel(
                             state = state,
@@ -377,6 +403,18 @@ fun BookIndexReviewScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         item(key = "cover_preview") { CoverPreviewCard(state.coverPreviewPath) }
+                        if (state.isRegistered && !workspaceRoot.isNullOrBlank() && registeredBookRelativePath != null) {
+                            item(key = "book_toc_image_selector") {
+                                BookTocImageSelector(
+                                    workspaceRoot = workspaceRoot,
+                                    bookRelativePath = registeredBookRelativePath,
+                                    totalPdfPages = state.pdfInfo.totalPages,
+                                    startPage = state.tocPageStartInput,
+                                    endPage = state.tocPageEndInput,
+                                    onRangeChanged = onUpdateTocPageRange
+                                )
+                            }
+                        }
                         if (!state.isRegistrationStage) item(key = "tools_bar") {
                             ReviewQuickToolsPanel(
                                 state = state,
