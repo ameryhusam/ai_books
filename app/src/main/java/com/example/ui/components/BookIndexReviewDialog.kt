@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.workspace.BookIndexIntakeDraft
+import com.example.data.workspace.BookMetadataMapper
 import com.example.ui.BookIndexReviewUiState
 import com.example.ui.theme.EduBg
 
