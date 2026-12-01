@@ -1202,19 +1202,19 @@ class EduMiniRepository(
             .append(book.componentKey.orEmpty()).append('|').append(book.relativePath).append('|')
             .append(book.partKey.orEmpty()).append('|').append(book.offset).append('|')
             .append(book.approvalStatus).append('|').append(book.requiresReview).append('|')
-            .append(book.sourceSha256.orEmpty()).append('\\n')
+            .append(book.sourceSha256.orEmpty()).append('\n')
         units.sortedWith(compareBy<WorkspaceUnitEntity> { it.sortOrder }.thenBy { it.unitKey }).forEach { unit ->
             append(unit.unitKey).append('|').append(unit.title).append('|')
                 .append(unit.partKey.orEmpty()).append('|').append(unit.proposedPartKey.orEmpty()).append('|')
                 .append(unit.assignmentStatus).append('|').append(unit.assignmentSource).append('|')
-                .append(unit.assignmentEvidence).append('\\n')
+                .append(unit.assignmentEvidence).append('\n')
         }
         lessons.sortedWith(compareBy<LessonEntity> { it.sortOrder }.thenBy { it.unitKey }.thenBy { it.lessonKey }).forEach { lesson ->
             append(lesson.unitKey).append('|').append(lesson.lessonKey).append('|')
                 .append(lesson.title).append('|').append(lesson.partKey.orEmpty()).append('|')
                 .append(lesson.printedPageStart ?: 0).append('|').append(lesson.printedPageEnd ?: 0).append('|')
                 .append(lesson.pdfPageStart ?: 0).append('|').append(lesson.pdfPageEnd ?: 0).append('|')
-                .append(lesson.sortOrder).append('\\n')
+                .append(lesson.sortOrder).append('\n')
         }
     })
 
