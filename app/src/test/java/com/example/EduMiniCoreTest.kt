@@ -5875,6 +5875,112 @@ class EduMiniCoreTest {
         }
     }
 
+
+    @Test
+    fun tocPageRangePersistsAndSurvivesWorkspaceCatalogAndApprovalUpdates() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = database.eduMiniDao()
+            val workspace = WorkspaceEntity(
+                workspaceId = "ws-toc-range",
+                gradeKey = "G07",
+                rootPath = "/tmp/ws-toc-range",
+                title = "الصف السابع",
+                filesCount = 0,
+                warningsJson = "[]",
+                importedAt = 1L
+            )
+            val book = BookEntity(
+                workspaceId = workspace.workspaceId,
+                bookKey = "G07|2026|SCI|BASE|P01",
+                editionKey = "2026",
+                title = "العلوم",
+                subjectKey = "SCI",
+                componentKey = null,
+                relativePath = "G07/2026/SCI/P01",
+                lessonsCount = 0,
+                totalPdfPages = 40
+            )
+            dao.insertWorkspace(workspace)
+            dao.insertBooks(listOf(book))
+
+            assertEquals(1, dao.updateBookTocPageRange(workspace.workspaceId, book.bookKey, 4, 9))
+            val stored = dao.getBookSnapshot(workspace.workspaceId, book.bookKey)
+            assertEquals(4, stored?.tocPdfPageStart)
+            assertEquals(9, stored?.tocPdfPageEnd)
+
+            // A refreshed external catalog must not erase the administrator's TOC selection.
+            dao.syncDirectWorkspaceCatalog(
+                workspace = workspace,
+                books = listOf(book.copy(title = "العلوم - تحديث")),
+                lessons = emptyList(),
+                indexes = emptyList(),
+                units = emptyList()
+            )
+            val afterCatalogRefresh = dao.getBookSnapshot(workspace.workspaceId, book.bookKey)
+            assertEquals(4, afterCatalogRefresh?.tocPdfPageStart)
+            assertEquals(9, afterCatalogRefresh?.tocPdfPageEnd)
+
+            // Approving/replacing the index for the same book identity must preserve that selection.
+            dao.upsertApprovedBookCatalog(
+                workspace = workspace,
+                book = book.copy(title = "العلوم المعتمد"),
+                units = emptyList(),
+                lessons = emptyList()
+            )
+            val afterApproval = dao.getBookSnapshot(workspace.workspaceId, book.bookKey)
+            assertEquals(4, afterApproval?.tocPdfPageStart)
+            assertEquals(9, afterApproval?.tocPdfPageEnd)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun tocPageRangeMigrationAddsNullableColumnsWithoutChangingExistingBookRows() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val databaseName = "toc-range-migration-${System.nanoTime()}.db"
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(databaseName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(25) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            "CREATE TABLE books (rowId INTEGER PRIMARY KEY NOT NULL, bookKey TEXT NOT NULL)"
+                        )
+                        db.execSQL("INSERT INTO books (rowId, bookKey) VALUES (1, 'existing-book')")
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                    override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val db = helper.writableDatabase
+            EduMiniDatabase.MIGRATION_25_26.migrate(db)
+            val columns = buildSet {
+                db.query("PRAGMA table_info(books)").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(1))
+                }
+            }
+            assertTrue(columns.contains("tocPdfPageStart"))
+            assertTrue(columns.contains("tocPdfPageEnd"))
+            db.query("SELECT bookKey, tocPdfPageStart, tocPdfPageEnd FROM books WHERE rowId = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("existing-book", cursor.getString(0))
+                assertTrue(cursor.isNull(1))
+                assertTrue(cursor.isNull(2))
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
 }
 
 private val testKeyStoreMap = java.util.concurrent.ConcurrentHashMap<String, java.security.Key>()
