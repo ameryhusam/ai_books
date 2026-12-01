@@ -122,7 +122,9 @@ fun BookIndexReviewScreen(
         draft, state.coverPreviewPath, availableGrades, availableSubjects, availableComponentsBySubject
     ) {
         buildList {
-            if (draft.bookTitle.isBlank()) add("عنوان الكتاب مطلوب")
+            val canonicalSubjectName = availableSubjects[draft.subjectKey.uppercase()]
+            if (canonicalSubjectName.isNullOrBlank()) add("اختر المادة من كتالوج Room")
+            else if (draft.bookTitle != canonicalSubjectName) add("عنوان الكتاب يجب أن يطابق اسم المادة في كتالوج Room")
             if (draft.gradeKey.uppercase() !in availableGrades) add("اختر الصف من كتالوج Room")
             if (com.example.data.workspace.WorkspacePathContract.normalizeEditionYear(draft.editionKey) == null) add("أدخل سنة الطبعة")
             if (draft.subjectKey.uppercase() !in availableSubjects) add("اختر المادة من كتالوج Room")
