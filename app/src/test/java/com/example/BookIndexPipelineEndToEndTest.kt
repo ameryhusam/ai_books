@@ -142,7 +142,6 @@ class BookIndexPipelineEndToEndTest {
             "sourceLayout",
             "sourceLayoutEvidence",
             "partKey",
-            "offset",
             "units",
             "discoveryNotes"
         )))
@@ -165,8 +164,8 @@ class BookIndexPipelineEndToEndTest {
         assertTrue(lessonProps.containsKey("lessonKey"))
         assertTrue(lessonProps.containsKey("printedPageStart"))
         assertTrue(lessonProps.containsKey("printedPageEnd"))
-        assertTrue(lessonProps.containsKey("pdfPageStart"))
-        assertTrue(lessonProps.containsKey("pdfPageEnd"))
+        assertFalse(lessonProps.containsKey("pdfPageStart"))
+        assertFalse(lessonProps.containsKey("pdfPageEnd"))
     }
 
     @Test
@@ -1863,7 +1862,7 @@ editionKey = "2026",
                 sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
                 sourceLayoutEvidence = "تم التحقق من غلاف الجزء الأول",
                 partKey = "P01",
-                offset = 1,
+                offset = 0,
                 editionKey = "2026",
                 units = listOf(BookIndexUnitDraft(
                     unitKey = "unit_01",
@@ -2210,11 +2209,16 @@ editionKey = "2026",
             )
             val persistedBook = dao.getBookSnapshot(workspaceId, identity.bookKey)!!
             assertEquals("APPROVED", persistedBook.approvalStatus)
+            assertEquals("edu.book_index.v3", persistedBook.schemaVersion)
+            assertEquals(0, persistedBook.offset)
             assertEquals(2, persistedBook.tocPdfPageStart)
             assertEquals(3, persistedBook.tocPdfPageEnd)
             assertEquals(1, dao.getWorkspaceUnitsForBookSnapshot(workspaceId, identity.bookKey).size)
-            assertEquals(4, dao.getLessonsForBookSnapshot(workspaceId, identity.bookKey).single().pdfPageStart)
-            assertEquals(4, dao.getLessonsForBookSnapshot(workspaceId, identity.bookKey).single().pdfPageEnd)
+            val persistedLesson = dao.getLessonsForBookSnapshot(workspaceId, identity.bookKey).single()
+            assertEquals(1, persistedLesson.printedPageStart)
+            assertEquals(2, persistedLesson.printedPageEnd)
+            assertEquals(null, persistedLesson.pdfPageStart)
+            assertEquals(null, persistedLesson.pdfPageEnd)
             assertEquals(1, approved.lessons.count { it.bookKey == identity.bookKey })
             assertTrue(dao.getWorkspaceIndexForBook(workspaceId, identity.bookKey)?.indexSha256.orEmpty().isNotBlank())
             assertEquals(1, dao.observeRecentRuns().first().count { it.workspaceId == workspaceId && it.task == "BOOK_INDEX_DISCOVERY" })
