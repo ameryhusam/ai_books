@@ -173,7 +173,8 @@ data class BookIndexIntakeDraft(
                 if (current.first <= previous.second) {
                     val overlapStart = current.first
                     val overlapEnd = minOf(previous.second, current.second)
-                    add("تداخل في نطاق صفحات PDF ($overlapStart–$overlapEnd) بين ${previous.third} و ${current.third}")
+                    val rangeLabel = if (directImageNumbering) "صور الدروس" else "صفحات PDF"
+                    add("تداخل في نطاق $rangeLabel ($overlapStart–$overlapEnd) بين ${previous.third} و ${current.third}")
                 }
                 if (current.second > previous.second) {
                     previous = current
