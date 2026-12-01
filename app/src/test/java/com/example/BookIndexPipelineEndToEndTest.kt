@@ -346,7 +346,7 @@ editionKey = "2026",
             assertTrue(indexRecord.indexRelativePath.isBlank())
             assertTrue(indexRecord.manifestRelativePath.isNullOrBlank())
             assertTrue(indexRecord.indexSha256.matches(Regex("^[a-f0-9]{64}$")))
-            assertTrue(indexRecord.manifestSha256.matches(Regex("^[a-f0-9]{64}$")))
+            assertTrue(indexRecord.manifestSha256?.matches(Regex("^[a-f0-9]{64}$")) == true)
 
             // 4. Verify image-only lesson source links; no per-lesson PDF or text files are created.
             assertTrue(persistedLessons.all { it.pdfPageStart != null && it.pdfPageEnd != null })
@@ -466,7 +466,7 @@ editionKey = "2026",
             assertTrue(roomIndex.indexRelativePath.isBlank())
 
             assertTrue(roomIndex.manifestRelativePath.isNullOrBlank())
-            assertTrue(roomIndex.manifestSha256.matches(Regex("^[a-f0-9]{64}$")))
+            assertTrue(roomIndex.manifestSha256?.matches(Regex("^[a-f0-9]{64}$")) == true)
 
             // Lessons are linked to contiguous page images; no lesson PDFs are generated.
             val mergedLessons = dao.getLessonsForBookSnapshot(workspace.workspaceId, "G08|2026|SOC|GEO|BOTH")
