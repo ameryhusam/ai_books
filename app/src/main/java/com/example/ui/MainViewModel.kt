@@ -1609,6 +1609,11 @@ class MainViewModel(
     ): Result<IntRange?> {
         val sTrim = normalizeBookIndexPageDigits(startRaw)
         val eTrim = normalizeBookIndexPageDigits(endRaw)
+        if (totalPages < 2) {
+            return Result.failure(
+                IllegalArgumentException("لا توجد صفحات محتوى قابلة لاستخراج الفهرس؛ صفحة PDF الأولى مخصصة للغلاف.")
+            )
+        }
         if (sTrim.isEmpty() && eTrim.isEmpty()) return Result.success(null)
         val start = sTrim.toIntOrNull()
             ?: return Result.failure(IllegalArgumentException("أدخل رقم صفحة بداية الفهرس (2..$totalPages)."))
