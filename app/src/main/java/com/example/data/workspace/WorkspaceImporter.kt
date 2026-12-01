@@ -560,7 +560,7 @@ class WorkspaceImporter(
                 zipNameSet = zipNameSet
             )
 
-            val directImageNumbering = indexObj.string("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)
+            val directImageNumbering = indexObj.str("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)
             val missingLessonImages = parsedLessons.filter { lesson ->
                 val imagePaths = RoomBookIndexProjection.lessonPageImageRelativePaths(
                     bookRelativePath = bookRel,
@@ -813,7 +813,7 @@ class WorkspaceImporter(
                     l.str("name"),
                     lk
                 )
-                val directImageNumbering = index.string("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)
+                val directImageNumbering = index.str("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)
                 val printedStartPage = l.str("printedPageStart")
                 val printedEndPage = l.str("printedPageEnd")
                 val startPage = if (directImageNumbering) printedStartPage else firstNonBlank(
