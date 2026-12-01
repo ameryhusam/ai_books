@@ -2081,8 +2081,8 @@ editionKey = "2026",
                   "title": "الدرس الأول",
                   "printedPageStart": 1,
                   "printedPageEnd": 2,
-                  "pdfPageStart": 2,
-                  "pdfPageEnd": 3,
+                  "pdfPageStart": 4,
+                  "pdfPageEnd": 4,
                   "assignmentStatus": "assigned",
                   "assignmentEvidence": "مدخل الفهرس يحدد بداية الدرس ونهايته"
                 }]
