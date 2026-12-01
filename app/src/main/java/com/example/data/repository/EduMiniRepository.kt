@@ -212,8 +212,7 @@ class EduMiniRepository(
 
 
     suspend fun loadCurriculumSubjects(): Map<String, String> {
-        val catalog = curriculumCatalogDao
-            ?: throw IllegalStateException("كتالوج المواد غير متاح في مستودع البيانات.")
+        val catalog = curriculumCatalogDao ?: return emptyMap()
         return catalog.getEntries("SUBJECT")
             .filter { it.isEnabled }
             .associate { it.catalogKey to it.displayName }
@@ -222,8 +221,7 @@ class EduMiniRepository(
     suspend fun loadCurriculumComponentsBySubject(
         subjectKeys: Set<String>
     ): Map<String, Map<String, String>> {
-        val catalog = curriculumCatalogDao
-            ?: throw IllegalStateException("كتالوج الأقسام غير متاح في مستودع البيانات.")
+        val catalog = curriculumCatalogDao ?: return emptyMap()
         return subjectKeys.associate { rawKey ->
             val key = rawKey.trim().uppercase(java.util.Locale.ROOT)
             key to catalog.getComponentsForSubject(key).associate { it.catalogKey to it.displayName }
