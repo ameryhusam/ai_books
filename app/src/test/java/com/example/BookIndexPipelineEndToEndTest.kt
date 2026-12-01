@@ -164,7 +164,7 @@ class BookIndexPipelineEndToEndTest {
             val splitter = PdfBookSplitter(context)
             val pdfInfo = splitter.ingestBookPdf(Uri.fromFile(tempSrc))
             assertEquals(4, pdfInfo.totalPages)
-            assertTrue(File(pdfInfo.storedPdfPath).isFile)
+            assertTrue(File(ingestedPdf.storedPdfPath).isFile)
 
             val repo = buildTestRepository(context, db)
             val unconfirmedDraft = BookIndexIntakeDraft(
@@ -288,7 +288,7 @@ editionKey = "2026",
             generatedRootDir = destDir
 
             // 1. Verify temporary staging PDF deleted, original user PDF untouched
-            assertFalse(File(pdfInfo.storedPdfPath).exists())
+            assertFalse(File(ingestedPdf.storedPdfPath).exists())
             assertTrue(tempSrc.isFile)
 
             // 2. Verify Room references resolve to the promoted files and validate their bytes.
@@ -1613,12 +1613,13 @@ editionKey = "2026",
         try {
             createSamplePdf(source, pageCount = 4)
             val splitter = PdfBookSplitter(context)
-            pdfInfo = splitter.ingestBookPdf(Uri.fromFile(source))
+            val ingestedPdf = splitter.ingestBookPdf(Uri.fromFile(source))
+            pdfInfo = ingestedPdf
             val repo = buildTestRepository(context, db)
             val registrationDraft = BookIndexIntakeDraft(
-                sourceFileName = pdfInfo.fileName,
-                sourceSha256 = pdfInfo.sha256,
-                totalPdfPages = pdfInfo.totalPages,
+                sourceFileName = ingestedPdf.fileName,
+                sourceSha256 = ingestedPdf.sha256,
+                totalPdfPages = ingestedPdf.totalPages,
                 bookTitle = "العلوم — تسجيل فقط",
                 gradeKey = "G07",
                 gradeName = "الصف السابع الأساسي",
@@ -1631,7 +1632,7 @@ editionKey = "2026",
                 offset = 1
             )
 
-            val registered = repo.registerBookImagesOnly(registrationDraft, pdfInfo)
+            val registered = repo.registerBookImagesOnly(registrationDraft, ingestedPdf)
             rootToClean = File(registered.rootPath)
             val bookKey = "G07|2026|SCI|BASE|P01"
             val dao = db.eduMiniDao()
@@ -1674,7 +1675,7 @@ editionKey = "2026",
                 reviewerConfirmed = true,
                 reviewerId = "registration_test"
             )
-            val approved = repo.approveBookIndexAndSplitWorkspace(approvedDraft, pdfInfo)
+            val approved = repo.approveBookIndexAndSplitWorkspace(approvedDraft, ingestedPdf)
             val approvedBook = dao.getBookSnapshot(approved.workspaceId, bookKey)
             assertNotNull(approvedBook)
             assertEquals("APPROVED", approvedBook!!.approvalStatus)
