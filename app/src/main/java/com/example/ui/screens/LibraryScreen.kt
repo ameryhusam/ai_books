@@ -867,7 +867,7 @@ private fun WorkspaceMaintenanceDrawer(
                                 modifier = Modifier.size(17.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("نسخ احتياطي JSON", color = EduInk, style = MaterialTheme.typography.labelMedium)
+                            Text("نسخ احتياطي قاعدة البيانات", color = EduInk, style = MaterialTheme.typography.labelMedium)
                         }
                         OutlinedButton(
                             onClick = onRestoreBackupJson,
@@ -885,14 +885,38 @@ private fun WorkspaceMaintenanceDrawer(
                                 modifier = Modifier.size(17.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("استعادة JSON", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
+                            Text("استعادة قاعدة البيانات", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
                         }
                     }
 
+                    Text(
+                        text = "استعد نسخة قاعدة البيانات أولاً، ثم استورد أرشيف صور الصفحات لاستعادة محتوى الكتب على هذا الجهاز.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduMuted,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        OutlinedButton(
+                            onClick = onPickZip,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, EduLine),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("import_workspace_images_zip_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FileUpload,
+                                contentDescription = null,
+                                tint = EduInk,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("استيراد صور ZIP", color = EduInk, style = MaterialTheme.typography.labelMedium)
+                        }
                         OutlinedButton(
                             onClick = onExportWorkspace,
                             shape = RoundedCornerShape(12.dp),
@@ -910,7 +934,7 @@ private fun WorkspaceMaintenanceDrawer(
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = "تصدير ZIP",
+                                text = "تصدير صور الصفحات",
                                 color = EduGreenDark,
                                 style = MaterialTheme.typography.labelMedium
                             )
