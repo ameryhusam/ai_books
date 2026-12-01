@@ -357,7 +357,9 @@ editionKey = "2026",
             val bookDir = File(destDir, persistedBookRelativePath)
             val bookFiles = bookDir.walkTopDown().filter { it.isFile }.toList()
             assertTrue(bookFiles.isNotEmpty())
-            assertTrue(bookFiles.all { it.parentFile?.name == "images" && it.extension == "png" })
+            assertTrue(bookFiles.all {
+                it.parentFile?.canonicalFile == bookDir.canonicalFile && it.extension == "png"
+            })
             assertFalse(File(bookDir, "index.json").exists())
             assertFalse(File(bookDir, "book_manifest.json").exists())
         } finally {
@@ -494,7 +496,7 @@ editionKey = "2026",
     }
 
     @Test
-    fun stage1And2_mainViewModelOpensReviewDraftAllowsEditsAndCleansStagingPdfOnDismiss() = runBlocking {
+    fun stage1And2_pdfUploadShowsCoverAndManualMetadataWithoutAutomaticDiscovery() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
             .addCallback(CurriculumCatalogSeedCallback())
@@ -557,28 +559,35 @@ editionKey = "2026",
                 openedReview
             )
             assertEquals(6, openedReview!!.pdfInfo.totalPages)
+            assertTrue(openedReview.isRegistrationStage)
+            assertFalse(openedReview.isRegistered)
             assertFalse(openedReview.draft.reviewerConfirmed)
-            assertEquals("G06", openedReview.draft.gradeKey)
-            assertEquals("SCI", openedReview.draft.subjectKey)
-            assertEquals("P01", openedReview.draft.partKey)
-            assertEquals(IndexSourceLayout.SINGLE_PART_FILE, openedReview.draft.sourceLayout)
-            assertEquals(1, openedReview.draft.units.size)
-            assertEquals(2, openedReview.draft.units.single().lessons.size)
+            assertEquals("", openedReview.draft.gradeKey)
+            assertEquals("", openedReview.draft.subjectKey)
+            assertEquals(IndexSourceLayout.UNKNOWN, openedReview.draft.sourceLayout)
+            assertTrue(openedReview.draft.units.isEmpty())
+            assertEquals("table_of_contents", openedReview.selectedTemplateId)
             val stagingFile = File(openedReview.pdfInfo.storedPdfPath)
             assertTrue(stagingFile.isFile)
+            assertTrue(File(openedReview.coverPreviewPath!!).isFile)
 
             vm.updateBookIndexDraft { d ->
-                com.example.data.workspace.BookIndexDraftEditor.confirmAllUnitsAndLessons(d).copy(
+                d.copy(
                     bookTitle = "العلوم المعدل",
+                    gradeKey = "G06",
+                    gradeName = "الصف السادس",
+                    subjectKey = "SCI",
+                    subjectName = "العلوم",
                     editionKey = "2026",
+                    sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
                     sourceLayoutEvidence = "تحقق المراجع من الغلاف",
-                    reviewerConfirmed = true,
-                    reviewerId = "tester"
+                    partKey = "P01"
                 )
             }
             val edited = vm.uiState.value.bookIndexReview!!.draft
-            assertEquals(emptyList<String>(), edited.validationErrors())
-            assertTrue(edited.canApprove())
+            assertEquals("العلوم المعدل", edited.bookTitle)
+            assertEquals("2026", edited.editionKey)
+            assertTrue(edited.units.isEmpty())
 
             vm.dismissBookIndexReview()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -592,47 +601,19 @@ editionKey = "2026",
     }
 
     @Test
-    fun stage1To5_learnerLocalPdfIntakeApprovesAndEnrollsGradeWhenUnassigned() = runBlocking {
+    fun stage1To5_learnerCannotRegisterBookPdfOrEnrollGradeFromLocalIntake() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
             .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "learner_math_${System.currentTimeMillis()}.pdf")
-        var generatedRootDir: File? = null
         try {
-            PDFBoxResourceLoader.init(context)
-            PDDocument().use { document ->
-                for (pageIndex in 1..4) {
-                    val page = PDPage()
-                    document.addPage(page)
-                    PDPageContentStream(document, page).use { stream ->
-                        stream.beginText()
-                        stream.setFont(PDType1Font.HELVETICA, 11f)
-                        stream.newLineAtOffset(48f, 740f)
-                        if (pageIndex == 1) {
-                            stream.showText("Mathematics Grade 5 Part 1")
-                            stream.newLineAtOffset(0f, -18f)
-                            stream.showText("Table of Contents")
-                            stream.newLineAtOffset(0f, -18f)
-                            stream.showText("Unit 1: Numbers and Fractions")
-                            stream.newLineAtOffset(0f, -18f)
-                            stream.showText("Lesson 1: Whole Numbers .... 1-2")
-                            stream.newLineAtOffset(0f, -18f)
-                            stream.showText("Lesson 2: Fractions ........ 3-3")
-                        } else {
-                            stream.showText("Sample mathematics page $pageIndex for EduMini.")
-                        }
-                        stream.endText()
-                    }
-                }
-                document.save(tempSrc)
-            }
+            createSamplePdf(tempSrc, pageCount = 4)
             val repo = buildTestRepository(context, db)
-            val nullSync = FirestoreSyncRepository(db = null, auth = null)
             val vm = MainViewModel(
                 repository = repo,
-                firestoreSync = nullSync,
+                firestoreSync = FirestoreSyncRepository(db = null, auth = null),
                 currentUserId = "student_01",
                 isCloudAuthenticated = false,
                 analyticsTracker = AnalyticsTracker(context)
@@ -641,58 +622,16 @@ editionKey = "2026",
             assertEquals(UserRole.LEARNER, vm.uiState.value.userRole)
 
             vm.startBookPdfDiscoveryIntake(Uri.fromFile(tempSrc))
-            val intakeDeadline = System.currentTimeMillis() + 8_000L
-            while (System.currentTimeMillis() < intakeDeadline &&
-                vm.uiState.value.bookIndexReview == null &&
-                vm.uiState.value.alert == null
-            ) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(40)
-            }
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            val review = vm.uiState.value.bookIndexReview
-            assertNotNull(review)
-            assertEquals("G05", review!!.draft.gradeKey)
-            assertEquals("MATH", review.draft.subjectKey)
-            assertEquals("P01", review.draft.partKey)
-            assertEquals(1, review.draft.units.size)
-            assertEquals(2, review.draft.units.single().lessons.size)
-
-            vm.updateBookIndexDraft { d ->
-                com.example.data.workspace.BookIndexDraftEditor.confirmAllUnitsAndLessons(d).copy(
-                    bookTitle = "الرياضيات للصف الخامس",
-                    editionKey = "2026",
-                    sourceLayoutEvidence = "اختار الطالب كتاب الرياضيات الجزء الأول",
-                    reviewerConfirmed = true,
-                    reviewerId = "student_01"
-                )
-            }
-
-            vm.approveAndSplitBookIndex()
-            val approveDeadline = System.currentTimeMillis() + 10_000L
-            while (System.currentTimeMillis() < approveDeadline &&
-                (vm.uiState.value.bookIndexReview != null || vm.uiState.value.isBusy) &&
-                vm.uiState.value.alert == null
-            ) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(50)
-            }
             Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-            assertEquals(null, vm.uiState.value.alert)
-            assertEquals(null, vm.uiState.value.bookIndexReview)
-            assertEquals("G05|2026|MATH|BASE|P01", vm.uiState.value.selectedBookKey)
-            assertEquals("G05", vm.uiState.value.activeLearner.enrolledGradeKey)
-
-            val wsId = vm.uiState.value.selectedWorkspaceId
-            assertNotNull(wsId)
-            val wsEntity = db.eduMiniDao().getWorkspaceByIdSnapshot(wsId!!)
-            assertNotNull(wsEntity)
-            generatedRootDir = File(wsEntity!!.rootPath)
-            assertFalse(File(generatedRootDir, "G05/2026/MATH/P01/index.json").exists())
-            assertTrue(File(generatedRootDir, "G05/2026/MATH/P01/1.png").isFile)
+            assertNull(vm.uiState.value.bookIndexReview)
+            assertNotNull(vm.uiState.value.alert)
+            assertEquals("غير مسموح بتسجيل الكتب", vm.uiState.value.alert?.title)
+            assertNull(vm.uiState.value.workspace)
+            assertNull(vm.uiState.value.selectedWorkspaceId)
+            assertTrue(vm.uiState.value.activeLearner.enrolledGradeKey.isBlank())
+            assertTrue(tempSrc.isFile)
         } finally {
-            generatedRootDir?.deleteRecursively()
             tempSrc.delete()
             db.close()
         }

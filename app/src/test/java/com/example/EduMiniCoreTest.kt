@@ -598,11 +598,11 @@ class EduMiniCoreTest {
                 "G07/2026/ENG/COURSE/P01/index.json" to indexRaw,
                 "G07/2026/ENG/COURSE/P01/book_manifest.json" to manifestRaw,
                 "G07/2026/ENG/COURSE/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 sample",
-                "G07/2026/ENG/COURSE/P01/images/2.png" to "png-2",
-                "G07/2026/ENG/COURSE/P01/images/3.png" to "png-3",
-                "G07/2026/ENG/COURSE/P01/images/4.png" to "png-4",
-                "G07/2026/ENG/COURSE/P01/images/5.png" to "png-5",
-                "G07/2026/ENG/COURSE/P01/images/6.png" to "png-6"
+                "G07/2026/ENG/COURSE/P01/2.png" to "png-2",
+                "G07/2026/ENG/COURSE/P01/3.png" to "png-3",
+                "G07/2026/ENG/COURSE/P01/4.png" to "png-4",
+                "G07/2026/ENG/COURSE/P01/5.png" to "png-5",
+                "G07/2026/ENG/COURSE/P01/6.png" to "png-6"
             )
         )
 
@@ -1380,7 +1380,7 @@ class EduMiniCoreTest {
         }
         val bookRoot = File(workspaceRoot, "G04/2026/ARAB/BOTH").apply { mkdirs() }
         File(bookRoot, "index.json").writeText(
-            """{"schemaVersion":"edu.book_index.v2","gradeKey":"G04","editionKey":"2026","subjectKey":"ARAB","units":[{"unitKey":"unit_01","title":"الوحدة الأولى","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonKey":"lesson_01","title":"الدرس الأول","pdfPageStart":1,"pdfPageEnd":2}]}]}"""
+            """{"schemaVersion":"edu.book_index.v2","gradeKey":"G04","editionKey":"2026","subjectKey":"ARAB","units":[{"unitKey":"unit_01","title":"الوحدة الأولى","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonKey":"lesson_01","title":"الدرس الأول","pdfPageStart":2,"pdfPageEnd":2}]}]}"""
         )
         File(bookRoot, "book_manifest.json").writeText("""{"title":"لغتي العربية","sourceSha256":"test"}""")
         val ws = ImportedWorkspace(
@@ -1693,7 +1693,7 @@ class EduMiniCoreTest {
             expectedGrade = "G05",
             expectedSubject = "SCI",
             bookRelativePath = "G05/2026/SCI/BOTH",
-            availableRelativePaths = setOf("G05/2026/SCI/BOTH/images/1.png"),
+            availableRelativePaths = setOf("G05/2026/SCI/BOTH/1.png"),
             expectedEdition = "2026"
         )
         assertTrue(
@@ -1709,7 +1709,7 @@ class EduMiniCoreTest {
                 "G05/2026/SCI/BOTH/index.json" to indexRaw,
                 "G05/2026/SCI/BOTH/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 lesson",
                 // PDF page 2 maps to the first numbered Workspace page image.
-                "G05/2026/SCI/BOTH/images/1.png" to "test-image-bytes"
+                "G05/2026/SCI/BOTH/1.png" to "test-image-bytes"
             )
         )
 
@@ -4907,7 +4907,7 @@ class EduMiniCoreTest {
                 val unitFolder = "unit_${u.toString().padStart(2, '0')}"
                 File(arabDir, "P01/units/$unitFolder").apply { mkdirs() }
                 File(arabDir, "P01/units/$unitFolder/lesson_01.pdf").writeText("%PDF-1.4 unit $u")
-                """{"unitNumber":$u,"title":"الوحدة $u","partKey":"P01","lessons":[{"lessonNumber":1,"title":"درس $u","pdfPageStart":1,"pdfPageEnd":2}]}"""
+                """{"unitNumber":$u,"title":"الوحدة $u","partKey":"P01","lessons":[{"lessonNumber":1,"title":"درس $u","pdfPageStart":2,"pdfPageEnd":2}]}"""
             }
             val arabIndexRaw = """{"gradeKey":"G04","editionKey":"2026","subjectKey":"ARAB","approvalStatus":"APPROVED","sourceLayout":"MERGED_PARTS_FILE","units":[$unitsJson]}"""
             val arabIndexSha = MessageDigest.getInstance("SHA-256")
@@ -4924,7 +4924,7 @@ class EduMiniCoreTest {
                 """{"manifestVersion":"edu.book_manifest.v1","gradeKey":"G04","editionKey":"2026","subjectKey":"SCI","sourceLayout":"MERGED_PARTS_FILE","sourceReviewStatus":"NEEDS_REVIEW","sourceSha256":"${"a".repeat(64)}","indexSha256":"${"b".repeat(64)}"}"""
             )
             File(brokenSciDir, "index.json").writeText(
-                """{"gradeKey":"G04","editionKey":"2026","subjectKey":"SCI","approvalStatus":"APPROVED","sourceLayout":"MERGED_PARTS_FILE","units":[{"unitNumber":1,"title":"و1","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonNumber":1,"title":"درس 1","pdfPageStart":1,"pdfPageEnd":2}]}]}"""
+                """{"gradeKey":"G04","editionKey":"2026","subjectKey":"SCI","approvalStatus":"APPROVED","sourceLayout":"MERGED_PARTS_FILE","units":[{"unitNumber":1,"title":"و1","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonNumber":1,"title":"درس 1","pdfPageStart":2,"pdfPageEnd":2}]}]}"""
             )
 
             val binder = DirectWorkspaceBinder(context)

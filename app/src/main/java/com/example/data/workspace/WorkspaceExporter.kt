@@ -374,8 +374,13 @@ object WorkspaceExporter {
         return ExportReceipt(entriesCount = entriesCount, draftsCount = 0, questionsCount = 0)
     }
 
-    private fun isCanonicalPageImagePath(relativePath: String): Boolean =
-        relativePath.matches(Regex("""(?i)(?:.*/)?(?:cover|[1-9][0-9]*)\.png"""))
+    private fun isCanonicalPageImagePath(relativePath: String): Boolean {
+        val segments = relativePath.replace('\\\\', '/').trim('/').split('/')
+        val fileName = segments.lastOrNull() ?: return false
+        val partKey = segments.getOrNull(segments.lastIndex - 1)
+        return partKey in setOf("P01", "P02", "BOTH") &&
+            fileName.matches(Regex("""(?i)(?:cover|[1-9][0-9]*)\.png"""))
+    }
 
     fun exportLegacyWorkspaceZip(
         outputStream: OutputStream,

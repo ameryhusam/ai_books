@@ -1258,6 +1258,15 @@ class MainViewModel(
      * Never silently approves or discards the PDF if AI fails; falls back to an editable manual draft.
      */
     fun startBookPdfDiscoveryIntake(uri: Uri) {
+        if (_uiState.value.userRole == UserRole.LEARNER || _uiState.value.userRole == UserRole.PARENT) {
+            _uiState.update {
+                it.copy(alert = AlertMessage(
+                    "غير مسموح بتسجيل الكتب",
+                    "رفع الكتب وتسجيلها وإدارة الفهرس متاحة لمسؤول المحتوى فقط."
+                ))
+            }
+            return
+        }
         viewModelScope.launch {
             var stagedPdf: PdfBookInfo? = null
             var coverPreviewPath: String? = null
@@ -1330,6 +1339,15 @@ class MainViewModel(
     }
 
     fun registerBookImagesOnly() {
+        if (_uiState.value.userRole == UserRole.LEARNER || _uiState.value.userRole == UserRole.PARENT) {
+            _uiState.update {
+                it.copy(alert = AlertMessage(
+                    "غير مسموح بتسجيل الكتب",
+                    "لا يمكن للمتعلم أو ولي الأمر إنشاء سجل كتاب أو تعديل مساحة المحتوى."
+                ))
+            }
+            return
+        }
         val review = _uiState.value.bookIndexReview ?: return
         if (!review.isRegistrationStage) return
         val draft = review.draft
