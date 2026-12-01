@@ -42,36 +42,36 @@ class PdfImageWorkspacePathTest {
         val bookPath = "G07/2026/SCI/BOTH"
 
         assertEquals(
-            "$bookPath/images/1.png",
+            "$bookPath/1.png",
             RoomBookIndexProjection.pageImageRelativePath(bookPath, 2)
         )
         assertEquals(
-            "$bookPath/images/2.png",
+            "$bookPath/2.png",
             RoomBookIndexProjection.pageImageRelativePath(bookPath, 3)
         )
         assertEquals(
-            "$bookPath/images/cover.png",
+            "$bookPath/cover.png",
             RoomBookIndexProjection.coverImageRelativePath(bookPath)
         )
         assertNull(RoomBookIndexProjection.pageImageRelativePath(bookPath, 1))
     }
 
     @Test
-    fun lessonPageRangeMapsDirectlyToNumberedImagesAndSkipsCover() {
+    fun lessonPageRangeMapsToPartDirectoryAndRejectsCoverOverlap() {
         val bookPath = "G07/2026/SCI/BOTH"
 
         assertEquals(
             listOf(
-                "$bookPath/images/1.png",
-                "$bookPath/images/2.png",
-                "$bookPath/images/3.png"
+                "$bookPath/1.png",
+                "$bookPath/2.png",
+                "$bookPath/3.png"
             ),
             RoomBookIndexProjection.lessonPageImageRelativePaths(bookPath, 2, 4)
         )
-        assertEquals(
-            listOf("$bookPath/images/1.png", "$bookPath/images/2.png"),
+        val coverOverlap = runCatching {
             RoomBookIndexProjection.lessonPageImageRelativePaths(bookPath, 1, 3)
-        )
+        }
+        assertTrue("Lesson ranges must not silently skip the cover", coverOverlap.isFailure)
     }
 
     @Test

@@ -571,7 +571,7 @@ object RoomBookIndexProjection {
     /**
      * Resolves a source PDF page to its image path using only the canonical book path
      * already persisted in Room. No per-page/per-image Room rows are required.
-     * PDF page 1 is the separate cover; PDF page 2 maps to images/1.png.
+     * PDF page 1 is the separate cover; PDF page 2 maps to 1.png in the part directory.
      */
     fun pageImageRelativePath(book: BookEntity, pdfPageNumber: Int): String? =
         pageImageRelativePath(book.relativePath, pdfPageNumber)
@@ -581,7 +581,7 @@ object RoomBookIndexProjection {
         val safeBookPath = requireNotNull(WorkspacePathContract.normalizeRelativePath(bookRelativePath)) {
             "مسار الكتاب النسبي المخزن في Room غير صالح: $bookRelativePath"
         }
-        return "$safeBookPath/images/$imageNumber.png"
+        return "$safeBookPath/$imageNumber.png"
     }
 
     fun coverImageRelativePath(book: BookEntity): String =
@@ -591,13 +591,13 @@ object RoomBookIndexProjection {
         val safeBookPath = requireNotNull(WorkspacePathContract.normalizeRelativePath(bookRelativePath)) {
             "مسار الكتاب النسبي المخزن في Room غير صالح: $bookRelativePath"
         }
-        return "$safeBookPath/images/cover.png"
+        return "$safeBookPath/cover.png"
     }
 
     /**
-     * Resolves a lesson's physical PDF page range to the stable Workspace image paths.
-     * The optional PDF cover page is excluded because it is not part of the numbered
-     * page-image sequence. No image rows or stored per-page paths are required.
+     * Resolves a lesson's physical PDF page range to stable Workspace image paths.
+     * Content ranges must start at PDF page 2 or later; the cover is never silently
+     * dropped from a lesson range. No image rows or stored per-page paths are required.
      */
     fun lessonPageImageRelativePaths(
         bookRelativePath: String,
@@ -606,8 +606,8 @@ object RoomBookIndexProjection {
     ): List<String> {
         val start = pdfPageStart ?: return emptyList()
         val end = pdfPageEnd ?: return emptyList()
-        require(start > 0 && end >= start) {
-            "نطاق صفحات PDF للدرس غير صالح: $start..$end"
+        require(start >= 2 && end >= start) {
+            "نطاق صفحات PDF للدرس غير صالح؛ يجب أن يبدأ من الصفحة 2 أو بعدها لأن الصفحة 1 هي الغلاف: $start..$end"
         }
         return (start..end).mapNotNull { pageImageRelativePath(bookRelativePath, it) }
     }

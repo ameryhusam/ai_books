@@ -180,10 +180,9 @@ class PdfBookSplitter(private val context: Context) {
             "مسار الكتاب في Room لا يطابق الهوية المعتمدة: $roomBookRelativePath != ${identity.canonicalBookRel}"
         }
 
-        val imagesRelativeDir = RoomBookIndexProjection.coverImageRelativePath(book).substringBeforeLast('/')
-        val imagesDir = File(destDir, imagesRelativeDir).apply { mkdirs() }
-        onProgress("إنشاء صور صفحات الكتاب", 62)
-        val (coverFile, pageImageCount) = renderBookImages(sourcePdf, imagesDir, actualPageCount)
+        val partDirectory = File(destDir, roomBookRelativePath).apply { mkdirs() }
+        onProgress("إنشاء الغلاف وصور صفحات الكتاب", 62)
+        val (coverFile, pageImageCount) = renderBookImages(sourcePdf, partDirectory, actualPageCount)
 
         val unitSortByKey = units.sortedBy { it.sortOrder }
             .mapIndexed { index, unit -> unit.unitKey to index }
@@ -205,7 +204,7 @@ class PdfBookSplitter(private val context: Context) {
             val startPage = lesson.pdfPageStart
             val endPage = lesson.pdfPageEnd
             require(startPage != null && endPage != null &&
-                startPage >= 1 && endPage >= startPage && endPage <= actualPageCount
+                startPage >= 2 && endPage >= startPage && endPage <= actualPageCount
             ) {
                 "نطاق صفحات المصدر غير صالح للدرس ${lesson.title}: ${startPage ?: 0}–${endPage ?: 0} (إجمالي $actualPageCount)"
             }
@@ -272,18 +271,18 @@ class PdfBookSplitter(private val context: Context) {
 
     /**
      * Materializes the source PDF as page images under the Room-derived canonical book path.
-     * PDF page 1 is the optional cover; PDF page 2 is always images/1.png.
-     * Missing cover output never shifts the numbered page sequence.
+     * PDF page 1 is the required cover.png; PDF page 2 is always 1.png.
+     * Numbered images are stored directly under the part directory.
      */
     private fun renderBookImages(
         sourcePdf: File,
-        imagesDir: File,
+        outputDir: File,
         totalPdfPages: Int
     ): Pair<File?, Int> {
         val result = PdfBoxBookImageRenderer.renderAllPages(
             context = context,
             pdfFile = sourcePdf,
-            imagesDir = imagesDir,
+            outputDir = outputDir,
             expectedPdfPages = totalPdfPages
         )
         return result.coverFile to result.pageImageCount

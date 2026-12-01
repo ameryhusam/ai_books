@@ -15,8 +15,8 @@ import java.io.FileOutputStream
  * This avoids mixing Android PdfRenderer's page count with PDFBox rendering,
  * which can disagree in Robolectric and across different PDF implementations.
  * Pages are rendered sequentially so only one full-resolution bitmap is held
- * at a time. PDF page 1 is the optional cover; subsequent pages are numbered
- * contiguously from images/1.png.
+ * at a time. PDF page 1 is required as cover.png; PDF page 2 onward is numbered
+ * contiguously as 1.png, 2.png, ... directly in the canonical part directory.
  */
 object PdfBoxBookImageRenderer {
 
@@ -39,7 +39,7 @@ object PdfBoxBookImageRenderer {
     fun renderAllPages(
         context: Context,
         pdfFile: File,
-        imagesDir: File,
+        outputDir: File,
         expectedPdfPages: Int
     ): Result {
         require(pdfFile.isFile && pdfFile.length() > 0L) { "ملف PDF الأصلي غير موجود أو فارغ." }
@@ -53,8 +53,8 @@ object PdfBoxBookImageRenderer {
                 "عدد صفحات PDF تغير بين الفحص والتحويل: المتوقع $expectedPdfPages، الفعلي $pageCount"
             }
 
-            imagesDir.mkdirs()
-            imagesDir.listFiles()
+            outputDir.mkdirs()
+            outputDir.listFiles()
                 ?.filter { it.isFile && (it.name == "cover.png" || it.name.matches(Regex("\\d+\\.png"))) }
                 ?.forEach { old ->
                     check(old.delete()) { "تعذر استبدال صورة Workspace القديمة: ${old.name}" }
@@ -63,26 +63,27 @@ object PdfBoxBookImageRenderer {
             val renderer = PDFRenderer(document)
             val numbering = PdfImageNumbering()
             var cover: File? = null
-            val coverPage = numbering.coverPdfPage
-            if (coverPage != null && coverPage in 1..pageCount) {
-                val coverTarget = File(imagesDir, "cover.png")
-                runCatching {
-                    renderPageAtomically(
-                        renderer = renderer,
-                        document = document,
-                        pageIndex = coverPage - 1,
-                        outputFile = coverTarget,
-                        maxDimensionPx = 1000,
-                        maxDpi = 96f
-                    )
-                }.onSuccess { cover = coverTarget }
-                    .onFailure { coverTarget.delete() }
+            val coverPage = requireNotNull(numbering.coverPdfPage) {
+                "يجب أن تكون صفحة الغلاف الأولى محددة في ترقيم صور PDF."
             }
+            require(coverPage == 1 && coverPage <= pageCount) {
+                "صفحة PDF الأولى مطلوبة كغلاف مستقل."
+            }
+            val coverTarget = File(outputDir, "cover.png")
+            renderPageAtomically(
+                renderer = renderer,
+                document = document,
+                pageIndex = coverPage - 1,
+                outputFile = coverTarget,
+                maxDimensionPx = 1000,
+                maxDpi = 96f
+            )
+            cover = coverTarget
 
             var generated = 0
             numbering.numberedPdfPages(pageCount).forEach { pdfPage ->
                 val imageNumber = requireNotNull(numbering.imageSequenceForPdfPage(pdfPage))
-                val output = File(imagesDir, "$imageNumber.png")
+                val output = File(outputDir, "$imageNumber.png")
                 renderPageAtomically(
                     renderer = renderer,
                     document = document,

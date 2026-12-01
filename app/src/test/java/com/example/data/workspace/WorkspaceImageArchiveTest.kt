@@ -29,7 +29,7 @@ class WorkspaceImageArchiveTest {
         try {
             val png = byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0)
             java.util.zip.ZipOutputStream(archive.outputStream()).use { zip ->
-                listOf("images/cover.png", "images/1.png").forEachIndexed { index, relative ->
+                listOf("cover.png", "1.png").forEachIndexed { index, relative ->
                     zip.putNextEntry(java.util.zip.ZipEntry("$bookPath/$relative"))
                     zip.write(png)
                     zip.closeEntry()
@@ -40,12 +40,12 @@ class WorkspaceImageArchiveTest {
                 uri = android.net.Uri.fromFile(archive),
                 workspaceRootPath = workspaceRoot.absolutePath,
                 knownBookRelativePaths = setOf(bookPath),
-                requiredImageRelativePaths = setOf("$bookPath/images/1.png")
+                requiredImageRelativePaths = setOf("$bookPath/1.png")
             )
 
             assertEquals(2, imported)
-            assertTrue(File(workspaceRoot, "$bookPath/images/cover.png").isFile)
-            assertTrue(File(workspaceRoot, "$bookPath/images/1.png").isFile)
+            assertTrue(File(workspaceRoot, "$bookPath/cover.png").isFile)
+            assertTrue(File(workspaceRoot, "$bookPath/1.png").isFile)
             assertFalse(File(workspaceRoot, "$bookPath/index.json").exists())
         } finally {
             archive.delete()
@@ -59,10 +59,10 @@ class WorkspaceImageArchiveTest {
         val root = kotlin.io.path.createTempDirectory("workspace-image-archive-").toFile()
         try {
             val book = File(root, "G07/2026/SCI/P01")
-            File(book, "images").apply { mkdirs() }
-            File(book, "images/cover.png").writeBytes(byteArrayOf(1, 2, 3))
-            File(book, "images/1.png").writeBytes(byteArrayOf(4, 5, 6))
-            File(book, "images/2.png").writeBytes(byteArrayOf(7, 8, 9))
+            book.mkdirs()
+            File(book, "cover.png").writeBytes(byteArrayOf(1, 2, 3))
+            File(book, "1.png").writeBytes(byteArrayOf(4, 5, 6))
+            File(book, "2.png").writeBytes(byteArrayOf(7, 8, 9))
             File(book, "index.json").writeText("{}")
             File(book, "book_manifest.json").writeText("{}")
             File(book, "lesson.pdf").writeBytes("%PDF-1.4".toByteArray())
@@ -92,9 +92,9 @@ class WorkspaceImageArchiveTest {
 
             assertEquals(
                 setOf(
-                    "G07/2026/SCI/P01/images/cover.png",
-                    "G07/2026/SCI/P01/images/1.png",
-                    "G07/2026/SCI/P01/images/2.png"
+                    "G07/2026/SCI/P01/cover.png",
+                    "G07/2026/SCI/P01/1.png",
+                    "G07/2026/SCI/P01/2.png"
                 ),
                 entries.toSet()
             )

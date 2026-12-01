@@ -366,10 +366,10 @@ class WorkspaceImporter(
                         continue
                     }
                     val relative = safePath(entry.name)
-                    require(relative.matches(Regex("(?i).+/images/(?:cover|[1-9][0-9]*)\\\\.png"))) {
+                    require(relative.matches(Regex("""(?i).+/(?:cover|[1-9][0-9]*)\.png"""))) {
                         "أرشيف الصور يحتوي ملفاً خارج عقد الصور: $relative"
                     }
-                    val bookRelativePath = relative.substringBeforeLast("/images/")
+                    val bookRelativePath = relative.substringBeforeLast('/')
                     require(bookRelativePath in normalizedBooks) {
                         "الأرشيف يحتوي صوراً لكتاب غير مسجل في Room: $bookRelativePath"
                     }
@@ -410,34 +410,44 @@ class WorkspaceImporter(
                 "صور صفحات مطلوبة غير موجودة في الأرشيف أو مساحة العمل الحالية: ${missingBeforeInstall.take(5).joinToString("، ")}"
             }
 
-            val affectedBooks = importedPaths.map { it.substringBeforeLast("/images/") }.distinct()
+            val affectedBooks = importedPaths.map { it.substringBeforeLast('/') }.distinct()
             affectedBooks.forEach { bookRelativePath ->
-                val stagedImages = File(stageRoot, "$bookRelativePath/images")
+                val stagedBookDir = File(stageRoot, bookRelativePath)
                 val bookDir = File(workspaceRoot, bookRelativePath).canonicalFile
                 val rootPrefix = workspaceRoot.canonicalPath + File.separator
                 require(bookDir.canonicalPath.startsWith(rootPrefix)) {
                     "مسار الكتاب خارج مساحة العمل: $bookRelativePath"
                 }
-                val targetImages = File(bookDir, "images")
-                val backupImages = File(bookDir, ".backup_images_${System.nanoTime()}")
-                val hadImages = targetImages.isDirectory
-                if (hadImages) {
-                    targetImages.copyRecursively(backupImages, overwrite = true)
-                    check(backupImages.isDirectory) {
-                        "تعذر إنشاء نسخة احتياطية مؤقتة لصور الكتاب: $bookRelativePath"
-                    }
-                }
+                val bookImages = importedPaths.filter { it.substringBeforeLast('/') == bookRelativePath }
+                val backups = linkedMapOf<File, File?>()
                 try {
-                    stagedImages.copyRecursively(targetImages, overwrite = true)
+                    bookImages.forEach { relative ->
+                        val fileName = relative.substringAfterLast('/')
+                        val stagedFile = File(stagedBookDir, fileName)
+                        val targetFile = File(bookDir, fileName)
+                        val backupFile = if (targetFile.isFile) {
+                            File(bookDir, ".$fileName.backup_${System.nanoTime()}").also {
+                                check(targetFile.copyTo(it, overwrite = true).isFile) {
+                                    "تعذر حفظ نسخة احتياطية مؤقتة للصورة: $relative"
+                                }
+                            }
+                        } else null
+                        backups[targetFile] = backupFile
+                        check(stagedFile.copyTo(targetFile, overwrite = true).isFile) {
+                            "تعذر تثبيت صورة Workspace: $relative"
+                        }
+                    }
                     val requiredForBook = requiredImageRelativePaths.filter { it.startsWith("$bookRelativePath/") }
                     val missingAfterInstall = requiredForBook.filterNot { File(workspaceRoot, it).isFile }
                     check(missingAfterInstall.isEmpty()) {
                         "صور الدروس غير مكتملة بعد الاستيراد للكتاب $bookRelativePath: ${missingAfterInstall.take(5).joinToString("، ")}"
                     }
-                    if (backupImages.exists()) check(backupImages.deleteRecursively())
+                    backups.values.filterNotNull().forEach { it.delete() }
                 } catch (failure: Throwable) {
-                    if (targetImages.exists()) targetImages.deleteRecursively()
-                    if (backupImages.isDirectory) backupImages.copyRecursively(targetImages, overwrite = true)
+                    backups.forEach { (target, backup) ->
+                        if (backup != null && backup.isFile) backup.copyTo(target, overwrite = true)
+                        else target.delete()
+                    }
                     throw failure
                 }
             }

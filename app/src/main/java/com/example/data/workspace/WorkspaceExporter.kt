@@ -375,7 +375,7 @@ object WorkspaceExporter {
     }
 
     private fun isCanonicalPageImagePath(relativePath: String): Boolean =
-        relativePath.matches(Regex("(?i)(?:.*/)?images/(?:cover|[1-9][0-9]*)\\\\.png"))
+        relativePath.matches(Regex("""(?i)(?:.*/)?(?:cover|[1-9][0-9]*)\.png"""))
 
     fun exportLegacyWorkspaceZip(
         outputStream: OutputStream,

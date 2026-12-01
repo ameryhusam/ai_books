@@ -53,7 +53,7 @@ class PdfBoxBookImageRendererTest {
             val result = PdfBoxBookImageRenderer.renderAllPages(
                 context = context,
                 pdfFile = source,
-                imagesDir = images,
+                outputDir = images,
                 expectedPdfPages = 7
             )
 
@@ -62,7 +62,7 @@ class PdfBoxBookImageRendererTest {
             assertNotNull(result.coverFile)
             assertTrue(File(images, "cover.png").isFile)
 
-            // Page 1 is preview-only cover; PDF pages 2..7 become images 1..6.
+            // PDF page 1 is cover.png; PDF pages 2..7 become 1.png..6.png.
             for (imageNumber in 1..6) {
                 val image = File(images, "$imageNumber.png")
                 assertTrue("Missing image for PDF page ${imageNumber + 1}", image.isFile)
@@ -93,7 +93,7 @@ class PdfBoxBookImageRendererTest {
                 PdfBoxBookImageRenderer.renderAllPages(
                     context = context,
                     pdfFile = source,
-                    imagesDir = images,
+                    outputDir = images,
                     expectedPdfPages = 4
                 )
             }
