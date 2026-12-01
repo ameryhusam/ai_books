@@ -1339,6 +1339,14 @@ class MainViewModel(
         }
     }
 
+    fun selectBookPdfRenderProfile(profile: com.example.data.workspace.PdfImageRenderProfile) {
+        _uiState.update { state ->
+            val review = state.bookIndexReview ?: return@update state
+            if (!review.isRegistrationStage || state.isBusy) return@update state
+            state.copy(bookIndexReview = review.copy(renderProfile = profile))
+        }
+    }
+
     fun registerBookImagesOnly() {
         if (_uiState.value.userRole == UserRole.LEARNER || _uiState.value.userRole == UserRole.PARENT) {
             _uiState.update {
@@ -1392,6 +1400,7 @@ class MainViewModel(
                 val updatedWorkspace = repository.registerBookImagesOnly(
                     draft = draft,
                     pdfInfo = review.pdfInfo,
+                    renderProfile = review.renderProfile,
                     onProgress = { stage, percent ->
                         _uiState.update { state ->
                             state.copy(workspaceOperation = WorkspaceOperationProgress(

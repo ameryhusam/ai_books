@@ -654,6 +654,8 @@ class EduMiniRepository(
     suspend fun registerBookImagesOnly(
         draft: com.example.data.workspace.BookIndexIntakeDraft,
         pdfInfo: PdfBookInfo,
+        renderProfile: com.example.data.workspace.PdfImageRenderProfile =
+            com.example.data.workspace.PdfImageRenderProfile.STANDARD,
         onProgress: (String, Int) -> Unit = { _, _ -> }
     ): ImportedWorkspace = withContext(Dispatchers.IO) {
         bookRegistrationMutex.withLock {
@@ -740,6 +742,9 @@ class EduMiniRepository(
                 setProperty("sourcePdfPath", sourcePdf.absolutePath)
                 setProperty("sourceSha256", actualSha)
                 setProperty("totalPdfPages", pdfInfo.totalPages.toString())
+                setProperty("renderProfile", renderProfile.name)
+                setProperty("renderMaxDpi", renderProfile.maxDpi.toString())
+                setProperty("renderMaxDimensionPx", renderProfile.maxDimensionPx.toString())
                 setProperty("phase", "PREPARING")
             }
             try {
@@ -757,7 +762,8 @@ class EduMiniRepository(
                     context = context,
                     pdfFile = sourcePdf,
                     outputDir = stagedBookDir,
-                    expectedPdfPages = pdfInfo.totalPages
+                    expectedPdfPages = pdfInfo.totalPages,
+                    profile = renderProfile
                 )
                 check(rendered.totalPdfPages == pdfInfo.totalPages &&
                     rendered.pageImageCount == (pdfInfo.totalPages - 1).coerceAtLeast(0)) {

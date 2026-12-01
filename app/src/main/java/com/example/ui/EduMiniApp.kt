@@ -1103,6 +1103,7 @@ private fun AuthenticatedEduMiniContent(
                         },
                         onApproveAndSplit = viewModel::approveAndSplitBookIndex,
                         onRegisterBookOnly = viewModel::registerBookImagesOnly,
+                        onSelectRenderProfile = viewModel::selectBookPdfRenderProfile,
                         availableGrades = state.curriculumGrades,
                         availableSubjects = state.curriculumSubjects,
                         availableComponentsBySubject = state.curriculumComponentsBySubject,

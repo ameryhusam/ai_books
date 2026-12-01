@@ -9,6 +9,8 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.rendering.PDFRenderer
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.ceil
+import kotlin.math.sqrt
 
 /**
  * One PDF engine owns both page counting and rasterization.
@@ -19,7 +21,70 @@ import java.io.FileOutputStream
  * at a time. PDF page 1 is required as cover.png; PDF page 2 onward is numbered
  * contiguously as 1.png, 2.png, ... directly in the canonical part directory.
  */
+enum class PdfImageRenderProfile(
+    val labelAr: String,
+    val maxDpi: Float,
+    val maxDimensionPx: Int
+) {
+    ECONOMY("اقتصادي", 120f, 1800),
+    STANDARD("قياسي", 180f, 2400),
+    HIGH("عالٍ", 240f, 3200),
+    MAXIMUM("أقصى", 300f, 4000)
+}
+
 object PdfBoxBookImageRenderer {
+    private const val MAX_RENDER_PIXELS = 12_000_000L
+
+    fun effectiveDpiForPage(
+        widthPoints: Float,
+        heightPoints: Float,
+        profile: PdfImageRenderProfile
+    ): Float = calculateEffectiveDpi(
+        widthPoints, heightPoints, profile.maxDpi, profile.maxDimensionPx, MAX_RENDER_PIXELS
+    )
+
+    private fun calculateEffectiveDpi(
+        widthPoints: Float,
+        heightPoints: Float,
+        maxDpi: Float,
+        maxDimensionPx: Int,
+        maxPixels: Long
+    ): Float {
+        require(widthPoints.isFinite() && heightPoints.isFinite() &&
+            widthPoints > 0f && heightPoints > 0f) {
+            "أبعاد صفحة PDF الفيزيائية غير صالحة."
+        }
+        require(maxDpi.isFinite() && maxDpi > 0f && maxDimensionPx > 0 && maxPixels > 0L) {
+            "حدود تحويل PDF غير صالحة."
+        }
+        val candidateDpi = minOf(
+            maxDpi,
+            maxDimensionPx * 72f / maxOf(widthPoints, heightPoints),
+            (72.0 * sqrt(maxPixels.toDouble() /
+                (widthPoints.toDouble() * heightPoints.toDouble()))).toFloat()
+        )
+        fun fits(dpi: Float): Boolean {
+            if (!dpi.isFinite() || dpi <= 0f) return false
+            val widthPx = ceil(widthPoints.toDouble() * dpi / 72.0).toLong()
+            val heightPx = ceil(heightPoints.toDouble() * dpi / 72.0).toLong()
+            return widthPx in 1..maxDimensionPx.toLong() &&
+                heightPx in 1..maxDimensionPx.toLong() &&
+                widthPx * heightPx <= maxPixels
+        }
+        if (fits(candidateDpi)) return candidateDpi
+        var lower = 0f
+        var upper = candidateDpi
+        var attempts = 0
+        while (attempts++ < 48) {
+            val middle = ((lower.toDouble() + upper.toDouble()) / 2.0).toFloat()
+            if (middle <= lower || middle >= upper) break
+            if (fits(middle)) lower = middle else upper = middle
+        }
+        require(fits(lower)) {
+            "تعذر تحديد دقة آمنة ضمن حدود أبعاد وذاكرة التحويل."
+        }
+        return lower
+    }
 
     data class Result(
         val totalPdfPages: Int,
@@ -43,6 +108,7 @@ object PdfBoxBookImageRenderer {
             )
         }
         check(outputFile.isFile && outputFile.length() > 0L) { "تعذر إنشاء معاينة غلاف الكتاب." }
+        validatePngFile(outputFile, maxDimension = 1000, maxPixels = MAX_RENDER_PIXELS)
         return outputFile
     }
 
@@ -60,7 +126,8 @@ object PdfBoxBookImageRenderer {
         context: Context,
         pdfFile: File,
         outputDir: File,
-        expectedPdfPages: Int
+        expectedPdfPages: Int,
+        profile: PdfImageRenderProfile = PdfImageRenderProfile.STANDARD
     ): Result {
         require(pdfFile.isFile && pdfFile.length() > 0L) { "ملف PDF الأصلي غير موجود أو فارغ." }
         require(expectedPdfPages > 0) { "عدد صفحات PDF المتوقع غير صالح." }
@@ -109,10 +176,11 @@ object PdfBoxBookImageRenderer {
                     document = document,
                     pageIndex = pdfPage - 1,
                     outputFile = output,
-                    maxDimensionPx = 2400,
-                    maxDpi = 180f
+                    maxDimensionPx = profile.maxDimensionPx,
+                    maxDpi = profile.maxDpi,
+                    maxPixels = MAX_RENDER_PIXELS
                 )
-                validatePngFile(output)
+                validatePngFile(output, maxDimension = profile.maxDimensionPx, maxPixels = MAX_RENDER_PIXELS)
                 generated++
             }
 
@@ -184,16 +252,25 @@ object PdfBoxBookImageRenderer {
         pageIndex: Int,
         outputFile: File,
         maxDimensionPx: Int,
-        maxDpi: Float
+        maxDpi: Float,
+        maxPixels: Long = MAX_RENDER_PIXELS
     ) {
         require(pageIndex in 0 until document.numberOfPages)
         val mediaBox = document.getPage(pageIndex).mediaBox
-        val longestDimensionPoints = maxOf(mediaBox.width, mediaBox.height).coerceAtLeast(1f)
-        val dimensionLimitedDpi = maxDimensionPx * 72f / longestDimensionPoints
-        val dpi = minOf(maxDpi, dimensionLimitedDpi).coerceAtLeast(36f)
+        val dpi = calculateEffectiveDpi(mediaBox.width, mediaBox.height, maxDpi, maxDimensionPx, maxPixels)
+        val predictedWidth = ceil(mediaBox.width.toDouble() * dpi / 72.0).toLong()
+        val predictedHeight = ceil(mediaBox.height.toDouble() * dpi / 72.0).toLong()
+        require(predictedWidth <= maxDimensionPx && predictedHeight <= maxDimensionPx &&
+            predictedWidth * predictedHeight <= maxPixels) {
+            "أبعاد صفحة PDF المتوقعة تتجاوز حدود التحويل الآمنة."
+        }
         val bitmap = renderer.renderImageWithDPI(pageIndex, dpi)
         val temporary = File(outputFile.parentFile, ".${outputFile.name}.tmp")
         try {
+            require(bitmap.width <= maxDimensionPx && bitmap.height <= maxDimensionPx &&
+                bitmap.width.toLong() * bitmap.height.toLong() <= maxPixels) {
+                "أبعاد الصورة الناتجة تتجاوز حدود التحويل الآمنة."
+            }
             FileOutputStream(temporary).use { stream ->
                 check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
                     "تعذر ضغط صفحة PDF رقم ${pageIndex + 1} إلى PNG."

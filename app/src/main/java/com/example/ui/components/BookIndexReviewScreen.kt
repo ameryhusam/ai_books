@@ -71,6 +71,7 @@ import com.example.data.workspace.BookIndexTemplate
 import com.example.data.workspace.IndexAssignmentStatus
 import com.example.data.workspace.IndexDiscoveryMethod
 import com.example.data.workspace.IndexSourceLayout
+import com.example.data.workspace.PdfImageRenderProfile
 import com.example.ui.BookIndexReviewUiState
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduGreen
@@ -105,6 +106,7 @@ fun BookIndexReviewScreen(
     onPreviewPdf: () -> Unit,
     onApproveAndSplit: () -> Unit,
     onRegisterBookOnly: () -> Unit = {},
+    onSelectRenderProfile: (PdfImageRenderProfile) -> Unit = {},
     availableGrades: Map<String, String> = BookMetadataMapper.allGrades(),
     availableSubjects: Map<String, String> = BookMetadataMapper.allSubjects(),
     availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
@@ -326,6 +328,26 @@ fun BookIndexReviewScreen(
                         ) {
                             Text("مرحلة تسجيل الكتاب", style = MaterialTheme.typography.titleMedium, color = EduInk, fontWeight = FontWeight.Bold)
                             Text("راجع معاينة الغلاف وأدخل بيانات الكتاب وأقسام المادة والجزء. لن يتم تشغيل الذكاء الاصطناعي أو OCR ولن ينشأ فهرس أو دروس في هذه الخطوة.", style = MaterialTheme.typography.bodyMedium, color = EduMuted)
+                            Text("دقة صور المحتوى", style = MaterialTheme.typography.titleSmall, color = EduInk, fontWeight = FontWeight.Bold)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                PdfImageRenderProfile.values().forEach { profile ->
+                                    OutlinedButton(
+                                        onClick = { onSelectRenderProfile(profile) },
+                                        enabled = !isBusy,
+                                        modifier = Modifier.testTag("pdf_render_profile_${profile.name.lowercase()}")
+                                    ) {
+                                        Text(if (state.renderProfile == profile) "✓ ${profile.labelAr}" else profile.labelAr)
+                                    }
+                                }
+                            }
+                            Text(
+                                "${state.renderProfile.maxDpi.toInt()} DPI كحد أقصى • ${state.renderProfile.maxDimensionPx} بكسل للبعد الأطول. الدقة الأعلى تزيد الوضوح وحجم التخزين ووقت المعالجة.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduMuted
+                            )
                             registrationErrors.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = EduRed) }
                         }
                     } else if (awaitingArchiveViewer) {

@@ -3,6 +3,7 @@ package com.example.ui
 import com.example.model.*
 import com.example.data.ai.AiModelDefinition
 import com.example.data.workspace.BookIndexIntakeDraft
+import com.example.data.workspace.PdfImageRenderProfile
 
 /**
  * UI-facing state models shared by Compose screens and MainViewModel.
@@ -51,7 +52,8 @@ data class BookIndexReviewUiState(
     val isDiscovering: Boolean = false,
     val coverPreviewPath: String? = null,
     val isRegistrationStage: Boolean = false,
-    val isRegistered: Boolean = false
+    val isRegistered: Boolean = false,
+    val renderProfile: PdfImageRenderProfile = PdfImageRenderProfile.STANDARD
 )
 
 enum class StudioGenerationMode(val labelAr: String) {

@@ -24,6 +24,7 @@ import com.example.data.workspace.IndexAssignmentSource
 import com.example.data.workspace.IndexAssignmentStatus
 import com.example.data.workspace.IndexDiscoveryMethod
 import com.example.data.workspace.IndexSourceLayout
+import com.example.data.workspace.PdfImageRenderProfile
 import com.example.data.workspace.PdfBookSplitter
 import com.example.data.workspace.RoomBookIndexProjection
 import com.example.data.workspace.WorkspaceContractValidator
@@ -563,6 +564,9 @@ editionKey = "2026",
             assertEquals(6, openedReview!!.pdfInfo.totalPages)
             assertTrue(openedReview.isRegistrationStage)
             assertFalse(openedReview.isRegistered)
+            assertEquals(PdfImageRenderProfile.STANDARD, openedReview.renderProfile)
+            vm.selectBookPdfRenderProfile(PdfImageRenderProfile.HIGH)
+            assertEquals(PdfImageRenderProfile.HIGH, vm.uiState.value.bookIndexReview!!.renderProfile)
             assertFalse(openedReview.draft.reviewerConfirmed)
             assertEquals("", openedReview.draft.gradeKey)
             assertEquals("", openedReview.draft.subjectKey)

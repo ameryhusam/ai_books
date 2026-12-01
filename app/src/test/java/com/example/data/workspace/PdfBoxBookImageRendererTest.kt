@@ -16,6 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import kotlin.math.ceil
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -59,6 +60,10 @@ class PdfBoxBookImageRendererTest {
 
             assertEquals(7, result.totalPdfPages)
             assertEquals(6, result.pageImageCount)
+            val defaultPageBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(File(images, "1.png").absolutePath, defaultPageBounds)
+            assertEquals(1530, defaultPageBounds.outWidth)
+            assertEquals(1980, defaultPageBounds.outHeight)
             assertNotNull(result.coverFile)
             assertTrue(File(images, "cover.png").isFile)
             val coverBitmap = BitmapFactory.decodeFile(File(images, "cover.png").absolutePath)
@@ -80,6 +85,38 @@ class PdfBoxBookImageRendererTest {
             source.delete()
             images.deleteRecursively()
         }
+    }
+
+    @Test
+    fun renderProfilesUseApprovedDpiAndDimensionCapsWithoutChangingStandardDefault() {
+        val expectedLongEdges = mapOf(
+            PdfImageRenderProfile.ECONOMY to 1800,
+            PdfImageRenderProfile.STANDARD to 2400,
+            PdfImageRenderProfile.HIGH to 3200,
+            PdfImageRenderProfile.MAXIMUM to 4000
+        )
+        PdfImageRenderProfile.values().forEach { profile ->
+            val dpi = PdfBoxBookImageRenderer.effectiveDpiForPage(2000f, 1000f, profile)
+            val width = ceil(2000.0 * dpi / 72.0).toInt()
+            val height = ceil(1000.0 * dpi / 72.0).toInt()
+            assertEquals(expectedLongEdges.getValue(profile), maxOf(width, height))
+            assertTrue(maxOf(width, height) <= profile.maxDimensionPx)
+            assertTrue(width.toLong() * height.toLong() <= 12_000_000L)
+        }
+        assertEquals(180f, PdfBoxBookImageRenderer.effectiveDpiForPage(
+            612f, 792f, PdfImageRenderProfile.STANDARD
+        ), 0.01f)
+        val pixelBoundedDpi = PdfBoxBookImageRenderer.effectiveDpiForPage(
+            1000f, 1000f, PdfImageRenderProfile.MAXIMUM
+        )
+        assertTrue(pixelBoundedDpi < PdfImageRenderProfile.MAXIMUM.maxDpi)
+        val pixelBoundedEdge = ceil(1000.0 * pixelBoundedDpi / 72.0).toLong()
+        assertTrue(pixelBoundedEdge * pixelBoundedEdge <= 12_000_000L)
+        val veryLargePageDpi = PdfBoxBookImageRenderer.effectiveDpiForPage(
+            100_000f, 1000f, PdfImageRenderProfile.STANDARD
+        )
+        assertTrue("Resource limits may reduce DPI below 36; it must not be clamped upward", veryLargePageDpi < 36f)
+        assertTrue(ceil(100_000.0 * veryLargePageDpi / 72.0) <= PdfImageRenderProfile.STANDARD.maxDimensionPx)
     }
 
     @Test
