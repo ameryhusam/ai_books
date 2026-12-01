@@ -1886,6 +1886,7 @@ class MainViewModel(
                 val approvedBookKey = RoomBookIndexProjection.canonicalBookIdentity(
                     gradeKey = draftToApprove.gradeKey,
                     subjectKey = draftToApprove.subjectKey,
+                    editionKey = draftToApprove.editionKey,
                     componentKey = draftToApprove.componentKey,
                     sourceLayout = draftToApprove.sourceLayout,
                     partKey = draftToApprove.partKey
@@ -3975,7 +3976,7 @@ class MainViewModel(
                 _uiState.update { it.copy(alert = AlertMessage("حدد الدرس", "اختر درساً من المكتبة أولاً.")) }
                 return
             }
-            val hasPdfSource = snapshot.attachPdfPages && !lesson.pdfPath.isNullOrBlank()
+            val hasPdfSource = snapshot.attachPdfPages && lesson.pdfPageStart != null && lesson.pdfPageEnd != null && lesson.pdfPageEnd >= lesson.pdfPageStart
             if (snapshot.studioGenerationOperation != StudioGenerationOperation.GENERATE && snapshot.generatedResult.isBlank()) {
                 _uiState.update {
                     it.copy(alert = AlertMessage("لا يوجد محتوى سابق", "حمّل مسودة أو ولّد محتوى أولاً قبل التحديث أو المراجعة."))
@@ -4439,7 +4440,7 @@ class MainViewModel(
                         }
                     } else plannedTasks
 
-                    if (source.isBlank() && lesson.pdfPath.isNullOrBlank()) {
+                    if (source.isBlank() && (lesson.pdfPageStart == null || lesson.pdfPageEnd == null || lesson.pdfPageEnd < lesson.pdfPageStart)) {
                         failures += lesson.title + ": لا يوجد نص محفوظ أو ملف PDF يمكن استخراج النص منه."
                         return@forEachIndexed
                     }
@@ -4491,7 +4492,7 @@ class MainViewModel(
                                 }
                             }
                         }
-                        val requestAttachPdf = sourceForRequest.isBlank() && !lesson.pdfPath.isNullOrBlank()
+                        val requestAttachPdf = sourceForRequest.isBlank() && lesson.pdfPageStart != null && lesson.pdfPageEnd != null && lesson.pdfPageEnd >= lesson.pdfPageStart
                         try {
                             val output = repository.generateContent(
                                 workspaceId = workspace.workspaceId,
