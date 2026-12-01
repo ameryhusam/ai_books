@@ -597,7 +597,12 @@ class EduMiniCoreTest {
             mapOf(
                 "G07/2026/ENG/COURSE/P01/index.json" to indexRaw,
                 "G07/2026/ENG/COURSE/P01/book_manifest.json" to manifestRaw,
-                "G07/2026/ENG/COURSE/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 sample"
+                "G07/2026/ENG/COURSE/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 sample",
+                "G07/2026/ENG/COURSE/P01/images/3.png" to "png-3",
+                "G07/2026/ENG/COURSE/P01/images/4.png" to "png-4",
+                "G07/2026/ENG/COURSE/P01/images/5.png" to "png-5",
+                "G07/2026/ENG/COURSE/P01/images/6.png" to "png-6",
+                "G07/2026/ENG/COURSE/P01/images/7.png" to "png-7"
             )
         )
 
@@ -2158,6 +2163,14 @@ class EduMiniCoreTest {
                 }
                 """.trimIndent()
             )
+            com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
+                "G04/2026/MATH/BOTH", 8, 12
+            ).forEach { relative ->
+                File(rootDir, relative).apply {
+                    parentFile?.mkdirs()
+                    writeBytes(byteArrayOf(1, 2, 3))
+                }
+            }
             val g04LessonDir = File(g04Math, "P01/units/unit_01").apply { mkdirs() }
             val pdfFile = File(g04LessonDir, "lesson_01.pdf").apply { writeText("%PDF-1.4 sample") }
             val txtFile = File(g04LessonDir, "lesson_01.txt").apply { writeText("نص درس الكسور") }
@@ -2204,7 +2217,9 @@ class EduMiniCoreTest {
                         "partKey": "P01",
                         "lessons": [{
                           "lessonNumber": 1,
-                          "title": "الدرس الأول"
+                          "title": "الدرس الأول",
+                          "pdfPageStart": 2,
+                          "pdfPageEnd": 2
                         }]
                       }]
                     }
@@ -2220,6 +2235,17 @@ class EduMiniCoreTest {
                 """.trimIndent()
                 File(bookDir, "index.json").writeText(indexRaw)
                 File(bookDir, "book_manifest.json").writeText(manifestRaw)
+                if (componentKey != "WORKBOOK") {
+                    val relativeBookPath = bookDir.relativeTo(rootDir).invariantSeparatorsPath
+                    com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
+                        relativeBookPath, 2, 2
+                    ).forEach { relative ->
+                        File(rootDir, relative).apply {
+                            parentFile?.mkdirs()
+                            writeBytes(byteArrayOf(1, 2, 3))
+                        }
+                    }
+                }
             }
 
             addBookFixture("SCI", null, "العلوم والحياة")
@@ -4998,6 +5024,14 @@ class EduMiniCoreTest {
                     }
                 """.trimIndent()
             )
+            com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
+                "G07/2026/ENG/COURSE/P01", 2, 4
+            ).forEach { relative ->
+                File(rootDir, relative).apply {
+                    parentFile?.mkdirs()
+                    writeBytes(byteArrayOf(1, 2, 3))
+                }
+            }
 
             val binder = DirectWorkspaceBinder(context, db.curriculumCatalogDao())
             val bound = binder.bindSingleGrade(rootDir.absolutePath, "G07")
