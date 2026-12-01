@@ -1,6 +1,8 @@
 package com.example.data.workspace
 
 import android.content.Context
+import com.example.data.local.CurriculumCatalogDao
+import com.example.data.local.CurriculumCatalogPathResolver
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
@@ -30,7 +32,10 @@ import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 import java.util.Locale
 
-class WorkspaceImporter(private val context: Context) {
+class WorkspaceImporter(
+    private val context: Context,
+    private val curriculumCatalogDao: CurriculumCatalogDao? = null
+) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -473,7 +478,12 @@ class WorkspaceImporter(private val context: Context) {
         val units: List<WorkspaceUnitRef> = emptyList()
     )
 
-    private fun parseGradeFromDir(
+    private suspend fun parseCatalogPath(relativePath: String): WorkspacePathContract.ParseResult {
+        val dao = curriculumCatalogDao ?: return WorkspacePathContract.parse(relativePath)
+        return CurriculumCatalogPathResolver(dao).parse(relativePath)
+    }
+
+    private suspend fun parseGradeFromDir(
         baseDir: File,
         destRootPath: String,
         gradeKey: String,
@@ -495,7 +505,7 @@ class WorkspaceImporter(private val context: Context) {
                     true
                 } else {
                     val parentRel = bookRel.substringBeforeLast('/')
-                    val parentIdentity = WorkspacePathContract.parse(parentRel) as? WorkspacePathContract.ParseResult.Resolved
+                    val parentIdentity = parseCatalogPath(parentRel) as? WorkspacePathContract.ParseResult.Resolved
                     parentIdentity?.value?.partKey != "BOTH" ||
                         zipNameSet.none { it.equals("$parentRel/index.json", ignoreCase = true) }
                 }
@@ -517,7 +527,7 @@ class WorkspaceImporter(private val context: Context) {
 
         for (indexPath in bookIndexPaths) {
             val bookRel = indexPath.removeSuffix("/index.json")
-            val parsedIdentity = WorkspacePathContract.parse(bookRel) as? WorkspacePathContract.ParseResult.Resolved
+            val parsedIdentity = parseCatalogPath(bookRel) as? WorkspacePathContract.ParseResult.Resolved
             if (parsedIdentity == null) {
                 warningsOut.add("مسار الكتاب غير مطابق للعقد Gxx/YYYY/subject/[component]/part: $bookRel")
                 continue
