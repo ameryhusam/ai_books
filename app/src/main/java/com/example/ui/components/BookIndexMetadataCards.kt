@@ -200,7 +200,7 @@ fun BookMetadataReviewCard(
     draft: BookIndexIntakeDraft,
     onUpdateDraft: ((BookIndexIntakeDraft) -> BookIndexIntakeDraft) -> Unit,
     modifier: Modifier = Modifier,
-    availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap()
+    availableComponentsBySubject: Map<String, Map<String, String>> = BookMetadataMapper.allSubjects().keys.associateWith { BookMetadataMapper.defaultComponentsForSubject(it) }
 ) {
     val grades = remember { BookMetadataMapper.allGrades() }
     val subjects = remember { BookMetadataMapper.allSubjects() }
