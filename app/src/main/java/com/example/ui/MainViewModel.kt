@@ -1611,12 +1611,12 @@ class MainViewModel(
         val eTrim = normalizeBookIndexPageDigits(endRaw)
         if (sTrim.isEmpty() && eTrim.isEmpty()) return Result.success(null)
         val start = sTrim.toIntOrNull()
-            ?: return Result.failure(IllegalArgumentException("أدخل رقم صفحة بداية الفهرس (1..$totalPages)."))
+            ?: return Result.failure(IllegalArgumentException("أدخل رقم صفحة بداية الفهرس (2..$totalPages)."))
         val end = eTrim.ifEmpty { sTrim }.toIntOrNull()
             ?: return Result.failure(IllegalArgumentException("أدخل رقم صفحة نهاية الفهرس بشكل صحيح."))
-        if (start < 1 || end < start || end > totalPages) {
+        if (start < 2 || end < start || end > totalPages) {
             return Result.failure(
-                IllegalArgumentException("نطاق صفحات الفهرس ($start–$end) يجب أن يكون ضمن 1..$totalPages.")
+                IllegalArgumentException("نطاق صفحات الفهرس ($start–$end) يجب أن يكون ضمن 2..$totalPages؛ الصفحة 1 مخصصة للغلاف.")
             )
         }
         if (maxPagesForAi != null && (end - start + 1) > maxPagesForAi) {
