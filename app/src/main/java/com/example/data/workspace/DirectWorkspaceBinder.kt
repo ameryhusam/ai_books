@@ -423,8 +423,10 @@ class DirectWorkspaceBinder(
         val finalWarnings = buildList {
             if (skippedBooksCount > 0) {
                 add("تم ربط ${books.size} من ${discoveredIndexes.size} كتاباً؛ تعذر ربط $skippedBooksCount كتاباً:")
-                addAll(rejectionErrors.distinct().take(6))
             }
+            // Invalid or unmapped directory candidates are not part of discoveredIndexes,
+            // so surface their diagnostics even when every resolved book was bound successfully.
+            addAll(rejectionErrors.distinct().take(6))
             addAll(warnings.distinct())
         }.distinct()
 
