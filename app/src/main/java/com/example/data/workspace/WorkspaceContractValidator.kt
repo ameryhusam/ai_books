@@ -318,10 +318,10 @@ object WorkspaceContractValidator {
                     lesson.string("part"),
                     partKey
                 ).uppercase(Locale.ROOT)
-                val imageCandidates = if (startPage != null && endPage != null && endPage >= startPage) {
+                val imageCandidates = if (startPage != null && endPage != null && startPage >= 2 && endPage >= startPage) {
                     (startPage..endPage).mapNotNull { pdfPage ->
                         PdfImageNumbering().imageSequenceForPdfPage(pdfPage)?.let { imageNumber ->
-                            "${bookRelativePath.trimEnd('/')}/images/$imageNumber.png"
+                            "${bookRelativePath.trimEnd('/')}/$imageNumber.png"
                         }
                     }
                 } else emptyList()
@@ -331,7 +331,7 @@ object WorkspaceContractValidator {
                 }
                 if (!allLessonImagesExist) {
                     val samplePaths = imageCandidates.take(3).joinToString(" | ").ifBlank {
-                        "${bookRelativePath.trimEnd('/')}/images/<page>.png"
+                        "${bookRelativePath.trimEnd('/')}/<page>.png"
                     }
                     val message = "[index.json → $unitKey/$lessonKey] صور صفحات الدرس غير مكتملة أو مفقودة (تم التحقق من: $samplePaths)."
                     if (canonical) errors.add(message) else warnings.add(message)

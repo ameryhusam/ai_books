@@ -271,18 +271,13 @@ class DirectWorkspaceBinder(
                 fallbackTitle
             )
 
-            val manifestCover = manifestObj?.str("cover")?.trim()?.removePrefix("./")?.takeIf { it.isNotBlank() }
+            val manifestCover = manifestObj?.str("cover")?.trim()?.removePrefix("./")
+                ?.takeIf { it == "cover.png" }
             val resolvedCoverEntry = firstExisting(
                 entryMap,
                 *buildList {
                     if (manifestCover != null) add(joinRel(bookRel, manifestCover))
-                    add(joinRel(bookRel, "images/cover.png"))
                     add(joinRel(bookRel, "cover.png"))
-                    add(joinRel(bookRel, "cover.jpg"))
-                    add(joinRel(bookRel, "cover.jpeg"))
-                    add(joinRel(bookRel, "cover.webp"))
-                    add(joinRel(bookRel, "assets/cover.png"))
-                    add(joinRel(bookRel, "P01/cover.png"))
                     if (slot.gradePrefixRel.isNotBlank()) {
                         add(joinRel(slot.gradePrefixRel, "${slot.subjectKey}/cover.png"))
                     }
