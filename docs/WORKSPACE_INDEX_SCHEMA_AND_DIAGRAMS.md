@@ -57,6 +57,28 @@ workspace/G07/ENG/COURSE/
 
 The index records unresolved unit assignments and any suggested P01 value separately. A suggestion is not an assignment. No approved P01/P02 index view or lesson slice may be produced for unresolved units.
 
+## 2.4 Active Workspace image archive contract
+
+For a book with a single part, the active image archive is rooted at:
+
+`grade_key/edition_key/subject_key/[component_key/]/part_key/`
+
+The component segment is omitted when no component is selected. A merged PDF is registered under `BOTH`; a standalone PDF is registered under `P01` or `P02`.
+
+All image files are direct children of the part directory. Do not create or infer an `images/` subdirectory:
+
+```text
+G07/2026/SCI/P01/
+  cover.png
+  1.png
+  2.png
+  ...
+```
+
+The source PDF's first physical page is `cover.png`. The second physical page is `1.png`, the third is `2.png`, and so on. The cover is excluded from lesson page ranges; any lesson range containing PDF page 1 fails validation. Lesson ranges are stored as physical PDF page ranges and converted to numbered image paths through one shared resolver. Room stores book/index/lesson metadata, not per-page rows or image BLOBs.
+
+Registration creates the Room book identity and image archive only: zero lessons, zero units, and no index record. TOC selection and AI/OCR discovery are explicit later actions.
+
 ## 3. Source layout versus part assignment
 
 These are independent dimensions.

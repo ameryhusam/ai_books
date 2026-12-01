@@ -70,6 +70,41 @@ Keep the source as `MERGED_PARTS_FILE` in the intake/review state. Do not export
 
 A P01 proposal must never be silently promoted to a confirmed assignment.
 
+## 2.4 Current PDF registration and image-storage contract
+
+The canonical workspace path is fixed for every book:
+
+`grade_key/edition_key/subject_key/[component_key/]/part_key/`
+
+The optional component segment is present only when the selected component is explicitly linked to the selected subject in the Room curriculum catalog. A subject without a component omits the segment entirely. A merged source uses `BOTH` as its part key; a single-part source uses `P01` or `P02`.
+
+During registration, images are stored directly inside that part directory. There is no intermediate `images/` folder:
+
+```text
+G07/2026/SCI/P01/
+  cover.png
+  1.png
+  2.png
+  3.png
+```
+
+Page numbering is fixed:
+- PDF physical page 1 → `cover.png` (cover preview only)
+- PDF physical page 2 → `1.png`
+- PDF physical page 3 → `2.png`
+- PDF physical page N → `(N-1).png`
+
+Lesson ranges refer to physical PDF pages and must start at page 2 or later. A lesson range that includes the cover is invalid; the resolver rejects it rather than silently skipping the cover. The inverse mapping from PDF page to image number is centralized in `PdfImageNumbering` / `RoomBookIndexProjection`.
+
+Registration is independent of indexing. The registration transaction:
+1. previews PDF page 1 and collects book metadata/path identity from the user;
+2. validates the complete path and subject-component ownership;
+3. renders all pages to a staging directory and verifies `cover.png` plus exactly `totalPdfPages - 1` numbered images;
+4. installs the image directory and writes a Room book record with `lessonsCount=0`, no lessons, no units and no index record;
+5. retains the source PDF only in private staging until explicit TOC discovery/index approval is completed.
+
+No AI, OCR, or TOC extraction runs automatically during upload or registration. The TOC range is selected later by the user, and only then may a local template/OCR or AI request run. No Room row is created for each page, and image bytes are never stored as Room BLOBs.
+
 ## 3. Identity and display metadata
 
 The canonical identity fields are `gradeKey`, `subjectKey`, and optional `componentKey`. They are validated against the app-owned curriculum catalog and the package metadata/path.
