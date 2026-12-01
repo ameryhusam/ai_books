@@ -55,7 +55,7 @@ jobs:
           gradle-version: '9.3.1'
       - name: Run catalog and path tests only (no APK assembly)
         env:
-          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2
         run: >-
           gradle :app:testDebugUnitTest
           --stacktrace
