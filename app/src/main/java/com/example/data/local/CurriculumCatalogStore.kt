@@ -50,6 +50,31 @@ interface CurriculumCatalogDao {
     suspend fun setEnabled(kind: String, key: String, enabled: Boolean)
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertEntry(entry: CurriculumCatalogEntryEntity)
+
+    /** Register an explicit administrator-defined component for any subject. */
+    @Transaction
+    suspend fun registerCustomComponent(key: String, displayName: String) {
+        val normalizedKey = key.trim().uppercase(java.util.Locale.ROOT)
+        val normalizedName = displayName.trim()
+        require(Regex("^[A-Z][A-Z0-9_]{1,31}$").matches(normalizedKey)) {
+            "Component key must contain 2–32 uppercase letters, digits or underscores"
+        }
+        require(normalizedName.isNotBlank()) { "Component display name cannot be blank" }
+        require(getEntry("COMPONENT", normalizedKey) == null) { "Component key already exists" }
+        insertEntry(
+            CurriculumCatalogEntryEntity(
+                kind = "COMPONENT",
+                catalogKey = normalizedKey,
+                canonicalName = normalizedName,
+                displayName = normalizedName,
+                isEnabled = true,
+                isBuiltIn = false
+            )
+        )
+    }
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAlias(alias: CurriculumCatalogAliasEntity)
 
     /**
