@@ -17,6 +17,7 @@ import com.example.data.packageimport.InteractivePackageImporter
 import com.example.data.security.ProviderStorage
 import com.example.data.workspace.PdfBookSplitter
 import com.example.data.workspace.WorkspaceImporter
+import com.example.data.workspace.WorkspaceExporter
 import com.example.model.AppPage
 import com.example.model.BookRef
 import com.example.model.ImportedWorkspace
@@ -326,4 +327,99 @@ class BookLibraryManagementTest {
         assertEquals(StudioGenerationMode.SINGLE_LESSON, afterSingle.studioGenerationMode)
         assertEquals("lesson_02", afterSingle.selectedLesson?.lessonKey)
     }
+    @Test
+    fun fullBackupRestoresRoomCatalogGraphWithDeviceLocalPaths() = runBlocking {
+        val workspace = WorkspaceEntity(
+            workspaceId = "source-workspace",
+            gradeKey = "G07",
+            rootPath = "/source/device/workspace",
+            title = "الصف السابع",
+            filesCount = 4,
+            warningsJson = "[]",
+            importedAt = 500L
+        )
+        val bookKey = "G07|2026|SCI|BASE|BOTH"
+        val book = BookEntity(
+            workspaceId = workspace.workspaceId,
+            bookKey = bookKey,
+            editionKey = "2026",
+            title = "العلوم",
+            subjectKey = "SCI",
+            componentKey = null,
+            relativePath = "G07/2026/SCI/BOTH",
+            lessonsCount = 1,
+            sourcePdfPath = "/source/device/book.pdf",
+            partKey = "BOTH",
+            totalPdfPages = 12
+        )
+        val unit = WorkspaceUnitEntity(
+            workspaceId = workspace.workspaceId,
+            bookKey = bookKey,
+            unitKey = "unit_01",
+            title = "الوحدة الأولى",
+            partKey = "P01",
+            sortOrder = 0,
+            sourceIndexPath = "/source/device/index.json",
+            assignmentStatus = "assigned",
+            assignmentSource = "REVIEWER",
+            assignmentEvidence = "تمت المراجعة"
+        )
+        val lesson = LessonEntity(
+            workspaceId = workspace.workspaceId,
+            grade = "G07",
+            rootPath = workspace.rootPath,
+            bookKey = bookKey,
+            bookTitle = book.title,
+            subjectKey = "SCI",
+            componentKey = null,
+            unitKey = unit.unitKey,
+            unitTitle = unit.title,
+            lessonKey = "lesson_01",
+            title = "الدرس الأول",
+            partKey = "P01",
+            pageRange = "2–4",
+            pdfPath = "/source/device/lesson.pdf",
+            sourceTextPath = "/source/device/lesson.txt",
+            printedPageStart = 10,
+            printedPageEnd = 12,
+            pdfPageStart = 2,
+            pdfPageEnd = 4
+        )
+        val backup = WorkspaceExporter.serializeFullBackup(
+            workspaceId = workspace.workspaceId,
+            drafts = emptyList(),
+            questions = emptyList(),
+            assessments = emptyList(),
+            attempts = emptyList(),
+            progress = emptyList(),
+            notes = emptyList(),
+            studyDays = emptyList(),
+            templates = emptyList(),
+            workspace = workspace,
+            books = listOf(book),
+            units = listOf(unit),
+            lessons = listOf(lesson)
+        )
+
+        repository.importFullBackupJson(backup, "restored-workspace")
+
+        val dao = db.eduMiniDao()
+        val restoredWorkspace = dao.getWorkspaceByIdSnapshot("restored-workspace")
+        val restoredBook = dao.getBookSnapshot("restored-workspace", bookKey)
+        val restoredUnits = dao.getWorkspaceUnitsForBookSnapshot("restored-workspace", bookKey)
+        val restoredLessons = dao.getLessonsForBookSnapshot("restored-workspace", bookKey)
+
+        assertNotNull(restoredWorkspace)
+        assertTrue(restoredWorkspace!!.rootPath.startsWith(context.filesDir.absolutePath))
+        assertEquals(bookKey, restoredBook?.bookKey)
+        assertNull(restoredBook?.sourcePdfPath)
+        assertEquals("P01", restoredUnits.single().partKey)
+        assertEquals("", restoredUnits.single().sourceIndexPath)
+        assertEquals(2, restoredLessons.single().pdfPageStart)
+        assertEquals(4, restoredLessons.single().pdfPageEnd)
+        assertNull(restoredLessons.single().pdfPath)
+        assertNull(restoredLessons.single().sourceTextPath)
+        assertTrue(restoredLessons.single().rootPath.startsWith(context.filesDir.absolutePath))
+    }
+
 }
