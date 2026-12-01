@@ -164,22 +164,73 @@ class BookIndexIntakeWorkflowTest {
         assertFalse(draft.reviewerConfirmed)
         assertEquals("", draft.editionKey) // AI must never assign the publication year.
         assertEquals("b".repeat(64), draft.sourceSha256)
-        assertEquals(1, draft.offset)
+        assertEquals(0, draft.offset)
+        assertTrue(draft.directImageNumbering)
         val lesson = draft.units.single().lessons.single()
         assertEquals(3, lesson.printedPageStart)
         assertEquals(null, lesson.pdfPageStart)
-        assertEquals(4, draft.physicalStartPage(lesson))
-        assertEquals(9, draft.physicalEndPage(lesson))
+        assertEquals(3, draft.physicalStartPage(lesson))
+        assertEquals(8, draft.physicalEndPage(lesson))
         assertEquals("يحتاج مراجعة بشرية", draft.reviewNotes)
     }
 
     @Test
-    fun aiResponseDefaultsOffsetToOneWhenNotProvided() {
+    fun aiResponseUsesDirectImageNumberingWhenOffsetIsNotProvided() {
         val pdf = PdfBookInfo("science.pdf", "/tmp/science.pdf", 20, "c".repeat(64))
         val raw = """{"bookTitle":"Science","gradeName":"G04","gradeKey":"G04","subjectName":"Science","subjectKey":"SCI","sourceLayout":"UNKNOWN","sourceLayoutEvidence":"","partKey":"UNKNOWN","units":[],"discoveryNotes":[]}"""
         val draft = BookIndexAiResponseParser.parse(raw, pdf)
-        assertEquals(1, draft.offset)
+        assertEquals(0, draft.offset)
+        assertTrue(draft.directImageNumbering)
         assertFalse(draft.reviewerConfirmed)
+    }
+
+    @Test
+    fun directImageNumberingUsesPrintedPagesWithoutOffsetAndAllowsImageOne() {
+        val base = validDraft()
+        val direct = base.copy(
+            offset = 99,
+            directImageNumbering = true,
+            units = base.units.map { unit ->
+                unit.copy(lessons = listOf(
+                    BookIndexLessonDraft(
+                        lessonKey = "lesson_01",
+                        title = "الدرس الأول",
+                        printedPageStart = 1,
+                        printedPageEnd = 5,
+                        assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                        assignmentSource = IndexAssignmentSource.REVIEWER,
+                        assignmentEvidence = "اعتماد المراجع"
+                    )
+                ))
+            }
+        )
+        val lesson = direct.units.single().lessons.single()
+        assertEquals(1, direct.physicalStartPage(lesson))
+        assertEquals(5, direct.physicalEndPage(lesson))
+        assertTrue(direct.validationErrors().toString(), direct.canApprove())
+    }
+
+    @Test
+    fun directImageNumberingRejectsImageBeyondAvailableImageSequence() {
+        val base = validDraft()
+        val direct = base.copy(
+            directImageNumbering = true,
+            units = base.units.map { unit ->
+                unit.copy(lessons = listOf(
+                    BookIndexLessonDraft(
+                        lessonKey = "lesson_01",
+                        title = "درس خارج النطاق",
+                        printedPageStart = 120,
+                        printedPageEnd = 120,
+                        assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                        assignmentSource = IndexAssignmentSource.REVIEWER,
+                        assignmentEvidence = "اعتماد المراجع"
+                    )
+                ))
+            }
+        )
+        assertFalse(direct.canApprove())
+        assertTrue(direct.validationErrors().any { it.contains("رقم صورة الصفحة") })
     }
 
     @Test
