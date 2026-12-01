@@ -65,7 +65,7 @@ object WorkspacePathContract {
                 ?: catalog?.aliasesByKind?.get(kind)?.get(raw.trim().uppercase(Locale.ROOT))?.let(normalize)
                 ?: return null
             if (catalog != null && canonical !in catalog.enabledKeysByKind[kind].orEmpty()) return null
-            if (kind == "COMPONENT" && catalog == null && canonical !in BookMetadataMapper.allComponents().keys) return null
+            if (kind == "COMPONENT" && catalog == null) return null
             return canonical
         }
 
@@ -86,11 +86,7 @@ object WorkspacePathContract {
         } else null
 
         if (component != null) {
-            val belongsToSubject = if (catalog != null) {
-                component in catalog.componentKeysBySubject[subject].orEmpty()
-            } else {
-                BookMetadataMapper.isDefaultComponentForSubject(subject, component)
-            }
+            val belongsToSubject = component in catalog?.componentKeysBySubject?.get(subject).orEmpty()
             if (!belongsToSubject) {
                 return ParseResult.Invalid("Component $component is not associated with subject $subject")
             }
