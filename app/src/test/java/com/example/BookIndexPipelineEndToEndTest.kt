@@ -1435,13 +1435,15 @@ editionKey = "2026",
     }
 
     @Test
-    fun stage1And2_deterministicTocBackOfBookDiscoveryPersistsAuditAndPreservesConfirmedEdits() = runBlocking {
+    fun stage1And2_deterministicTocDiscoveryStartsOnlyAfterBookRegistration() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
             .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "back_toc_${System.currentTimeMillis()}.pdf")
+        var stagedPdf: com.example.model.PdfBookInfo? = null
+        var registeredRoot: File? = null
         try {
             PDFBoxResourceLoader.init(context)
             PDDocument().use { document ->
@@ -1470,18 +1472,17 @@ editionKey = "2026",
             }
 
             val repo = buildTestRepository(context, db)
-            val nullSync = FirestoreSyncRepository(db = null, auth = null)
             val vm = MainViewModel(
                 repository = repo,
-                firestoreSync = nullSync,
+                firestoreSync = FirestoreSyncRepository(db = null, auth = null),
                 currentUserId = "toc_reviewer",
                 isCloudAuthenticated = false,
                 analyticsTracker = AnalyticsTracker(context)
             )
 
             vm.startBookPdfDiscoveryIntake(Uri.fromFile(tempSrc))
-            val deadline = System.currentTimeMillis() + 10_000L
-            while (System.currentTimeMillis() < deadline &&
+            val intakeDeadline = System.currentTimeMillis() + 10_000L
+            while (System.currentTimeMillis() < intakeDeadline &&
                 vm.uiState.value.bookIndexReview == null &&
                 vm.uiState.value.alert == null
             ) {
@@ -1490,9 +1491,57 @@ editionKey = "2026",
             }
             Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-            val review = vm.uiState.value.bookIndexReview
-            assertNotNull(review)
-            assertEquals("table_of_contents", review!!.selectedTemplateId)
+            val initial = vm.uiState.value.bookIndexReview
+            assertNotNull(initial)
+            assertTrue(initial!!.isRegistrationStage)
+            assertTrue(initial.draft.units.isEmpty())
+            assertTrue(File(initial.coverPreviewPath!!).isFile)
+            assertEquals("table_of_contents", initial.selectedTemplateId)
+            stagedPdf = initial.pdfInfo
+
+            vm.updateBookIndexDraft { draft ->
+                draft.copy(
+                    bookTitle = "كتاب العلوم",
+                    gradeKey = "G07",
+                    gradeName = "الصف السابع الأساسي",
+                    editionKey = "2026",
+                    subjectKey = "SCI",
+                    subjectName = "العلوم",
+                    sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                    sourceLayoutEvidence = "الغلاف يوضح الجزء الأول",
+                    partKey = "P01"
+                )
+            }
+            vm.registerBookImagesOnly()
+            val registrationDeadline = System.currentTimeMillis() + 15_000L
+            while (System.currentTimeMillis() < registrationDeadline &&
+                vm.uiState.value.bookIndexReview?.isRegistrationStage != false &&
+                vm.uiState.value.alert == null
+            ) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(40)
+            }
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            val registeredReview = vm.uiState.value.bookIndexReview
+            assertNotNull(registeredReview)
+            assertFalse(registeredReview!!.isRegistrationStage)
+            assertTrue(registeredReview.isRegistered)
+            registeredRoot = File(vm.uiState.value.workspace!!.rootPath)
+            assertTrue(vm.uiState.value.workspace!!.books.any { it.bookKey == "G07|2026|SCI|BASE|P01" })
+            assertTrue(vm.uiState.value.workspace!!.lessons.isEmpty())
+
+            // Discovery is an explicit second action; only the selected TOC page is analyzed.
+            vm.selectBookIndexTemplate("table_of_contents")
+            vm.updateBookIndexTocPageRange("23", "23")
+            vm.runSelectedBookIndexTemplateDiscovery()
+            val discoveryDeadline = System.currentTimeMillis() + 12_000L
+            while (System.currentTimeMillis() < discoveryDeadline && vm.uiState.value.isBusy) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(40)
+            }
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+            val review = vm.uiState.value.bookIndexReview!!
             assertEquals(1, review.draft.units.size)
             assertEquals(2, review.draft.units.single().lessons.size)
             assertEquals(2, review.draft.units.single().lessons[0].printedPageStart)
@@ -1505,7 +1554,7 @@ editionKey = "2026",
             assertEquals(review.pdfInfo.sha256, auditJson["sourceSha256"]?.jsonPrimitive?.content)
             assertEquals("table_of_contents", auditJson["templateId"]?.jsonPrimitive?.content)
 
-            // Reviewer confirms Unit 1 with P01 and custom offset = 2, then re-runs deterministic template
+            // Confirm the detected unit, then rerun a different local template preserving the human assignment.
             vm.updateBookIndexDraft { draft ->
                 val confirmed = com.example.data.workspace.BookIndexDraftEditor.confirmUnitAndLessons(
                     com.example.data.workspace.BookIndexDraftEditor.setOffset(draft, 2),
@@ -1539,6 +1588,8 @@ editionKey = "2026",
             vm.dismissBookIndexReview()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
         } finally {
+            stagedPdf?.let { PdfBookSplitter(context).discardIngestedBookPdf(it) }
+            registeredRoot?.deleteRecursively()
             tempSrc.delete()
             db.close()
         }
