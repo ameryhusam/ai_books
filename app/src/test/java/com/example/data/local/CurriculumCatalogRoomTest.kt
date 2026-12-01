@@ -73,8 +73,9 @@ class CurriculumCatalogRoomTest {
             assertTrue(resolved is WorkspacePathContract.ParseResult.Resolved)
             assertEquals("2026", (resolved as WorkspacePathContract.ParseResult.Resolved).value.editionKey)
             assertTrue(WorkspacePathContract.parse("G07/ED2026/SCIENCE/P01") is WorkspacePathContract.ParseResult.Invalid)
+            // Disabling a subject removes it from new selectors, but must not invalidate existing paths.
             val disabled = CurriculumCatalogPathResolver(reopenedDao).parse("G07/2026/MATH/P01")
-            assertTrue(disabled is WorkspacePathContract.ParseResult.NeedsMapping)
+            assertTrue(disabled is WorkspacePathContract.ParseResult.Resolved)
             db.close()
         } finally {
             context.deleteDatabase(databaseName)
