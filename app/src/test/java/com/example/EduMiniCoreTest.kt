@@ -5016,10 +5016,6 @@ class EduMiniCoreTest {
             assertEquals("2026/ENG/COURSE/P01", gradeRootBook.relativePath)
             assertFalse(book.relativePath == gradeRootBook.relativePath)
             assertNotNull(gradeRootBound.workspace.lessons.single().pdfPageStart)
-        } finally {
-            rootDir.deleteRecursively()
-            db.close()
-        }
 
             // ZIP export re-adds the selected grade key so import sees the canonical Gxx/YYYY root.
             val gradeRootZip = ByteArrayOutputStream()
