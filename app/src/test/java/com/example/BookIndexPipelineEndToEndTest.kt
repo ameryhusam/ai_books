@@ -10,6 +10,7 @@ import com.example.data.firebase.AnalyticsTracker
 import com.example.data.firebase.FirestoreSyncRepository
 import com.example.data.local.EduMiniDatabase
 import com.example.data.local.CurriculumCatalogSeedCallback
+import com.example.data.local.CurriculumCatalogSeedCallback
 import com.example.data.local.WorkspaceEntity
 import com.example.data.local.WorkspaceIndexEntity
 import com.example.data.packageimport.InteractivePackageImporter
@@ -155,6 +156,7 @@ class BookIndexPipelineEndToEndTest {
     fun stage2Guard_unconfirmedDraftCannotPersistOrSplit() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "unconfirmed_src_${System.currentTimeMillis()}.pdf")
@@ -221,6 +223,7 @@ editionKey = "2026",
     fun stage4And5_singlePartBookPersistsRoomFirstGeneratesCanonicalFilesAndBindsImageOnlyLessons() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "single_part_science_${System.currentTimeMillis()}.pdf")
@@ -539,6 +542,7 @@ editionKey = "2026",
     fun stage1And2_mainViewModelOpensReviewDraftAllowsEditsAndCleansStagingPdfOnDismiss() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "vm_intake_${System.currentTimeMillis()}.pdf")
@@ -636,6 +640,7 @@ editionKey = "2026",
     fun stage1To5_learnerLocalPdfIntakeApprovesAndEnrollsGradeWhenUnassigned() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "learner_math_${System.currentTimeMillis()}.pdf")
@@ -742,6 +747,7 @@ editionKey = "2026",
     fun stage4And5_midSlicingAndContractFailureLeavesRoomAndLiveWorkspaceUntouchedAndPreservesStagingPdf() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSci = File(context.cacheDir, "existing_sci_${System.currentTimeMillis()}.pdf")
@@ -985,6 +991,7 @@ editionKey = "2026",
     fun stage4And5_sourceSha256MismatchRejectsBeforeSlicingOrRoomCommit() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "sha_mismatch_src_${System.currentTimeMillis()}.pdf")
@@ -1112,6 +1119,7 @@ editionKey = "2026",
     fun startupRecoveryRestoresBackupWhenRoomWasNotCommitted() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         try {
@@ -1142,6 +1150,7 @@ editionKey = "2026",
     fun startupRecoveryRemovesUncommittedFirstInstall() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         try {
@@ -1169,6 +1178,7 @@ editionKey = "2026",
     fun startupRecoveryRemovesOrphanStagingCreatedBeforeJournal() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         try {
@@ -1189,6 +1199,7 @@ editionKey = "2026",
     fun startupRecoveryFinishesCleanupWhenRoomAlreadyCommitted() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         try {
@@ -1242,6 +1253,7 @@ editionKey = "2026",
     fun startupRecoveryPreservesBackupWhenCommittedFilesAreInvalid() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         try {
@@ -1293,6 +1305,7 @@ editionKey = "2026",
     fun startupRecoveryRestoresBackupAfterCrashBeforePromotion() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         try {
@@ -1323,6 +1336,7 @@ editionKey = "2026",
     fun stage4And5_reapprovalExcludesBackupFromFilesCountAndPreservesBookOnFailure() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempV1 = File(context.cacheDir, "reapprove_v1_${System.currentTimeMillis()}.pdf")
@@ -1468,6 +1482,7 @@ editionKey = "2026",
     fun stage1And2_deterministicTocBackOfBookDiscoveryPersistsAuditAndPreservesConfirmedEdits() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "back_toc_${System.currentTimeMillis()}.pdf")
@@ -1577,6 +1592,7 @@ editionKey = "2026",
     fun stage1And2_targetedPageRangeImagesAndRangeValidationWorkForPagesBeyond20() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "range_pages_${System.currentTimeMillis()}.pdf")
