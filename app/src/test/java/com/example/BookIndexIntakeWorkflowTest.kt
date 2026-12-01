@@ -111,8 +111,11 @@ class BookIndexIntakeWorkflowTest {
     fun aiDiscoveryContractHasReusablePromptAndVersionedSchema() {
         assertTrue(com.example.data.workspace.BookIndexPromptTemplate.SOURCE_PATH.endsWith("book_index_discovery.prompt.md"))
         assertTrue(com.example.data.workspace.BookIndexPromptTemplate.responseSchemaJson.contains("subjectKey"))
-        assertTrue(com.example.data.workspace.BookIndexPromptTemplate.responseSchemaJson.contains("printedPageStart"))
-        assertTrue(com.example.data.workspace.BookIndexPromptTemplate.responseSchemaJson.contains("assignmentEvidence"))
+        val schema = com.example.data.workspace.BookIndexPromptTemplate.responseSchemaJson
+        assertTrue(schema.contains("printedPageStart"))
+        assertTrue(schema.contains("assignmentEvidence"))
+        assertFalse(schema.contains("pdfPageStart"))
+        assertFalse(schema.contains("\"offset\""))
     }
 
 
