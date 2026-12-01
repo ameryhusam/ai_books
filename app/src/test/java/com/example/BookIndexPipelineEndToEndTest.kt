@@ -2092,7 +2092,6 @@ editionKey = "2026",
               "sourceLayout": "SINGLE_PART_FILE",
               "sourceLayoutEvidence": "عنوان الغلاف يشير إلى الجزء الأول",
               "partKey": "P01",
-              "offset": 1,
               "units": [{
                 "unitKey": "unit_01",
                 "title": "الوحدة الأولى",
@@ -2106,8 +2105,6 @@ editionKey = "2026",
                   "title": "الدرس الأول",
                   "printedPageStart": 1,
                   "printedPageEnd": 2,
-                  "pdfPageStart": 4,
-                  "pdfPageEnd": 4,
                   "assignmentStatus": "assigned",
                   "assignmentEvidence": "مدخل الفهرس يحدد بداية الدرس ونهايته"
                 }]
