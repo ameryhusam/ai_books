@@ -2031,6 +2031,32 @@ editionKey = "2026",
     }
 
     @Test
+    fun directImageRangesMapToSameNumberedFilesWhileLegacyPdfMappingRemainsUnchanged() {
+        val bookPath = "G07/2026/SCI/P01"
+        assertEquals(
+            listOf("$bookPath/1.png"),
+            RoomBookIndexProjection.lessonPageImageRelativePaths(
+                bookPath, 1, 1, directImageNumbering = true
+            )
+        )
+        assertEquals(
+            (9..12).map { "$bookPath/$it.png" },
+            RoomBookIndexProjection.lessonPageImageRelativePaths(
+                bookPath, 9, 12, directImageNumbering = true
+            )
+        )
+        assertEquals(
+            listOf("$bookPath/1.png"),
+            RoomBookIndexProjection.lessonPageImageRelativePaths(bookPath, 2, 2)
+        )
+        assertEquals(null, RoomBookIndexProjection.pageImageRelativePath(bookPath, 1))
+        assertEquals(
+            "$bookPath/1.png",
+            RoomBookIndexProjection.pageImageRelativePath(bookPath, 1, directImageNumbering = true)
+        )
+    }
+
+    @Test
     fun selectedTocImagesFlowThroughMockGeminiReviewParserAndRoomApproval() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
