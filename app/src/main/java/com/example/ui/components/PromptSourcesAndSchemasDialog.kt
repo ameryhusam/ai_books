@@ -96,7 +96,7 @@ fun PromptSourcesAndSchemasDialog(
                 source = sourceText,
                 extra = extraInstructions,
                 questionCount = questionCount,
-                attachedPdfPagesCount = if (!selectedLesson.pdfPath.isNullOrBlank()) 1 else 0,
+                attachedPdfPagesCount = if (selectedLesson.pdfPageStart != null && selectedLesson.pdfPageEnd != null) ((selectedLesson.pdfPageEnd - maxOf(selectedLesson.pdfPageStart, 2) + 1).coerceAtLeast(0)) else 0,
                 promptTemplate = templateText
             )
         } else {
