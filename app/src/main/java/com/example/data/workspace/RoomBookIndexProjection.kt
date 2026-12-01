@@ -67,8 +67,7 @@ object RoomBookIndexProjection {
             "partKey",
             JsonFieldType.STRING,
             enumValues = listOf("P01", "P02", "BOTH", "UNKNOWN")
-        ),
-        RoomFieldDescriptor(BookEntity::offset, "offset", JsonFieldType.INTEGER)
+        )
     )
 
     // Compile-time bindings to Room @Entity columns for unit-level metadata.
@@ -102,9 +101,7 @@ object RoomBookIndexProjection {
         RoomFieldDescriptor(LessonEntity::lessonKey, "lessonKey", JsonFieldType.STRING),
         RoomFieldDescriptor(LessonEntity::title, "title", JsonFieldType.STRING),
         RoomFieldDescriptor(LessonEntity::printedPageStart, "printedPageStart", JsonFieldType.INTEGER),
-        RoomFieldDescriptor(LessonEntity::printedPageEnd, "printedPageEnd", JsonFieldType.INTEGER),
-        RoomFieldDescriptor(LessonEntity::pdfPageStart, "pdfPageStart", JsonFieldType.INTEGER),
-        RoomFieldDescriptor(LessonEntity::pdfPageEnd, "pdfPageEnd", JsonFieldType.INTEGER)
+        RoomFieldDescriptor(LessonEntity::printedPageEnd, "printedPageEnd", JsonFieldType.INTEGER)
     )
 
     private fun JsonFieldDescriptorSpec(type: JsonFieldType, enumValues: List<String> = emptyList()): JsonObject =
@@ -169,7 +166,6 @@ object RoomBookIndexProjection {
                     "sourceLayout",
                     "sourceLayoutEvidence",
                     "partKey",
-                    "offset",
                     "units",
                     "discoveryNotes"
                 )
