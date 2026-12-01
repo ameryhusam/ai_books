@@ -1,14 +1,18 @@
 package com.example.data.workspace
 
 import com.example.data.local.AssessmentAttemptEntity
+import com.example.data.local.BookEntity
 import com.example.data.local.AssessmentEntity
 import com.example.data.local.DraftEntity
 import com.example.data.local.LessonProgressEntity
+import com.example.data.local.LessonEntity
 import com.example.data.local.LessonTextEntity
 import com.example.data.local.PromptTemplateEntity
 import com.example.data.local.QuestionEntity
 import com.example.data.local.StudyDayEntity
 import com.example.data.local.TeacherNoteEntity
+import com.example.data.local.WorkspaceEntity
+import com.example.data.local.WorkspaceUnitEntity
 import com.example.model.ImportedWorkspace
 import com.example.model.LearnerProfile
 import com.example.model.QuestionItem
@@ -210,6 +214,73 @@ data class BackupLearnerProfileDto(
 )
 
 @Serializable
+data class BackupWorkspaceCatalogDto(
+    val gradeKey: String,
+    val title: String,
+    val filesCount: Int,
+    val warningsJson: String,
+    val importedAt: Long
+)
+
+@Serializable
+data class BackupBookCatalogDto(
+    val bookKey: String,
+    val editionKey: String,
+    val title: String,
+    val subjectKey: String,
+    val componentKey: String?,
+    val relativePath: String,
+    val lessonsCount: Int,
+    val subjectName: String?,
+    val schemaVersion: String,
+    val gradeName: String,
+    val sourceLayout: String,
+    val sourceLayoutEvidence: String,
+    val partKey: String?,
+    val offset: Int,
+    val approvalStatus: String,
+    val requiresReview: Boolean,
+    val totalPdfPages: Int,
+    val sourceFileName: String?,
+    val sourceSha256: String?,
+    val sourceReviewStatus: String
+)
+
+@Serializable
+data class BackupWorkspaceUnitDto(
+    val bookKey: String,
+    val unitKey: String,
+    val title: String,
+    val partKey: String?,
+    val sortOrder: Int,
+    val proposedPartKey: String?,
+    val assignmentStatus: String,
+    val assignmentSource: String,
+    val assignmentEvidence: String
+)
+
+@Serializable
+data class BackupLessonCatalogDto(
+    val grade: String,
+    val bookKey: String,
+    val bookTitle: String,
+    val subjectKey: String,
+    val componentKey: String?,
+    val unitKey: String,
+    val unitTitle: String,
+    val lessonKey: String,
+    val title: String,
+    val partKey: String?,
+    val pageRange: String?,
+    val printedPageRange: String?,
+    val printedPageStart: Int?,
+    val printedPageEnd: Int?,
+    val pdfPageStart: Int?,
+    val pdfPageEnd: Int?,
+    val sortOrder: Int
+)
+
+@Serializable
 data class EduMiniBackupBundle(
     val formatVersion: String = "edu-mini-backup-1.4",
     val exportedAt: String = "",
@@ -226,7 +297,11 @@ data class EduMiniBackupBundle(
     val studyDays: List<String> = emptyList(),
     val promptTemplates: List<BackupPromptTemplateDto> = emptyList(),
     val studyDayRecords: List<BackupStudyDayDto> = emptyList(),
-    val lessonTexts: List<BackupLessonTextDto> = emptyList()
+    val lessonTexts: List<BackupLessonTextDto> = emptyList(),
+    val workspaceCatalog: BackupWorkspaceCatalogDto? = null,
+    val books: List<BackupBookCatalogDto> = emptyList(),
+    val units: List<BackupWorkspaceUnitDto> = emptyList(),
+    val lessons: List<BackupLessonCatalogDto> = emptyList()
 )
 
 object WorkspaceExporter {
@@ -614,7 +689,11 @@ object WorkspaceExporter {
         questionAttempts: List<com.example.data.local.QuestionAttemptEntity> = emptyList(),
         learnerProfiles: List<LearnerProfile> = emptyList(),
         activeLearnerId: String = LearnerProfile.DEFAULT_USER_ID,
-        lessonTexts: List<LessonTextEntity> = emptyList()
+        lessonTexts: List<LessonTextEntity> = emptyList(),
+        workspace: WorkspaceEntity? = null,
+        books: List<BookEntity> = emptyList(),
+        units: List<WorkspaceUnitEntity> = emptyList(),
+        lessons: List<LessonEntity> = emptyList()
     ): String {
         val bundle = EduMiniBackupBundle(
             exportedAt = Instant.now().toString(),
@@ -796,6 +875,73 @@ object WorkspaceExporter {
                     contentHash = it.contentHash,
                     version = it.version,
                     updatedAt = it.updatedAt
+                )
+            },
+            workspaceCatalog = workspace?.let {
+                BackupWorkspaceCatalogDto(
+                    gradeKey = it.gradeKey,
+                    title = it.title,
+                    filesCount = it.filesCount,
+                    warningsJson = it.warningsJson,
+                    importedAt = it.importedAt
+                )
+            },
+            books = books.map {
+                BackupBookCatalogDto(
+                    bookKey = it.bookKey,
+                    editionKey = it.editionKey,
+                    title = it.title,
+                    subjectKey = it.subjectKey,
+                    componentKey = it.componentKey,
+                    relativePath = it.relativePath,
+                    lessonsCount = it.lessonsCount,
+                    subjectName = it.subjectName,
+                    schemaVersion = it.schemaVersion,
+                    gradeName = it.gradeName,
+                    sourceLayout = it.sourceLayout,
+                    sourceLayoutEvidence = it.sourceLayoutEvidence,
+                    partKey = it.partKey,
+                    offset = it.offset,
+                    approvalStatus = it.approvalStatus,
+                    requiresReview = it.requiresReview,
+                    totalPdfPages = it.totalPdfPages,
+                    sourceFileName = it.sourceFileName,
+                    sourceSha256 = it.sourceSha256,
+                    sourceReviewStatus = it.sourceReviewStatus
+                )
+            },
+            units = units.map {
+                BackupWorkspaceUnitDto(
+                    bookKey = it.bookKey,
+                    unitKey = it.unitKey,
+                    title = it.title,
+                    partKey = it.partKey,
+                    sortOrder = it.sortOrder,
+                    proposedPartKey = it.proposedPartKey,
+                    assignmentStatus = it.assignmentStatus,
+                    assignmentSource = it.assignmentSource,
+                    assignmentEvidence = it.assignmentEvidence
+                )
+            },
+            lessons = lessons.map {
+                BackupLessonCatalogDto(
+                    grade = it.grade,
+                    bookKey = it.bookKey,
+                    bookTitle = it.bookTitle,
+                    subjectKey = it.subjectKey,
+                    componentKey = it.componentKey,
+                    unitKey = it.unitKey,
+                    unitTitle = it.unitTitle,
+                    lessonKey = it.lessonKey,
+                    title = it.title,
+                    partKey = it.partKey,
+                    pageRange = it.pageRange,
+                    printedPageRange = it.printedPageRange,
+                    printedPageStart = it.printedPageStart,
+                    printedPageEnd = it.printedPageEnd,
+                    pdfPageStart = it.pdfPageStart,
+                    pdfPageEnd = it.pdfPageEnd,
+                    sortOrder = it.sortOrder
                 )
             }
         )
