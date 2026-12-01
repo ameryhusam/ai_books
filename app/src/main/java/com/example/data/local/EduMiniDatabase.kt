@@ -12,6 +12,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.room.Transaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
@@ -1074,9 +1075,10 @@ interface EduMiniDao {
         TeacherNoteEntity::class,
         PromptTemplateEntity::class,
         CurriculumCatalogEntryEntity::class,
-        CurriculumCatalogAliasEntity::class
+        CurriculumCatalogAliasEntity::class,
+        CurriculumSubjectComponentEntity::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = true
 )
 abstract class EduMiniDatabase : RoomDatabase() {
@@ -1084,6 +1086,23 @@ abstract class EduMiniDatabase : RoomDatabase() {
     abstract fun curriculumCatalogDao(): CurriculumCatalogDao
 
     companion object {
+        val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS curriculum_subject_components (subject_key TEXT NOT NULL, component_key TEXT NOT NULL, PRIMARY KEY(subject_key, component_key))"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_curriculum_subject_components_component_key ON curriculum_subject_components(component_key)"
+                )
+                db.execSQL("INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key) VALUES ('SOC', 'GEO')")
+                db.execSQL("INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key) VALUES ('SOC', 'HIST')")
+                db.execSQL("INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key) VALUES ('SOC', 'TARBIA')")
+                db.execSQL("INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key) VALUES ('ENG', 'COURSE')")
+                db.execSQL("INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key) VALUES ('ENG', 'WORKBOOK')")
+                db.execSQL("INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key) VALUES ('SCI', 'COURSE')")
+            }
+        }
+
         @Volatile
         private var instance: EduMiniDatabase? = null
 
@@ -1094,6 +1113,7 @@ abstract class EduMiniDatabase : RoomDatabase() {
                     EduMiniDatabase::class.java,
                     "edu-mini-local.db"
                 )
+                    .addMigrations(MIGRATION_22_23)
                     .fallbackToDestructiveMigration()
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .addCallback(CurriculumCatalogSeedCallback())
