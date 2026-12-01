@@ -69,8 +69,6 @@ class WorkspaceCatalogBackupTest {
             title = "الدرس الأول",
             partKey = "P01",
             pageRange = "2–4",
-            pdfPath = "/old/device/lesson.pdf",
-            sourceTextPath = "/old/device/lesson.txt",
             printedPageRange = "10–12",
             printedPageStart = 10,
             printedPageEnd = 12,
