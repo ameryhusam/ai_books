@@ -219,7 +219,7 @@ fun EduMiniApp(
                                     dao = EduMiniDatabase.getInstance(app).eduMiniDao(),
                                     curriculumCatalogDao = EduMiniDatabase.getInstance(app).curriculumCatalogDao(),
                                     providerStorage = ProviderStorage(app),
-                                    workspaceImporter = WorkspaceImporter(app),
+                                    workspaceImporter = WorkspaceImporter(app, EduMiniDatabase.getInstance(app).curriculumCatalogDao()),
                                     aiGenerationService = AiGenerationService(app),
                                     pdfBookSplitter = PdfBookSplitter(app.applicationContext),
                                     interactivePackageImporter = InteractivePackageImporter(app),
