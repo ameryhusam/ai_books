@@ -1395,10 +1395,12 @@ class EduMiniRepository(
             "مجلد أرشيف صور الكتاب غير موجود أو خارج مساحة العمل."
         }
         val requiredImagePaths = bundle.lessons.flatMap { lesson ->
+            val directImageNumbering = bundle.book.schemaVersion == "edu.book_index.v3"
             com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
                 expectedBookRelativePath,
-                lesson.pdfPageStart,
-                lesson.pdfPageEnd
+                if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
+                if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
+                directImageNumbering = directImageNumbering
             )
         }.distinct()
         require(requiredImagePaths.isNotEmpty()) {
