@@ -148,7 +148,7 @@ fun LibraryScreen(
     modifier: Modifier = Modifier
 ) {
     var confirmDeleteWorkspace by remember { mutableStateOf(false) }
-    var archiveBook by remember { mutableStateOf<BookRef?>(null) }
+    var archiveBook by remember(workspace?.workspaceId) { mutableStateOf<BookRef?>(null) }
     var archiveTocStart by remember(archiveBook?.bookKey) {
         mutableStateOf(archiveBook?.tocPdfPageStart?.toString().orEmpty())
     }
@@ -162,7 +162,7 @@ fun LibraryScreen(
     val books = workspace?.books.orEmpty()
     val lessons = workspace?.lessons.orEmpty()
     val selectedArchiveBook = books.firstOrNull { it.bookKey == selectedBookKey }
-    val archiveRootIsLocal = workspace != null &&
+    val archiveRootIsLocal = workspace != null && workspace.rootPath.isNotBlank() &&
         !UriIO.isContentUri(workspace.rootPath) && !workspace.rootPath.startsWith("safroot::")
     val imageReadyLessonsCount = remember(lessons) { lessons.count { it.pdfPageStart != null && it.pdfPageEnd != null } }
     val reviewNeededBooks = remember(books) {

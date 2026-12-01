@@ -241,6 +241,8 @@ data class BackupBookCatalogDto(
     val approvalStatus: String,
     val requiresReview: Boolean,
     val totalPdfPages: Int,
+    val tocPdfPageStart: Int? = null,
+    val tocPdfPageEnd: Int? = null,
     val sourceFileName: String?,
     val sourceSha256: String?,
     val sourceReviewStatus: String
@@ -970,6 +972,8 @@ object WorkspaceExporter {
                     approvalStatus = it.approvalStatus,
                     requiresReview = it.requiresReview,
                     totalPdfPages = it.totalPdfPages,
+                    tocPdfPageStart = it.tocPdfPageStart,
+                    tocPdfPageEnd = it.tocPdfPageEnd,
                     sourceFileName = it.sourceFileName,
                     sourceSha256 = it.sourceSha256,
                     sourceReviewStatus = it.sourceReviewStatus
