@@ -381,12 +381,12 @@ class LibraryStudioIntegrationUiTest {
         }
 
         composeRule.onNodeWithTag("review_component_pill_GRAMMAR").assertIsDisplayed()
-        composeRule.onNodeWithTag("review_component_pill_COURSE").assertDoesNotExist()
+        composeRule.onAllNodesWithTag("review_component_pill_COURSE").assertCountEquals(0)
         composeRule.onNodeWithTag("review_subject_pill_ENG").performClick()
 
         assertEquals("ENG", draft.subjectKey)
         assertEquals(null, draft.componentKey)
-        composeRule.onNodeWithTag("review_component_pill_GRAMMAR").assertDoesNotExist()
+        composeRule.onAllNodesWithTag("review_component_pill_GRAMMAR").assertCountEquals(0)
         composeRule.onNodeWithTag("review_component_pill_COURSE").assertIsDisplayed()
         composeRule.onNodeWithTag("review_component_pill_none").assertIsDisplayed()
     }
