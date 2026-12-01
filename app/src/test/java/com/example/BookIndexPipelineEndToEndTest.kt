@@ -2057,6 +2057,37 @@ editionKey = "2026",
     }
 
     @Test
+    fun existingLessonGenerationAttachmentFlowReadsDirectImageNumberedPages() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val workspaceRoot = File(context.cacheDir, "direct_lesson_images_${System.currentTimeMillis()}")
+        val bookPath = "G07/2026/SCI/P01"
+        val bookDir = File(workspaceRoot, bookPath).apply { mkdirs() }
+        try {
+            listOf("1.png", "2.png").forEach { name ->
+                val bitmap = Bitmap.createBitmap(24, 36, Bitmap.Config.ARGB_8888)
+                try {
+                    File(bookDir, name).outputStream().use { output ->
+                        assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            val images = AiGenerationService(context).extractWorkspaceLessonPageImagesBase64(
+                workspaceRoot = workspaceRoot.absolutePath,
+                bookRelativePath = bookPath,
+                pdfPageStart = 1,
+                pdfPageEnd = 2,
+                directImageNumbering = true
+            )
+            assertEquals(2, images.size)
+            assertTrue(images.all { it.isNotBlank() })
+        } finally {
+            workspaceRoot.deleteRecursively()
+        }
+    }
+
+    @Test
     fun selectedTocImagesFlowThroughMockGeminiReviewParserAndRoomApproval() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
