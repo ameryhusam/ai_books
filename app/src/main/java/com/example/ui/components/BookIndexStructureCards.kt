@@ -318,8 +318,9 @@ fun LessonReviewCard(
 ) {
     val startPhysical = draft.physicalStartPage(lesson)
     val endPhysical = draft.physicalEndPage(lesson)
+    val maxPage = if (draft.directImageNumbering) draft.totalPdfPages - 1 else draft.totalPdfPages
     val pagesValid = startPhysical != null && endPhysical != null &&
-        startPhysical >= 1 && endPhysical >= startPhysical && endPhysical <= draft.totalPdfPages
+        startPhysical >= 1 && endPhysical >= startPhysical && endPhysical <= maxPage
 
     Surface(
         color = EduFieldBg,
@@ -445,33 +446,43 @@ fun LessonReviewCard(
                 )
             }
 
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val widePagesRow = maxWidth >= 420.dp
-                if (widePagesRow) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        PrintedStartField(lesson, onUpdateLesson, Modifier.weight(1f))
-                        PrintedEndField(lesson, onUpdateLesson, Modifier.weight(1f))
-                        PdfStartField(lesson, startPhysical, onUpdateLesson, Modifier.weight(1f))
-                        PdfEndField(lesson, endPhysical, onUpdateLesson, Modifier.weight(1f))
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (draft.directImageNumbering) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PrintedStartField(lesson, onUpdateLesson, Modifier.weight(1f), directImageNumbering = true)
+                    PrintedEndField(lesson, onUpdateLesson, Modifier.weight(1f), directImageNumbering = true)
+                }
+            } else {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val widePagesRow = maxWidth >= 420.dp
+                    if (widePagesRow) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             PrintedStartField(lesson, onUpdateLesson, Modifier.weight(1f))
                             PrintedEndField(lesson, onUpdateLesson, Modifier.weight(1f))
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
                             PdfStartField(lesson, startPhysical, onUpdateLesson, Modifier.weight(1f))
                             PdfEndField(lesson, endPhysical, onUpdateLesson, Modifier.weight(1f))
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                PrintedStartField(lesson, onUpdateLesson, Modifier.weight(1f))
+                                PrintedEndField(lesson, onUpdateLesson, Modifier.weight(1f))
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                PdfStartField(lesson, startPhysical, onUpdateLesson, Modifier.weight(1f))
+                                PdfEndField(lesson, endPhysical, onUpdateLesson, Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -484,10 +495,11 @@ fun LessonReviewCard(
 private fun PrintedStartField(
     lesson: BookIndexLessonDraft,
     onUpdateLesson: (BookIndexLessonDraft) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    directImageNumbering: Boolean = false
 ) {
     ReviewOptionalIntField(
-        label = "مطبوع من",
+        label = if (directImageNumbering) "صورة من" else "مطبوع من",
         value = lesson.printedPageStart,
         onValueChange = { v ->
             onUpdateLesson(
@@ -506,10 +518,11 @@ private fun PrintedStartField(
 private fun PrintedEndField(
     lesson: BookIndexLessonDraft,
     onUpdateLesson: (BookIndexLessonDraft) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    directImageNumbering: Boolean = false
 ) {
     ReviewOptionalIntField(
-        label = "مطبوع إلى",
+        label = if (directImageNumbering) "صورة إلى" else "مطبوع إلى",
         value = lesson.printedPageEnd,
         onValueChange = { v ->
             onUpdateLesson(
