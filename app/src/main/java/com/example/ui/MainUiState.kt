@@ -50,7 +50,7 @@ data class BookIndexReviewUiState(
     val discoveryValidationIssues: List<String> = emptyList(),
     val isDiscovering: Boolean = false,
     val coverPreviewPath: String? = null,
-    val isRegistrationStage: Boolean = true,
+    val isRegistrationStage: Boolean = false,
     val isRegistered: Boolean = false
 )
 
