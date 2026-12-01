@@ -223,7 +223,7 @@ fun EduMiniApp(
                                     aiGenerationService = AiGenerationService(app),
                                     pdfBookSplitter = PdfBookSplitter(app.applicationContext),
                                     interactivePackageImporter = InteractivePackageImporter(app),
-                                    directWorkspaceBinder = DirectWorkspaceBinder(app),
+                                    directWorkspaceBinder = DirectWorkspaceBinder(app, EduMiniDatabase.getInstance(app).curriculumCatalogDao()),
                                     appContext = app
                                 )
                                 val firestoreSync = FirestoreSyncRepository(firestoreDb, firebaseAuthForSync)
