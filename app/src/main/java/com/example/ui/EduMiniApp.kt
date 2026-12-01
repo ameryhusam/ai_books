@@ -752,7 +752,11 @@ private fun AuthenticatedEduMiniContent(
                                             },
                                             onRestoreBackupJson = {
                                                 restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                                            }
+                                            },
+                                            isAdmin = state.userRole == UserRole.ADMIN,
+                                            curriculumSubjects = state.curriculumSubjects,
+                                            curriculumComponentsBySubject = state.curriculumComponentsBySubject,
+                                            onRegisterCurriculumComponent = viewModel::registerCurriculumComponent
                                         )
 
                                         AppPage.STUDIO -> StudioScreen(
