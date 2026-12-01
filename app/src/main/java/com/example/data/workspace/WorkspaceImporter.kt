@@ -417,7 +417,8 @@ class WorkspaceImporter(private val context: Context) {
                 val backupImages = File(bookDir, ".backup_images_${System.nanoTime()}")
                 val hadImages = targetImages.isDirectory
                 if (hadImages) {
-                    check(targetImages.copyRecursively(backupImages, overwrite = true)) {
+                    targetImages.copyRecursively(backupImages, overwrite = true)
+                    check(backupImages.isDirectory) {
                         "تعذر إنشاء نسخة احتياطية مؤقتة لصور الكتاب: $bookRelativePath"
                     }
                 }
