@@ -2123,6 +2123,10 @@ class EduMiniCoreTest {
     @Test
     fun directWorkspaceBinderInspectsMultiGradeAndBindsSingleGradeInPlaceWithoutCopying() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
         val rootDir = File(context.cacheDir, "direct_ws_sample_${System.currentTimeMillis()}").apply {
             deleteRecursively()
             mkdirs()
@@ -2219,7 +2223,14 @@ class EduMiniCoreTest {
             addBookFixture("SOC", "HIST", "التاريخ")
             addBookFixture("SOC", "TARBIA", "التربية الوطنية")
 
-            val binder = DirectWorkspaceBinder(context)
+            db.curriculumCatalogDao().apply {
+                registerCustomComponent("ENG", "COURSE", "كتاب الطالب (Course)")
+                registerCustomComponent("ENG", "WORKBOOK", "كتاب الأنشطة (Workbook)")
+                registerCustomComponent("SOC", "GEO", "الجغرافيا")
+                registerCustomComponent("SOC", "HIST", "التاريخ")
+                registerCustomComponent("SOC", "TARBIA", "التربية الوطنية")
+            }
+            val binder = DirectWorkspaceBinder(context, db.curriculumCatalogDao())
             val inspection = binder.inspectDirectory(rootDir)
             assertEquals(2, inspection.grades.size)
             assertTrue(inspection.grades.any { it.gradeKey == "G04" && it.lessonsCount == 1 })
@@ -2293,12 +2304,18 @@ class EduMiniCoreTest {
             assertFalse(privateWorkspacesDir.exists())
         } finally {
             rootDir.deleteRecursively()
+            db.close()
         }
     }
 
     @Test
     fun directWorkspaceBinderRejectsComponentKeyThatConflictsWithIndexPath() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        db.curriculumCatalogDao().registerCustomComponent("ENG", "COURSE", "كتاب الطالب (Course)")
         val rootDir = File(context.cacheDir, "direct_ws_component_mismatch_${System.currentTimeMillis()}").apply {
             deleteRecursively()
             mkdirs()
@@ -2325,7 +2342,7 @@ class EduMiniCoreTest {
             )
 
             val failure = runCatching {
-                DirectWorkspaceBinder(context).inspectDirectory(rootDir)
+                DirectWorkspaceBinder(context, db.curriculumCatalogDao()).inspectDirectory(rootDir)
             }.exceptionOrNull()
 
             assertNotNull(failure)
@@ -2334,6 +2351,7 @@ class EduMiniCoreTest {
             assertTrue(failure?.message?.contains("WORKBOOK") == true)
         } finally {
             rootDir.deleteRecursively()
+            db.close()
         }
     }
 
@@ -4775,6 +4793,7 @@ class EduMiniCoreTest {
             assertTrue(directGradeBound.workspace.filesCount >= 6)
         } finally {
             rootDir.deleteRecursively()
+            db.close()
         }
     }
 
@@ -4905,6 +4924,11 @@ class EduMiniCoreTest {
     @Test
     fun directBinderBindsStandalonePartLocalIndexWithoutTreatingPartFolderAsComponent() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        db.curriculumCatalogDao().registerCustomComponent("ENG", "COURSE", "كتاب الطالب (Course)")
         val rootDir = File(context.cacheDir, "direct_part_local_${System.currentTimeMillis()}").apply {
             deleteRecursively()
             mkdirs()
@@ -4970,7 +4994,7 @@ class EduMiniCoreTest {
                 """.trimIndent()
             )
 
-            val binder = DirectWorkspaceBinder(context)
+            val binder = DirectWorkspaceBinder(context, db.curriculumCatalogDao())
             val bound = binder.bindSingleGrade(rootDir.absolutePath, "G07")
 
             assertEquals(1, bound.workspace.books.size)
