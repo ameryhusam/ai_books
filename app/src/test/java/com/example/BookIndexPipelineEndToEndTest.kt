@@ -1555,7 +1555,7 @@ editionKey = "2026",
     }
 
     @Test
-    fun registrationPersistsCoverAndNumberedImagesWithoutIndexOrLessonsBeforeExplicitApproval() = runBlocking {
+    fun registrationPersistsVerifiedImageArchiveWithoutIndexAndDeletesSourcePdf() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
             .addCallback(CurriculumCatalogSeedCallback())
@@ -1569,6 +1569,8 @@ editionKey = "2026",
             createSamplePdf(source, pageCount = 4)
             val ingestedPdf = splitter.ingestBookPdf(Uri.fromFile(source))
             stagedPdf = ingestedPdf
+            val originalStoredPdf = File(ingestedPdf.storedPdfPath)
+            assertTrue(originalStoredPdf.isFile)
             val repo = buildTestRepository(context, db)
             val registrationDraft = BookIndexIntakeDraft(
                 sourceFileName = ingestedPdf.fileName,
@@ -1595,6 +1597,8 @@ editionKey = "2026",
             assertEquals("REGISTERED", registeredBook!!.approvalStatus)
             assertTrue(registeredBook.requiresReview)
             assertEquals(0, registeredBook.lessonsCount)
+            assertEquals(null, registeredBook.sourcePdfPath)
+            assertEquals(ingestedPdf.sha256, registeredBook.sourceSha256)
             assertTrue(dao.getLessonsForBookSnapshot(registered.workspaceId, bookKey).isEmpty())
             assertTrue(dao.getWorkspaceUnitsForBookSnapshot(registered.workspaceId, bookKey).isEmpty())
             assertEquals(null, dao.getWorkspaceIndexForBook(registered.workspaceId, bookKey))
@@ -1603,48 +1607,15 @@ editionKey = "2026",
             assertTrue(File(bookDir, "cover.png").isFile)
             (1..3).forEach { page -> assertTrue(File(bookDir, "$page.png").isFile) }
             assertFalse(File(bookDir, "images").exists())
-            assertTrue(File(ingestedPdf.storedPdfPath).isFile)
-
-            val approvedDraft = registrationDraft.copy(
-                units = listOf(
-                    BookIndexUnitDraft(
-                        unitKey = "unit_01",
-                        title = "الوحدة الأولى",
-                        partKey = "P01",
-                        assignmentStatus = IndexAssignmentStatus.ASSIGNED,
-                        assignmentSource = IndexAssignmentSource.REVIEWER,
-                        assignmentEvidence = "أكد المراجع أن الوحدة ضمن الجزء الأول",
-                        lessons = listOf(
-                            BookIndexLessonDraft(
-                                lessonKey = "lesson_01",
-                                title = "الدرس الأول",
-                                pdfPageStart = 2,
-                                pdfPageEnd = 4,
-                                assignmentStatus = IndexAssignmentStatus.ASSIGNED,
-                                assignmentEvidence = "النطاق يبدأ بعد صفحة الغلاف"
-                            )
-                        )
-                    )
-                ),
-                reviewerConfirmed = true,
-                reviewerId = "registration_test"
-            )
-            val approved = repo.approveBookIndexAndSplitWorkspace(approvedDraft, ingestedPdf)
-            val approvedBook = dao.getBookSnapshot(approved.workspaceId, bookKey)
-            assertNotNull(approvedBook)
-            assertEquals("APPROVED", approvedBook!!.approvalStatus)
-            assertFalse(approvedBook.requiresReview)
-            assertEquals(1, dao.getLessonsForBookSnapshot(approved.workspaceId, bookKey).size)
-            assertTrue(File(approved.rootPath, "${approvedBook.relativePath}/1.png").isFile)
+            assertFalse("Original PDF must be deleted after verified Room registration", originalStoredPdf.exists())
+            com.example.data.workspace.PdfBoxBookImageRenderer.validateRenderedArchive(bookDir, 4)
         } finally {
-            stagedPdf?.let(splitter::discardIngestedBookPdf)
+            stagedPdf?.let { File(it.storedPdfPath).delete() }
             rootToClean?.deleteRecursively()
             source.delete()
             db.close()
         }
     }
-
-
 
     private fun writeRegistrationJournalForTest(
         context: Context,
