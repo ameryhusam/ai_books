@@ -452,6 +452,7 @@ class MainViewModel(
 
     init {
         loadLearnerProfiles()
+        refreshCurriculumCatalog()
         viewModelScope.launch {
             if (isCloudAuthenticated) {
                 _uiState.update { it.copy(aiModelCatalog = emptyList()) }
@@ -1765,6 +1766,61 @@ class MainViewModel(
                         isDiscovering = false
                     )
                 )
+            }
+        }
+    }
+
+
+    fun refreshCurriculumCatalog() {
+        viewModelScope.launch {
+            runCatching {
+                val subjects = repository.loadCurriculumSubjects()
+                val components = repository.loadCurriculumComponentsBySubject(subjects.keys)
+                subjects to components
+            }.onSuccess { (subjects, components) ->
+                _uiState.update {
+                    it.copy(
+                        curriculumSubjects = subjects,
+                        curriculumComponentsBySubject = components
+                    )
+                }
+            }.onFailure { error ->
+                Log.e(TAG, "Failed to load Room curriculum catalog", error)
+                _uiState.update {
+                    it.copy(alert = AlertMessage(
+                        "تعذر تحميل كتالوج المواد والأقسام",
+                        error.message ?: "تعذر قراءة بيانات الكتالوج من Room."
+                    ))
+                }
+            }
+        }
+    }
+
+    fun registerCurriculumComponent(subjectKey: String, componentKey: String, displayName: String) {
+        viewModelScope.launch {
+            runCatching {
+                repository.registerCurriculumComponent(subjectKey, componentKey, displayName)
+                val subjects = repository.loadCurriculumSubjects()
+                val components = repository.loadCurriculumComponentsBySubject(subjects.keys)
+                subjects to components
+            }.onSuccess { (subjects, components) ->
+                _uiState.update {
+                    it.copy(
+                        curriculumSubjects = subjects,
+                        curriculumComponentsBySubject = components,
+                        alert = AlertMessage(
+                            "تم تسجيل قسم المادة",
+                            "تم ربط «$displayName» بالمادة المختارة في كتالوج Room."
+                        )
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(alert = AlertMessage(
+                        "تعذر تسجيل قسم المادة",
+                        error.message ?: "تحقق من رمز القسم واسمه وارتباطه بالمادة."
+                    ))
+                }
             }
         }
     }
