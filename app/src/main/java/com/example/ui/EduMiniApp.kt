@@ -217,6 +217,7 @@ fun EduMiniApp(
                                 val firebaseAuthForSync = resolvedAuth ?: safeFirebaseAuth(app)
                                 val repository = EduMiniRepository(
                                     dao = EduMiniDatabase.getInstance(app).eduMiniDao(),
+                                    curriculumCatalogDao = EduMiniDatabase.getInstance(app).curriculumCatalogDao(),
                                     providerStorage = ProviderStorage(app),
                                     workspaceImporter = WorkspaceImporter(app),
                                     aiGenerationService = AiGenerationService(app),
