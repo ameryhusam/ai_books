@@ -1456,11 +1456,23 @@ class MainViewModel(
         }
     }
 
+    private fun normalizeBookIndexPageDigits(raw: String): String = buildString {
+        raw.forEach { char ->
+            val asciiDigit = when (char) {
+                in '0'..'9' -> char
+                in '\u0660'..'\u0669' -> ('0'.code + char.code - '\u0660'.code).toChar()
+                in '\u06F0'..'\u06F9' -> ('0'.code + char.code - '\u06F0'.code).toChar()
+                else -> null
+            }
+            if (asciiDigit != null && length < 4) append(asciiDigit)
+        }
+    }
+
     fun updateBookIndexTocPageRange(startRaw: String, endRaw: String) {
         _uiState.update { state ->
             val current = state.bookIndexReview ?: return@update state
-            val cleanStart = startRaw.filter { it.isDigit() }.take(4)
-            val cleanEnd = endRaw.filter { it.isDigit() }.take(4)
+            val cleanStart = normalizeBookIndexPageDigits(startRaw)
+            val cleanEnd = normalizeBookIndexPageDigits(endRaw)
             state.copy(
                 bookIndexReview = current.copy(
                     tocPageStartInput = cleanStart,
@@ -1595,8 +1607,8 @@ class MainViewModel(
         totalPages: Int,
         maxPagesForAi: Int?
     ): Result<IntRange?> {
-        val sTrim = startRaw.trim()
-        val eTrim = endRaw.trim()
+        val sTrim = normalizeBookIndexPageDigits(startRaw)
+        val eTrim = normalizeBookIndexPageDigits(endRaw)
         if (sTrim.isEmpty() && eTrim.isEmpty()) return Result.success(null)
         val start = sTrim.toIntOrNull()
             ?: return Result.failure(IllegalArgumentException("أدخل رقم صفحة بداية الفهرس (1..$totalPages)."))
