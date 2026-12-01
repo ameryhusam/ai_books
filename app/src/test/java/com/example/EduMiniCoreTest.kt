@@ -598,11 +598,11 @@ class EduMiniCoreTest {
                 "G07/2026/ENG/COURSE/P01/index.json" to indexRaw,
                 "G07/2026/ENG/COURSE/P01/book_manifest.json" to manifestRaw,
                 "G07/2026/ENG/COURSE/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 sample",
+                "G07/2026/ENG/COURSE/P01/images/2.png" to "png-2",
                 "G07/2026/ENG/COURSE/P01/images/3.png" to "png-3",
                 "G07/2026/ENG/COURSE/P01/images/4.png" to "png-4",
                 "G07/2026/ENG/COURSE/P01/images/5.png" to "png-5",
-                "G07/2026/ENG/COURSE/P01/images/6.png" to "png-6",
-                "G07/2026/ENG/COURSE/P01/images/7.png" to "png-7"
+                "G07/2026/ENG/COURSE/P01/images/6.png" to "png-6"
             )
         )
 
