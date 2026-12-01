@@ -164,7 +164,7 @@ class BookIndexPipelineEndToEndTest {
             val splitter = PdfBookSplitter(context)
             val pdfInfo = splitter.ingestBookPdf(Uri.fromFile(tempSrc))
             assertEquals(4, pdfInfo.totalPages)
-            assertTrue(File(ingestedPdf.storedPdfPath).isFile)
+            assertTrue(File(pdfInfo.storedPdfPath).isFile)
 
             val repo = buildTestRepository(context, db)
             val unconfirmedDraft = BookIndexIntakeDraft(
@@ -288,7 +288,7 @@ editionKey = "2026",
             generatedRootDir = destDir
 
             // 1. Verify temporary staging PDF deleted, original user PDF untouched
-            assertFalse(File(ingestedPdf.storedPdfPath).exists())
+            assertFalse(File(pdfInfo.storedPdfPath).exists())
             assertTrue(tempSrc.isFile)
 
             // 2. Verify Room references resolve to the promoted files and validate their bytes.
@@ -1649,7 +1649,7 @@ editionKey = "2026",
             assertTrue(File(bookDir, "cover.png").isFile)
             (1..3).forEach { page -> assertTrue(File(bookDir, "$page.png").isFile) }
             assertFalse(File(bookDir, "images").exists())
-            assertTrue(File(pdfInfo.storedPdfPath).isFile)
+            assertTrue(File(ingestedPdf.storedPdfPath).isFile)
 
             val approvedDraft = registrationDraft.copy(
                 units = listOf(
@@ -1681,7 +1681,7 @@ editionKey = "2026",
             assertEquals("APPROVED", approvedBook!!.approvalStatus)
             assertFalse(approvedBook.requiresReview)
             assertEquals(1, dao.getLessonsForBookSnapshot(approved.workspaceId, bookKey).size)
-            assertFalse(File(pdfInfo.storedPdfPath).exists())
+            assertFalse(File(ingestedPdf.storedPdfPath).exists())
             assertTrue(File(approved.rootPath, "${approvedBook.relativePath}/1.png").isFile)
         } finally {
             pdfInfo?.let { PdfBookSplitter(context).discardIngestedBookPdf(it) }
