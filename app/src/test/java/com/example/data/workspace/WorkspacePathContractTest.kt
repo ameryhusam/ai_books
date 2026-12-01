@@ -152,11 +152,13 @@ class WorkspacePathContractTest {
         )
     }
 
-    @Test fun disabledCatalogEntryCannotResolve() {
+    @Test fun disabledCatalogEntriesRemainResolvableForExistingWorkspaceReferences() {
         val snapshot = WorkspacePathContract.CatalogSnapshot(
-            enabledKeysByKind = mapOf("GRADE" to emptySet(), "SUBJECT" to setOf("SCI"), "COMPONENT" to emptySet())
+            enabledKeysByKind = mapOf("GRADE" to emptySet(), "SUBJECT" to setOf("SCI"), "COMPONENT" to emptySet()),
+            knownKeysByKind = mapOf("GRADE" to setOf("G07"), "SUBJECT" to setOf("SCI"), "COMPONENT" to emptySet())
         )
-        assertTrue(WorkspacePathContract.parse("G07/2026/SCI/P01", snapshot) is WorkspacePathContract.ParseResult.NeedsMapping)
+        assertTrue(WorkspacePathContract.parse("G07/2026/SCI/P01", snapshot) is WorkspacePathContract.ParseResult.Resolved)
+        assertTrue(WorkspacePathContract.parse("G08/2026/SCI/P01", snapshot) is WorkspacePathContract.ParseResult.NeedsMapping)
     }
     @Test fun unknownComponentRequiresMappingRatherThanGuessing() {
         val result = WorkspacePathContract.parse("G07/2026/ENG/UNKNOWN/P01")

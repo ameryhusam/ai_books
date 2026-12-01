@@ -885,7 +885,7 @@ class DirectWorkspaceBinder(
                 "(${slot.componentKey ?: "بدون مكون"} مقابل ${slot.pathComponentKey ?: "بدون مكون"})."
         }
         if (!BookMetadataMapper.isValidBookIdentity(slot.gradeKey, slot.subjectKey, slot.componentKey)) {
-            return "[book identity] هوية الكتاب غير معروفة أو غير متوافقة مع فهرس Indexer2 " +
+            return "[book identity] هوية الكتاب غير متوافقة مع كتالوج المناهج المعتمد " +
                 "(gradeKey=${slot.gradeKey}, subjectKey=${slot.subjectKey}, componentKey=${slot.componentKey ?: "بدون مكون"})."
         }
         return null

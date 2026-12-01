@@ -31,6 +31,8 @@ object WorkspacePathContract {
     data class CatalogSnapshot(
         val aliasesByKind: Map<String, Map<String, String>> = emptyMap(),
         val enabledKeysByKind: Map<String, Set<String>> = emptyMap(),
+        /** All known keys, including disabled entries retained for existing Workspace references. */
+        val knownKeysByKind: Map<String, Set<String>> = emptyMap(),
         val componentKeysBySubject: Map<String, Set<String>> = emptyMap()
     )
 
@@ -64,7 +66,9 @@ object WorkspacePathContract {
             val canonical = normalize(raw)
                 ?: catalog?.aliasesByKind?.get(kind)?.get(raw.trim().uppercase(Locale.ROOT))?.let(normalize)
                 ?: return null
-            if (catalog != null && canonical !in catalog.enabledKeysByKind[kind].orEmpty()) return null
+            val knownKeys = catalog?.knownKeysByKind?.get(kind)
+                ?: catalog?.enabledKeysByKind?.get(kind).orEmpty()
+            if (catalog != null && canonical !in knownKeys) return null
             if (kind == "COMPONENT" && catalog == null) return null
             return canonical
         }

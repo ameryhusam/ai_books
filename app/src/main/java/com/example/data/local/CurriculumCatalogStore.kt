@@ -74,6 +74,16 @@ interface CurriculumCatalogDao {
     """)
     suspend fun getComponentsForSubject(subjectKey: String): List<CurriculumCatalogEntryEntity>
 
+    @Query("""
+        SELECT entry.* FROM curriculum_catalog_entries AS entry
+        INNER JOIN curriculum_subject_components AS link
+          ON link.component_key = entry.catalog_key
+        WHERE entry.kind = 'COMPONENT'
+          AND link.subject_key = :subjectKey
+        ORDER BY entry.catalog_key
+    """)
+    suspend fun getAllComponentsForSubject(subjectKey: String): List<CurriculumCatalogEntryEntity>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertSubjectComponent(link: CurriculumSubjectComponentEntity)
 
@@ -217,22 +227,25 @@ class CurriculumCatalogPathResolver(private val dao: CurriculumCatalogDao) {
         val kinds = listOf("GRADE", "SUBJECT", "COMPONENT")
         val aliases = mutableMapOf<String, Map<String, String>>()
         val enabled = mutableMapOf<String, Set<String>>()
+        val known = mutableMapOf<String, Set<String>>()
         kinds.forEach { kind ->
             val entries = dao.getEntries(kind)
-            val enabledKeys = entries.filter { it.isEnabled }.map { it.catalogKey }.toSet()
-            enabled[kind] = enabledKeys
+            enabled[kind] = entries.filter { it.isEnabled }.map { it.catalogKey }.toSet()
+            known[kind] = entries.map { it.catalogKey }.toSet()
+            // Existing aliases remain valid for already-registered Workspace paths even if
+            // an administrator later hides their canonical target from new selections.
             aliases[kind] = dao.getAliases(kind)
-                .filter { it.targetKey in enabledKeys }
                 .associate { it.normalizedAlias.trim().uppercase(java.util.Locale.ROOT) to it.targetKey }
         }
         val subjectComponents = dao.getEntries("SUBJECT").associate { subject ->
-            subject.catalogKey to dao.getComponentsForSubject(subject.catalogKey).map { it.catalogKey }.toSet()
+            subject.catalogKey to dao.getAllComponentsForSubject(subject.catalogKey).map { it.catalogKey }.toSet()
         }
         return com.example.data.workspace.WorkspacePathContract.parse(
             relativePath,
             com.example.data.workspace.WorkspacePathContract.CatalogSnapshot(
                 aliasesByKind = aliases,
                 enabledKeysByKind = enabled,
+                knownKeysByKind = known,
                 componentKeysBySubject = subjectComponents
             )
         )

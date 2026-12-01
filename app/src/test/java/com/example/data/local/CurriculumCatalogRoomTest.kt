@@ -110,7 +110,7 @@ class CurriculumCatalogRoomTest {
             assertTrue(resolver.parse("G07/2026/ENG/GRAMMAR/P01") is WorkspacePathContract.ParseResult.Resolved)
             assertTrue(resolver.parse("G07/2026/SCI/GRAMMAR/P01") is WorkspacePathContract.ParseResult.Invalid)
             assertTrue(resolver.parse("G07/2026/SCI/ORPHAN/P01") is WorkspacePathContract.ParseResult.Invalid)
-            assertTrue(resolver.parse("G07/2026/MATH/EXTRA/P01") is WorkspacePathContract.ParseResult.Invalid)
+            assertTrue(resolver.parse("G07/2026/MATH/EXTRA/P01") is WorkspacePathContract.ParseResult.Resolved)
             assertTrue(resolver.parse("G07/2026/ENG/P01") is WorkspacePathContract.ParseResult.Resolved)
             db.close()
         } finally {
