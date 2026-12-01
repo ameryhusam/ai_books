@@ -457,6 +457,19 @@ class LibraryStudioIntegrationUiTest {
                     catalogDao.getComponentsForSubject(key).associate { it.catalogKey to it.displayName }
                 }
             )
+            var bookDraft by mutableStateOf(
+                BookIndexIntakeDraft(
+                    sourceFileName = "book.pdf",
+                    sourceSha256 = "a".repeat(64),
+                    totalPdfPages = 20,
+                    bookTitle = "كتاب تجريبي",
+                    gradeKey = "G07",
+                    subjectKey = "ARAB",
+                    subjectName = "اللغة العربية",
+                    componentKey = "GRAMMAR",
+                    editionKey = "2026"
+                )
+            )
 
             composeRule.setContent {
                 EduMiniTheme {
@@ -472,7 +485,7 @@ class LibraryStudioIntegrationUiTest {
                             onRegisterComponent = { subject, key, name ->
                                 runBlocking {
                                     catalogDao.registerCustomComponent(subject, key, name)
-                                    // Mirror MainViewModel: reload enabled subjects and their linked components.
+                                    // Same Room reload sequence used by MainViewModel after registration.
                                     subjects = catalogDao.getEntries("SUBJECT")
                                         .filter { it.isEnabled }
                                         .associate { it.catalogKey to it.displayName }
@@ -482,6 +495,12 @@ class LibraryStudioIntegrationUiTest {
                                     }
                                 }
                             }
+                        )
+                        BookMetadataReviewCard(
+                            draft = bookDraft,
+                            onUpdateDraft = { transform -> bookDraft = transform(bookDraft) },
+                            availableSubjects = subjects,
+                            availableComponentsBySubject = componentsBySubject
                         )
                     }
                 }
@@ -513,6 +532,23 @@ class LibraryStudioIntegrationUiTest {
             composeRule.onNodeWithTag("catalog_subject_ARAB").performScrollTo().performClick()
             composeRule.onAllNodesWithText("• النحو (GRAMMAR)").assertCountEquals(1)
             composeRule.onAllNodesWithText("• كتاب الأنشطة (WORKBOOK)").assertCountEquals(0)
+
+            // The same Room-reloaded catalog must immediately feed the book-registration UI.
+            composeRule.onNodeWithTag("component_manager_test_scroll")
+                .performScrollToNode(hasTestTag("review_subject_pill_ENG"))
+            composeRule.onNodeWithTag("review_subject_pill_ENG").performClick()
+            composeRule.onNodeWithTag("component_manager_test_scroll")
+                .performScrollToNode(hasTestTag("review_component_pill_WORKBOOK"))
+            composeRule.onNodeWithTag("review_component_pill_WORKBOOK").assertIsDisplayed()
+            composeRule.onAllNodesWithTag("review_component_pill_GRAMMAR").assertCountEquals(0)
+
+            composeRule.onNodeWithTag("component_manager_test_scroll")
+                .performScrollToNode(hasTestTag("review_subject_pill_ARAB"))
+            composeRule.onNodeWithTag("review_subject_pill_ARAB").performClick()
+            composeRule.onNodeWithTag("component_manager_test_scroll")
+                .performScrollToNode(hasTestTag("review_component_pill_GRAMMAR"))
+            composeRule.onNodeWithTag("review_component_pill_GRAMMAR").assertIsDisplayed()
+            composeRule.onAllNodesWithTag("review_component_pill_WORKBOOK").assertCountEquals(0)
         } finally {
             db.close()
             context.deleteDatabase(databaseName)
