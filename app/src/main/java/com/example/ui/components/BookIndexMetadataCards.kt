@@ -340,7 +340,7 @@ fun BookMetadataReviewCard(
             }
         }
         Text(
-            text = "المكوّن الاختياري (للاجتماعيات أو الإنجليزية فقط):",
+            text = "أقسام المادة (اختياري؛ يمكن استخدام القسم مع أي مادة):",
             style = MaterialTheme.typography.labelSmall,
             color = EduMuted
         )
