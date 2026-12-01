@@ -410,6 +410,7 @@ class LibraryStudioIntegrationUiTest {
                     BookMetadataReviewCard(
                         draft = draft,
                         onUpdateDraft = { transform -> draft = transform(draft) },
+                        availableGrades = mapOf("G07" to "الصف السابع"),
                         availableSubjects = mapOf("ARAB" to "اللغة العربية", "ENG" to "اللغة الإنجليزية"),
                         availableComponentsBySubject = mapOf(
                             "ARAB" to mapOf("GRAMMAR" to "النحو"),
@@ -449,6 +450,9 @@ class LibraryStudioIntegrationUiTest {
             val catalogDao = db.curriculumCatalogDao()
             catalogDao.registerCustomComponent("ARAB", "GRAMMAR", "النحو")
 
+            var grades by mutableStateOf(
+                catalogDao.getEntries("GRADE").filter { it.isEnabled }.associate { it.catalogKey to it.displayName }
+            )
             var subjects by mutableStateOf(
                 catalogDao.getEntries("SUBJECT").filter { it.isEnabled }.associate { it.catalogKey to it.displayName }
             )
@@ -486,6 +490,9 @@ class LibraryStudioIntegrationUiTest {
                                 runBlocking {
                                     catalogDao.registerCustomComponent(subject, key, name)
                                     // Same Room reload sequence used by MainViewModel after registration.
+                                    grades = catalogDao.getEntries("GRADE")
+                                        .filter { it.isEnabled }
+                                        .associate { it.catalogKey to it.displayName }
                                     subjects = catalogDao.getEntries("SUBJECT")
                                         .filter { it.isEnabled }
                                         .associate { it.catalogKey to it.displayName }
@@ -499,6 +506,7 @@ class LibraryStudioIntegrationUiTest {
                         BookMetadataReviewCard(
                             draft = bookDraft,
                             onUpdateDraft = { transform -> bookDraft = transform(bookDraft) },
+                            availableGrades = grades,
                             availableSubjects = subjects,
                             availableComponentsBySubject = componentsBySubject
                         )
