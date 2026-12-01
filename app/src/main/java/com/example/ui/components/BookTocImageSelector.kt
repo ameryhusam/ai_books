@@ -70,7 +70,7 @@ fun BookTocImageSelector(
             loadError = "لا توجد صفحات محتوى قابلة للعرض بعد الغلاف."
             return@LaunchedEffect
         }
-        val decoded = withContext(Dispatchers.IO) {
+        val result = withContext(Dispatchers.IO) {
             runCatching {
                 val relativePath = RoomBookIndexProjection.pageImageRelativePath(
                     bookRelativePath,
@@ -92,15 +92,10 @@ fun BookTocImageSelector(
                         inPreferredConfig = Bitmap.Config.RGB_565
                     }
                 ) ?: error("تعذر فك ترميز صورة الصفحة.")
-            }.fold(
-                onSuccess = { it },
-                onFailure = {
-                    loadError = it.message ?: "تعذر تحميل صورة الصفحة."
-                    null
-                }
-            )
+            }
         }
-        bitmap = decoded
+        bitmap = result.getOrNull()
+        loadError = result.exceptionOrNull()?.message
     }
 
     Surface(
