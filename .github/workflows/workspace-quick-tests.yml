@@ -57,7 +57,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: workspace-quick-${{ github.ref }}
+  group: workspace-quick-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
