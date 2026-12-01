@@ -3125,49 +3125,12 @@ class EduMiniRepository(
         learnerProfiles: List<LearnerProfile> = emptyList(),
         activeLearnerId: String = LearnerProfile.DEFAULT_USER_ID
     ): ExportReceipt = withContext(Dispatchers.IO) {
-        val drafts = dao.observeDraftsForWorkspace(workspace.workspaceId, workspace.rootPath).first()
-        val questionEntities = dao.observeQuestionsForWorkspace(workspace.workspaceId).first()
-        val questions = questionEntities.map { it.toModel() }
-        val assessments = dao.observeAssessmentsForWorkspace(workspace.workspaceId).first()
-        val attempts = dao.observeAllAssessmentAttempts(workspace.workspaceId).first()
-        val qAttempts = dao.observeQuestionAttemptsForWorkspace(workspace.workspaceId).first()
-        val progress = dao.observeAllProgressForWorkspace(workspace.workspaceId).first()
-        val notes = dao.observeTeacherNotesForWorkspace(workspace.workspaceId).first()
-        val studyDays = dao.observeAllStudyDays().first()
-        val templates = dao.observePromptTemplates().first()
-        val lessonTexts = dao.observeLessonTextsForWorkspace(workspace.workspaceId, workspace.rootPath).first()
-        val workspaceCatalog = dao.getWorkspaceByIdSnapshot(workspace.workspaceId)
-        val catalogBooks = dao.getBooksForWorkspaceSnapshot(workspace.workspaceId)
-        val catalogUnits = dao.observeWorkspaceUnits(workspace.workspaceId).first()
-        val catalogLessons = dao.getLessonsForWorkspaceSnapshot(workspace.workspaceId)
-        val fullBackup = WorkspaceExporter.serializeFullBackup(
-            workspaceId = workspace.workspaceId,
-            drafts = drafts,
-            questions = questionEntities,
-            assessments = assessments,
-            attempts = attempts,
-            progress = progress,
-            notes = notes,
-            studyDays = studyDays,
-            templates = templates,
-            questionAttempts = qAttempts,
-            learnerProfiles = learnerProfiles,
-            activeLearnerId = activeLearnerId,
-            lessonTexts = lessonTexts,
-            workspace = workspaceCatalog,
-            books = catalogBooks,
-            units = catalogUnits,
-            lessons = catalogLessons
-        )
-        WorkspaceExporter.exportLegacyWorkspaceZip(
+        // Workspace archive is intentionally image-only. Room catalog and learning
+        // records are exported separately through exportFullBackupJson().
+        WorkspaceExporter.exportWorkspaceImagesZip(
             outputStream = outputStream,
             workspace = workspace,
-            drafts = drafts,
-            questions = questions,
-            assessments = assessments,
-            fullBackupJson = fullBackup,
-            context = appContext,
-            lessonTexts = lessonTexts
+            context = appContext
         )
     }
 
