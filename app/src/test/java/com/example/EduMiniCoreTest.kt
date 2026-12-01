@@ -2257,7 +2257,6 @@ class EduMiniCoreTest {
 
             db.curriculumCatalogDao().apply {
                 registerCustomComponent("ENG", "COURSE", "كتاب الطالب (Course)")
-                registerCustomComponent("ENG", "WORKBOOK", "كتاب الأنشطة (Workbook)")
                 registerCustomComponent("SOC", "GEO", "الجغرافيا")
                 registerCustomComponent("SOC", "HIST", "التاريخ")
                 registerCustomComponent("SOC", "TARBIA", "التربية الوطنية")
