@@ -926,7 +926,8 @@ editionKey = "2026",
 
             // Live destDir must NOT contain any MATH files, while SCI|P01 remains intact
             assertFalse(File(destDir, "G07/2026/MATH").exists())
-            assertTrue(File(destDir, "G07/2026/SCI/P01/index.json").isFile)
+            assertFalse(File(destDir, "G07/2026/SCI/P01/index.json").exists())
+            assertFalse(File(destDir, "G07/2026/SCI/P01/book_manifest.json").exists())
             assertTrue(File(destDir, "G07/2026/SCI/P01/images/1.png").isFile)
 
             // Staging root must be clean and source staging PDF preserved for reviewer retry
