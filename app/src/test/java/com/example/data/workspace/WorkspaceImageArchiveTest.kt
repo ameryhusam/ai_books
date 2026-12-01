@@ -18,6 +18,40 @@ import org.robolectric.annotation.Config
 class WorkspaceImageArchiveTest {
 
     @Test
+    fun imageArchiveRestoresOnlyRoomKnownBookImagesAndChecksRequiredPages() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val root = kotlin.io.path.createTempDirectory("workspace-image-restore-").toFile()
+        val archive = File(root.parentFile, "workspace-images-${System.nanoTime()}.zip")
+        val workspaceRoot = File(root, "workspace").apply { mkdirs() }
+        val bookPath = "G07/2026/SCI/P01"
+        try {
+            val png = byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0)
+            java.util.zip.ZipOutputStream(archive.outputStream()).use { zip ->
+                listOf("images/cover.png", "images/1.png").forEachIndexed { index, relative ->
+                    zip.putNextEntry(java.util.zip.ZipEntry("$bookPath/$relative"))
+                    zip.write(png)
+                    zip.closeEntry()
+                }
+            }
+
+            val imported = WorkspaceImporter(context).importPageImagesZip(
+                uri = android.net.Uri.fromFile(archive),
+                workspaceRootPath = workspaceRoot.absolutePath,
+                knownBookRelativePaths = setOf(bookPath),
+                requiredImageRelativePaths = setOf("$bookPath/images/1.png")
+            )
+
+            assertEquals(2, imported)
+            assertTrue(File(workspaceRoot, "$bookPath/images/cover.png").isFile)
+            assertTrue(File(workspaceRoot, "$bookPath/images/1.png").isFile)
+            assertFalse(File(workspaceRoot, "$bookPath/index.json").exists())
+        } finally {
+            archive.delete()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun workspaceArchiveContainsOnlyCanonicalPageImages() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val root = kotlin.io.path.createTempDirectory("workspace-image-archive-").toFile()
