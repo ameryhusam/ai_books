@@ -4803,7 +4803,7 @@ class EduMiniCoreTest {
     }
 
     @Test
-    fun directWorkspaceCatalogRefreshUpdatesPreloadedHtmlPackageInPlace = runBlocking {
+    fun directWorkspaceCatalogRefreshUpdatesPreloadedHtmlPackageInPlace() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val database = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
             .allowMainThreadQueries()
