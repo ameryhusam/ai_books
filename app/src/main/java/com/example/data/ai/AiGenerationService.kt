@@ -410,7 +410,7 @@ class AiGenerationService(
                 appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             } else {
                 File(workspaceRoot, relativePath).takeIf { it.isFile }?.readBytes()
-            } ?: error("تعذر قراءة صورة صفحة الفهرس: $relativePath")
+            } ?: error("صورة صفحة الفهرس غير موجودة أو تعذر قراءتها: $relativePath")
             require(bytes.isNotEmpty()) { "ملف صورة صفحة الفهرس فارغ: $relativePath" }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
