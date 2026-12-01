@@ -22,6 +22,7 @@ import com.example.data.local.WorkspaceUnitEntity
 import com.example.data.local.GenerationRunEntity
 import com.example.data.local.AssessmentAttemptEntity
 import com.example.data.local.EduMiniDatabase
+import com.example.data.local.CurriculumCatalogSeedCallback
 import com.example.data.local.InteractivePackageEntity
 import com.example.data.local.LessonProgressEntity
 import com.example.data.local.StudyDayEntity
@@ -5015,6 +5016,10 @@ class EduMiniCoreTest {
             assertEquals("2026/ENG/COURSE/P01", gradeRootBook.relativePath)
             assertFalse(book.relativePath == gradeRootBook.relativePath)
             assertNotNull(gradeRootBound.workspace.lessons.single().pdfPageStart)
+        } finally {
+            rootDir.deleteRecursively()
+            db.close()
+        }
 
             // ZIP export re-adds the selected grade key so import sees the canonical Gxx/YYYY root.
             val gradeRootZip = ByteArrayOutputStream()
