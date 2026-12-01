@@ -49,7 +49,7 @@ object BookContentProgressCalculator {
             val lQuestions = questionsByLesson[key].orEmpty()
             val lPackages = packagesByLesson[key].orEmpty()
 
-            val hasText = key in textKeys || !lesson.sourceTextPath.isNullOrBlank()
+            val hasText = key in textKeys
             val publishedDrafts = lDrafts.filter { it.status == DraftStatus.PUBLISHED.id }
             val approvedDrafts = lDrafts.filter {
                 it.status == DraftStatus.APPROVED.id || it.status == DraftStatus.PUBLISHED.id
@@ -70,13 +70,13 @@ object BookContentProgressCalculator {
                 publishedDrafts.count { it.task == TaskType.EDUCATIONAL_ACTIVITIES }
 
             // 5 core authoring milestones per lesson:
-            // 1) Source lesson text/PDF extracted
+            // 1) Room lesson text or page-image range available
             // 2) Approved/published explanation/summary
             // 3) Approved/published interactive lesson or published package
             // 4) Reviewed book questions for lesson pass quiz
             // 5) Reviewed AI questions for formal exams
             var achievedMilestones = 0
-            if (hasText || !lesson.pdfPath.isNullOrBlank()) achievedMilestones++
+            if (hasText || (lesson.pdfPageStart != null && lesson.pdfPageEnd != null)) achievedMilestones++
             if (hasApprovedExplanation) achievedMilestones++
             if (hasInteractiveLesson) achievedMilestones++
             if (reviewedBookQs > 0) achievedMilestones++
