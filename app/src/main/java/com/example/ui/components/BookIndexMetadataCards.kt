@@ -431,6 +431,7 @@ fun SourceLayoutAndPartsCard(
             }
         }
 
+        if (!draft.directImageNumbering) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -466,6 +467,13 @@ fun SourceLayoutAndPartsCard(
                     .minimumInteractiveComponentSize()
                     .testTag("review_offset_plus_button")
             ) { Text("+") }
+        }
+        } else {
+            Text(
+                "ترقيم الصور مباشر: رقم الصفحة المطبوعة يطابق اسم الصورة، ولا تُستخدم إزاحة الصفحات.",
+                style = MaterialTheme.typography.bodySmall,
+                color = EduMuted
+            )
         }
     }
 }
