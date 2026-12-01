@@ -21,7 +21,9 @@ class BookMetadataMapperComponentTest {
     }
 
     @Test
-    fun unknownComponentKeysStillRequireCatalogRegistration() {
-        assertFalse(BookMetadataMapper.isValidBookIdentity("G07", "ARAB", "GRAMMAR"))
+    fun syntacticallyValidComponentsCanBeRegisteredForAnySubject() {
+        assertTrue(BookMetadataMapper.isValidBookIdentity("G07", "ARAB", "GRAMMAR"))
+        assertTrue(BookMetadataMapper.isValidBookIdentity("G07", "ARAB", "READING"))
+        assertFalse(BookMetadataMapper.isValidBookIdentity("G07", "ARAB", "BAD-KEY"))
     }
 }
