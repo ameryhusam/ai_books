@@ -293,6 +293,7 @@ fun BookIndexReviewScreen(
                             draft = draft,
                             isBusy = isBusy,
                             onPreviewPdf = onPreviewPdf,
+                            showPdfPreview = !state.isRegistered,
                             onSelectTemplate = onSelectTemplate,
                             onUpdateDiscoveryHints = onUpdateDiscoveryHints,
                             onUpdateTocPageRange = onUpdateTocPageRange,
@@ -659,7 +660,8 @@ fun BookIndexReviewScreen(
                     }
                     val ctaText = when {
                         isBusy -> stringResource(R.string.review_approving_cta)
-                        validationErrors.isNotEmpty() -> "أكمل ${validationErrors.size} متطلبات للاعتماد والتقطيع"
+                        validationErrors.isNotEmpty() -> "أكمل " + validationErrors.size + " متطلبات للاعتماد"
+                        state.isRegistered -> "اعتماد الفهرس وحفظه في Room"
                         else -> stringResource(R.string.review_approve_split_cta)
                     }
                     EduYellowButton(
@@ -682,6 +684,7 @@ private fun ReviewQuickToolsPanel(
     draft: BookIndexIntakeDraft,
     isBusy: Boolean,
     onPreviewPdf: () -> Unit,
+    showPdfPreview: Boolean,
     onSelectTemplate: (String) -> Unit,
     onUpdateDiscoveryHints: (String) -> Unit,
     onUpdateTocPageRange: (String, String) -> Unit,
@@ -807,23 +810,25 @@ private fun ReviewQuickToolsPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(
-                onClick = onPreviewPdf,
-                enabled = !isBusy,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, EduGreen),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("review_preview_pdf_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PictureAsPdf,
-                    contentDescription = null,
-                    tint = EduGreenDark,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.review_preview_pdf_cta), color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
+            if (showPdfPreview) {
+                OutlinedButton(
+                    onClick = onPreviewPdf,
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, EduGreen),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("review_preview_pdf_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PictureAsPdf,
+                        contentDescription = null,
+                        tint = EduGreenDark,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.review_preview_pdf_cta), color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
+                }
             }
             OutlinedButton(
                 onClick = { onRunSelectedTemplate?.invoke() ?: onRetryAiDiscovery() },
