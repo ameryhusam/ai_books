@@ -31,6 +31,7 @@ fun BookIndexReviewDialog(
     onRetryAiDiscovery: () -> Unit,
     onPreviewPdf: () -> Unit,
     onApproveAndSplit: () -> Unit,
+    availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     onDismiss: () -> Unit
 ) {
     Dialog(
@@ -61,6 +62,7 @@ fun BookIndexReviewDialog(
                 onRetryAiDiscovery = onRetryAiDiscovery,
                 onPreviewPdf = onPreviewPdf,
                 onApproveAndSplit = onApproveAndSplit,
+                availableComponentsBySubject = availableComponentsBySubject,
                 onClose = onDismiss,
                 applySystemBarsPadding = true
             )
