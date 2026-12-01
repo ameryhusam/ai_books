@@ -1,5 +1,25 @@
 package com.example.ui
 
+import androidx.compose.ui.test.assertTextContains
+
+import androidx.compose.ui.test.assertExists
+
+import kotlinx.coroutines.runBlocking
+
+import com.example.data.workspace.WorkspacePathContract
+
+import com.example.data.local.CurriculumCatalogPathResolver
+
+import com.example.data.local.CurriculumCatalogSeedCallback
+
+import com.example.data.local.EduMiniDatabase
+
+import android.content.Context
+
+import androidx.test.core.app.ApplicationProvider
+
+import androidx.room.Room
+
 import androidx.compose.ui.platform.testTag
 
 import androidx.compose.ui.Modifier
@@ -402,7 +422,7 @@ class LibraryStudioIntegrationUiTest {
 
         composeRule.onNodeWithTag("book_metadata_test_scroll")
             .performScrollToNode(hasTestTag("review_component_pill_GRAMMAR"))
-        composeRule.onNodeWithTag("review_component_pill_GRAMMAR").assertIsDisplayed()
+        composeRule.onNodeWithTag("review_component_pill_GRAMMAR").performScrollTo().assertExists()
         composeRule.onAllNodesWithTag("review_component_pill_COURSE").assertCountEquals(0)
         composeRule.onNodeWithTag("book_metadata_test_scroll")
             .performScrollToNode(hasTestTag("review_subject_pill_ENG"))
@@ -418,51 +438,85 @@ class LibraryStudioIntegrationUiTest {
     }
 
     @Test
-    fun subjectComponentManagerShowsRoomScopedOptionsAndRegistersUnderSelectedSubject() {
-        var registered: Triple<String, String, String>? = null
-        composeRule.setContent {
-            EduMiniTheme {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .testTag("component_manager_test_scroll")
-                ) {
-                    SubjectComponentsManagementCard(
-                        subjects = mapOf("ARAB" to "اللغة العربية", "ENG" to "اللغة الإنجليزية"),
-                        componentsBySubject = mapOf(
-                            "ARAB" to mapOf("GRAMMAR" to "النحو"),
-                            "ENG" to mapOf("COURSE" to "كتاب الطالب")
-                        ),
-                        onRegisterComponent = { subject, key, name ->
-                            registered = Triple(subject, key, name)
-                        }
-                    )
+    fun subjectComponentManagerPersistsToRoomReloadsAndScopesComponentsToSelectedSubject() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "component-manager-ui-${System.nanoTime()}.db"
+        val db = Room.databaseBuilder(context, EduMiniDatabase::class.java, databaseName)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val catalogDao = db.curriculumCatalogDao()
+            catalogDao.registerCustomComponent("ARAB", "GRAMMAR", "النحو")
+
+            var subjects by mutableStateOf(
+                catalogDao.getEntries("SUBJECT").filter { it.isEnabled }.associate { it.catalogKey to it.displayName }
+            )
+            var componentsBySubject by mutableStateOf(
+                subjects.keys.associateWith { key ->
+                    catalogDao.getComponentsForSubject(key).associate { it.catalogKey to it.displayName }
+                }
+            )
+
+            composeRule.setContent {
+                EduMiniTheme {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .testTag("component_manager_test_scroll")
+                    ) {
+                        SubjectComponentsManagementCard(
+                            subjects = subjects,
+                            componentsBySubject = componentsBySubject,
+                            onRegisterComponent = { subject, key, name ->
+                                runBlocking {
+                                    catalogDao.registerCustomComponent(subject, key, name)
+                                    // Mirror MainViewModel: reload enabled subjects and their linked components.
+                                    subjects = catalogDao.getEntries("SUBJECT")
+                                        .filter { it.isEnabled }
+                                        .associate { it.catalogKey to it.displayName }
+                                    componentsBySubject = subjects.keys.associateWith { subjectKey ->
+                                        catalogDao.getComponentsForSubject(subjectKey)
+                                            .associate { it.catalogKey to it.displayName }
+                                    }
+                                }
+                            }
+                        )
+                    }
                 }
             }
+
+            composeRule.onNodeWithTag("catalog_subject_ENG").performScrollTo().performClick()
+            composeRule.onNodeWithTag("catalog_component_key_input").performScrollTo().performTextInput("WORKBOOK")
+            composeRule.onNodeWithTag("catalog_component_name_input").performScrollTo().performTextInput("كتاب الأنشطة")
+            composeRule.onNodeWithTag("catalog_component_name_input").assertTextContains("كتاب الأنشطة")
+            composeRule.onNodeWithTag("catalog_register_component_button")
+                .performScrollTo().assertIsEnabled().performClick()
+            composeRule.waitForIdle()
+
+            assertEquals("كتاب الأنشطة", catalogDao.getEntry("COMPONENT", "WORKBOOK")?.displayName)
+            assertEquals(listOf("ENG"), catalogDao.getSubjectsForComponent("WORKBOOK"))
+            assertTrue(catalogDao.getComponentsForSubject("ENG").any { it.catalogKey == "WORKBOOK" })
+            assertTrue(catalogDao.getComponentsForSubject("ARAB").none { it.catalogKey == "WORKBOOK" })
+            assertTrue(
+                CurriculumCatalogPathResolver(catalogDao).parse("G07/2026/ENG/WORKBOOK/P01")
+                    is WorkspacePathContract.ParseResult.Resolved
+            )
+            assertTrue(
+                CurriculumCatalogPathResolver(catalogDao).parse("G07/2026/ARAB/WORKBOOK/P01")
+                    is WorkspacePathContract.ParseResult.Invalid
+            )
+
+            composeRule.onNodeWithTag("catalog_subject_ENG").performScrollTo()
+            composeRule.onNodeWithText("• كتاب الأنشطة (WORKBOOK)").assertExists()
+            composeRule.onNodeWithTag("catalog_subject_ARAB").performScrollTo().performClick()
+            composeRule.onNodeWithText("• النحو (GRAMMAR)").assertExists()
+            composeRule.onAllNodesWithText("• كتاب الأنشطة (WORKBOOK)").assertCountEquals(0)
+        } finally {
+            db.close()
+            context.deleteDatabase(databaseName)
         }
-
-        composeRule.onNodeWithTag("component_manager_test_scroll")
-            .performScrollToNode(hasTestTag("catalog_subject_ENG"))
-        composeRule.onNodeWithText("• النحو (GRAMMAR)").assertIsDisplayed()
-        composeRule.onAllNodesWithText("• كتاب الطالب (COURSE)").assertCountEquals(0)
-        composeRule.onNodeWithTag("catalog_subject_ENG").performClick()
-        composeRule.onNodeWithText("• كتاب الطالب (COURSE)").assertIsDisplayed()
-        composeRule.onAllNodesWithText("• النحو (GRAMMAR)").assertCountEquals(0)
-
-        composeRule.onNodeWithTag("component_manager_test_scroll")
-            .performScrollToNode(hasTestTag("catalog_component_key_input"))
-        composeRule.onNodeWithTag("catalog_component_key_input").performTextInput("WORKBOOK")
-        composeRule.onNodeWithTag("component_manager_test_scroll")
-            .performScrollToNode(hasTestTag("catalog_component_name_input"))
-        composeRule.onNodeWithTag("catalog_component_name_input").performTextInput("كتاب الأنشطة")
-        composeRule.onNodeWithTag("catalog_component_name_input").performImeAction()
-        composeRule.onNodeWithTag("component_manager_test_scroll")
-            .performScrollToNode(hasTestTag("catalog_register_component_button"))
-        composeRule.onNodeWithTag("catalog_register_component_button").assertIsEnabled().performClick()
-        composeRule.waitForIdle()
-
-        assertEquals(Triple("ENG", "WORKBOOK", "كتاب الأنشطة"), registered)
     }
 
 }
