@@ -487,7 +487,9 @@ editionKey = "2026",
             val mergedBookDir = File(destDir, persistedBook.relativePath)
             val mergedFiles = mergedBookDir.walkTopDown().filter { it.isFile }.toList()
             assertTrue(mergedFiles.isNotEmpty())
-            assertTrue(mergedFiles.all { it.parentFile?.name == "images" && it.extension == "png" })
+            assertTrue(mergedFiles.all {
+                it.parentFile?.canonicalFile == mergedBookDir.canonicalFile && it.extension == "png"
+            })
         } finally {
             generatedRootDir?.deleteRecursively()
             tempSrc.delete()
