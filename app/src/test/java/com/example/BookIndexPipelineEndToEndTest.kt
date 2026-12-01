@@ -10,7 +10,6 @@ import com.example.data.firebase.AnalyticsTracker
 import com.example.data.firebase.FirestoreSyncRepository
 import com.example.data.local.EduMiniDatabase
 import com.example.data.local.CurriculumCatalogSeedCallback
-import com.example.data.local.CurriculumCatalogSeedCallback
 import com.example.data.local.WorkspaceEntity
 import com.example.data.local.WorkspaceIndexEntity
 import com.example.data.packageimport.InteractivePackageImporter
@@ -1600,6 +1599,7 @@ editionKey = "2026",
             createSamplePdf(tempSrc, pageCount = 25)
             val service = AiGenerationService(context)
             val targetedImages = service.extractLessonPdfPageImagesBase64(
+                pdfPath = tempSrc.absolutePath,
                 maxPages = 20,
                 sampleAcrossDocument = false,
                 pageRange = 22..24
