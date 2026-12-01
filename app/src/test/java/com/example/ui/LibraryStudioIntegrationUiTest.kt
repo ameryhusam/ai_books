@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.unit.LayoutDirection
+import com.example.data.workspace.BookIndexIntakeDraft
 import com.example.model.BookContentProgressSummary
 import com.example.model.BookContentReadinessStatus
 import com.example.model.BookRef
@@ -28,6 +29,7 @@ import com.example.model.QuestionType
 import com.example.model.SyncUiState
 import com.example.model.TaskType
 import com.example.model.WorkspaceSummary
+import com.example.ui.components.BookMetadataReviewCard
 import com.example.ui.components.SubjectComponentsManagementCard
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.StudioScreen
@@ -350,6 +352,45 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onAllNodesWithTag("studio_bulk_questions_panel").assertCountEquals(0)
         assertTrue(true)
     }
+    @Test
+    fun bookMetadataEditorUsesSelectedSubjectsRoomComponentsAndClearsInvalidSelection() {
+        val initialDraft = BookIndexIntakeDraft(
+            sourceFileName = "book.pdf",
+            sourceSha256 = "a".repeat(64),
+            totalPdfPages = 20,
+            bookTitle = "كتاب تجريبي",
+            gradeKey = "G07",
+            subjectKey = "ARAB",
+            subjectName = "اللغة العربية",
+            componentKey = "GRAMMAR",
+            editionKey = "2026"
+        )
+        var draft by mutableStateOf(initialDraft)
+        composeRule.setContent {
+            EduMiniTheme {
+                BookMetadataReviewCard(
+                    draft = draft,
+                    onUpdateDraft = { transform -> draft = transform(draft) },
+                    availableSubjects = mapOf("ARAB" to "اللغة العربية", "ENG" to "اللغة الإنجليزية"),
+                    availableComponentsBySubject = mapOf(
+                        "ARAB" to mapOf("GRAMMAR" to "النحو"),
+                        "ENG" to mapOf("COURSE" to "كتاب الطالب")
+                    )
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("review_component_pill_GRAMMAR").assertIsDisplayed()
+        composeRule.onNodeWithTag("review_component_pill_COURSE").assertDoesNotExist()
+        composeRule.onNodeWithTag("review_subject_pill_ENG").performClick()
+
+        assertEquals("ENG", draft.subjectKey)
+        assertEquals(null, draft.componentKey)
+        composeRule.onNodeWithTag("review_component_pill_GRAMMAR").assertDoesNotExist()
+        composeRule.onNodeWithTag("review_component_pill_COURSE").assertIsDisplayed()
+        composeRule.onNodeWithTag("review_component_pill_none").assertIsDisplayed()
+    }
+
     @Test
     fun subjectComponentManagerShowsRoomScopedOptionsAndRegistersUnderSelectedSubject() {
         var registered: Triple<String, String, String>? = null
