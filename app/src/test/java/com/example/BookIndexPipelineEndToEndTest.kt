@@ -7,6 +7,14 @@ import android.os.Looper
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.ai.AiGenerationService
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.OkHttpClient
+import kotlinx.serialization.json.JsonPrimitive
+import com.example.model.ProviderType
+import com.example.model.ProviderConfig
+import com.example.data.workspace.BookIndexDraftEditor
+import com.example.data.ai.AiModelCatalogDefaults
 import com.example.data.firebase.AnalyticsTracker
 import com.example.data.firebase.FirestoreSyncRepository
 import com.example.data.local.EduMiniDatabase
@@ -2016,6 +2024,200 @@ editionKey = "2026",
             assertTrue(dao.getLessonsForBookSnapshot(workspaceId, identity.bookKey).isEmpty())
             assertEquals(null, dao.getWorkspaceIndexForBook(workspaceId, identity.bookKey))
         } finally {
+            root.deleteRecursively()
+            db.close()
+        }
+    }
+
+    @Test
+    fun selectedTocImagesFlowThroughMockGeminiReviewParserAndRoomApproval() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        val server = MockWebServer()
+        val workspaceId = "ws-ai-index-mock-provider"
+        val root = File(context.cacheDir, workspaceId).apply { deleteRecursively(); mkdirs() }
+        val relativePath = "G07/2026/SCI/P01"
+        val identity = RoomBookIndexProjection.canonicalBookIdentity(
+            "G07", "2026", "SCI", null, IndexSourceLayout.SINGLE_PART_FILE, "P01"
+        )
+        val sourceHash = "c".repeat(64)
+        val provider = ProviderConfig(
+            id = "gemini-mock-profile",
+            provider = ProviderType.GEMINI,
+            label = "Gemini mock",
+            model = "gemini-3.5-flash",
+            baseUrl = "",
+            apiKey = "test-api-key",
+            enabled = true,
+            createdAt = 1L
+        )
+        val responseJson = """
+            {
+              "bookTitle": "العلوم",
+              "gradeName": "الصف السابع الأساسي",
+              "gradeKey": "G07",
+              "editionKey": "2026",
+              "subjectName": "العلوم",
+              "subjectKey": "SCI",
+              "sourceLayout": "SINGLE_PART_FILE",
+              "sourceLayoutEvidence": "عنوان الغلاف يشير إلى الجزء الأول",
+              "partKey": "P01",
+              "offset": 1,
+              "units": [{
+                "unitKey": "unit_01",
+                "title": "الوحدة الأولى",
+                "partKey": "P01",
+                "proposedPartKey": "P01",
+                "assignmentStatus": "assigned",
+                "assignmentSource": "INDEX_EVIDENCE",
+                "assignmentEvidence": "عنوان الوحدة ظاهر في صفحة الفهرس",
+                "lessons": [{
+                  "lessonKey": "lesson_01",
+                  "title": "الدرس الأول",
+                  "printedPageStart": 1,
+                  "printedPageEnd": 2,
+                  "pdfPageStart": 2,
+                  "pdfPageEnd": 3,
+                  "assignmentStatus": "assigned",
+                  "assignmentEvidence": "مدخل الفهرس يحدد بداية الدرس ونهايته"
+                }]
+              }],
+              "discoveryNotes": ["تم استخراج وحدة ودرس من صور النطاق المحدد"]
+            }
+        """.trimIndent()
+        try {
+            server.start()
+            val bookDir = File(root, relativePath).apply { mkdirs() }
+            listOf("cover.png", "1.png", "2.png").forEach { name ->
+                val bitmap = Bitmap.createBitmap(32, 48, Bitmap.Config.ARGB_8888)
+                try {
+                    File(bookDir, name).outputStream().use { output ->
+                        assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            val dao = db.eduMiniDao()
+            dao.insertWorkspace(WorkspaceEntity(
+                workspaceId, "G07", root.absolutePath, "الصف السابع", 3, "[]", 1L
+            ))
+            dao.insertBooks(listOf(BookEntity(
+                workspaceId = workspaceId,
+                bookKey = identity.bookKey,
+                editionKey = "2026",
+                title = "العلوم",
+                subjectKey = "SCI",
+                componentKey = null,
+                relativePath = relativePath,
+                lessonsCount = 0,
+                coverPath = "$relativePath/cover.png",
+                subjectName = "العلوم",
+                gradeName = "الصف السابع الأساسي",
+                sourceLayout = "SINGLE_PART_FILE",
+                sourceLayoutEvidence = "عنوان الغلاف",
+                partKey = "P01",
+                offset = 1,
+                approvalStatus = "DRAFT",
+                requiresReview = true,
+                totalPdfPages = 4,
+                tocPdfPageStart = 2,
+                tocPdfPageEnd = 3,
+                sourceFileName = "science.pdf",
+                sourceSha256 = sourceHash,
+                sourceReviewStatus = "VERIFIED"
+            )))
+
+            val providerStorage = ProviderStorage(context)
+            providerStorage.saveProviders(listOf(provider))
+            val repository = EduMiniRepository(
+                dao = dao,
+                providerStorage = providerStorage,
+                workspaceImporter = WorkspaceImporter(context, db.curriculumCatalogDao()),
+                aiGenerationService = AiGenerationService(
+                    context = context,
+                    client = OkHttpClient(),
+                    geminiEndpointBase = server.url("/v1beta/models").toString().trimEnd('/')
+                ),
+                pdfBookSplitter = null,
+                interactivePackageImporter = InteractivePackageImporter(context),
+                directWorkspaceBinder = DirectWorkspaceBinder(context, db.curriculumCatalogDao()),
+                appContext = context,
+                curriculumCatalogDao = db.curriculumCatalogDao()
+            )
+            val envelope = """ + """{"candidates":[{"content":{"parts":[{"text":""" + JsonPrimitive(responseJson).toString() + """}]}}],"usageMetadata":{"totalTokenCount":73}}""" + """
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(envelope))
+
+            val generated = repository.discoverBookIndexFromWorkspaceImages(
+                workspaceId = workspaceId,
+                sourceFileName = "science.pdf",
+                sourcePdfSha256 = sourceHash,
+                totalPdfPages = 4,
+                workspaceRoot = root.absolutePath,
+                bookRelativePath = relativePath,
+                tocPageRange = 2..3,
+                providers = listOf(provider),
+                selectedProvider = ProviderType.GEMINI,
+                selectedModelId = "gemini-3.5-flash",
+                selectedProfileId = provider.id,
+                catalogModels = listOf(AiModelCatalogDefaults.entries.first())
+            )
+            assertEquals(responseJson, generated.text)
+            assertEquals("gemini-3.5-flash", generated.model)
+            assertEquals(sourceHash, generated.sourcePdfHash)
+            assertTrue(generated.validationIssues.isEmpty())
+
+            val recorded = server.takeRequest()
+            assertEquals("/v1beta/models/gemini-3.5-flash:generateContent", recorded.path)
+            assertEquals("test-api-key", recorded.getHeader("x-goog-api-key"))
+            val requestBody = recorded.body.readUtf8()
+            assertFalse(requestBody.contains("application/pdf"))
+            assertEquals(2, Regex("inlineData").findAll(requestBody).count())
+            assertTrue(requestBody.contains("PDF 2 -> " + relativePath + "/1.png"))
+            assertTrue(requestBody.contains("PDF 3 -> " + relativePath + "/2.png"))
+
+            val parsed = BookIndexAiResponseParser.parse(
+                generated.text,
+                PdfBookInfo("science.pdf", "", 4, sourceHash)
+            )
+            val canonicalDraft = parsed.copy(
+                bookTitle = "العلوم",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                subjectKey = "SCI",
+                subjectName = "العلوم",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "تحقق المراجع من بنية الجزء",
+                partKey = "P01",
+                offset = 1,
+                editionKey = "2026"
+            )
+            val reviewedDraft = BookIndexDraftEditor.confirmAllUnitsAndLessons(canonicalDraft).copy(
+                reviewerConfirmed = true,
+                reviewerId = "reviewer_test"
+            )
+            assertTrue(reviewedDraft.validationErrors().toString(), reviewedDraft.canApprove())
+
+            val approved = repository.approveRegisteredBookIndexDraft(
+                draft = reviewedDraft,
+                workspaceId = workspaceId,
+                expectedBookRelativePath = relativePath
+            )
+            val persistedBook = dao.getBookSnapshot(workspaceId, identity.bookKey)!!
+            assertEquals("APPROVED", persistedBook.approvalStatus)
+            assertEquals(2, persistedBook.tocPdfPageStart)
+            assertEquals(3, persistedBook.tocPdfPageEnd)
+            assertEquals(1, dao.getWorkspaceUnitsForBookSnapshot(workspaceId, identity.bookKey).size)
+            assertEquals(2, dao.getLessonsForBookSnapshot(workspaceId, identity.bookKey).single().pdfPageStart)
+            assertEquals(3, dao.getLessonsForBookSnapshot(workspaceId, identity.bookKey).single().pdfPageEnd)
+            assertEquals(1, approved.lessons.count { it.bookKey == identity.bookKey })
+            assertTrue(dao.getWorkspaceIndexForBook(workspaceId, identity.bookKey)?.indexSha256.orEmpty().isNotBlank())
+            assertEquals(1, dao.observeRecentRuns().first().count { it.workspaceId == workspaceId && it.task == "BOOK_INDEX_DISCOVERY" })
+        } finally {
+            server.shutdown()
             root.deleteRecursively()
             db.close()
         }
