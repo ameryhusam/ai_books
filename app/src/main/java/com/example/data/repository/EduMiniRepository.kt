@@ -1967,8 +1967,8 @@ class EduMiniRepository(
         append(book.bookKey).append('|').append(book.editionKey).append('|')
             .append(book.title).append('|').append(book.subjectKey).append('|')
             .append(book.componentKey.orEmpty()).append('|').append(book.relativePath).append('|')
-            .append(book.partKey.orEmpty()).append('|').append(book.offset).append('|')
-            .append(book.approvalStatus).append('|').append(book.requiresReview).append('|')
+            .append(book.partKey.orEmpty()).append('|').append(book.schemaVersion).append('|')
+            .append(book.offset).append('|').append(book.approvalStatus).append('|').append(book.requiresReview).append('|')
             .append(book.sourceSha256.orEmpty()).append('\n')
         units.sortedWith(compareBy<WorkspaceUnitEntity> { it.sortOrder }.thenBy { it.unitKey }).forEach { unit ->
             append(unit.unitKey).append('|').append(unit.title).append('|')
