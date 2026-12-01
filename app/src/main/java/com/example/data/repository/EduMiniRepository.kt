@@ -968,6 +968,7 @@ class EduMiniRepository(
      * invokes local OCR, or samples/truncates the selected TOC range.
      */
     suspend fun discoverBookIndexFromWorkspaceImages(
+        workspaceId: String,
         sourceFileName: String,
         sourcePdfSha256: String,
         totalPdfPages: Int,
@@ -983,6 +984,7 @@ class EduMiniRepository(
         templateId: String = "ai_book_index_discovery",
         onProgress: (Int, String) -> Unit = { _, _ -> }
     ): GeneratedResult {
+        require(workspaceId.isNotBlank()) { "معرّف مساحة العمل مطلوب لتسجيل محاولة اكتشاف الفهرس." }
         require(sourceFileName.isNotBlank()) { "اسم ملف مصدر الكتاب غير محدد في سجل Room." }
         require(sourcePdfSha256.matches(Regex("(?i)^[a-f0-9]{64}$"))) {
             "بصمة PDF المصدر المحفوظة في Room غير صالحة؛ لا يمكن ربط نتيجة AI بالكتاب الصحيح."
@@ -1067,7 +1069,7 @@ class EduMiniRepository(
         )
         onProgress(42, "إرسال صور الفهرس المحددة وقالب الفهرسة إلى مزود الذكاء الاصطناعي")
         val result = executeAiTask(
-            workspaceId = "index-discovery-${sourcePdfSha256.take(16)}",
+            workspaceId = workspaceId,
             taskId = "BOOK_INDEX_DISCOVERY",
             request = AiExecutionRequest(
                 prompt = prompt,
