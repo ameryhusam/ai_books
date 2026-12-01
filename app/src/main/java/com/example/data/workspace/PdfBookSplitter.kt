@@ -250,8 +250,6 @@ class PdfBookSplitter(private val context: Context) {
                     rootPath = finalRootDir.absolutePath,
                     partKey = resolvedPart,
                     pageRange = "$startPage–$endPage",
-                    pdfPath = null,
-                    sourceTextPath = null
                 )
             )
         }
