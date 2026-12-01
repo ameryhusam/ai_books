@@ -16,6 +16,7 @@ import com.example.data.local.BookEntity
 import com.example.data.local.DraftEntity
 import com.example.data.local.EduMiniDao
 import com.example.data.local.CurriculumCatalogDao
+import com.example.data.local.CurriculumCatalogPathResolver
 import com.example.data.local.GenerationRunEntity
 import com.example.data.local.InteractivePackageEntity
 import com.example.data.local.LessonEntity
@@ -1473,7 +1474,7 @@ class EduMiniRepository(
         }
     }
 
-    private fun toWorkspaceCatalogGraph(imported: ImportedWorkspace): WorkspaceCatalogGraph {
+    private suspend fun toWorkspaceCatalogGraph(imported: ImportedWorkspace): WorkspaceCatalogGraph {
         // Validate every imported BookRef against the same canonical identity used by
         // PDF approval, direct binding and ZIP parsing. Never persist a valid year with
         // a legacy or mismatched bookKey: dependent Room rows are isolated by this key.
@@ -1483,8 +1484,10 @@ class EduMiniRepository(
             ) {
                 "كتاب مستورد بلا سنة طبعة صالحة: ${book.relativePath}"
             }
-            val parsedPath = com.example.data.workspace.WorkspacePathContract.parse(book.relativePath) as? com.example.data.workspace.WorkspacePathContract.ParseResult.Resolved
-                ?: throw IllegalArgumentException("مسار الكتاب المستورد لا يطابق عقد الصف/الطبعة/المادة/المكوّن/الجزء: ${book.relativePath}")
+            val parsedResult = curriculumCatalogDao?.let { CurriculumCatalogPathResolver(it).parse(book.relativePath) }
+                ?: com.example.data.workspace.WorkspacePathContract.parse(book.relativePath)
+            val parsedPath = parsedResult as? com.example.data.workspace.WorkspacePathContract.ParseResult.Resolved
+                ?: throw IllegalArgumentException("مسار الكتاب المستورد لا يطابق عقد الصف/الطبعة/المادة/القسم/الجزء أو ارتباطه في كتالوج Room: ${book.relativePath}")
             val pathIdentity = parsedPath.value
             require(book.partKey.equals(pathIdentity.partKey, ignoreCase = true)) {
                 "مفتاح الجزء في بيانات الكتاب لا يطابق مساره: ${book.relativePath}"
