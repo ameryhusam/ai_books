@@ -328,12 +328,12 @@ object RoomBookIndexProjection {
             coverPath = null,
             sourcePdfPath = null,
             subjectName = cleanSubjectName,
-            schemaVersion = "edu.book_index.v2",
+            schemaVersion = if (approved.directImageNumbering) "edu.book_index.v3" else "edu.book_index.v2",
             gradeName = cleanGradeName,
             sourceLayout = approved.sourceLayout.name,
             sourceLayoutEvidence = approved.sourceLayoutEvidence.trim(),
             partKey = bookPartKey,
-            offset = approved.offset,
+            offset = if (approved.directImageNumbering) 0 else approved.offset,
             approvalStatus = "APPROVED",
             requiresReview = false,
             totalPdfPages = approved.totalPdfPages,
@@ -400,8 +400,10 @@ object RoomBookIndexProjection {
                         printedPageRange = printedRange,
                         printedPageStart = printedStart,
                         printedPageEnd = printedEnd,
-                        pdfPageStart = physicalStart,
-                        pdfPageEnd = physicalEnd,
+                        // New v3 indexes store image page numbers in printedPageStart/End only.
+                        // Keep the legacy PDF columns null so existing consumers cannot mistake them.
+                        pdfPageStart = physicalStart.takeUnless { approved.directImageNumbering },
+                        pdfPageEnd = physicalEnd.takeUnless { approved.directImageNumbering },
                         sortOrder = lessonIdx
                     )
                 )
@@ -456,7 +458,8 @@ object RoomBookIndexProjection {
             put("sourceLayout", book.sourceLayout)
             put("sourceLayoutEvidence", book.sourceLayoutEvidence)
             put("partKey", effectivePartKey)
-            put("offset", book.offset)
+            if (book.schemaVersion != "edu.book_index.v3") put("offset", book.offset)
+            put("pageNumberingMode", if (book.schemaVersion == "edu.book_index.v3") "DIRECT_IMAGE_NUMBERING" else "PDF_PHYSICAL_PAGE")
             put("totalPdfPages", book.totalPdfPages)
             if (!book.sourceFileName.isNullOrBlank()) put("sourceFileName", book.sourceFileName)
             if (!book.sourceSha256.isNullOrBlank()) put("sourceSha256", book.sourceSha256)
@@ -552,7 +555,8 @@ object RoomBookIndexProjection {
             })
             put("totalPdfPages", book.totalPdfPages)
             put("totalPages", book.totalPdfPages)
-            put("offset", book.offset)
+            if (book.schemaVersion != "edu.book_index.v3") put("offset", book.offset)
+            put("pageNumberingMode", if (book.schemaVersion == "edu.book_index.v3") "DIRECT_IMAGE_NUMBERING" else "PDF_PHYSICAL_PAGE")
             if (!coverRelativePath.isNullOrBlank()) {
                 put("cover", coverRelativePath)
             }
