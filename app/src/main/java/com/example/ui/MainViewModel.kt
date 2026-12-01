@@ -1392,12 +1392,13 @@ class MainViewModel(
                     sourceLayout = draft.sourceLayout,
                     partKey = draft.partKey
                 ).bookKey
+                val updatedDiskBytes = repository.computeWorkspaceDiskBytes(updatedWorkspace.rootPath)
                 _uiState.update {
                     it.copy(
                         workspace = updatedWorkspace,
                         selectedWorkspaceId = updatedWorkspace.workspaceId,
                         selectedBookKey = registeredBookKey,
-                        activeWorkspaceDiskBytes = repository.computeWorkspaceDiskBytes(updatedWorkspace.rootPath),
+                        activeWorkspaceDiskBytes = updatedDiskBytes,
                         bookIndexReview = review.copy(
                             isRegistrationStage = false,
                             isRegistered = true,
