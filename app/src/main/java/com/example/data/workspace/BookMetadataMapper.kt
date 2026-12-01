@@ -116,8 +116,6 @@ object BookMetadataMapper {
 
         if (subject == "SCI" && grade !in basicGrades) return false
         if (subject in setOf("BIO", "CHEM", "PHYS") && grade !in secondaryGrades) return false
-        if (component in setOf("GEO", "HIST", "TARBIA") && subject != "SOC") return false
-        if (component in setOf("COURSE", "WORKBOOK") && subject != "ENG") return false
         return true
     }
 
