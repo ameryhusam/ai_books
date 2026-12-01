@@ -92,7 +92,7 @@ class BookIndexPipelineEndToEndTest {
         EduMiniRepository(
             dao = db.eduMiniDao(),
             providerStorage = ProviderStorage(context),
-            workspaceImporter = WorkspaceImporter(context),
+            workspaceImporter = WorkspaceImporter(context, db.curriculumCatalogDao()),
             aiGenerationService = AiGenerationService(context),
             pdfBookSplitter = PdfBookSplitter(context),
             interactivePackageImporter = InteractivePackageImporter(context),
