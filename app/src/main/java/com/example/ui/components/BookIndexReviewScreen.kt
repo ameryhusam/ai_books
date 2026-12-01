@@ -583,17 +583,36 @@ fun BookIndexReviewScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "تم تسجيل الكتاب والتحقق من جميع الصور وحذف PDF الأصلي. سيُتاح اختيار صفحات الفهرس بعد اكتمال عارض أرشيف الكتاب.",
+                        if (state.isDiscovering) {
+                            "تم تسجيل الكتاب. يجري الآن تحليل صور نطاق الفهرس المحفوظ بالذكاء الاصطناعي."
+                        } else {
+                            "الكتاب مسجل. لم تُنشأ مسودة فهرس بعد؛ يمكنك إعادة محاولة الاستخراج من صور الأرشيف."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = EduMuted
                     )
+                    state.discoveryError?.takeIf { it.isNotBlank() }?.let { error ->
+                        Text(error, style = MaterialTheme.typography.bodySmall, color = EduRed)
+                    }
+                    state.discoveryValidationIssues.forEach { issue ->
+                        Text("• " + issue, style = MaterialTheme.typography.bodySmall, color = EduOrange)
+                    }
                     EduYellowButton(
-                        text = "إغلاق",
+                        text = if (isBusy) "جارٍ استخراج الفهرس..." else "إعادة محاولة استخراج الفهرس بالذكاء الاصطناعي",
+                        onClick = onRetryAiDiscovery,
+                        enabled = !isBusy && !state.isDiscovering &&
+                            state.tocPageStartInput.toIntOrNull()?.let { it >= 2 } == true &&
+                            state.tocPageEndInput.toIntOrNull()?.let { it >= (state.tocPageStartInput.toIntOrNull() ?: Int.MAX_VALUE) } == true,
+                        icon = Icons.Rounded.AutoAwesome,
+                        testTag = "registered_book_retry_ai_index_button"
+                    )
+                    OutlinedButton(
                         onClick = onClose,
                         enabled = !isBusy,
-                        icon = Icons.Rounded.Verified,
-                        testTag = "book_registration_complete_close_button"
-                    )
+                        modifier = Modifier.fillMaxWidth().testTag("book_registration_complete_close_button")
+                    ) {
+                        Text("إغلاق")
+                    }
                 }
             } else {
                 Column(
