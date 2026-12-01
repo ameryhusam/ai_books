@@ -9,6 +9,7 @@ import com.example.data.ai.AiGenerationService
 import com.example.data.firebase.AnalyticsTracker
 import com.example.data.firebase.FirestoreSyncRepository
 import com.example.data.local.EduMiniDatabase
+import com.example.data.local.CurriculumCatalogSeedCallback
 import com.example.data.local.WorkspaceEntity
 import com.example.data.local.WorkspaceIndexEntity
 import com.example.data.packageimport.InteractivePackageImporter
@@ -393,6 +394,7 @@ editionKey = "2026",
     fun stage4And5_mergedPartsBookPersistsRoomFirstGeneratesRootAndPartIndexesSplitsBothPartsAndBindsCleanly() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "merged_geo_${System.currentTimeMillis()}.pdf")
