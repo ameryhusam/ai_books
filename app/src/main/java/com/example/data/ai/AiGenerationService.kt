@@ -96,6 +96,13 @@ data class AiExecutionRequest(
 
 data class PdfDocumentPayload(val base64: String, val sha256: String, val byteCount: Int)
 
+data class WorkspacePageImageAttachment(
+    val pdfPageNumber: Int,
+    val relativePath: String,
+    val sha256: String,
+    val base64: String
+)
+
 class AiGenerationService(
     private val context: Context? = null,
     private val client: OkHttpClient = defaultClient(),
@@ -362,6 +369,78 @@ class AiGenerationService(
             } finally {
                 bitmap.recycle()
             }
+        }
+    }
+
+    /**
+     * Prepares every explicitly selected TOC page from the registered book image archive.
+     * Unlike lesson attachments, this path never samples or truncates the requested range and
+     * never falls back to the original PDF or OCR. PDF page 1 (cover) is excluded.
+     */
+    suspend fun extractWorkspaceTocPageImages(
+        workspaceRoot: String,
+        bookRelativePath: String,
+        pdfPageStart: Int,
+        pdfPageEnd: Int,
+        maxPages: Int = 20
+    ): List<WorkspacePageImageAttachment> = withContext(Dispatchers.IO) {
+        require(pdfPageStart >= 2 && pdfPageEnd >= pdfPageStart) {
+            "نطاق صفحات الفهرس غير صالح؛ يجب أن يبدأ من صفحة PDF 2 أو بعدها."
+        }
+        require(maxPages in 1..20) { "الحد الأقصى المسموح لصفحات الفهرس في الطلب الواحد هو 20 صفحة." }
+        val pageCount = pdfPageEnd - pdfPageStart + 1
+        require(pageCount <= maxPages) {
+            "النطاق المحدد يحتوي $pageCount صفحة، بينما الحد الأقصى لهذا الطلب هو $maxPages. قلّص النطاق؛ لن يتم إسقاط صفحات تلقائياً."
+        }
+        val paths = (pdfPageStart..pdfPageEnd).map { pageNumber ->
+            pageNumber to (RoomBookIndexProjection.pageImageRelativePath(bookRelativePath, pageNumber)
+                ?: error("تعذر تحديد مسار صورة صفحة PDF رقم $pageNumber."))
+        }
+        require(paths.map { it.second }.distinct().size == paths.size) {
+            "توجد مسارات صور مكررة ضمن نطاق الفهرس المحدد."
+        }
+        paths.map { (pageNumber, relativePath) ->
+            val bytes = if (workspaceRoot.startsWith("safroot::") ||
+                (context != null && UriIO.isTreeUri(workspaceRoot))
+            ) {
+                val appContext = context ?: error("سياق التطبيق مطلوب لقراءة مساحة عمل SAF.")
+                val safRoot = if (workspaceRoot.startsWith("safroot::")) workspaceRoot else "safroot::$workspaceRoot::"
+                val uri = DirectWorkspaceBinder.resolveSafPackageAssetUri(appContext, safRoot, relativePath)
+                    ?: error("صورة صفحة الفهرس غير موجودة في مساحة العمل: $relativePath")
+                appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            } else {
+                File(workspaceRoot, relativePath).takeIf { it.isFile }?.readBytes()
+            } ?: error("تعذر قراءة صورة صفحة الفهرس: $relativePath")
+            require(bytes.isNotEmpty()) { "ملف صورة صفحة الفهرس فارغ: $relativePath" }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+                "ملف صورة صفحة الفهرس تالف أو ليس صورة مدعومة: $relativePath"
+            }
+            val sample = generateSequence(1) { it * 2 }
+                .takeWhile { bounds.outWidth / it > 1400 || bounds.outHeight / it > 1800 }
+                .lastOrNull() ?: 1
+            val bitmap = BitmapFactory.decodeByteArray(
+                bytes, 0, bytes.size,
+                BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+            ) ?: error("تعذر فك ترميز صورة صفحة الفهرس: $relativePath")
+            val encoded = try {
+                val jpeg = ByteArrayOutputStream().use { output ->
+                    check(bitmap.compress(Bitmap.CompressFormat.JPEG, 84, output)) {
+                        "تعذر تجهيز صورة صفحة الفهرس للإرسال: $relativePath"
+                    }
+                    output.toByteArray()
+                }
+                Base64.encodeToString(jpeg, Base64.NO_WRAP)
+            } finally {
+                bitmap.recycle()
+            }
+            val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+            WorkspacePageImageAttachment(pageNumber, relativePath, digest, encoded)
         }
     }
 
