@@ -13,6 +13,8 @@ import android.graphics.Bitmap
 import com.example.model.ImportedWorkspace
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.security.MessageDigest
+import java.util.Properties
 import java.util.zip.ZipInputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -254,6 +256,91 @@ class WorkspaceImageArchiveTest {
     }
 
     @Test
+    fun imageImportRecoveryRestoresPreviousArchiveAfterBackupMove() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val root = kotlin.io.path.createTempDirectory("workspace-image-recovery-rollback-").toFile()
+        val workspaceRoot = File(root, "workspace").apply { mkdirs() }
+        val bookPath = "G07/2026/SCI/P01"
+        val finalDir = File(workspaceRoot, bookPath)
+        val backupDir = File(finalDir.parentFile, ".image-import-backup-rollback")
+        val stageDir = File(finalDir.parentFile, ".image-import-stage-rollback")
+        val journalDir = File(context.filesDir, "edumini/book-image-import-recovery").apply { mkdirs() }
+        val journal = File(journalDir, "rollback-${System.nanoTime()}.properties")
+        try {
+            val oldImages = createValidImageSet(finalDir, 0xff112233.toInt())
+            check(finalDir.renameTo(backupDir))
+            createValidImageSet(stageDir, 0xff445566.toInt())
+            val fingerprint = testImageFingerprint(stageDir, 2)
+            writeImageImportJournalForTest(
+                journal = journal,
+                workspaceRoot = workspaceRoot,
+                bookPath = bookPath,
+                finalDir = finalDir,
+                stageDir = stageDir,
+                backupDir = backupDir,
+                totalPdfPages = 2,
+                fingerprint = fingerprint,
+                hadOriginal = true
+            )
+
+            RegisteredBookImageArchiveImporter(context).recoverInterruptedImports()
+
+            assertTrue(finalDir.isDirectory)
+            assertFalse(backupDir.exists())
+            assertFalse(stageDir.exists())
+            assertFalse(journal.exists())
+            assertArrayEquals(oldImages.getValue("cover.png"), File(finalDir, "cover.png").readBytes())
+            assertArrayEquals(oldImages.getValue("1.png"), File(finalDir, "1.png").readBytes())
+        } finally {
+            journal.delete()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun imageImportRecoveryKeepsVerifiedNewArchiveAndRemovesBackup() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val root = kotlin.io.path.createTempDirectory("workspace-image-recovery-commit-").toFile()
+        val workspaceRoot = File(root, "workspace").apply { mkdirs() }
+        val bookPath = "G07/2026/SCI/P01"
+        val finalDir = File(workspaceRoot, bookPath).apply { mkdirs() }
+        val backupDir = File(finalDir.parentFile, ".image-import-backup-commit")
+        val stageDir = File(finalDir.parentFile, ".image-import-stage-commit").apply { mkdirs() }
+        val journalDir = File(context.filesDir, "edumini/book-image-import-recovery").apply { mkdirs() }
+        val journal = File(journalDir, "commit-${System.nanoTime()}.properties")
+        try {
+            val oldDir = File(finalDir.parentFile, "old-book").apply { mkdirs() }
+            createValidImageSet(oldDir, 0xff112233.toInt())
+            check(oldDir.renameTo(backupDir))
+            val newImages = createValidImageSet(finalDir, 0xff778899.toInt())
+            val fingerprint = testImageFingerprint(finalDir, 2)
+            writeImageImportJournalForTest(
+                journal = journal,
+                workspaceRoot = workspaceRoot,
+                bookPath = bookPath,
+                finalDir = finalDir,
+                stageDir = stageDir,
+                backupDir = backupDir,
+                totalPdfPages = 2,
+                fingerprint = fingerprint,
+                hadOriginal = true
+            )
+
+            RegisteredBookImageArchiveImporter(context).recoverInterruptedImports()
+
+            assertTrue(finalDir.isDirectory)
+            assertFalse(backupDir.exists())
+            assertFalse(stageDir.exists())
+            assertFalse(journal.exists())
+            assertArrayEquals(newImages.getValue("cover.png"), File(finalDir, "cover.png").readBytes())
+            assertArrayEquals(newImages.getValue("1.png"), File(finalDir, "1.png").readBytes())
+        } finally {
+            journal.delete()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun workspaceArchiveContainsOnlyCanonicalPageImages() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val root = kotlin.io.path.createTempDirectory("workspace-image-archive-").toFile()
@@ -350,6 +437,66 @@ class WorkspaceImageArchiveTest {
             val id = uri.lastPathSegment.orEmpty()
             val file = documents[id] ?: throw java.io.FileNotFoundException(id)
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+    }
+
+    private fun createValidImageSet(directory: File, color: Int): Map<String, ByteArray> {
+        check(directory.mkdirs() || directory.isDirectory)
+        fun png(offset: Int): ByteArray = ByteArrayOutputStream().use { output ->
+            Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(color + offset)
+                compress(Bitmap.CompressFormat.PNG, 100, output)
+                recycle()
+            }
+            output.toByteArray()
+        }
+        return mapOf("cover.png" to png(0), "1.png" to png(1)).also { images ->
+            images.forEach { (name, bytes) -> File(directory, name).writeBytes(bytes) }
+        }
+    }
+
+    private fun testImageFingerprint(directory: File, totalPdfPages: Int): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        (listOf("cover.png") + (1 until totalPdfPages).map { it.toString() + ".png" })
+            .sorted().forEach { name ->
+                digest.update(name.toByteArray(Charsets.UTF_8))
+                File(directory, name).inputStream().use { input ->
+                    val buffer = ByteArray(32 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (count > 0) digest.update(buffer, 0, count)
+                    }
+                }
+            }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun writeImageImportJournalForTest(
+        journal: File,
+        workspaceRoot: File,
+        bookPath: String,
+        finalDir: File,
+        stageDir: File,
+        backupDir: File,
+        totalPdfPages: Int,
+        fingerprint: String,
+        hadOriginal: Boolean
+    ) {
+        Properties().apply {
+            setProperty("workspaceRoot", workspaceRoot.canonicalPath)
+            setProperty("bookRelativePath", bookPath)
+            setProperty("finalDir", finalDir.canonicalPath)
+            setProperty("stageDir", stageDir.canonicalPath)
+            setProperty("backupDir", backupDir.canonicalPath)
+            setProperty("totalPdfPages", totalPdfPages.toString())
+            setProperty("expectedFingerprint", fingerprint)
+            setProperty("hadOriginal", hadOriginal.toString())
+            setProperty("phase", "BACKUP_MOVED")
+        }.also { properties ->
+            journal.outputStream().use { output ->
+                properties.store(output, "test image import recovery")
+            }
         }
     }
 
