@@ -76,6 +76,7 @@ jobs:
       - name: Run focused workspace and PDF index intake tests (no APK assembly)
         run: >-
           gradle :app:testDebugUnitTest
+          --stacktrace
           --tests com.example.data.workspace.WorkspaceContractValidatorTest
           --tests com.example.data.workspace.WorkspacePathContractTest
           --tests com.example.data.workspace.PdfBoxBookImageRendererTest
@@ -101,3 +102,12 @@ jobs:
           --tests 'com.example.EduMiniCoreTest.bookIndexPromptRegistryCoversAllTasksAndStandardSchemas'
           --tests 'com.example.EduMiniCoreTest.generatedQuestionPreviewUsesReadableQuestionCardsInsteadOfRawJson'
           -PallowMissingGoogleServices=true
+
+      - name: Upload focused test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-quick-test-reports
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
