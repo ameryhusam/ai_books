@@ -560,11 +560,13 @@ class WorkspaceImporter(
                 zipNameSet = zipNameSet
             )
 
+            val directImageNumbering = indexObj.string("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)
             val missingLessonImages = parsedLessons.filter { lesson ->
                 val imagePaths = RoomBookIndexProjection.lessonPageImageRelativePaths(
                     bookRelativePath = bookRel,
-                    pdfPageStart = lesson.pdfPageStart,
-                    pdfPageEnd = lesson.pdfPageEnd
+                    pageStart = if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
+                    pageEnd = if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
+                    directImageNumbering = directImageNumbering
                 )
                 imagePaths.isEmpty() || imagePaths.any { relative ->
                     zipNameSet.none { it.equals(relative, ignoreCase = true) }
