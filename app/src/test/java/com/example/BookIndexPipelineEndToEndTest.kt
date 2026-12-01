@@ -1773,6 +1773,7 @@ editionKey = "2026",
             assertFalse(journal.exists())
             assertNotNull(db.eduMiniDao().getBookSnapshot(registered.workspaceId, book.bookKey))
             backupPdf.delete()
+            Unit
         } finally {
             rootToClean?.deleteRecursively()
             source.delete()
