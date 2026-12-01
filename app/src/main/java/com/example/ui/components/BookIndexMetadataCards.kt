@@ -199,13 +199,15 @@ private fun SummaryMetricBadge(
 fun BookMetadataReviewCard(
     draft: BookIndexIntakeDraft,
     onUpdateDraft: ((BookIndexIntakeDraft) -> BookIndexIntakeDraft) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    availableComponents: Map<String, String> = BookMetadataMapper.defaultComponentsForSubject(draft.subjectKey)
 ) {
     val grades = remember { BookMetadataMapper.allGrades() }
     val subjects = remember { BookMetadataMapper.allSubjects() }
-    val components = remember { BookMetadataMapper.allComponents() }
-    val identityValid = remember(draft.gradeKey, draft.subjectKey, draft.componentKey) {
-        BookMetadataMapper.isValidBookIdentity(draft.gradeKey, draft.subjectKey, draft.componentKey)
+    val components = availableComponents
+    val identityValid = remember(draft.gradeKey, draft.subjectKey, draft.componentKey, components) {
+        BookMetadataMapper.isValidBookIdentity(draft.gradeKey, draft.subjectKey, draft.componentKey) &&
+            (draft.componentKey.isNullOrBlank() || components.containsKey(draft.componentKey.uppercase()))
     }
 
     EduPanel(
@@ -304,7 +306,13 @@ fun BookMetadataReviewCard(
                     val clean = raw.trim().uppercase()
                     onUpdateDraft {
                         val resolvedName = BookMetadataMapper.subjectDisplayName(clean) ?: it.subjectName
-                        BookIndexDraftEditor.updateBookMetadata(it, subjectKey = clean, subjectName = resolvedName)
+                        val allowed = BookMetadataMapper.defaultComponentsForSubject(clean)
+                        BookIndexDraftEditor.updateBookMetadata(
+                            it,
+                            subjectKey = clean,
+                            subjectName = resolvedName,
+                            componentKey = it.componentKey?.takeIf { key -> key in allowed }
+                        )
                     }
                 },
                 modifier = Modifier
@@ -332,7 +340,13 @@ fun BookMetadataReviewCard(
                     active = draft.subjectKey.equals(sKey, ignoreCase = true),
                     onClick = {
                         onUpdateDraft {
-                            BookIndexDraftEditor.updateBookMetadata(it, subjectKey = sKey, subjectName = sName)
+                            val allowed = BookMetadataMapper.defaultComponentsForSubject(sKey)
+                            BookIndexDraftEditor.updateBookMetadata(
+                                it,
+                                subjectKey = sKey,
+                                subjectName = sName,
+                                componentKey = it.componentKey?.takeIf { key -> key in allowed }
+                            )
                         }
                     },
                     testTag = "review_subject_pill_$sKey"
@@ -340,7 +354,7 @@ fun BookMetadataReviewCard(
             }
         }
         Text(
-            text = "أقسام المادة (اختياري؛ يمكن استخدام القسم مع أي مادة):",
+            text = "مكوّنات المادة المحددة (اختياري):",
             style = MaterialTheme.typography.labelSmall,
             color = EduMuted
         )
