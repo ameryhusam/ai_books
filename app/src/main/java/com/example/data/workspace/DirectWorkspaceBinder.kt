@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.example.data.local.DraftEntity
+import com.example.data.local.CurriculumCatalogDao
+import com.example.data.local.CurriculumCatalogPathResolver
 import com.example.data.local.InteractivePackageEntity
 import com.example.data.repository.QuestionBankEngine
 import com.example.model.BookRef
@@ -48,7 +50,10 @@ data class DirectBoundWorkspaceResult(
  * Works directly on Android SAF DocumentTree URIs (`OpenDocumentTree`) or local filesystem directories.
  * PDF, cover, and lesson assets remain in the selected source; only metadata and file references are stored in Room.
  */
-class DirectWorkspaceBinder(private val context: Context) {
+class DirectWorkspaceBinder(
+    private val context: Context,
+    private val curriculumCatalogDao: CurriculumCatalogDao? = null
+) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -534,7 +539,7 @@ class DirectWorkspaceBinder(private val context: Context) {
         )
     }
 
-    private fun inspectIndexedEntries(
+    private suspend fun inspectIndexedEntries(
         rootUriOrPath: String,
         folderDisplayName: String,
         isSafUri: Boolean,
@@ -743,7 +748,7 @@ class DirectWorkspaceBinder(private val context: Context) {
         val indexEntry: IndexedEntry
     )
 
-    private fun findBookIndexes(
+    private suspend fun findBookIndexes(
         entries: List<IndexedEntry>,
         entryMap: Map<String, IndexedEntry>
     ): List<BookIndexSlot> {
@@ -761,13 +766,13 @@ class DirectWorkspaceBinder(private val context: Context) {
             val pathSegments = bookRel.split('/').filter { it.isNotBlank() }
             if (pathSegments.lastOrNull() in setOf("P01", "P02")) {
                 val parentRel = bookRel.substringBeforeLast('/')
-                val parentIdentity = WorkspacePathContract.parse(parentRel) as? WorkspacePathContract.ParseResult.Resolved
+                val parentIdentity = parseCatalogPath(parentRel) as? WorkspacePathContract.ParseResult.Resolved
                 if (parentIdentity?.value?.partKey == "BOTH" &&
                     firstExisting(entryMap, joinRel(parentRel, "index.json")) != null
                 ) continue
             }
 
-            val parsed = WorkspacePathContract.parse(bookRel) as? WorkspacePathContract.ParseResult.Resolved ?: continue
+            val parsed = parseCatalogPath(bookRel) as? WorkspacePathContract.ParseResult.Resolved ?: continue
             val path = parsed.value
             val layout = if (path.partKey == "BOTH") {
                 IndexSourceLayout.MERGED_PARTS_FILE
@@ -842,6 +847,13 @@ class DirectWorkspaceBinder(private val context: Context) {
             )
         }
         return result.distinctBy { "${it.gradeKey}|${it.editionKey}|${it.bookKey}|${it.bookRelPath}" }
+    }
+
+
+    private suspend fun parseCatalogPath(relativePath: String): WorkspacePathContract.ParseResult {
+        val dao = curriculumCatalogDao
+            ?: return WorkspacePathContract.parse(relativePath)
+        return CurriculumCatalogPathResolver(dao).parse(relativePath)
     }
 
     private fun componentIdentityError(slot: BookIndexSlot): String? {
