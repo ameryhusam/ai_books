@@ -2419,11 +2419,13 @@ class EduMiniRepository(
         // Lesson source attachments are read from the canonical image workspace for every provider.
         // The original intake PDF is not a persisted lesson dependency.
         val pageImages = if (shouldAttachSource && book != null) {
+            val directImageNumbering = book.schemaVersion == "edu.book_index.v3"
             aiGenerationService.extractWorkspaceLessonPageImagesBase64(
                 workspaceRoot = lesson.rootPath,
                 bookRelativePath = book.relativePath,
-                pdfPageStart = lesson.pdfPageStart,
-                pdfPageEnd = lesson.pdfPageEnd
+                pdfPageStart = if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
+                pdfPageEnd = if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
+                directImageNumbering = directImageNumbering
             )
         } else emptyList()
         onProgress(32, "تجهيز مرفقات الصور ومخطط الاستجابة")
