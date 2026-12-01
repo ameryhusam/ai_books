@@ -132,6 +132,7 @@ fun LibraryScreen(
     onSelectBook: (String) -> Unit,
     onPreviewBookCover: (BookRef) -> Unit = {},
     onSaveTocPageRange: (BookRef, Int, Int) -> Unit = { _, _, _ -> },
+    onDiscoverBookIndex: (BookRef) -> Unit = {},
     onOpenLesson: (LessonRef) -> Unit,
     onOpenBookInStudio: (String, StudioGenerationMode) -> Unit = { _, _ -> },
     onDeleteBook: (BookRef) -> Unit = {},
@@ -321,6 +322,20 @@ fun LibraryScreen(
                                 Text("هذا المجلد مرتبط بمصدر SAF خارجي. استورد الصور إلى مساحة العمل المحلية أولاً حتى يعمل العارض دون الاعتماد على URI خارجي.", style = MaterialTheme.typography.bodySmall, color = EduOrange)
                             } else if (selectedArchiveBook.totalPdfPages <= 1) {
                                 Text("لا توجد صفحات محتوى مسجلة بعد الغلاف.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                            }
+                            val savedTocRange = selectedArchiveBook.tocPdfPageStart != null &&
+                                selectedArchiveBook.tocPdfPageEnd != null
+                            OutlinedButton(
+                                onClick = { onDiscoverBookIndex(selectedArchiveBook) },
+                                enabled = !isBusy && archiveRootIsLocal && savedTocRange,
+                                modifier = Modifier.fillMaxWidth().testTag("discover_registered_book_index_button")
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("استخراج الفهرس بالذكاء الاصطناعي")
+                            }
+                            if (!savedTocRange) {
+                                Text("احفظ نطاق صفحات الفهرس أولاً قبل بدء الاستخراج.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
                             }
                         }
                     }
