@@ -154,8 +154,11 @@ data class BookIndexIntakeDraft(
                 val maxPage = if (directImageNumbering) totalPdfPages - 1 else totalPdfPages
                 val minPage = if (directImageNumbering) 1 else 2
                 if (start == null || end == null || start < minPage || end < start || end > maxPage) {
-                    val numberingLabel = if (directImageNumbering) "رقم صورة الصفحة" else "رقم صفحة PDF"
-                    add("نطاق $numberingLabel غير صالح للدرس ${lesson.title} في الوحدة ${unit.title}؛ النطاق المسموح ${minPage}–${maxPage}")
+                    if (directImageNumbering) {
+                        add("نطاق رقم صورة الصفحة غير صالح للدرس ${lesson.title} في الوحدة ${unit.title}؛ النطاق المسموح ${minPage}–${maxPage}")
+                    } else {
+                        add("نطاق صفحات PDF غير صالح للدرس ${lesson.title} في الوحدة ${unit.title}؛ يجب ألا يتضمن صفحة الغلاف (PDF 1)")
+                    }
                 } else {
                     val label = "${unit.title.ifBlank { unit.unitKey }} › ${lesson.title.ifBlank { lesson.lessonKey }} ($start–$end)"
                     validRanges += Triple(start, end, label)
