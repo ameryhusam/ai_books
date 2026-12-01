@@ -2,7 +2,6 @@ package com.example.ui
 
 import androidx.compose.ui.test.assertTextContains
 
-import androidx.compose.ui.test.assertExists
 
 import kotlinx.coroutines.runBlocking
 
@@ -423,7 +422,7 @@ class LibraryStudioIntegrationUiTest {
 
         composeRule.onNodeWithTag("book_metadata_test_scroll")
             .performScrollToNode(hasTestTag("review_component_pill_GRAMMAR"))
-        composeRule.onNodeWithTag("review_component_pill_GRAMMAR").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("review_component_pill_GRAMMAR").performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithTag("review_component_pill_COURSE").assertCountEquals(0)
         composeRule.onNodeWithTag("book_metadata_test_scroll")
             .performScrollToNode(hasTestTag("review_subject_pill_ENG"))
@@ -510,9 +509,9 @@ class LibraryStudioIntegrationUiTest {
             )
 
             composeRule.onNodeWithTag("catalog_subject_ENG").performScrollTo()
-            composeRule.onNodeWithText("• كتاب الأنشطة (WORKBOOK)").assertExists()
+            composeRule.onAllNodesWithText("• كتاب الأنشطة (WORKBOOK)").assertCountEquals(1)
             composeRule.onNodeWithTag("catalog_subject_ARAB").performScrollTo().performClick()
-            composeRule.onNodeWithText("• النحو (GRAMMAR)").assertExists()
+            composeRule.onAllNodesWithText("• النحو (GRAMMAR)").assertCountEquals(1)
             composeRule.onAllNodesWithText("• كتاب الأنشطة (WORKBOOK)").assertCountEquals(0)
         } finally {
             db.close()
