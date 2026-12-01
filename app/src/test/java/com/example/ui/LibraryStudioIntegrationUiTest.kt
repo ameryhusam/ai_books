@@ -42,7 +42,6 @@ import android.graphics.Bitmap
 import java.io.File
 import java.io.FileOutputStream
 import com.example.data.workspace.RoomBookIndexProjection
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
