@@ -330,14 +330,16 @@ class EduMiniRepository(
         books: List<BookEntity>,
         lessons: List<LessonEntity>
     ): Set<String> {
-        val bookPathsByKey = books.associate { it.bookKey to it.relativePath }
+        val booksByKey = books.associateBy { it.bookKey }
         return lessons.flatMap { lesson ->
-            val bookPath = bookPathsByKey[lesson.bookKey]
+            val book = booksByKey[lesson.bookKey]
                 ?: throw IllegalStateException("الدرس ${lesson.title} لا يرتبط بكتاب موجود في Room.")
+            val directImageNumbering = book.schemaVersion == "edu.book_index.v3"
             com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
-                bookPath,
-                lesson.pdfPageStart,
-                lesson.pdfPageEnd
+                book.relativePath,
+                if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
+                if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
+                directImageNumbering = directImageNumbering
             )
         }.toSet()
     }
