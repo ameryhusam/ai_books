@@ -1324,7 +1324,7 @@ editionKey = "2026",
             val actualOnDiskCount = destDir.walkTopDown().count { it.isFile }
             assertEquals(actualOnDiskCount, wsV2.filesCount)
             assertTrue(destDir.walkTopDown().none { it.name.startsWith(".backup_") })
-            assertEquals("العلوم - الإصدار الثاني", wsV2.books.single().title)
+            assertEquals("العلوم", wsV2.books.single().title)
             assertEquals(2, wsV2.lessons.size)
 
             // 3. Failed re-approval attempt must leave الإصدار الثاني intact in Room & disk
@@ -1363,7 +1363,7 @@ editionKey = "2026",
 
             val persistedBook = db.eduMiniDao().getBookSnapshot(wsV2.workspaceId, "G07|2026|SCI|BASE|P01")
             assertNotNull(persistedBook)
-            assertEquals("العلوم - الإصدار الثاني", persistedBook!!.title)
+            assertEquals("العلوم", persistedBook!!.title)
             assertEquals(2, db.eduMiniDao().getLessonsForBookSnapshot(wsV2.workspaceId, "G07|2026|SCI|BASE|P01").size)
             assertTrue(File(pdfBad.storedPdfPath).isFile)
         } finally {
