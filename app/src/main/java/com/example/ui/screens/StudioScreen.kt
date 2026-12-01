@@ -566,7 +566,10 @@ private fun StudioWorkbench(
                 questionCount = questionCount,
                 questionTypeIds = selectedQuestionTypeIds,
                 questionLanguage = questionLanguage,
-                attachedPdfPagesCount = if (attachPdfPages && !selectedLesson.pdfPath.isNullOrBlank()) 1 else 0,
+                attachedPdfPagesCount = if (attachPdfPages) {
+                    val firstImagePage = maxOf(selectedLesson.pdfPageStart ?: 0, 2)
+                    ((selectedLesson.pdfPageEnd ?: 0) - firstImagePage + 1).coerceAtLeast(0)
+                } else 0,
                 questionStyleHint = questionStyle.takeIf { studioTask == TaskType.QUESTIONS && it != "متنوعة" }.orEmpty(),
                 difficultyHint = if (studioTask == TaskType.QUESTIONS) questionDifficulty.id else "",
                 promptTemplate = promptTemplateContent,
@@ -598,15 +601,7 @@ private fun StudioWorkbench(
                 draftsCount = lessonDrafts.size,
                 onOpenLessonSwitcher = onOpenLessonSwitcher,
                 onOpenPromptSourcesDialog = onOpenPromptSourcesDialog,
-                onPreviewLessonPdf = selectedLesson?.pdfPath?.takeIf { it.isNotBlank() }?.let { pdf ->
-                    {
-                        onPreviewPdf(
-                            pdf,
-                            selectedLesson.title,
-                            "${selectedLesson.bookTitle} • ${selectedLesson.unitTitle}"
-                        )
-                    }
-                },
+                onPreviewLessonPdf = null,
                 onOpenStudentStudy = onOpenStudentStudy
             )
         }
@@ -907,35 +902,22 @@ private fun StudioWorkbench(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (!selectedLesson?.pdfPath.isNullOrBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = EduMint,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .clickable {
-                                                    selectedLesson?.pdfPath?.let { pdf ->
-                                                        onPreviewPdf(
-                                                            pdf,
-                                                            selectedLesson.title,
-                                                            "${selectedLesson.bookTitle} • ${selectedLesson.unitTitle}"
-                                                        )
-                                                    }
-                                                }
+                                    val imagePageCount = selectedLesson?.let { lesson ->
+                                        val firstImagePage = maxOf(lesson.pdfPageStart ?: 0, 2)
+                                        ((lesson.pdfPageEnd ?: 0) - firstImagePage + 1).coerceAtLeast(0)
+                                    } ?: 0
+                                    if (imagePageCount > 0) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(14.dp))
-                                                Text(
-                                                    text = "معاينة PDF",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = EduGreenDark,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
+                                            Icon(Icons.Outlined.Image, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(14.dp))
+                                            Text(
+                                                text = "$imagePageCount صورة صفحة",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduGreenDark,
+                                                fontWeight = FontWeight.Bold
+                                            )
                                         }
                                     }
                                     Surface(shape = RoundedCornerShape(8.dp), color = EduFieldBg) {
@@ -949,7 +931,7 @@ private fun StudioWorkbench(
                                 }
                             }
 
-                            if (!selectedLesson?.pdfPath.isNullOrBlank()) {
+                            if (selectedLesson?.pdfPageStart != null && selectedLesson.pdfPageEnd != null) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -962,17 +944,17 @@ private fun StudioWorkbench(
                                         checked = attachPdfPages,
                                         onCheckedChange = { onToggleAttachPdfPages() },
                                         colors = CheckboxDefaults.colors(checkedColor = EduGreen),
-                                        modifier = Modifier.testTag("attach_pdf_checkbox")
+                                        modifier = Modifier.testTag("attach_lesson_images_checkbox")
                                     )
                                     Text(
-                                        text = stringResource(R.string.studio_attach_pdf_label),
+                                        text = "إرفاق صور صفحات الدرس",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = EduInk
                                     )
                                 }
                                 if (attachPdfPages) {
                                     Text(
-                                        text = stringResource(R.string.studio_pdf_privacy_notice),
+                                        text = "ستُرسل صور الصفحات المحددة من مساحة العمل مع طلب التوليد.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = EduMuted,
                                         modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
@@ -2728,7 +2710,7 @@ private fun StudioLessonSwitcherDialog(
                                 Icon(
                                     imageVector = Icons.Outlined.Description,
                                     contentDescription = null,
-                                    tint = if (!lesson.pdfPath.isNullOrBlank()) EduGreenDark else EduMuted,
+                                    tint = if (lesson.pdfPageStart != null && lesson.pdfPageEnd != null) EduGreenDark else EduMuted,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
