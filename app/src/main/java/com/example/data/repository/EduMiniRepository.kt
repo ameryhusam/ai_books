@@ -1047,8 +1047,8 @@ class EduMiniRepository(
                 .append(tocPageRange.last).append("\n")
             append("The attached TOC images are ordered by their physical PDF source pages. Mapping: ")
             append(attachments.joinToString { "PDF ${it.pdfPageNumber} -> ${it.relativePath} (SHA-256 ${it.sha256})" })
-            append("\\nFor lesson ranges, return printed page numbers only. The printed page number maps directly to the numbered workspace image: page 1 -> 1.png, pages 9-12 -> 9.png..12.png.\\n")
-            append("Never calculate or return a PDF page offset, pdfPageStart, or pdfPageEnd. The cover is separate and must not shift lesson image numbers.\\n")
+            append("\nFor lesson ranges, return printed page numbers only. The printed page number maps directly to the numbered workspace image: page 1 -> 1.png, pages 9-12 -> 9.png..12.png.\n")
+            append("Never calculate or return a PDF page offset, pdfPageStart, or pdfPageEnd. The cover is separate and must not shift lesson image numbers.\n")
             append("Never mark the result approved. Keep uncertain source layout and unit part assignments in review.\n")
             if (extraInstructions.isNotBlank()) {
                 append("\n## Reviewer Discovery Hint\n").append(extraInstructions.trim()).append("\n")
@@ -1199,7 +1199,7 @@ class EduMiniRepository(
             append("File name: ").append(pdfInfo.fileName).append("\n")
             append("Physical PDF page count: ").append(pdfInfo.totalPages).append("\n")
             append("Source SHA-256: ").append(pdfInfo.sha256).append("\n")
-            append("Return printed lesson page ranges only. Printed page 1 maps directly to 1.png; do not apply a PDF offset or return pdfPageStart/pdfPageEnd.\\n")
+            append("Return printed lesson page ranges only. Printed page 1 maps directly to 1.png; do not apply a PDF offset or return pdfPageStart/pdfPageEnd.\n")
             append("Never mark the result approved. Keep uncertain source layout and unit part assignments in review.\n")
             if (clampedTocRange != null) {
                 append("\n## Target Table of Contents PDF Page Range\n")
