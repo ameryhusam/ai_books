@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -381,6 +382,7 @@ class LibraryStudioIntegrationUiTest {
             EduMiniTheme {
                 Column(
                     modifier = Modifier
+                        .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .testTag("book_metadata_test_scroll")
                 ) {
@@ -397,14 +399,20 @@ class LibraryStudioIntegrationUiTest {
             }
         }
 
-        composeRule.onNodeWithTag("review_component_pill_GRAMMAR").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("book_metadata_test_scroll")
+            .performScrollToNode(hasTestTag("review_component_pill_GRAMMAR"))
+        composeRule.onNodeWithTag("review_component_pill_GRAMMAR").assertIsDisplayed()
         composeRule.onAllNodesWithTag("review_component_pill_COURSE").assertCountEquals(0)
-        composeRule.onNodeWithTag("review_subject_pill_ENG").performScrollTo().performClick()
+        composeRule.onNodeWithTag("book_metadata_test_scroll")
+            .performScrollToNode(hasTestTag("review_subject_pill_ENG"))
+        composeRule.onNodeWithTag("review_subject_pill_ENG").performClick()
 
         assertEquals("ENG", draft.subjectKey)
         assertEquals(null, draft.componentKey)
         composeRule.onAllNodesWithTag("review_component_pill_GRAMMAR").assertCountEquals(0)
-        composeRule.onNodeWithTag("review_component_pill_COURSE").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("book_metadata_test_scroll")
+            .performScrollToNode(hasTestTag("review_component_pill_COURSE"))
+        composeRule.onNodeWithTag("review_component_pill_COURSE").assertIsDisplayed()
         composeRule.onNodeWithTag("review_component_pill_none").assertIsDisplayed()
     }
 
@@ -415,6 +423,7 @@ class LibraryStudioIntegrationUiTest {
             EduMiniTheme {
                 Column(
                     modifier = Modifier
+                        .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .testTag("component_manager_test_scroll")
                 ) {
@@ -440,9 +449,15 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onNodeWithText("• كتاب الطالب (COURSE)").assertIsDisplayed()
         composeRule.onAllNodesWithText("• النحو (GRAMMAR)").assertCountEquals(0)
 
-        composeRule.onNodeWithTag("catalog_component_key_input").performScrollTo().performTextInput("WORKBOOK")
-        composeRule.onNodeWithTag("catalog_component_name_input").performScrollTo().performTextInput("كتاب الأنشطة")
-        composeRule.onNodeWithTag("catalog_register_component_button").performScrollTo().assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("component_manager_test_scroll")
+            .performScrollToNode(hasTestTag("catalog_component_key_input"))
+        composeRule.onNodeWithTag("catalog_component_key_input").performTextInput("WORKBOOK")
+        composeRule.onNodeWithTag("component_manager_test_scroll")
+            .performScrollToNode(hasTestTag("catalog_component_name_input"))
+        composeRule.onNodeWithTag("catalog_component_name_input").performTextInput("كتاب الأنشطة")
+        composeRule.onNodeWithTag("component_manager_test_scroll")
+            .performScrollToNode(hasTestTag("catalog_register_component_button"))
+        composeRule.onNodeWithTag("catalog_register_component_button").assertIsEnabled().performClick()
         composeRule.waitForIdle()
 
         assertEquals(Triple("ENG", "WORKBOOK", "كتاب الأنشطة"), registered)
