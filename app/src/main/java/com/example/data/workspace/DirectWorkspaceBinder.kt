@@ -1045,13 +1045,27 @@ class DirectWorkspaceBinder(
         val uk = lesson.unitKey.lowercase()
         val sourceUnitFolder = uk.removePrefix("p01_").removePrefix("p02_")
         val lk = lesson.lessonKey.lowercase()
-        val bk = lesson.bookKey.lowercase()
         val gradeLower = lesson.grade.lowercase()
+        val keyParts = lesson.bookKey.split('|')
+        val canonicalBookRelativePath = if (keyParts.size == 5) {
+            val segments = buildList {
+                add(keyParts[0])
+                add(keyParts[1])
+                add(keyParts[2])
+                if (!keyParts[3].equals("BASE", ignoreCase = true)) add(keyParts[3])
+                add(keyParts[4])
+            }
+            segments.joinToString("/").lowercase()
+        } else {
+            null
+        }
         val otherGradeRegex = Regex("(?:^|/)g\\d{2}(?:/|$)")
         return entries.filter { entry ->
             val p = entry.relativePath.lowercase()
             val matchesGrade = !otherGradeRegex.containsMatchIn(p) || p.contains("/$gradeLower/") || p.startsWith("$gradeLower/")
-            val matchesBook = p.contains("/$bk/") || p.startsWith("$bk/") || p.startsWith("questions/$uk/$lk/")
+            val matchesBook = canonicalBookRelativePath?.let { prefix ->
+                p.startsWith("$prefix/") || p == prefix
+            } == true || p.startsWith("questions/$uk/$lk/")
             matchesGrade &&
                 matchesBook &&
                 p.endsWith(".json") &&
