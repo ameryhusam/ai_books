@@ -245,7 +245,7 @@ fun BookMetadataReviewCard(
                 .fillMaxWidth()
                 .testTag("review_edition_year_input")
         )
-remove grade free text        FlowRow(
+        FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -266,7 +266,7 @@ remove grade free text        FlowRow(
                 )
             }
         }
-remove subject free text        FlowRow(
+        FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
