@@ -79,7 +79,7 @@ fun SubjectComponentsManagementCard(
                     }
                 }
                 Text(
-                    text = "الأقسام المسجلة للمادة: \${subjects[selectedSubject] ?: selectedSubject}",
+                    text = "الأقسام المسجلة للمادة: ${subjects[selectedSubject] ?: selectedSubject}",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold
                 )
