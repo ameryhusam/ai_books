@@ -162,7 +162,6 @@ fun DashboardScreen(
     onDismissCompletedUnitBanner: () -> Unit = {},
     onOpenLessonInStudio: (LessonRef) -> Unit = {},
     onOpenStudentStudy: (LessonRef) -> Unit = {},
-    onPreviewLessonPdf: (LessonRef) -> Unit = {},
     onLaunchConceptReinforcement: (String?) -> Unit = {},
     onGenerateConceptRemediation: (String?, TaskType) -> Unit = { _, _ -> },
     onOpenGlobalSearch: () -> Unit = {},
@@ -349,8 +348,8 @@ fun DashboardScreen(
                             coverPath = bookCoversByKey[nextLesson.bookKey],
                             showStudioAction = !isLearner,
                             onOpenStudentStudy = { onOpenStudentStudy(nextLesson) },
-                            onPreviewPdf = if (!nextLesson.pdfPath.isNullOrBlank()) {
-                                { onPreviewLessonPdf(nextLesson) }
+                            onPreviewPdf = if (nextLesson.pdfPageStart != null && nextLesson.pdfPageEnd != null) {
+                                { onOpenStudentStudy(nextLesson) }
                             } else null,
                             onOpenInStudio = { onOpenLessonInStudio(nextLesson) }
                         )
@@ -1319,11 +1318,11 @@ private fun BookmarkedLessonsStrip(
                     onClick = { onOpenStudentStudy(l) },
                     testTag = "bookmark_pill_${l.lessonKey}"
                 )
-                if (!l.pdfPath.isNullOrBlank()) {
+                if (l.pdfPageStart != null && l.pdfPageEnd != null) {
                     EduPill(
-                        text = "PDF",
+                        text = "صور",
                         active = true,
-                        onClick = { onPreviewLessonPdf(l) }
+                        onClick = { onOpenStudentStudy(l) }
                     )
                 }
             }
