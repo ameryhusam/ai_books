@@ -286,8 +286,8 @@ class BookLibraryManagementTest {
         )
         dao.insertLessons(
             listOf(
-                LessonEntity(workspaceId = "ws-g07", grade = "G07", rootPath = "", bookKey = "G07|2026|SCI|BASE|P01", bookTitle = "العلوم", subjectKey = "SCI", componentKey = null, unitKey = "unit_01", unitTitle = "الوحدة 1", lessonKey = "lesson_01", title = l1.title, partKey = null, pageRange = null, pdfPath = null, sortOrder = 1),
-                LessonEntity(workspaceId = "ws-g07", grade = "G07", rootPath = "", bookKey = "G07|2026|SCI|BASE|P01", bookTitle = "العلوم", subjectKey = "SCI", componentKey = null, unitKey = "unit_01", unitTitle = "الوحدة 1", lessonKey = "lesson_02", title = l2.title, partKey = null, pageRange = null, pdfPath = null, sortOrder = 2)
+                LessonEntity(workspaceId = "ws-g07", grade = "G07", rootPath = "", bookKey = "G07|2026|SCI|BASE|P01", bookTitle = "العلوم", subjectKey = "SCI", componentKey = null, unitKey = "unit_01", unitTitle = "الوحدة 1", lessonKey = "lesson_01", title = l1.title, partKey = null, pageRange = null, sortOrder = 1),
+                LessonEntity(workspaceId = "ws-g07", grade = "G07", rootPath = "", bookKey = "G07|2026|SCI|BASE|P01", bookTitle = "العلوم", subjectKey = "SCI", componentKey = null, unitKey = "unit_01", unitTitle = "الوحدة 1", lessonKey = "lesson_02", title = l2.title, partKey = null, pageRange = null, sortOrder = 2)
             )
         )
 
