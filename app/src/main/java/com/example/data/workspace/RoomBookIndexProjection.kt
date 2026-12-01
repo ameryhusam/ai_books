@@ -376,8 +376,6 @@ object RoomBookIndexProjection {
             val folderUnitKey = unitFolderKey(cleanUnitKey, unitIdx)
             unit.lessons.forEachIndexed { lessonIdx, lesson ->
                 val cleanLessonKey = sanitizeLessonKey(lesson.lessonKey, lessonIdx)
-                val lessonNum = extractTrailingNumber(cleanLessonKey, lessonIdx + 1)
-                val lessonFileBase = "lesson_${lessonNum.toString().padStart(2, '0')}"
                 val physicalStart = approved.physicalStartPage(lesson)!!
                 val physicalEnd = approved.physicalEndPage(lesson)!!
                 val printedStart = lesson.printedPageStart?.takeIf { it > 0 }
@@ -385,17 +383,6 @@ object RoomBookIndexProjection {
                 val printedRange = if (printedStart != null && printedEnd != null) {
                     "$printedStart–$printedEnd"
                 } else null
-                val relUnderBookRoot = if (identity.partKey == "BOTH") {
-                    "$cleanUnitPart/units/$folderUnitKey/$lessonFileBase"
-                } else {
-                    "units/$folderUnitKey/$lessonFileBase"
-                }
-                val workspaceTextRel = "${identity.bookRootRel}/$relUnderBookRoot.txt"
-                val resolvedTextPath = if (rootPath.isNotBlank()) {
-                    java.io.File(rootPath, workspaceTextRel).absolutePath
-                } else {
-                    workspaceTextRel
-                }
 
                 lessonEntities.add(
                     LessonEntity(
@@ -413,7 +400,7 @@ object RoomBookIndexProjection {
                         partKey = cleanUnitPart,
                         pageRange = "$physicalStart–$physicalEnd",
                         pdfPath = null,
-                        sourceTextPath = resolvedTextPath,
+                        sourceTextPath = null,
                         interactivePath = null,
                         printedPageRange = printedRange,
                         printedPageStart = printedStart,
