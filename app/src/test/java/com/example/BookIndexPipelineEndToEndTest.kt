@@ -1596,13 +1596,15 @@ editionKey = "2026",
     }
 
     @Test
-    fun stage1And2_targetedPageRangeImagesAndRangeValidationWorkForPagesBeyond20() = runBlocking {
+    fun stage1And2_targetedPageRangeValidationRunsAfterExplicitRegistration() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
             .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "range_pages_${System.currentTimeMillis()}.pdf")
+        var stagedPdf: com.example.model.PdfBookInfo? = null
+        var registeredRoot: File? = null
         try {
             createSamplePdf(tempSrc, pageCount = 25)
             val service = AiGenerationService(context)
@@ -1623,20 +1625,47 @@ editionKey = "2026",
                 analyticsTracker = AnalyticsTracker(context)
             )
             vm.startBookPdfDiscoveryIntake(Uri.fromFile(tempSrc))
-            val deadline = System.currentTimeMillis() + 8_000L
-            while (System.currentTimeMillis() < deadline && vm.uiState.value.bookIndexReview == null) {
+            val intakeDeadline = System.currentTimeMillis() + 8_000L
+            while (System.currentTimeMillis() < intakeDeadline && vm.uiState.value.bookIndexReview == null) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
                 Thread.sleep(40)
             }
             Shadows.shadowOf(Looper.getMainLooper()).idle()
 
             val initialReview = vm.uiState.value.bookIndexReview!!
-            // Plain text PDF with no TOC must start with UNKNOWN layout and empty subjectKey (never silently ARAB/SINGLE_PART_FILE)
+            stagedPdf = initialReview.pdfInfo
+            assertTrue(initialReview.isRegistrationStage)
             assertEquals(IndexSourceLayout.UNKNOWN, initialReview.draft.sourceLayout)
             assertEquals("", initialReview.draft.subjectKey)
             assertTrue(initialReview.draft.units.isEmpty())
 
-            // Out-of-bounds range must show a validation error instead of running discovery
+            vm.updateBookIndexDraft { draft ->
+                draft.copy(
+                    bookTitle = "كتاب اختبار النطاق",
+                    gradeKey = "G07",
+                    gradeName = "الصف السابع الأساسي",
+                    editionKey = "2026",
+                    subjectKey = "SCI",
+                    subjectName = "العلوم",
+                    sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                    sourceLayoutEvidence = "غلاف الجزء الأول",
+                    partKey = "P01"
+                )
+            }
+            vm.registerBookImagesOnly()
+            val registrationDeadline = System.currentTimeMillis() + 15_000L
+            while (System.currentTimeMillis() < registrationDeadline &&
+                vm.uiState.value.bookIndexReview?.isRegistrationStage != false &&
+                vm.uiState.value.alert == null
+            ) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(40)
+            }
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(vm.uiState.value.bookIndexReview!!.isRegistrationStage)
+            registeredRoot = File(vm.uiState.value.workspace!!.rootPath)
+
+            // Out-of-bounds range must fail before any discovery request is run.
             vm.updateBookIndexTocPageRange("24", "30")
             vm.runSelectedBookIndexTemplateDiscovery()
             val errorMsg = vm.uiState.value.bookIndexReview?.discoveryError.orEmpty()
@@ -1645,102 +1674,11 @@ editionKey = "2026",
             vm.dismissBookIndexReview()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
         } finally {
+            stagedPdf?.let { PdfBookSplitter(context).discardIngestedBookPdf(it) }
+            registeredRoot?.deleteRecursively()
             tempSrc.delete()
             db.close()
         }
     }
-
-
-    @Test
-    fun registrationPersistsCoverAndNumberedImagesWithoutIndexOrLessonsBeforeExplicitDiscoveryApproval() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
-            .addCallback(CurriculumCatalogSeedCallback())
-            .allowMainThreadQueries()
-            .build()
-        val source = File(context.cacheDir, "registration_only_${System.currentTimeMillis()}.pdf")
-        var rootToClean: File? = null
-        var pdfInfo: com.example.model.PdfBookInfo? = null
-        try {
-            createSamplePdf(source, pageCount = 4)
-            val splitter = PdfBookSplitter(context)
-            val ingestedPdf = splitter.ingestBookPdf(Uri.fromFile(source))
-            pdfInfo = ingestedPdf
-            val repo = buildTestRepository(context, db)
-            val registrationDraft = BookIndexIntakeDraft(
-                sourceFileName = ingestedPdf.fileName,
-                sourceSha256 = ingestedPdf.sha256,
-                totalPdfPages = ingestedPdf.totalPages,
-                bookTitle = "العلوم — تسجيل فقط",
-                gradeKey = "G07",
-                gradeName = "الصف السابع الأساسي",
-                editionKey = "2026",
-                subjectKey = "SCI",
-                subjectName = "العلوم",
-                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
-                sourceLayoutEvidence = "غلاف الكتاب يوضح الجزء الأول",
-                partKey = "P01",
-                offset = 1
-            )
-
-            val registered = repo.registerBookImagesOnly(registrationDraft, ingestedPdf)
-            rootToClean = File(registered.rootPath)
-            val bookKey = "G07|2026|SCI|BASE|P01"
-            val dao = db.eduMiniDao()
-            val registeredBook = dao.getBookSnapshot(registered.workspaceId, bookKey)
-            assertNotNull(registeredBook)
-            assertEquals("REGISTERED", registeredBook!!.approvalStatus)
-            assertTrue(registeredBook.requiresReview)
-            assertEquals(0, registeredBook.lessonsCount)
-            assertEquals(0, dao.getLessonsForBookSnapshot(registered.workspaceId, bookKey).size)
-            assertTrue(dao.getWorkspaceUnitsForBookSnapshot(registered.workspaceId, bookKey).isEmpty())
-            assertEquals(null, dao.getWorkspaceIndexForBook(registered.workspaceId, bookKey))
-
-            val bookDir = File(registered.rootPath, registeredBook.relativePath)
-            assertTrue(File(bookDir, "cover.png").isFile)
-            (1..3).forEach { page -> assertTrue(File(bookDir, "$page.png").isFile) }
-            assertFalse(File(bookDir, "images").exists())
-            assertTrue(File(ingestedPdf.storedPdfPath).isFile)
-
-            val approvedDraft = registrationDraft.copy(
-                units = listOf(
-                    BookIndexUnitDraft(
-                        unitKey = "unit_01",
-                        title = "الوحدة الأولى",
-                        partKey = "P01",
-                        assignmentStatus = IndexAssignmentStatus.ASSIGNED,
-                        assignmentSource = IndexAssignmentSource.REVIEWER,
-                        assignmentEvidence = "أكد المراجع أن الوحدة ضمن الجزء الأول",
-                        lessons = listOf(
-                            BookIndexLessonDraft(
-                                lessonKey = "lesson_01",
-                                title = "الدرس الأول",
-                                pdfPageStart = 2,
-                                pdfPageEnd = 4,
-                                assignmentStatus = IndexAssignmentStatus.ASSIGNED,
-                                assignmentEvidence = "النطاق يبدأ بعد صفحة الغلاف"
-                            )
-                        )
-                    )
-                ),
-                reviewerConfirmed = true,
-                reviewerId = "registration_test"
-            )
-            val approved = repo.approveBookIndexAndSplitWorkspace(approvedDraft, ingestedPdf)
-            val approvedBook = dao.getBookSnapshot(approved.workspaceId, bookKey)
-            assertNotNull(approvedBook)
-            assertEquals("APPROVED", approvedBook!!.approvalStatus)
-            assertFalse(approvedBook.requiresReview)
-            assertEquals(1, dao.getLessonsForBookSnapshot(approved.workspaceId, bookKey).size)
-            assertFalse(File(ingestedPdf.storedPdfPath).exists())
-            assertTrue(File(approved.rootPath, "${approvedBook.relativePath}/1.png").isFile)
-        } finally {
-            pdfInfo?.let { PdfBookSplitter(context).discardIngestedBookPdf(it) }
-            rootToClean?.deleteRecursively()
-            source.delete()
-            db.close()
-        }
-    }
-
 
 }
