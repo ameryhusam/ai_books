@@ -618,12 +618,12 @@ object RoomBookIndexProjection {
      */
     fun lessonPageImageRelativePaths(
         bookRelativePath: String,
-        pageStart: Int?,
-        pageEnd: Int?,
+        pdfPageStart: Int?,
+        pdfPageEnd: Int?,
         directImageNumbering: Boolean = false
     ): List<String> {
-        val start = pageStart ?: return emptyList()
-        val end = pageEnd ?: return emptyList()
+        val start = pdfPageStart ?: return emptyList()
+        val end = pdfPageEnd ?: return emptyList()
         val minimumPage = if (directImageNumbering) 1 else 2
         require(start >= minimumPage && end >= start) {
             if (directImageNumbering) {
