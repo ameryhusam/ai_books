@@ -74,6 +74,8 @@ data class MainUiState(
     val selectedWorkspaceId: String? = null,
     val workspace: ImportedWorkspace? = null,
     val workspaces: List<WorkspaceSummary> = emptyList(),
+    val curriculumSubjects: Map<String, String> = emptyMap(),
+    val curriculumComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     val activeWorkspaceDiskBytes: Long = 0L,
     val selectedBookKey: String = "",
     val selectedLesson: LessonRef? = null,
