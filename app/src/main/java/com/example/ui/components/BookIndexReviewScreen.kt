@@ -397,6 +397,7 @@ fun BookIndexReviewScreen(
                         item(key = "layout_offset_editor") {
                             SourceLayoutAndPartsCard(draft = draft, onUpdateDraft = onUpdateDraft)
                         }
+                        if (!state.isRegistrationStage) {
                         item(key = "units_header") {
                             UnitsSectionHeader(
                                 draft = draft,
@@ -449,6 +450,7 @@ fun BookIndexReviewScreen(
                             item(key = "validation_errors_card") {
                                 ValidationErrorsSummaryCard(validationErrors)
                             }
+                        }
                         }
                     }
                 }
