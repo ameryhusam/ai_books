@@ -301,11 +301,13 @@ class DirectWorkspaceBinder(
                 continue
             }
 
+            val directImageNumbering = indexObj.str("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)
             val missingLessonImages = parsedLessons.filter { lesson ->
                 val imagePaths = RoomBookIndexProjection.lessonPageImageRelativePaths(
                     bookRelativePath = slot.bookRelPath,
-                    pdfPageStart = lesson.pdfPageStart,
-                    pdfPageEnd = lesson.pdfPageEnd
+                    pageStart = if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
+                    pageEnd = if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
+                    directImageNumbering = directImageNumbering
                 )
                 imagePaths.isEmpty() || imagePaths.any { relative ->
                     firstExisting(entryMap, relative) == null
