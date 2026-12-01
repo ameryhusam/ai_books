@@ -317,6 +317,63 @@ object WorkspaceExporter {
         val sha256: String
     )
 
+    /**
+     * Exports only canonical Workspace page images. Room catalog and learning data
+     * belong to the separate full database backup JSON.
+     */
+    fun exportWorkspaceImagesZip(
+        outputStream: OutputStream,
+        workspace: ImportedWorkspace,
+        context: android.content.Context
+    ): ExportReceipt {
+        var entriesCount = 0
+        ZipOutputStream(outputStream).use { zos ->
+            fun writeImage(relativePath: String, input: java.io.InputStream) {
+                val normalized = relativePath.replace('\\\\', '/').trimStart('/')
+                if (!isCanonicalPageImagePath(normalized)) {
+                    input.close()
+                    return
+                }
+                zos.putNextEntry(ZipEntry(prefixGradePath(normalized, workspace.gradeKey, false)))
+                input.use { it.copyTo(zos, 32 * 1024) }
+                zos.closeEntry()
+                entriesCount++
+            }
+
+            if (UriIO.isContentUri(workspace.rootPath)) {
+                val treeUri = android.net.Uri.parse(workspace.rootPath)
+                val rootDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                streamSafTreeIntoZip(context, treeUri, rootDocId, "") { relative, documentUri ->
+                    if (isCanonicalPageImagePath(relative)) {
+                        context.contentResolver.openInputStream(documentUri)?.let {
+                            writeImage(relative, it)
+                        }
+                    }
+                }
+            } else {
+                val root = File(workspace.rootPath)
+                require(root.isDirectory) { "Workspace image root is missing: ${workspace.rootPath}" }
+                val canonicalRoot = root.canonicalPath + File.separator
+                val rootPath = root.toPath()
+                root.walkTopDown().filter { it.isFile }.forEach { file ->
+                    val canonical = file.canonicalPath
+                    require(canonical.startsWith(canonicalRoot)) {
+                        "Workspace contains a file outside its root: ${file.path}"
+                    }
+                    val relative = rootPath.relativize(file.toPath()).toString().replace('\\\\', '/')
+                    if (isCanonicalPageImagePath(relative)) {
+                        writeImage(relative, file.inputStream().buffered())
+                    }
+                }
+            }
+        }
+        require(entriesCount > 0) { "لا توجد صور صفحات في مساحة العمل لتصديرها." }
+        return ExportReceipt(entriesCount = entriesCount, draftsCount = 0, questionsCount = 0)
+    }
+
+    private fun isCanonicalPageImagePath(relativePath: String): Boolean =
+        relativePath.matches(Regex("(?i)(?:.*/)?images/(?:cover|[1-9][0-9]*)\\\\.png"))
+
     fun exportLegacyWorkspaceZip(
         outputStream: OutputStream,
         workspace: ImportedWorkspace,
