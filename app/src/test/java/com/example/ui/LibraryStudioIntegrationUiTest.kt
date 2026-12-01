@@ -368,11 +368,11 @@ class LibraryStudioIntegrationUiTest {
             }
         }
 
-        composeRule.onNodeWithText("النحو (GRAMMAR)").assertIsDisplayed()
-        composeRule.onAllNodesWithText("كتاب الطالب (COURSE)").assertCountEquals(0)
+        composeRule.onNodeWithText("• النحو (GRAMMAR)").assertIsDisplayed()
+        composeRule.onAllNodesWithText("• كتاب الطالب (COURSE)").assertCountEquals(0)
         composeRule.onNodeWithTag("catalog_subject_ENG").performClick()
-        composeRule.onNodeWithText("كتاب الطالب (COURSE)").assertIsDisplayed()
-        composeRule.onAllNodesWithText("النحو (GRAMMAR)").assertCountEquals(0)
+        composeRule.onNodeWithText("• كتاب الطالب (COURSE)").assertIsDisplayed()
+        composeRule.onAllNodesWithText("• النحو (GRAMMAR)").assertCountEquals(0)
 
         composeRule.onNodeWithTag("catalog_component_key_input").performTextInput("WORKBOOK")
         composeRule.onNodeWithTag("catalog_component_name_input").performTextInput("كتاب الأنشطة")
