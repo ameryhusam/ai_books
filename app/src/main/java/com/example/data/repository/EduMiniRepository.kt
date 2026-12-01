@@ -208,6 +208,40 @@ class EduMiniRepository(
         }
     }
 
+    suspend fun getWorkspaceSnapshot(workspaceId: String? = null): ImportedWorkspace? =
+        observeWorkspace(workspaceId).first()
+
+    suspend fun importWorkspacePageImagesZip(uri: Uri, workspaceId: String): Int =
+        withContext(Dispatchers.IO) {
+            val workspace = dao.getWorkspaceByIdSnapshot(workspaceId)
+                ?: throw IllegalStateException("يجب استعادة نسخة Room الاحتياطية أولاً؛ لا توجد مساحة عمل بهذا المعرّف.")
+            val books = dao.getBooksForWorkspaceSnapshot(workspaceId)
+            val lessons = dao.getLessonsForWorkspaceSnapshot(workspaceId)
+            val bookPathsByKey = books.associate { it.bookKey to it.relativePath }
+            val requiredImages = lessons.flatMap { lesson ->
+                val bookPath = bookPathsByKey[lesson.bookKey]
+                    ?: throw IllegalStateException("الدرس ${lesson.title} لا يرتبط بكتاب موجود في Room.")
+                com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
+                    bookPath,
+                    lesson.pdfPageStart,
+                    lesson.pdfPageEnd
+                )
+            }.toSet()
+            val importedCount = workspaceImporter.importPageImagesZip(
+                uri = uri,
+                workspaceRootPath = workspace.rootPath,
+                knownBookRelativePaths = books.map { it.relativePath }.toSet(),
+                requiredImageRelativePaths = requiredImages
+            )
+            val updatedFileCount = if (UriIO.isContentUri(workspace.rootPath)) {
+                workspace.filesCount + importedCount
+            } else {
+                File(workspace.rootPath).walkTopDown().count { it.isFile }
+            }
+            dao.insertWorkspace(workspace.copy(filesCount = updatedFileCount, importedAt = System.currentTimeMillis()))
+            importedCount
+        }
+
     suspend fun inspectWorkspaceZip(
         uri: Uri,
         onProgress: (String, Int) -> Unit = { _, _ -> }
@@ -3212,7 +3246,7 @@ class EduMiniRepository(
                 title = catalog.title,
                 filesCount = catalog.filesCount,
                 warningsJson = catalog.warningsJson,
-                importedAt = catalog.importedAt
+                importedAt = System.currentTimeMillis()
             )
             val restoredBooks = bundle.books.map { book ->
                 BookEntity(
