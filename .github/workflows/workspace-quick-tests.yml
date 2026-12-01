@@ -38,6 +38,7 @@ on:
       - 'app/src/test/java/com/example/InteractiveCheckpointIsolationTest.kt'
       - 'app/src/main/assets/prompts/book_indexing/book_index_discovery.prompt.md'
       - 'app/src/test/java/com/example/data/workspace/**'
+      - 'app/src/test/java/com/example/data/ai/WorkspaceImageAiAttachmentTest.kt'
       - 'app/src/test/java/com/example/BookIndexIntakeWorkflowTest.kt'
       - 'app/src/test/java/com/example/EduMiniCoreTest.kt'
       - 'app/src/test/java/com/example/BookIndexPipelineEndToEndTest.kt'
@@ -83,6 +84,7 @@ jobs:
           gradle :app:testDebugUnitTest
           --stacktrace
           --tests com.example.data.workspace.WorkspaceContractValidatorTest
+          --tests com.example.data.ai.WorkspaceImageAiAttachmentTest
           --tests com.example.data.workspace.WorkspacePathContractTest
           --tests com.example.data.workspace.PdfBoxBookImageRendererTest
           --tests com.example.data.workspace.WorkspaceImageArchiveTest
