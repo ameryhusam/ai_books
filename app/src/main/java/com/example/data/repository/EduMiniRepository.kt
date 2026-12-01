@@ -3223,7 +3223,7 @@ class EduMiniRepository(
         outputStream.writer(Charsets.UTF_8).use { writer ->
             writer.write(payload)
         }
-        drafts.size + questions.size + assessments.size + notes.size + qAttempts.size + lessonTexts.size
+        drafts.size + questions.size + assessments.size + notes.size + qAttempts.size + lessonTexts.size + catalogBooks.size + catalogUnits.size + catalogLessons.size
     }
 
     suspend fun importFullBackupJson(
