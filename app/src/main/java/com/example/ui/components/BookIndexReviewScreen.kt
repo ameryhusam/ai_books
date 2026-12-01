@@ -98,6 +98,7 @@ fun BookIndexReviewScreen(
     onRetryAiDiscovery: () -> Unit,
     onPreviewPdf: () -> Unit,
     onApproveAndSplit: () -> Unit,
+    availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     applySystemBarsPadding: Boolean = false
@@ -244,7 +245,7 @@ fun BookIndexReviewScreen(
                                 onUpdateDraft { BookIndexDraftEditor.confirmAllUnitsAndLessons(it) }
                             }
                         )
-                        BookMetadataReviewCard(draft = draft, onUpdateDraft = onUpdateDraft)
+                        BookMetadataReviewCard(draft = draft, onUpdateDraft = onUpdateDraft, availableComponentsBySubject = availableComponentsBySubject)
                         SourceLayoutAndPartsCard(draft = draft, onUpdateDraft = onUpdateDraft)
                         Spacer(modifier = Modifier.height(6.dp))
                     }
