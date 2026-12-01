@@ -2305,31 +2305,19 @@ class EduMiniRepository(
     }
 
     /**
-     * Reads the lesson's extracted text sidecar for learner presentation.
-     * Storage access stays in the data layer; Compose receives only the resolved text.
+     * Reads the approved lesson text from Room. Workspace sidecar TXT/Markdown files
+     * are not a content source in the image-only Workspace contract.
      */
     suspend fun readLessonSourceText(lesson: LessonRef): String? = withContext(Dispatchers.IO) {
-        val context = appContext ?: return@withContext null
-        val sourcePath = lesson.sourceTextPath?.takeIf { it.isNotBlank() }
-        val fromSource = sourcePath?.let { path ->
-            UriIO.readText(context, path)
-                ?.trim()
-                ?.takeIf { text -> text.isNotEmpty() }
-        }
-        if (!fromSource.isNullOrBlank()) return@withContext fromSource
-
-        val rawPdf = lesson.pdfPath
-            ?.takeIf { it.isNotBlank() && !UriIO.isContentUri(it) }
-            ?: return@withContext null
-        val pdfFile = File(rawPdf)
-        val parent = pdfFile.parentFile ?: return@withContext null
-        val txtSibling = File(parent, pdfFile.nameWithoutExtension + ".txt")
-        val mdSibling = File(parent, pdfFile.nameWithoutExtension + ".md")
-        when {
-            txtSibling.isFile -> txtSibling.readText(Charsets.UTF_8).trim().takeIf { it.isNotEmpty() }
-            mdSibling.isFile -> mdSibling.readText(Charsets.UTF_8).trim().takeIf { it.isNotEmpty() }
-            else -> null
-        }
+        val workspaceId = lesson.workspaceId.ifBlank { lesson.rootPath }
+        if (workspaceId.isBlank()) return@withContext null
+        dao.getLessonTextSnapshot(
+            workspaceId = workspaceId,
+            legacyRootPath = lesson.rootPath,
+            bookKey = lesson.bookKey,
+            unitKey = lesson.unitKey,
+            lessonKey = lesson.lessonKey
+        )?.content?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     suspend fun saveLessonText(
