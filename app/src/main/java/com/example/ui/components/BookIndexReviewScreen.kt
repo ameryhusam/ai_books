@@ -70,6 +70,7 @@ import com.example.data.workspace.BookMetadataMapper
 import com.example.data.workspace.BookIndexTemplate
 import com.example.data.workspace.IndexAssignmentStatus
 import com.example.data.workspace.IndexDiscoveryMethod
+import com.example.data.workspace.IndexSourceLayout
 import com.example.ui.BookIndexReviewUiState
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduGreen
@@ -885,7 +886,7 @@ private fun ValidationErrorsSummaryCard(validationErrors: List<String>) {
 
 @Composable
 private fun CoverPreviewCard(path: String?) {
-    val bitmap = remember(path) { path?.let(BitmapFactory::decodeFile) }
+    val bitmap = remember(path) { path?.let { BitmapFactory.decodeFile(it) } }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
