@@ -2148,7 +2148,7 @@ editionKey = "2026",
                 appContext = context,
                 curriculumCatalogDao = db.curriculumCatalogDao()
             )
-            val envelope = """ + """{"candidates":[{"content":{"parts":[{"text":""" + JsonPrimitive(responseJson).toString() + """}]}}],"usageMetadata":{"totalTokenCount":73}}""" + """
+            val envelope = """{"candidates":[{"content":{"parts":[{"text":""" + JsonPrimitive(responseJson).toString() + """}]}}],"usageMetadata":{"totalTokenCount":73}}"""
             server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(envelope))
 
             val generated = repository.discoverBookIndexFromWorkspaceImages(
