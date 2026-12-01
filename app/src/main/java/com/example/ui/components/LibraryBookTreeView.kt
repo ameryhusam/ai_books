@@ -163,7 +163,7 @@ fun LibraryBookTreeView(
                     LibraryPartFilter.ALL -> true
                     LibraryPartFilter.P01 -> lesson.partKey.equals("P01", ignoreCase = true)
                     LibraryPartFilter.P02 -> lesson.partKey.equals("P02", ignoreCase = true)
-                    LibraryPartFilter.WITH_PDF -> !lesson.pdfPath.isNullOrBlank()
+                    LibraryPartFilter.WITH_IMAGES -> lesson.pdfPageStart != null && lesson.pdfPageEnd != null
                     LibraryPartFilter.NEEDS_COMPLETION -> (readiness?.readinessPercent ?: 0) < 100
                     LibraryPartFilter.NEEDS_REVIEW -> true
                 }
