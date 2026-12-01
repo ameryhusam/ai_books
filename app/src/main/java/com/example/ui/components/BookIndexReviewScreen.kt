@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +52,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -99,6 +103,7 @@ fun BookIndexReviewScreen(
     onRetryAiDiscovery: () -> Unit,
     onPreviewPdf: () -> Unit,
     onApproveAndSplit: () -> Unit,
+    onRegisterBookOnly: () -> Unit = {},
     availableSubjects: Map<String, String> = BookMetadataMapper.allSubjects(),
     availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     onClose: () -> Unit,
@@ -111,6 +116,20 @@ fun BookIndexReviewScreen(
     val validationErrors = remember(draft) { draft.validationErrors() }
     val coverageSummary = remember(draft) { BookIndexDraftEditor.summarize(draft) }
     val canApprove = validationErrors.isEmpty() && !isBusy && !state.isDiscovering
+    val registrationErrors = remember(draft, state.coverPreviewPath) {
+        buildList {
+            if (draft.bookTitle.isBlank()) add("عنوان الكتاب مطلوب")
+            if (com.example.data.workspace.BookMetadataMapper.normalizeGradeKey(draft.gradeKey) == null) add("حدد الصف")
+            if (com.example.data.workspace.WorkspacePathContract.normalizeEditionYear(draft.editionKey) == null) add("أدخل سنة الطبعة")
+            if (com.example.data.workspace.BookMetadataMapper.normalizeSubjectKey(draft.subjectKey) == null || draft.subjectName.isBlank()) add("حدد المادة")
+            if (draft.sourceLayout == IndexSourceLayout.UNKNOWN) add("حدد بنية الملف")
+            if (draft.sourceLayoutEvidence.isBlank()) add("أدخل سبب تحديد بنية الملف")
+            if (draft.sourceLayout == IndexSourceLayout.SINGLE_PART_FILE && draft.partKey !in setOf("P01", "P02")) add("حدد الجزء P01 أو P02")
+            if (draft.sourceLayout == IndexSourceLayout.MERGED_PARTS_FILE && draft.partKey != "BOTH") add("الملف المدمج يتطلب BOTH")
+            if (state.coverPreviewPath.isNullOrBlank()) add("معاينة الغلاف غير متاحة")
+        }
+    }
+    val canRegister = registrationErrors.isEmpty() && !isBusy
     val expandedUnits = remember { mutableStateMapOf<Int, Boolean>() }
 
     fun swapExpandedIndices(a: Int, b: Int) {
@@ -228,6 +247,8 @@ fun BookIndexReviewScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        CoverPreviewCard(state.coverPreviewPath)
+                        if (!state.isRegistrationStage) {
                         ReviewQuickToolsPanel(
                             state = state,
                             draft = draft,
@@ -247,11 +268,22 @@ fun BookIndexReviewScreen(
                                 onUpdateDraft { BookIndexDraftEditor.confirmAllUnitsAndLessons(it) }
                             }
                         )
+                        }
                         BookMetadataReviewCard(draft = draft, onUpdateDraft = onUpdateDraft, availableSubjects = availableSubjects, availableComponentsBySubject = availableComponentsBySubject)
                         SourceLayoutAndPartsCard(draft = draft, onUpdateDraft = onUpdateDraft)
                         Spacer(modifier = Modifier.height(6.dp))
                     }
 
+                    if (state.isRegistrationStage) {
+                        Column(
+                            modifier = Modifier.weight(0.57f).fillMaxHeight().padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text("مرحلة تسجيل الكتاب", style = MaterialTheme.typography.titleMedium, color = EduInk, fontWeight = FontWeight.Bold)
+                            Text("راجع معاينة الغلاف وأدخل بيانات الكتاب ومكوّن المادة والجزء. لن يتم تشغيل الذكاء الاصطناعي أو OCR ولن ينشأ فهرس أو دروس في هذه الخطوة.", style = MaterialTheme.typography.bodyMedium, color = EduMuted)
+                            registrationErrors.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = EduRed) }
+                        }
+                    } else {
                     LazyColumn(
                         modifier = Modifier
                             .weight(0.57f)
@@ -313,6 +345,7 @@ fun BookIndexReviewScreen(
                             }
                         }
                     }
+                    }
                 }
             } else {
                 Box(
@@ -328,7 +361,8 @@ fun BookIndexReviewScreen(
                         contentPadding = PaddingValues(top = 10.dp, bottom = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        item(key = "tools_bar") {
+                        item(key = "cover_preview") { CoverPreviewCard(state.coverPreviewPath) }
+                        if (!state.isRegistrationStage) item(key = "tools_bar") {
                             ReviewQuickToolsPanel(
                                 state = state,
                                 draft = draft,
@@ -342,7 +376,7 @@ fun BookIndexReviewScreen(
                                 onRetryAiDiscovery = onRetryAiDiscovery
                             )
                         }
-                        item(key = "coverage_summary") {
+                        if (!state.isRegistrationStage) item(key = "coverage_summary") {
                             BookIndexCoverageSummaryCard(
                                 draft = draft,
                                 summary = coverageSummary,
@@ -420,7 +454,7 @@ fun BookIndexReviewScreen(
             }
         }
 
-        // Sticky Footer: Reviewer confirmation + Approve & Split action
+        // Registration is a separate first step; index approval is available only after images are registered.
         Surface(
             color = EduWhite,
             border = BorderStroke(1.dp, EduLine),
@@ -429,25 +463,38 @@ fun BookIndexReviewScreen(
                 .then(if (applySystemBarsPadding) Modifier.navigationBarsPadding() else Modifier)
                 .imePadding()
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ReviewTextField(
-                    label = stringResource(R.string.review_reviewer_id_label),
-                    value = draft.reviewerId.orEmpty(),
-                    onValueChange = { value ->
-                        onUpdateDraft { it.copy(reviewerId = value) }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("review_reviewer_id_input")
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .clickable {
+            if (state.isRegistrationStage) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "سيتم حفظ cover.png للصفحة الأولى، ثم 1.png للصفحة الثانية و2.png للثالثة... مباشرة داخل مجلد الجزء. لا يتم إنشاء فهرس أو دروس الآن.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduMuted
+                    )
+                    registrationErrors.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = EduRed) }
+                    EduYellowButton(
+                        text = if (isBusy) "جارٍ تسجيل الكتاب..." else "تسجيل الكتاب وحفظ الصور",
+                        onClick = onRegisterBookOnly,
+                        enabled = canRegister,
+                        icon = Icons.Rounded.Verified,
+                        testTag = "book_register_images_only_button"
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ReviewTextField(
+                        label = stringResource(R.string.review_reviewer_id_label),
+                        value = draft.reviewerId.orEmpty(),
+                        onValueChange = { value -> onUpdateDraft { it.copy(reviewerId = value) } },
+                        modifier = Modifier.fillMaxWidth().testTag("review_reviewer_id_input")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().clickable {
                             onUpdateDraft { current ->
                                 val nextConfirmed = !current.reviewerConfirmed
                                 current.copy(
@@ -456,40 +503,41 @@ fun BookIndexReviewScreen(
                                 )
                             }
                         },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = draft.reviewerConfirmed,
-                        onCheckedChange = { checked ->
-                            onUpdateDraft { current ->
-                                current.copy(
-                                    reviewerConfirmed = checked,
-                                    reviewerId = current.reviewerId?.takeIf { it.isNotBlank() } ?: "admin_reviewer"
-                                )
-                            }
-                        },
-                        colors = CheckboxDefaults.colors(checkedColor = EduGreen),
-                        modifier = Modifier.testTag("review_confirm_checkbox")
-                    )
-                    Text(
-                        text = stringResource(R.string.review_confirm_checkbox_label),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EduInk,
-                        fontWeight = FontWeight.Medium
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = draft.reviewerConfirmed,
+                            onCheckedChange = { checked ->
+                                onUpdateDraft { current ->
+                                    current.copy(
+                                        reviewerConfirmed = checked,
+                                        reviewerId = current.reviewerId?.takeIf { it.isNotBlank() } ?: "admin_reviewer"
+                                    )
+                                }
+                            },
+                            colors = CheckboxDefaults.colors(checkedColor = EduGreen),
+                            modifier = Modifier.testTag("review_confirm_checkbox")
+                        )
+                        Text(
+                            text = stringResource(R.string.review_confirm_checkbox_label),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduInk,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    val ctaText = when {
+                        isBusy -> stringResource(R.string.review_approving_cta)
+                        validationErrors.isNotEmpty() -> "أكمل ${validationErrors.size} متطلبات للاعتماد والتقطيع"
+                        else -> stringResource(R.string.review_approve_split_cta)
+                    }
+                    EduYellowButton(
+                        text = ctaText,
+                        onClick = onApproveAndSplit,
+                        enabled = canApprove,
+                        icon = if (canApprove) Icons.Rounded.Verified else Icons.Rounded.AutoAwesome,
+                        testTag = "review_approve_and_split_button"
                     )
                 }
-                val ctaText = when {
-                    isBusy -> stringResource(R.string.review_approving_cta)
-                    validationErrors.isNotEmpty() -> "أكمل ${validationErrors.size} متطلبات للاعتماد والتقطيع"
-                    else -> stringResource(R.string.review_approve_split_cta)
-                }
-                EduYellowButton(
-                    text = ctaText,
-                    onClick = onApproveAndSplit,
-                    enabled = canApprove,
-                    icon = if (canApprove) Icons.Rounded.Verified else Icons.Rounded.AutoAwesome,
-                    testTag = "review_approve_and_split_button"
-                )
             }
         }
     }
@@ -834,3 +882,33 @@ private fun ValidationErrorsSummaryCard(validationErrors: List<String>) {
         }
     }
 }
+
+@Composable
+private fun CoverPreviewCard(path: String?) {
+    val bitmap = remember(path) { path?.let(BitmapFactory::decodeFile) }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = EduWhite,
+        border = BorderStroke(1.dp, EduLine)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("معاينة غلاف الكتاب — صفحة PDF الأولى", style = MaterialTheme.typography.titleSmall, color = EduInk, fontWeight = FontWeight.Bold)
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "معاينة غلاف الكتاب",
+                    modifier = Modifier.fillMaxWidth().height(220.dp),
+                    contentScale = ContentScale.Fit
+                )
+            } else {
+                Text("لم تتوفر معاينة الغلاف.", style = MaterialTheme.typography.bodySmall, color = EduRed)
+            }
+        }
+    }
+}
+

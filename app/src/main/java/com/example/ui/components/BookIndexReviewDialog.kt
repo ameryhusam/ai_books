@@ -32,6 +32,7 @@ fun BookIndexReviewDialog(
     onRetryAiDiscovery: () -> Unit,
     onPreviewPdf: () -> Unit,
     onApproveAndSplit: () -> Unit,
+    onRegisterBookOnly: () -> Unit = {},
     availableSubjects: Map<String, String> = BookMetadataMapper.allSubjects(),
     availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     onDismiss: () -> Unit
@@ -64,6 +65,7 @@ fun BookIndexReviewDialog(
                 onRetryAiDiscovery = onRetryAiDiscovery,
                 onPreviewPdf = onPreviewPdf,
                 onApproveAndSplit = onApproveAndSplit,
+                onRegisterBookOnly = onRegisterBookOnly,
                 availableSubjects = availableSubjects,
                 availableComponentsBySubject = availableComponentsBySubject,
                 onClose = onDismiss,
