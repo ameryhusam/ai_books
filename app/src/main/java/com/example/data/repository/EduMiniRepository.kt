@@ -1448,9 +1448,11 @@ class EduMiniRepository(
             indexEntity = indexRecord
         )
 
-        val committedBook = dao.getBookSnapshot(workspaceId, existingBook.bookKey)
+        val committedBook = requireNotNull(dao.getBookSnapshot(workspaceId, existingBook.bookKey)) {
+            "اختفى سجل الكتاب بعد محاولة الاعتماد في Room."
+        }
         val committedIndex = dao.getWorkspaceIndexForBook(workspaceId, existingBook.bookKey)
-        check(committedBook?.approvalStatus == "APPROVED" && committedBook.requiresReview.not()) {
+        check(committedBook.approvalStatus == "APPROVED" && !committedBook.requiresReview) {
             "لم يثبت اعتماد سجل الكتاب في Room."
         }
         check(committedIndex?.indexSha256 == indexSha) {
