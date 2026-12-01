@@ -391,7 +391,9 @@ class EduMiniRepository(
 
         try {
             onProgress("حفظ الصفوف والمواد في قاعدة البيانات", 92)
-            dao.syncDirectWorkspaceCatalogBatch(replacements.map(::toWorkspaceCatalogGraph))
+            val graphs = mutableListOf<WorkspaceCatalogGraph>()
+            for (incoming in replacements) graphs.add(toWorkspaceCatalogGraph(incoming))
+            dao.syncDirectWorkspaceCatalogBatch(graphs)
         } catch (error: Exception) {
             staged.forEach { deleteManagedWorkspaceDirectory(it.rootPath) }
             throw error
