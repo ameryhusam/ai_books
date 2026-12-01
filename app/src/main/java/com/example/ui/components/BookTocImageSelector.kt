@@ -174,9 +174,10 @@ fun BookTocImageSelector(
                 OutlinedButton(
                     onClick = {
                         val start = currentPage
-                        val end = endPage.toIntOrNull()?.coerceAtLeast(start) ?: start
+                        val end = endPage.toIntOrNull()?.coerceIn(start, totalPdfPages) ?: start
                         onRangeChanged(start.toString(), end.toString())
                     },
+                    enabled = bitmap != null && totalPdfPages >= 2,
                     modifier = Modifier.weight(1f).testTag("toc_set_start_page")
                 ) {
                     Text("تعيين بداية الفهرس")
@@ -184,9 +185,10 @@ fun BookTocImageSelector(
                 OutlinedButton(
                     onClick = {
                         val end = currentPage
-                        val start = startPage.toIntOrNull()?.coerceAtMost(end) ?: end
+                        val start = startPage.toIntOrNull()?.coerceIn(2, end) ?: end
                         onRangeChanged(start.toString(), end.toString())
                     },
+                    enabled = bitmap != null && totalPdfPages >= 2,
                     modifier = Modifier.weight(1f).testTag("toc_set_end_page")
                 ) {
                     Text("تعيين نهاية الفهرس")
