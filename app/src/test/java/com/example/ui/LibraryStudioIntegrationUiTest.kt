@@ -38,6 +38,11 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import android.graphics.Bitmap
+import java.io.File
+import java.io.FileOutputStream
+import com.example.data.workspace.RoomBookIndexProjection
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -304,6 +309,72 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onNodeWithTag("book_delete_MATH_P01").performClick()
         composeRule.onNodeWithTag("confirm_delete_book_button").assertIsDisplayed().performClick()
         assertEquals("MATH_P01", deletedBook?.bookKey)
+    }
+
+    @Test
+    fun libraryArchiveRangeIsDraftUntilExplicitSaveAndUsesSelectedPdfPages() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val root = File(context.cacheDir, "library_archive_ui_${System.nanoTime()}").apply { mkdirs() }
+        val bookPath = "books/SCI_P01"
+        try {
+            (2..3).forEach { pdfPage ->
+                val relative = requireNotNull(RoomBookIndexProjection.pageImageRelativePath(bookPath, pdfPage))
+                val image = File(root, relative).apply { parentFile?.mkdirs() }
+                val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+                try {
+                    FileOutputStream(image).use { output ->
+                        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+
+            val books = sampleBooks().map { book ->
+                if (book.bookKey == "SCI_P01") book.copy(totalPdfPages = 3) else book
+            }
+            val workspace = sampleWorkspace(books).copy(rootPath = root.absolutePath)
+            var savedRange: Pair<Int, Int>? = null
+
+            composeRule.setContent {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    EduMiniTheme {
+                        LibraryScreen(
+                            workspace = workspace,
+                            workspaces = listOf(WorkspaceSummary("ws-g07", "G07", "الصف السابع", 2, 100L)),
+                            selectedBookKey = "SCI_P01",
+                            selectedLesson = null,
+                            isAdmin = true,
+                            cloudDraftsState = SyncUiState.Success(emptyList()),
+                            cloudProgressState = SyncUiState.Success(emptyList()),
+                            onSelectWorkspace = {},
+                            onSelectBook = {},
+                            onOpenLesson = {},
+                            onSaveTocPageRange = { _, start, end -> savedRange = start to end }
+                        )
+                    }
+                }
+            }
+
+            composeRule.onNodeWithTag("open_registered_book_archive_button").assertIsEnabled().performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("صفحة PDF 2 من 3").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("toc_set_start_page").performClick()
+            assertEquals(null, savedRange)
+
+            composeRule.onNodeWithTag("toc_image_next_page").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("صفحة PDF 3 من 3").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("toc_set_end_page").performClick()
+            assertEquals(null, savedRange)
+
+            composeRule.onNodeWithTag("save_toc_page_range_button").assertIsEnabled().performClick()
+            assertEquals(2 to 3, savedRange)
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test

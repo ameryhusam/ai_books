@@ -368,19 +368,39 @@ fun LibraryScreen(
                         startPage = archiveTocStart,
                         endPage = archiveTocEnd,
                         onRangeChanged = { start, end ->
+                            // Selection is an in-dialog draft. Persist only after explicit confirmation.
                             archiveTocStart = start
                             archiveTocEnd = end
-                            val startValue = start.toIntOrNull()
-                            val endValue = end.toIntOrNull()
-                            if (startValue != null && endValue != null) {
-                                onSaveTocPageRange(book, startValue, endValue)
-                            }
                         }
                     )
                 }
             },
             confirmButton = {
-                TextButton(onClick = { archiveBook = null }) { Text("إغلاق") }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { archiveBook = null }) { Text("إلغاء") }
+                    val startPage = archiveTocStart.toIntOrNull()
+                    val endPage = archiveTocEnd.toIntOrNull()
+                    val validRange = startPage != null &&
+                        endPage != null &&
+                        startPage >= 2 &&
+                        endPage >= startPage &&
+                        endPage <= book.totalPdfPages
+                    Button(
+                        onClick = {
+                            if (validRange) {
+                                onSaveTocPageRange(book, startPage!!, endPage!!)
+                                archiveBook = null
+                            }
+                        },
+                        enabled = validRange,
+                        modifier = Modifier.testTag("save_toc_page_range_button")
+                    ) {
+                        Text("حفظ نطاق الفهرس")
+                    }
+                }
             }
         )
     }
