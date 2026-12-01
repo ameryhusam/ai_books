@@ -809,16 +809,9 @@ fun LibraryBookTreeView(
                                                                     selectedLesson.lessonKey == lesson.lessonKey,
                                                                 onOpenInStudio = { onOpenLessonInStudio(lesson) },
                                                                 onOpenStudentStudy = { onOpenStudentStudy(lesson) },
-                                                                onPreviewPdf = lesson.pdfPath?.takeIf { it.isNotBlank() }?.let { pdf ->
-                                                                    {
-                                                                        val metaSubtitle = listOfNotNull(
-                                                                            lesson.bookTitle,
-                                                                            lesson.unitTitle,
-                                                                            lesson.pageRange?.let { "ص $it" }
-                                                                        ).joinToString(" • ")
-                                                                        onPreviewPdf(pdf, lesson.title, metaSubtitle)
-                                                                    }
-                                                                }
+                                                                 onPreviewPdf = if (lesson.pdfPageStart != null && lesson.pdfPageEnd != null) {
+                                                                     { onOpenStudentStudy(lesson) }
+                                                                 } else null
                                                             )
                                                         }
                                                     }
