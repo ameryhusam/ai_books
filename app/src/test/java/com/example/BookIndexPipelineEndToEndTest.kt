@@ -350,7 +350,7 @@ editionKey = "2026",
 
             // 4. Verify image-only lesson source links; no per-lesson PDF or text files are created.
             assertTrue(persistedLessons.all { it.pdfPageStart != null && it.pdfPageEnd != null })
-            assertTrue(persistedLessonImages.any { it.endsWith("/images/2.png") })
+            assertTrue(persistedLessonImages.any { it.endsWith("/2.png") })
             assertTrue(persistedLessonImages.all { relative -> File(destDir, relative).isFile })
 
             // 5. The book folder contains only page images; approved index metadata stays in Room.
@@ -690,7 +690,7 @@ editionKey = "2026",
             assertNotNull(wsEntity)
             generatedRootDir = File(wsEntity!!.rootPath)
             assertFalse(File(generatedRootDir, "G05/2026/MATH/P01/index.json").exists())
-            assertTrue(File(generatedRootDir, "G05/2026/MATH/P01/images/1.png").isFile)
+            assertTrue(File(generatedRootDir, "G05/2026/MATH/P01/1.png").isFile)
         } finally {
             generatedRootDir?.deleteRecursively()
             tempSrc.delete()
@@ -743,7 +743,7 @@ editionKey = "2026",
                             BookIndexLessonDraft(
                                 lessonKey = "lesson_01",
                                 title = "درس العلوم الأول",
-                                pdfPageStart = 1,
+                                pdfPageStart = 2,
                                 pdfPageEnd = 4,
                                 assignmentStatus = IndexAssignmentStatus.ASSIGNED,
                                 assignmentSource = IndexAssignmentSource.REVIEWER
@@ -814,7 +814,7 @@ editionKey = "2026",
                         title = "الدرس الأول",
                         partKey = "P01",
                         pageRange = "1–2",
-                        pdfPageStart = 1,
+                        pdfPageStart = 2,
                         pdfPageEnd = 2,
                         sortOrder = 0
                     ),
@@ -857,7 +857,7 @@ editionKey = "2026",
                 }
                 assertTrue(midSplitFailure.isFailure)
                 // Page images are generated only in isolated staging before range validation fails.
-                assertTrue(File(partialStageDir, "G07/2026/MATH/P01/images/1.png").isFile)
+                assertTrue(File(partialStageDir, "G07/2026/MATH/P01/1.png").isFile)
                 assertFalse(File(destDir, "G07/2026/MATH").exists())
             } finally {
                 partialStageDir.deleteRecursively()
@@ -890,7 +890,7 @@ editionKey = "2026",
                             BookIndexLessonDraft(
                                 lessonKey = "lesson_01",
                                 title = "الدرس الأول",
-                                pdfPageStart = 1,
+                                pdfPageStart = 2,
                                 pdfPageEnd = 2,
                                 assignmentStatus = IndexAssignmentStatus.ASSIGNED,
                                 assignmentSource = IndexAssignmentSource.REVIEWER
@@ -928,7 +928,7 @@ editionKey = "2026",
             assertFalse(File(destDir, "G07/2026/MATH").exists())
             assertFalse(File(destDir, "G07/2026/SCI/P01/index.json").exists())
             assertFalse(File(destDir, "G07/2026/SCI/P01/book_manifest.json").exists())
-            assertTrue(File(destDir, "G07/2026/SCI/P01/images/1.png").isFile)
+            assertTrue(File(destDir, "G07/2026/SCI/P01/1.png").isFile)
 
             // Staging root must be clean and source staging PDF preserved for reviewer retry
             val stagingRoot = File(context.filesDir, "edumini/staging")
@@ -1002,7 +1002,7 @@ editionKey = "2026",
                             BookIndexLessonDraft(
                                 lessonKey = "lesson_01",
                                 title = "الدرس الأول",
-                                pdfPageStart = 1,
+                                pdfPageStart = 2,
                                 pdfPageEnd = 4,
                                 assignmentStatus = IndexAssignmentStatus.ASSIGNED,
                                 assignmentSource = IndexAssignmentSource.REVIEWER
@@ -1333,7 +1333,7 @@ editionKey = "2026",
                             BookIndexLessonDraft(
                                 lessonKey = "lesson_01",
                                 title = "درس أول",
-                                pdfPageStart = 1,
+                                pdfPageStart = 2,
                                 pdfPageEnd = 4,
                                 assignmentStatus = IndexAssignmentStatus.ASSIGNED,
                                 assignmentSource = IndexAssignmentSource.REVIEWER
@@ -1362,7 +1362,7 @@ editionKey = "2026",
                             BookIndexLessonDraft(
                                 lessonKey = "lesson_01",
                                 title = "درس أول محدث",
-                                pdfPageStart = 1,
+                                pdfPageStart = 2,
                                 pdfPageEnd = 2,
                                 assignmentStatus = IndexAssignmentStatus.ASSIGNED,
                                 assignmentSource = IndexAssignmentSource.REVIEWER
@@ -1400,7 +1400,7 @@ editionKey = "2026",
                             BookIndexLessonDraft(
                                 lessonKey = "lesson_01",
                                 title = "درس 1",
-                                pdfPageStart = 1,
+                                pdfPageStart = 2,
                                 pdfPageEnd = 2,
                                 assignmentStatus = IndexAssignmentStatus.ASSIGNED,
                                 assignmentSource = IndexAssignmentSource.REVIEWER
