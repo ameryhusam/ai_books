@@ -740,11 +740,7 @@ class EduMiniRepository(
             splitter.managedWorkspacePath(workspaceId)
         }
 
-        val canonicalIndexRelPath = "${identity.canonicalBookRel}/index.json"
-        val canonicalManifestRelPath = "${identity.canonicalBookRel}/book_manifest.json"
         val finalCanonicalBookDir = File(destDir, identity.canonicalBookRel)
-        val finalCanonicalIndexFile = File(destDir, canonicalIndexRelPath)
-        val finalCanonicalManifestFile = File(destDir, canonicalManifestRelPath)
 
         val gradeDisplay = com.example.data.workspace.BookMetadataMapper.gradeDisplayName(
             identity.gradeKey,
@@ -759,7 +755,7 @@ class EduMiniRepository(
             draft = approved,
             workspaceId = workspaceId,
             rootPath = destDir.absolutePath,
-            indexUriOrPath = finalCanonicalIndexFile.absolutePath
+            indexUriOrPath = ""
         )
         val stagedWorkspace = WorkspaceEntity(
             workspaceId = workspaceId,
@@ -775,45 +771,8 @@ class EduMiniRepository(
         val stagingDir = splitter.createStagingWorkspaceDir(workspaceId)
         try {
             val stagingCanonicalBookDir = File(stagingDir, identity.canonicalBookRel).apply { mkdirs() }
-            val stagingBookRootDir = File(stagingDir, identity.bookRootRel).apply { mkdirs() }
-            val stagingCanonicalIndexFile = File(stagingDir, canonicalIndexRelPath)
-            val stagingCanonicalManifestFile = File(stagingDir, canonicalManifestRelPath)
 
-            onProgress("توليد index.json و book_manifest.json في المساحة المرحلية", 40)
-            val canonicalIndexJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalIndexFromRoom(
-                workspace = stagedWorkspace,
-                book = initialBundle.book,
-                units = initialBundle.units,
-                lessons = initialBundle.lessons
-            )
-            stagingCanonicalIndexFile.parentFile?.mkdirs()
-            stagingCanonicalIndexFile.writeText(canonicalIndexJson, Charsets.UTF_8)
-            val canonicalIndexSha = sha256Full(canonicalIndexJson)
-
-            val partIndexHashes = linkedMapOf<String, String>()
-            val availableIndexHashes = linkedMapOf<String, String>()
-            availableIndexHashes[canonicalIndexRelPath.lowercase()] = canonicalIndexSha
-
-            if (approved.sourceLayout == com.example.data.workspace.IndexSourceLayout.MERGED_PARTS_FILE) {
-                val presentParts = initialBundle.units.mapNotNull { it.partKey?.uppercase() }.distinct()
-                    .filter { it == "P01" || it == "P02" }
-                for (part in presentParts) {
-                    val partUnits = initialBundle.units.filter { it.partKey.equals(part, ignoreCase = true) }
-                    if (partUnits.isEmpty()) continue
-                    val partIndexJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalIndexFromRoom(
-                        workspace = stagedWorkspace,
-                        book = initialBundle.book,
-                        units = initialBundle.units,
-                        lessons = initialBundle.lessons,
-                        filterPartKey = part
-                    )
-                    val partIndexFile = File(stagingBookRootDir, "$part/index.json").apply { parentFile?.mkdirs() }
-                    partIndexFile.writeText(partIndexJson, Charsets.UTF_8)
-                    val partSha = sha256Full(partIndexJson)
-                    partIndexHashes["$part/index.json"] = partSha
-                    availableIndexHashes["${identity.bookRootRel}/$part/index.json".lowercase()] = partSha
-                }
-            }
+            onProgress("تجهيز سجل Room وتحويل صفحات الكتاب إلى صور", 40)
 
             // Slice into isolated stagingDir while resolving Room entity paths to live destDir.
             val splitResult = splitter.splitApprovedBookFromDatabase(
@@ -827,55 +786,46 @@ class EduMiniRepository(
                 onProgress = onProgress
             )
 
-            val manifestCanonicalPath = "index.json"
-            val canonicalManifestJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalManifestFromRoom(
-                workspace = stagedWorkspace,
-                book = initialBundle.book,
-                canonicalIndexPath = manifestCanonicalPath,
-                canonicalIndexSha256 = canonicalIndexSha,
-                partIndexSha256ByRelativePath = partIndexHashes,
-                coverRelativePath = if (splitResult.updatedBook.coverPath != null) "images/cover.png" else null
-            )
-            stagingCanonicalManifestFile.parentFile?.mkdirs()
-            stagingCanonicalManifestFile.writeText(canonicalManifestJson, Charsets.UTF_8)
-            val canonicalManifestSha = sha256Full(canonicalManifestJson)
-
-            onProgress("التحقق التعاقدي من المخرجات قبل التثبيت النهائي", 94)
-            val availableRelativePaths = stagingDir.walkTopDown()
-                .filter { it.isFile }
-                .map { stagingDir.toPath().relativize(it.toPath()).toString().replace('\\', '/') }
-                .toSet()
-            val contractCheck = com.example.data.workspace.WorkspaceContractValidator.validate(
-                indexRaw = canonicalIndexJson,
-                manifestRaw = canonicalManifestJson,
-                expectedGrade = identity.gradeKey,
-                expectedSubject = identity.subjectKey,
-                expectedEdition = identity.editionKey,
-                bookRelativePath = identity.canonicalBookRel,
-                availableRelativePaths = availableRelativePaths,
-                availableIndexSha256 = availableIndexHashes
-            )
-            val blockingContractErrors = (contractCheck.errors + contractCheck.reviewRequiredErrors).distinct()
-            if (blockingContractErrors.isNotEmpty()) {
-                throw IllegalStateException(
-                    "فشل التحقق التعاقدي من مخرجات الكتاب قبل الاعتماد:\n" +
-                        blockingContractErrors.joinToString("\n") { "• $it" }
-                )
+            onProgress("التحقق من صور الصفحات ونطاقات الدروس", 94)
+            val expectedPageImages = splitResult.updatedLessons.flatMap { lesson ->
+                com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
+                    identity.canonicalBookRel,
+                    lesson.pdfPageStart,
+                    lesson.pdfPageEnd
+                ).map { it.substringAfter("${identity.canonicalBookRel}/") }
+            }.distinct()
+            require(expectedPageImages.isNotEmpty()) { "لم يتم ربط أي صور صفحات بدروس الكتاب المعتمد." }
+            expectedPageImages.forEach { relative ->
+                val image = File(stagingCanonicalBookDir, relative)
+                check(image.isFile && image.length() > 0L) {
+                    "صورة صفحة مطلوبة غير موجودة بعد التحويل: $relative"
+                }
             }
-
-            val mergedWarnings = (splitResult.warnings + contractCheck.warnings).distinct()
+            val stagedArtifacts = stagingCanonicalBookDir.walkTopDown().filter { it.isFile }.toList()
+            check(stagedArtifacts.isNotEmpty() && stagedArtifacts.all {
+                it.parentFile?.name == "images" && it.extension.equals("png", ignoreCase = true)
+            }) {
+                "مساحة الكتاب المرحلية يجب أن تحتوي صور PNG فقط داخل images/."
+            }
+            val canonicalIndexSha = roomCatalogFingerprint(
+                splitResult.updatedBook,
+                initialBundle.units,
+                splitResult.updatedLessons
+            )
+            val canonicalManifestSha = directoryFingerprint(stagingCanonicalBookDir)
+            val mergedWarnings = splitResult.warnings.distinct()
             val indexRecord = WorkspaceIndexEntity(
                 workspaceId = workspaceId,
                 bookKey = splitResult.updatedBook.bookKey,
-                indexUri = finalCanonicalIndexFile.absolutePath,
-                indexRelativePath = canonicalIndexRelPath,
-                manifestUri = finalCanonicalManifestFile.absolutePath,
-                manifestRelativePath = canonicalManifestRelPath,
+                indexUri = "",
+                indexRelativePath = "",
+                manifestUri = null,
+                manifestRelativePath = null,
                 indexSha256 = canonicalIndexSha,
                 manifestSha256 = canonicalManifestSha,
                 sourceSha256 = splitResult.updatedBook.sourceSha256,
-                indexSchemaVersion = "edu.book_index.v2",
-                manifestVersion = "edu.book_manifest.v2",
+                indexSchemaVersion = "room.catalog.v1",
+                manifestVersion = null,
                 lastSyncedAt = System.currentTimeMillis()
             )
 
@@ -907,29 +857,10 @@ class EduMiniRepository(
                 finalCanonicalBookDir.parentFile?.mkdirs()
                 moveOrCopyDirectory(stagingCanonicalBookDir, finalCanonicalBookDir)
 
-                verifyInstalledBookFiles(
-                    finalCanonicalBookDir, finalCanonicalIndexFile, finalCanonicalManifestFile,
-                    canonicalIndexSha, canonicalManifestSha, splitResult.updatedLessons,
+                verifyInstalledBookImages(
+                    finalCanonicalBookDir, canonicalManifestSha, splitResult.updatedLessons,
                     expectedBookFiles
                 )
-                val installedRelativePaths = destDir.walkTopDown()
-                    .filter { it.isFile && !isBackupEntry(destDir, it) }
-                    .map { destDir.toPath().relativize(it.toPath()).toString().replace(File.separatorChar, '/') }
-                    .toSet()
-                val installedContract = com.example.data.workspace.WorkspaceContractValidator.validate(
-                    indexRaw = canonicalIndexJson,
-                    manifestRaw = canonicalManifestJson,
-                    expectedGrade = identity.gradeKey,
-                    expectedSubject = identity.subjectKey,
-                expectedEdition = identity.editionKey,
-                    bookRelativePath = identity.canonicalBookRel,
-                    availableRelativePaths = installedRelativePaths,
-                    availableIndexSha256 = availableIndexHashes
-                )
-                check((installedContract.errors + installedContract.reviewRequiredErrors).isEmpty()) {
-                    "فشل التحقق التعاقدي بعد تثبيت الملفات: " +
-                        (installedContract.errors + installedContract.reviewRequiredErrors).distinct().joinToString("؛ ")
-                }
                 updateApprovalJournalPhase(approvalJournalFile, "PROMOTED")
 
                 val actualFilesCount = destDir.walkTopDown().count { it.isFile && !isBackupEntry(destDir, it) }
@@ -959,9 +890,9 @@ class EduMiniRepository(
                 check(committedIndex?.indexSha256 == canonicalIndexSha) {
                     "لم يثبت تطابق سجل Room مع بصمة الفهرس بعد الاعتماد."
                 }
-                verifyInstalledBookFiles(
-                    finalCanonicalBookDir, finalCanonicalIndexFile, finalCanonicalManifestFile,
-                    canonicalIndexSha, canonicalManifestSha,
+                verifyInstalledBookImages(
+                    finalCanonicalBookDir,
+                    canonicalManifestSha,
                     dao.getLessonsForBookSnapshot(workspaceId, splitResult.updatedBook.bookKey),
                     snapshotFiles(finalCanonicalBookDir)
                 )
@@ -997,7 +928,7 @@ class EduMiniRepository(
                     filesCount = finalizedWorkspace.filesCount,
                     warnings = mergedWarnings,
                     importedAt = finalizedWorkspace.importedAt,
-                    indexRecords = listOf(indexRecord.toModel()),
+                    indexRecords = emptyList(),
                     units = savedUnits
                 )
             } catch (commitError: Throwable) {
