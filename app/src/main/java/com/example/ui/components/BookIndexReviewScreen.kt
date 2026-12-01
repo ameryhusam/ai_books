@@ -455,6 +455,7 @@ fun BookIndexReviewScreen(
                                 draft = draft,
                                 isBusy = isBusy,
                                 onPreviewPdf = onPreviewPdf,
+                                showPdfPreview = !state.isRegistered,
                                 onSelectTemplate = onSelectTemplate,
                                 onUpdateDiscoveryHints = onUpdateDiscoveryHints,
                                 onUpdateTocPageRange = onUpdateTocPageRange,
