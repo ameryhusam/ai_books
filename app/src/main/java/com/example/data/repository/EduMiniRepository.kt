@@ -962,6 +962,140 @@ class EduMiniRepository(
     }
 
     /**
+     * Runs AI-assisted index discovery from the explicitly selected images of an already
+     * registered book. This path is image-archive-only: it never opens the deleted intake PDF,
+     * invokes local OCR, or samples/truncates the selected TOC range.
+     */
+    suspend fun discoverBookIndexFromWorkspaceImages(
+        sourceFileName: String,
+        sourcePdfSha256: String,
+        totalPdfPages: Int,
+        workspaceRoot: String,
+        bookRelativePath: String,
+        tocPageRange: IntRange,
+        providers: List<ProviderConfig>,
+        selectedProvider: ProviderType,
+        selectedModelId: String,
+        selectedProfileId: String,
+        catalogModels: List<com.example.data.ai.AiModelDefinition> = emptyList(),
+        extraInstructions: String = "",
+        templateId: String = "ai_book_index_discovery",
+        onProgress: (Int, String) -> Unit = { _, _ -> }
+    ): GeneratedResult {
+        require(sourceFileName.isNotBlank()) { "اسم ملف مصدر الكتاب غير محدد في سجل Room." }
+        require(sourcePdfSha256.matches(Regex("(?i)^[a-f0-9]{64}$"))) {
+            "بصمة PDF المصدر المحفوظة في Room غير صالحة؛ لا يمكن ربط نتيجة AI بالكتاب الصحيح."
+        }
+        require(totalPdfPages >= 2 && tocPageRange.first >= 2 &&
+            tocPageRange.last >= tocPageRange.first && tocPageRange.last <= totalPdfPages
+        ) { "نطاق صفحات الفهرس يجب أن يكون ضمن 2..$totalPdfPages مع استثناء الغلاف." }
+        require(tocPageRange.count() <= 20) {
+            "نطاق صفحات الفهرس يتجاوز 20 صفحة في الطلب الواحد؛ قلّص النطاق دون إسقاط صفحات تلقائياً."
+        }
+        require(selectedModelId.isNotBlank()) { "يجب اختيار نموذج AI لاكتشاف الفهرس." }
+        require(providers.any { it.id == selectedProfileId && it.provider == selectedProvider }) {
+            "مفتاح API المحدد غير موجود أو لا ينتمي إلى المزود المختار."
+        }
+        val context = appContext ?: throw IllegalStateException("سياق التطبيق غير متاح لقراءة قالب اكتشاف الفهرس.")
+        onProgress(8, "قراءة قالب اكتشاف الفهرس")
+        val promptTemplate = context.assets.open(BookIndexPromptTemplate.SOURCE_PATH)
+            .bufferedReader(Charsets.UTF_8).use { it.readText() }
+        require(promptTemplate.isNotBlank()) { "قالب اكتشاف الفهرس فارغ." }
+
+        onProgress(18, "قراءة صور صفحات الفهرس من أرشيف الكتاب")
+        val attachments = aiGenerationService.extractWorkspaceTocPageImages(
+            workspaceRoot = workspaceRoot,
+            bookRelativePath = bookRelativePath,
+            pdfPageStart = tocPageRange.first,
+            pdfPageEnd = tocPageRange.last,
+            maxPages = 20
+        )
+        require(attachments.size == tocPageRange.count()) {
+            "عدد صور الفهرس المجهزة لا يطابق عدد الصفحات المحدد؛ أوقف الطلب لحماية ترتيب الصفحات."
+        }
+
+        val schema = BookIndexPromptTemplate.responseSchemaJson
+        val catalogSource = catalogModels.ifEmpty { providerStorage.loadModelCatalog() }
+        val modelFallbackIds = catalogSource
+            .filter {
+                it.provider == selectedProvider && it.modelId != selectedModelId && it.isEnabled &&
+                    it.supportsGenerateContent &&
+                    it.lifecycleStatus != com.example.data.ai.AiModelDefinition.STATUS_DEPRECATED
+            }
+            .sortedWith(
+                compareBy<com.example.data.ai.AiModelDefinition> { !it.isDefault }
+                    .thenBy { it.modelId }
+                    .thenBy { it.displayName }
+            )
+            .map { it.modelId }
+            .distinct()
+
+        val prompt = buildString {
+            append(promptTemplate.trim())
+            append("\\n\\n## Canonical curriculum keys\\n")
+            append("Grades: ").append(com.example.data.workspace.BookMetadataMapper.allGrades().entries.joinToString { "\${it.key}=\${it.value}" }).append("\\n")
+            append("Subjects: ").append(com.example.data.workspace.BookMetadataMapper.allSubjects().entries.joinToString { "\${it.key}=\${it.value}" }).append("\\n")
+            append("Components: ").append(com.example.data.workspace.BookMetadataMapper.allComponents().entries.joinToString { "\${it.key}=\${it.value}" }).append("\\n")
+            append("\\n## Registered book source metadata\\n")
+            append("File name: ").append(sourceFileName).append("\\n")
+            append("Physical PDF page count: ").append(totalPdfPages).append("\\n")
+            append("Source PDF SHA-256 from Room: ").append(sourcePdfSha256).append("\\n")
+            append("Selected TOC physical PDF pages: ").append(tocPageRange.first).append("..")
+                .append(tocPageRange.last).append("\\n")
+            append("The attached images are in ascending physical PDF page order. Mapping: ")
+            append(attachments.joinToString { "PDF \${it.pdfPageNumber} -> \${it.relativePath} (SHA-256 \${it.sha256})" })
+            append("\\nPDF page 1 is the cover and is not attached.\\n")
+            append("Default printed-to-physical page offset: 1. The reviewer may edit it.\\n")
+            append("If a physical PDF page is not directly verified, set pdfPageStart/pdfPageEnd to 0 and preserve printed page values separately.\\n")
+            append("Never mark the result approved. Keep uncertain source layout and unit part assignments in review.\\n")
+            if (extraInstructions.isNotBlank()) {
+                append("\\n## Reviewer Discovery Hint\\n").append(extraInstructions.trim()).append("\\n")
+            }
+            append("\\n## Required JSON Schema (projected from Room database)\\n").append(schema)
+        }
+        val schemaHash = sha256Full(schema)
+        val requestFingerprint = sha256Full(
+            listOf(
+                sourcePdfSha256,
+                selectedProvider.id,
+                selectedModelId,
+                schemaHash,
+                attachments.joinToString("|") { "\${it.pdfPageNumber}:\${it.sha256}" },
+                prompt
+            ).joinToString("|")
+        )
+        onProgress(42, "إرسال صور الفهرس المحددة وقالب الفهرسة إلى مزود الذكاء الاصطناعي")
+        val result = executeAiTask(
+            workspaceId = "index-discovery-\${sourcePdfSha256.take(16)}",
+            taskId = "BOOK_INDEX_DISCOVERY",
+            request = AiExecutionRequest(
+                prompt = prompt,
+                providers = providers,
+                selectedProvider = selectedProvider,
+                requestedModelId = selectedModelId,
+                requestedProfileId = selectedProfileId,
+                modelFallbackIds = modelFallbackIds,
+                pdfPageImagesBase64 = attachments.map { it.base64 },
+                responseSchemaJson = schema,
+                responseFormat = "json",
+                templateId = templateId.ifBlank { "ai_book_index_discovery" },
+                templateVersion = 1,
+                responseSchemaHash = schemaHash,
+                requestFingerprint = requestFingerprint,
+                sourcePdfHash = sourcePdfSha256
+            )
+        )
+        onProgress(92, "استلام مسودة الفهرس للتحقق والمراجعة")
+        val issues = runCatching { TemplateOutputValidator.validateOutput(result.text, schema) }
+            .getOrElse { listOf(it.message ?: "تعذر التحقق من صيغة JSON") }
+        return result.copy(
+            sourcePdfHash = sourcePdfSha256,
+            responseSchemaJson = schema,
+            validationIssues = issues
+        )
+    }
+
+    /**
      * Runs AI-assisted PDF index discovery through the same provider execution path
      * used by Content Studio and lesson preparation. The result is a draft only.
      */
