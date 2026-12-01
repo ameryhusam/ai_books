@@ -105,6 +105,7 @@ fun BookIndexReviewScreen(
     onPreviewPdf: () -> Unit,
     onApproveAndSplit: () -> Unit,
     onRegisterBookOnly: () -> Unit = {},
+    availableGrades: Map<String, String> = BookMetadataMapper.allGrades(),
     availableSubjects: Map<String, String> = BookMetadataMapper.allSubjects(),
     availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     onClose: () -> Unit,
@@ -117,12 +118,17 @@ fun BookIndexReviewScreen(
     val validationErrors = remember(draft) { draft.validationErrors() }
     val coverageSummary = remember(draft) { BookIndexDraftEditor.summarize(draft) }
     val canApprove = validationErrors.isEmpty() && !isBusy && !state.isDiscovering
-    val registrationErrors = remember(draft, state.coverPreviewPath) {
+    val registrationErrors = remember(
+        draft, state.coverPreviewPath, availableGrades, availableSubjects, availableComponentsBySubject
+    ) {
         buildList {
             if (draft.bookTitle.isBlank()) add("عنوان الكتاب مطلوب")
-            if (com.example.data.workspace.BookMetadataMapper.normalizeGradeKey(draft.gradeKey) == null) add("حدد الصف")
+            if (draft.gradeKey.uppercase() !in availableGrades) add("اختر الصف من كتالوج Room")
             if (com.example.data.workspace.WorkspacePathContract.normalizeEditionYear(draft.editionKey) == null) add("أدخل سنة الطبعة")
-            if (com.example.data.workspace.BookMetadataMapper.normalizeSubjectKey(draft.subjectKey) == null || draft.subjectName.isBlank()) add("حدد المادة")
+            if (draft.subjectKey.uppercase() !in availableSubjects) add("اختر المادة من كتالوج Room")
+            if (!draft.componentKey.isNullOrBlank() &&
+                draft.componentKey.uppercase() !in availableComponentsBySubject[draft.subjectKey.uppercase()].orEmpty()
+            ) add("القسم المحدد غير مرتبط بالمادة في كتالوج Room")
             if (draft.sourceLayout == IndexSourceLayout.UNKNOWN) add("حدد بنية الملف")
             if (draft.sourceLayoutEvidence.isBlank()) add("أدخل سبب تحديد بنية الملف")
             if (draft.sourceLayout == IndexSourceLayout.SINGLE_PART_FILE && draft.partKey !in setOf("P01", "P02")) add("حدد الجزء P01 أو P02")
@@ -270,7 +276,13 @@ fun BookIndexReviewScreen(
                             }
                         )
                         }
-                        BookMetadataReviewCard(draft = draft, onUpdateDraft = onUpdateDraft, availableSubjects = availableSubjects, availableComponentsBySubject = availableComponentsBySubject)
+                        BookMetadataReviewCard(
+                            draft = draft,
+                            onUpdateDraft = onUpdateDraft,
+                            availableGrades = availableGrades,
+                            availableSubjects = availableSubjects,
+                            availableComponentsBySubject = availableComponentsBySubject
+                        )
                         SourceLayoutAndPartsCard(draft = draft, onUpdateDraft = onUpdateDraft)
                         Spacer(modifier = Modifier.height(6.dp))
                     }

@@ -200,14 +200,15 @@ fun BookMetadataReviewCard(
     draft: BookIndexIntakeDraft,
     onUpdateDraft: ((BookIndexIntakeDraft) -> BookIndexIntakeDraft) -> Unit,
     modifier: Modifier = Modifier,
+    availableGrades: Map<String, String> = BookMetadataMapper.allGrades(),
     availableSubjects: Map<String, String> = BookMetadataMapper.allSubjects(),
     availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap()
 ) {
-    val grades = remember { BookMetadataMapper.allGrades() }
+    val grades = availableGrades
     val subjects = availableSubjects
     val components = availableComponentsBySubject[draft.subjectKey.uppercase()].orEmpty()
-    val identityValid = remember(draft.gradeKey, draft.subjectKey, draft.componentKey, components, subjects) {
-        BookMetadataMapper.isValidBookIdentity(draft.gradeKey, draft.subjectKey, draft.componentKey) &&
+    val identityValid = remember(draft.gradeKey, draft.subjectKey, draft.componentKey, grades, components, subjects) {
+        grades.containsKey(draft.gradeKey.uppercase()) &&
             subjects.containsKey(draft.subjectKey.uppercase()) &&
             (draft.componentKey.isNullOrBlank() || components.containsKey(draft.componentKey.uppercase()))
     }
@@ -244,52 +245,20 @@ fun BookMetadataReviewCard(
                 .fillMaxWidth()
                 .testTag("review_edition_year_input")
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ReviewTextField(
-                label = "رمز الصف (G01..G12)",
-                value = draft.gradeKey,
-                onValueChange = { raw ->
-                    val clean = raw.trim().uppercase()
-                    onUpdateDraft {
-                        val resolvedName = BookMetadataMapper.gradeDisplayName(
-                            clean,
-                            it.gradeName.takeIf { _ -> BookMetadataMapper.normalizeGradeKey(clean) == null }
-                        ) ?: it.gradeName
-                        BookIndexDraftEditor.updateBookMetadata(it, gradeKey = clean, gradeName = resolvedName)
-                    }
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("review_grade_key_input")
-            )
-            ReviewTextField(
-                label = "اسم الصف",
-                value = draft.gradeName,
-                onValueChange = { name ->
-                    onUpdateDraft { BookIndexDraftEditor.updateBookMetadata(it, gradeName = name) }
-                },
-                modifier = Modifier
-                    .weight(1.3f)
-                    .testTag("review_grade_name_input")
-            )
-        }
-        FlowRow(
+remove grade free text        FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            grades.keys.forEach { gKey ->
+            grades.toSortedMap().forEach { (gKey, gName) ->
                 EduPill(
-                    text = gKey,
+                    text = "$gKey • $gName",
                     active = draft.gradeKey.equals(gKey, ignoreCase = true),
                     onClick = {
                         onUpdateDraft {
                             BookIndexDraftEditor.updateBookMetadata(
                                 it,
                                 gradeKey = gKey,
-                                gradeName = grades[gKey].orEmpty()
+                                gradeName = gName
                             )
                         }
                     },
@@ -297,42 +266,7 @@ fun BookMetadataReviewCard(
                 )
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ReviewTextField(
-                label = "رمز المادة (ARAB, SCI...)",
-                value = draft.subjectKey,
-                onValueChange = { raw ->
-                    val clean = raw.trim().uppercase()
-                    onUpdateDraft {
-                        val resolvedName = subjects[clean] ?: BookMetadataMapper.subjectDisplayName(clean) ?: it.subjectName
-                        val allowed = availableComponentsBySubject[clean].orEmpty().keys
-                        BookIndexDraftEditor.updateBookMetadata(
-                            it,
-                            subjectKey = clean,
-                            subjectName = resolvedName,
-                            componentKey = it.componentKey?.takeIf { key -> key in allowed }
-                        )
-                    }
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("review_subject_key_input")
-            )
-            ReviewTextField(
-                label = "اسم المادة",
-                value = draft.subjectName,
-                onValueChange = { name ->
-                    onUpdateDraft { BookIndexDraftEditor.updateBookMetadata(it, subjectName = name) }
-                },
-                modifier = Modifier
-                    .weight(1.3f)
-                    .testTag("review_subject_name_input")
-            )
-        }
-        FlowRow(
+remove subject free text        FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {

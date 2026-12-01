@@ -1901,12 +1901,14 @@ class MainViewModel(
     fun refreshCurriculumCatalog() {
         viewModelScope.launch {
             runCatching {
+                val grades = repository.loadCurriculumGrades()
                 val subjects = repository.loadCurriculumSubjects()
                 val components = repository.loadCurriculumComponentsBySubject(subjects.keys)
-                subjects to components
-            }.onSuccess { (subjects, components) ->
+                Triple(grades, subjects, components)
+            }.onSuccess { (grades, subjects, components) ->
                 _uiState.update {
                     it.copy(
+                        curriculumGrades = grades,
                         curriculumSubjects = subjects,
                         curriculumComponentsBySubject = components
                     )
@@ -1927,12 +1929,14 @@ class MainViewModel(
         viewModelScope.launch {
             runCatching {
                 repository.registerCurriculumComponent(subjectKey, componentKey, displayName)
+                val grades = repository.loadCurriculumGrades()
                 val subjects = repository.loadCurriculumSubjects()
                 val components = repository.loadCurriculumComponentsBySubject(subjects.keys)
-                subjects to components
-            }.onSuccess { (subjects, components) ->
+                Triple(grades, subjects, components)
+            }.onSuccess { (grades, subjects, components) ->
                 _uiState.update {
                     it.copy(
+                        curriculumGrades = grades,
                         curriculumSubjects = subjects,
                         curriculumComponentsBySubject = components,
                         alert = AlertMessage(

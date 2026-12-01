@@ -212,6 +212,13 @@ class EduMiniRepository(
     }
 
 
+    suspend fun loadCurriculumGrades(): Map<String, String> {
+        val catalog = curriculumCatalogDao ?: return emptyMap()
+        return catalog.getEntries("GRADE")
+            .filter { it.isEnabled }
+            .associate { it.catalogKey to it.displayName }
+    }
+
     suspend fun loadCurriculumSubjects(): Map<String, String> {
         val catalog = curriculumCatalogDao ?: return emptyMap()
         return catalog.getEntries("SUBJECT")
