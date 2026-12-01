@@ -287,6 +287,7 @@ fun LibraryScreen(
                 WorkspaceMaintenanceDrawer(
                     workspace = workspace,
                     selectedBookKey = selectedBookKey,
+                    isBusy = isBusy,
                     diskUsageBytes = diskUsageBytes,
                     cloudDraftsState = cloudDraftsState,
                     cloudProgressState = cloudProgressState,
@@ -684,6 +685,7 @@ private fun LibraryPriorityActionCard(
 private fun WorkspaceMaintenanceDrawer(
     workspace: ImportedWorkspace?,
     selectedBookKey: String,
+    isBusy: Boolean,
     diskUsageBytes: Long,
     cloudDraftsState: SyncUiState<List<CloudDraft>>,
     cloudProgressState: SyncUiState<List<LessonProgress>>,
