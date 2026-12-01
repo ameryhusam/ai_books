@@ -15,6 +15,7 @@ import com.example.data.local.AssessmentEntity
 import com.example.data.local.BookEntity
 import com.example.data.local.DraftEntity
 import com.example.data.local.EduMiniDao
+import com.example.data.local.CurriculumCatalogDao
 import com.example.data.local.GenerationRunEntity
 import com.example.data.local.InteractivePackageEntity
 import com.example.data.local.LessonEntity
@@ -124,7 +125,8 @@ class EduMiniRepository(
     private val pdfBookSplitter: PdfBookSplitter? = null,
     private val interactivePackageImporter: InteractivePackageImporter,
     private val directWorkspaceBinder: DirectWorkspaceBinder? = null,
-    private val appContext: Context? = null
+    private val appContext: Context? = null,
+    private val curriculumCatalogDao: CurriculumCatalogDao? = null
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -206,6 +208,32 @@ class EduMiniRepository(
                 }
             }
         }
+    }
+
+
+    suspend fun loadCurriculumSubjects(): Map<String, String> {
+        val catalog = curriculumCatalogDao
+            ?: throw IllegalStateException("كتالوج المواد غير متاح في مستودع البيانات.")
+        return catalog.getEntries("SUBJECT")
+            .filter { it.isEnabled }
+            .associate { it.catalogKey to it.displayName }
+    }
+
+    suspend fun loadCurriculumComponentsBySubject(
+        subjectKeys: Set<String>
+    ): Map<String, Map<String, String>> {
+        val catalog = curriculumCatalogDao
+            ?: throw IllegalStateException("كتالوج الأقسام غير متاح في مستودع البيانات.")
+        return subjectKeys.associate { rawKey ->
+            val key = rawKey.trim().uppercase(java.util.Locale.ROOT)
+            key to catalog.getComponentsForSubject(key).associate { it.catalogKey to it.displayName }
+        }
+    }
+
+    suspend fun registerCurriculumComponent(subjectKey: String, componentKey: String, displayName: String) {
+        val catalog = curriculumCatalogDao
+            ?: throw IllegalStateException("كتالوج الأقسام غير متاح في مستودع البيانات.")
+        catalog.registerCustomComponent(subjectKey, componentKey, displayName)
     }
 
     suspend fun getWorkspaceSnapshot(workspaceId: String? = null): ImportedWorkspace? =
