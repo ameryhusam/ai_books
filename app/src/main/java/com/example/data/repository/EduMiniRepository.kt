@@ -1032,26 +1032,26 @@ class EduMiniRepository(
 
         val prompt = buildString {
             append(promptTemplate.trim())
-            append("\\n\\n## Canonical curriculum keys\\n")
-            append("Grades: ").append(com.example.data.workspace.BookMetadataMapper.allGrades().entries.joinToString { "\${it.key}=\${it.value}" }).append("\\n")
-            append("Subjects: ").append(com.example.data.workspace.BookMetadataMapper.allSubjects().entries.joinToString { "\${it.key}=\${it.value}" }).append("\\n")
-            append("Components: ").append(com.example.data.workspace.BookMetadataMapper.allComponents().entries.joinToString { "\${it.key}=\${it.value}" }).append("\\n")
-            append("\\n## Registered book source metadata\\n")
-            append("File name: ").append(sourceFileName).append("\\n")
-            append("Physical PDF page count: ").append(totalPdfPages).append("\\n")
-            append("Source PDF SHA-256 from Room: ").append(sourcePdfSha256).append("\\n")
+            append("\n\n## Canonical curriculum keys\n")
+            append("Grades: ").append(com.example.data.workspace.BookMetadataMapper.allGrades().entries.joinToString { "${it.key}=${it.value}" }).append("\n")
+            append("Subjects: ").append(com.example.data.workspace.BookMetadataMapper.allSubjects().entries.joinToString { "${it.key}=${it.value}" }).append("\n")
+            append("Components: ").append(com.example.data.workspace.BookMetadataMapper.allComponents().entries.joinToString { "${it.key}=${it.value}" }).append("\n")
+            append("\n## Registered book source metadata\n")
+            append("File name: ").append(sourceFileName).append("\n")
+            append("Physical PDF page count: ").append(totalPdfPages).append("\n")
+            append("Source PDF SHA-256 from Room: ").append(sourcePdfSha256).append("\n")
             append("Selected TOC physical PDF pages: ").append(tocPageRange.first).append("..")
-                .append(tocPageRange.last).append("\\n")
+                .append(tocPageRange.last).append("\n")
             append("The attached images are in ascending physical PDF page order. Mapping: ")
-            append(attachments.joinToString { "PDF \${it.pdfPageNumber} -> \${it.relativePath} (SHA-256 \${it.sha256})" })
-            append("\\nPDF page 1 is the cover and is not attached.\\n")
-            append("Default printed-to-physical page offset: 1. The reviewer may edit it.\\n")
-            append("If a physical PDF page is not directly verified, set pdfPageStart/pdfPageEnd to 0 and preserve printed page values separately.\\n")
-            append("Never mark the result approved. Keep uncertain source layout and unit part assignments in review.\\n")
+            append(attachments.joinToString { "PDF ${it.pdfPageNumber} -> ${it.relativePath} (SHA-256 ${it.sha256})" })
+            append("\nPDF page 1 is the cover and is not attached.\n")
+            append("Default printed-to-physical page offset: 1. The reviewer may edit it.\n")
+            append("If a physical PDF page is not directly verified, set pdfPageStart/pdfPageEnd to 0 and preserve printed page values separately.\n")
+            append("Never mark the result approved. Keep uncertain source layout and unit part assignments in review.\n")
             if (extraInstructions.isNotBlank()) {
-                append("\\n## Reviewer Discovery Hint\\n").append(extraInstructions.trim()).append("\\n")
+                append("\n## Reviewer Discovery Hint\n").append(extraInstructions.trim()).append("\n")
             }
-            append("\\n## Required JSON Schema (projected from Room database)\\n").append(schema)
+            append("\n## Required JSON Schema (projected from Room database)\n").append(schema)
         }
         val schemaHash = sha256Full(schema)
         val requestFingerprint = sha256Full(
@@ -1060,13 +1060,13 @@ class EduMiniRepository(
                 selectedProvider.id,
                 selectedModelId,
                 schemaHash,
-                attachments.joinToString("|") { "\${it.pdfPageNumber}:\${it.sha256}" },
+                attachments.joinToString("|") { "${it.pdfPageNumber}:${it.sha256}" },
                 prompt
             ).joinToString("|")
         )
         onProgress(42, "إرسال صور الفهرس المحددة وقالب الفهرسة إلى مزود الذكاء الاصطناعي")
         val result = executeAiTask(
-            workspaceId = "index-discovery-\${sourcePdfSha256.take(16)}",
+            workspaceId = "index-discovery-${sourcePdfSha256.take(16)}",
             taskId = "BOOK_INDEX_DISCOVERY",
             request = AiExecutionRequest(
                 prompt = prompt,
