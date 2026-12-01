@@ -352,7 +352,12 @@ fun BookIndexReviewScreen(
                             )
                         }
                         item(key = "book_metadata_editor") {
-                            BookMetadataReviewCard(draft = draft, onUpdateDraft = onUpdateDraft)
+                            BookMetadataReviewCard(
+                                draft = draft,
+                                onUpdateDraft = onUpdateDraft,
+                                availableSubjects = availableSubjects,
+                                availableComponentsBySubject = availableComponentsBySubject
+                            )
                         }
                         item(key = "layout_offset_editor") {
                             SourceLayoutAndPartsCard(draft = draft, onUpdateDraft = onUpdateDraft)
