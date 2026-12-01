@@ -206,7 +206,7 @@ fun BookMetadataReviewCard(
     val grades = remember { BookMetadataMapper.allGrades() }
     val subjects = availableSubjects
     val components = availableComponentsBySubject[draft.subjectKey.uppercase()].orEmpty()
-    val identityValid = remember(draft.gradeKey, draft.subjectKey, draft.componentKey, components) {
+    val identityValid = remember(draft.gradeKey, draft.subjectKey, draft.componentKey, components, subjects) {
         BookMetadataMapper.isValidBookIdentity(draft.gradeKey, draft.subjectKey, draft.componentKey) &&
             subjects.containsKey(draft.subjectKey.uppercase()) &&
             (draft.componentKey.isNullOrBlank() || components.containsKey(draft.componentKey.uppercase()))
