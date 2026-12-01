@@ -1,5 +1,6 @@
 package com.example.data.workspace
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,17 +14,25 @@ class BookMetadataMapperComponentTest {
     }
 
     @Test
-    fun knownComponentsAreNotHardBoundToOneSubject() {
-        assertTrue(BookMetadataMapper.isValidBookIdentity("G07", "ARAB", "COURSE"))
-        assertTrue(BookMetadataMapper.isValidBookIdentity("G07", "ARAB", "WORKBOOK"))
-        assertTrue(BookMetadataMapper.isValidBookIdentity("G07", "MATH", "GEO"))
-        assertTrue(BookMetadataMapper.isValidBookIdentity("G07", "SCI", "HIST"))
+    fun builtInComponentsAreAssociatedOnlyWithTheirDeclaredSubjects() {
+        assertEquals(setOf("GEO", "HIST", "TARBIA"), BookMetadataMapper.defaultComponentsForSubject("SOC").keys)
+        assertEquals(setOf("COURSE", "WORKBOOK"), BookMetadataMapper.defaultComponentsForSubject("ENG").keys)
+        assertEquals(setOf("COURSE"), BookMetadataMapper.defaultComponentsForSubject("SCI").keys)
+        assertTrue(BookMetadataMapper.defaultComponentsForSubject("ARAB").isEmpty())
+
+        assertTrue(BookMetadataMapper.isDefaultComponentForSubject("SCI", "COURSE"))
+        assertFalse(BookMetadataMapper.isDefaultComponentForSubject("ARAB", "COURSE"))
+        assertFalse(BookMetadataMapper.isDefaultComponentForSubject("ENG", "HIST"))
     }
 
     @Test
-    fun syntacticallyValidComponentsCanBeRegisteredForAnySubject() {
+    fun componentIdentityValidationChecksSyntaxWhileRoomCatalogOwnsSubjectBinding() {
         assertTrue(BookMetadataMapper.isValidBookIdentity("G07", "ARAB", "GRAMMAR"))
         assertTrue(BookMetadataMapper.isValidBookIdentity("G07", "ARAB", "READING"))
         assertFalse(BookMetadataMapper.isValidBookIdentity("G07", "ARAB", "BAD-KEY"))
+        assertTrue(
+            WorkspacePathContract.parse("G07/2026/ARAB/GRAMMAR/P01")
+                is WorkspacePathContract.ParseResult.NeedsMapping
+        )
     }
 }
