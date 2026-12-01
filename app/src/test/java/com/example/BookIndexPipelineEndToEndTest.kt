@@ -216,7 +216,7 @@ editionKey = "2026",
     }
 
     @Test
-    fun stage4And5_singlePartBookPersistsRoomFirstGeneratesCanonicalFilesSplitsPdfAndBindsCleanly() = runBlocking {
+    fun stage4And5_singlePartBookPersistsRoomFirstGeneratesCanonicalFilesAndBindsImageOnlyLessons() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
             .allowMainThreadQueries()
@@ -900,8 +900,7 @@ editionKey = "2026",
                 partialStageDir.deleteRecursively()
             }
 
-            // 3. Trigger a blocking WorkspaceContractValidator error AFTER slicing in approveBookIndexAndSplitWorkspace
-            // ("lesson_01" and "intro_01" both resolve to lesson_01.pdf -> duplicate slice file contract error).
+            // 3. Duplicate trailing lesson numbers must fail after image staging, without promoting files or Room rows.
             val contractFailingDraft = BookIndexIntakeDraft(
                 sourceFileName = mathPdfInfo.fileName,
                 sourceSha256 = mathPdfInfo.sha256,
@@ -965,7 +964,7 @@ editionKey = "2026",
             // Live destDir must NOT contain any MATH files, while SCI|P01 remains intact
             assertFalse(File(destDir, "G07/2026/MATH").exists())
             assertTrue(File(destDir, "G07/2026/SCI/P01/index.json").isFile)
-            assertTrue(File(destDir, "G07/2026/SCI/P01/units/unit_01/lesson_01.pdf").isFile)
+            assertTrue(File(destDir, "G07/2026/SCI/P01/images/1.png").isFile)
 
             // Staging root must be clean and source staging PDF preserved for reviewer retry
             val stagingRoot = File(context.filesDir, "edumini/staging")
