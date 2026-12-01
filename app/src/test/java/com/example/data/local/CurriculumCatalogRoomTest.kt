@@ -58,11 +58,13 @@ class CurriculumCatalogRoomTest {
             assertFalse(math.isEnabled)
             assertTrue(reopenedDao.getAliases("SUBJECT").any { it.normalizedAlias == "SCIENCE" && it.targetKey == "SCI" })
 
-            reopenedDao.registerCustomComponent("grammar", "النحو")
+            reopenedDao.registerCustomComponent("ARAB", "grammar", "النحو")
             val arabicSection = CurriculumCatalogPathResolver(reopenedDao).parse("G07/2026/ARAB/GRAMMAR/P01")
             assertTrue(arabicSection is WorkspacePathContract.ParseResult.Resolved)
             assertEquals("GRAMMAR", (arabicSection as WorkspacePathContract.ParseResult.Resolved).value.componentKey)
             assertTrue(WorkspacePathContract.parse("G07/2026/ARAB/GRAMMAR/P01") is WorkspacePathContract.ParseResult.NeedsMapping)
+            val wrongSubject = CurriculumCatalogPathResolver(reopenedDao).parse("G07/2026/ENG/GRAMMAR/P01")
+            assertTrue(wrongSubject is WorkspacePathContract.ParseResult.Invalid)
 
             val resolved = CurriculumCatalogPathResolver(reopenedDao).parse("G07/2026/SCIENCE/P01")
             assertTrue(resolved is WorkspacePathContract.ParseResult.Resolved)
