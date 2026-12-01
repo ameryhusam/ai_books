@@ -194,6 +194,54 @@ class LibraryStudioIntegrationUiTest {
     }
 
     @Test
+    fun registeredBookWithSavedTocRangeExposesAiIndexDiscoveryAction() {
+        val root = java.io.File(System.getProperty("java.io.tmpdir"), "registered-book-ai-index-test").absolutePath
+        val book = BookRef(
+            bookKey = "SCI_BOTH",
+            title = "العلوم",
+            subjectKey = "SCI",
+            relativePath = "G07/2026/SCI/BOTH",
+            lessonsCount = 0,
+            sourceLayout = "MERGED_PARTS_FILE",
+            partKey = "BOTH",
+            totalPdfPages = 12,
+            sourceFileName = "science.pdf",
+            sourceSha256 = "a".repeat(64),
+            editionKey = "2026",
+            tocPdfPageStart = 2,
+            tocPdfPageEnd = 4
+        )
+        val workspace = sampleWorkspace(listOf(book)).copy(rootPath = root)
+        var discovered: BookRef? = null
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    LibraryScreen(
+                        workspace = workspace,
+                        workspaces = emptyList(),
+                        selectedBookKey = book.bookKey,
+                        selectedLesson = null,
+                        isAdmin = true,
+                        onSelectWorkspace = {},
+                        onSelectBook = {},
+                        onOpenLesson = {},
+                        onDiscoverBookIndex = { discovered = it }
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("discover_registered_book_index_button")
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performClick()
+        assertEquals(book.bookKey, discovered?.bookKey)
+        assertEquals(2, discovered?.tocPdfPageStart)
+        assertEquals(4, discovered?.tocPdfPageEnd)
+    }
+
+    @Test
     fun libraryScreenShowsBookKpis_avoidsAdminCardDuplication_andPrioritizesReviewOrStudio() {
         val approvedOnlyBooks = listOf(sampleBooks().first())
         val workspace = sampleWorkspace(approvedOnlyBooks)
