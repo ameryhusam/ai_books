@@ -14,13 +14,21 @@ class WorkspacePathContractTest {
     }
 
     @Test fun parsesOptionalComponent() {
-        val result = WorkspacePathContract.parse("G07/2026/SOC/HIST/BOTH") as WorkspacePathContract.ParseResult.Resolved
+        val catalog = WorkspacePathContract.CatalogSnapshot(
+            enabledKeysByKind = mapOf("GRADE" to setOf("G07"), "SUBJECT" to setOf("SOC"), "COMPONENT" to setOf("HIST")),
+            componentKeysBySubject = mapOf("SOC" to setOf("HIST"))
+        )
+        val result = WorkspacePathContract.parse("G07/2026/SOC/HIST/BOTH", catalog) as WorkspacePathContract.ParseResult.Resolved
         assertEquals("HIST", result.value.componentKey)
         assertEquals("BOTH", result.value.partKey)
     }
 
     @Test fun englishWorkbookIsAnOptionalKnownComponent() {
-        val result = WorkspacePathContract.parse("G07/2026/ENG/WORKBOOK/P01") as WorkspacePathContract.ParseResult.Resolved
+        val catalog = WorkspacePathContract.CatalogSnapshot(
+            enabledKeysByKind = mapOf("GRADE" to setOf("G07"), "SUBJECT" to setOf("ENG"), "COMPONENT" to setOf("WORKBOOK")),
+            componentKeysBySubject = mapOf("ENG" to setOf("WORKBOOK"))
+        )
+        val result = WorkspacePathContract.parse("G07/2026/ENG/WORKBOOK/P01", catalog) as WorkspacePathContract.ParseResult.Resolved
         assertEquals("WORKBOOK", result.value.componentKey)
     }
 
@@ -134,8 +142,13 @@ class WorkspacePathContractTest {
 
     @Test fun rejectsComponentThatDoesNotBelongToSubject() {
         assertTrue(
-            WorkspacePathContract.parse("G07/2026/ARAB/COURSE/P01")
-                is WorkspacePathContract.ParseResult.Invalid
+            WorkspacePathContract.parse(
+                "G07/2026/ARAB/COURSE/P01",
+                WorkspacePathContract.CatalogSnapshot(
+                    enabledKeysByKind = mapOf("GRADE" to setOf("G07"), "SUBJECT" to setOf("ARAB"), "COMPONENT" to setOf("COURSE")),
+                    componentKeysBySubject = mapOf("ARAB" to emptySet())
+                )
+            ) is WorkspacePathContract.ParseResult.Invalid
         )
     }
 
