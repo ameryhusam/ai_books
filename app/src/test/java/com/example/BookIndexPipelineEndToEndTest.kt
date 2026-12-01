@@ -1681,4 +1681,96 @@ editionKey = "2026",
         }
     }
 
+
+    @Test
+    fun registrationPersistsCoverAndNumberedImagesWithoutIndexOrLessonsBeforeExplicitApproval() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        val source = File(context.cacheDir, "registration_only_${System.currentTimeMillis()}.pdf")
+        val splitter = PdfBookSplitter(context)
+        var rootToClean: File? = null
+        var stagedPdf: com.example.model.PdfBookInfo? = null
+        try {
+            createSamplePdf(source, pageCount = 4)
+            val ingestedPdf = splitter.ingestBookPdf(Uri.fromFile(source))
+            stagedPdf = ingestedPdf
+            val repo = buildTestRepository(context, db)
+            val registrationDraft = BookIndexIntakeDraft(
+                sourceFileName = ingestedPdf.fileName,
+                sourceSha256 = ingestedPdf.sha256,
+                totalPdfPages = ingestedPdf.totalPages,
+                bookTitle = "العلوم — تسجيل فقط",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                editionKey = "2026",
+                subjectKey = "SCI",
+                subjectName = "العلوم",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "غلاف الكتاب يوضح الجزء الأول",
+                partKey = "P01",
+                offset = 1
+            )
+
+            val registered = repo.registerBookImagesOnly(registrationDraft, ingestedPdf)
+            rootToClean = File(registered.rootPath)
+            val bookKey = "G07|2026|SCI|BASE|P01"
+            val dao = db.eduMiniDao()
+            val registeredBook = dao.getBookSnapshot(registered.workspaceId, bookKey)
+            assertNotNull(registeredBook)
+            assertEquals("REGISTERED", registeredBook!!.approvalStatus)
+            assertTrue(registeredBook.requiresReview)
+            assertEquals(0, registeredBook.lessonsCount)
+            assertTrue(dao.getLessonsForBookSnapshot(registered.workspaceId, bookKey).isEmpty())
+            assertTrue(dao.getWorkspaceUnitsForBookSnapshot(registered.workspaceId, bookKey).isEmpty())
+            assertEquals(null, dao.getWorkspaceIndexForBook(registered.workspaceId, bookKey))
+
+            val bookDir = File(registered.rootPath, registeredBook.relativePath)
+            assertTrue(File(bookDir, "cover.png").isFile)
+            (1..3).forEach { page -> assertTrue(File(bookDir, "$page.png").isFile) }
+            assertFalse(File(bookDir, "images").exists())
+            assertTrue(File(ingestedPdf.storedPdfPath).isFile)
+
+            val approvedDraft = registrationDraft.copy(
+                units = listOf(
+                    BookIndexUnitDraft(
+                        unitKey = "unit_01",
+                        title = "الوحدة الأولى",
+                        partKey = "P01",
+                        assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                        assignmentSource = IndexAssignmentSource.REVIEWER,
+                        assignmentEvidence = "أكد المراجع أن الوحدة ضمن الجزء الأول",
+                        lessons = listOf(
+                            BookIndexLessonDraft(
+                                lessonKey = "lesson_01",
+                                title = "الدرس الأول",
+                                pdfPageStart = 2,
+                                pdfPageEnd = 4,
+                                assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                                assignmentEvidence = "النطاق يبدأ بعد صفحة الغلاف"
+                            )
+                        )
+                    )
+                ),
+                reviewerConfirmed = true,
+                reviewerId = "registration_test"
+            )
+            val approved = repo.approveBookIndexAndSplitWorkspace(approvedDraft, ingestedPdf)
+            val approvedBook = dao.getBookSnapshot(approved.workspaceId, bookKey)
+            assertNotNull(approvedBook)
+            assertEquals("APPROVED", approvedBook!!.approvalStatus)
+            assertFalse(approvedBook.requiresReview)
+            assertEquals(1, dao.getLessonsForBookSnapshot(approved.workspaceId, bookKey).size)
+            assertTrue(File(approved.rootPath, "${approvedBook.relativePath}/1.png").isFile)
+        } finally {
+            stagedPdf?.let(splitter::discardIngestedBookPdf)
+            rootToClean?.deleteRecursively()
+            source.delete()
+            db.close()
+        }
+    }
+
+
 }
