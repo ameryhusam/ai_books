@@ -157,7 +157,7 @@ class DirectWorkspaceBinder(
         val entryMap = entries.associateBy { it.relativePath.lowercase() }
         val warnings = mutableListOf<String>()
         val rejectionErrors = mutableListOf<String>()
-        val discoveredIndexes = findBookIndexes(entries, entryMap)
+        val discoveredIndexes = findBookIndexes(entries, entryMap, rejectionErrors)
             .filter { it.gradeKey.equals(gradeKey, ignoreCase = true) }
 
         require(discoveredIndexes.isNotEmpty()) {
@@ -553,15 +553,16 @@ class DirectWorkspaceBinder(
             BookMetadataMapper.normalizeGradeKey(folderDisplayName)
         )
         val entryMap = contextualEntries.associateBy { it.relativePath.lowercase() }
-        val slots = findBookIndexes(contextualEntries, entryMap)
-        if (slots.isEmpty()) {
-            throw IllegalArgumentException(
-                "لم يتم العثور على index.json داخل المجلد. اختر مجلد مساحة العمل أو مجلد الصف (مثل G04 أو G07)."
-            )
-        }
-
         val warnings = mutableListOf<String>()
         val rejectionErrors = mutableListOf<String>()
+        val slots = findBookIndexes(contextualEntries, entryMap, rejectionErrors)
+        if (slots.isEmpty()) {
+            val details = rejectionErrors.distinct().take(8).joinToString("\n")
+            throw IllegalArgumentException(
+                "لم يتم العثور على كتاب صالح داخل المجلد. اختر مجلد مساحة العمل أو مجلد الصف (مثل G04 أو G07)." +
+                    if (details.isBlank()) "" else "\n$details"
+            )
+        }
         val validSlots = mutableListOf<BookIndexSlot>()
         val titleByBook = mutableMapOf<String, String>()
         val lessonCountByBook = mutableMapOf<String, Int>()
@@ -754,7 +755,8 @@ class DirectWorkspaceBinder(
 
     private suspend fun findBookIndexes(
         entries: List<IndexedEntry>,
-        entryMap: Map<String, IndexedEntry>
+        entryMap: Map<String, IndexedEntry>,
+        rejectionErrors: MutableList<String>
     ): List<BookIndexSlot> {
         val rawIndexFiles = entries.filter { entry ->
             val rel = entry.relativePath
@@ -776,8 +778,19 @@ class DirectWorkspaceBinder(
                 ) continue
             }
 
-            val parsed = parseCatalogPath(bookRel) as? WorkspacePathContract.ParseResult.Resolved ?: continue
-            val path = parsed.value
+            val path = when (val parsed = parseCatalogPath(bookRel)) {
+                is WorkspacePathContract.ParseResult.Resolved -> parsed.value
+                is WorkspacePathContract.ParseResult.NeedsMapping -> {
+                    rejectionErrors.add(
+                        "$bookRel: يتطلب مقطع المسار '${parsed.segment}' تعييناً صريحاً في كتالوج المناهج."
+                    )
+                    continue
+                }
+                is WorkspacePathContract.ParseResult.Invalid -> {
+                    rejectionErrors.add("$bookRel: مسار مساحة العمل غير صالح: ${parsed.reason}")
+                    continue
+                }
+            }
             val layout = if (path.partKey == "BOTH") {
                 IndexSourceLayout.MERGED_PARTS_FILE
             } else {
