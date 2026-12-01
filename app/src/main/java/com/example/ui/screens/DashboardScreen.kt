@@ -162,6 +162,7 @@ fun DashboardScreen(
     onDismissCompletedUnitBanner: () -> Unit = {},
     onOpenLessonInStudio: (LessonRef) -> Unit = {},
     onOpenStudentStudy: (LessonRef) -> Unit = {},
+    onPreviewLessonPages: (LessonRef) -> Unit = {},
     onLaunchConceptReinforcement: (String?) -> Unit = {},
     onGenerateConceptRemediation: (String?, TaskType) -> Unit = { _, _ -> },
     onOpenGlobalSearch: () -> Unit = {},
@@ -371,7 +372,7 @@ fun DashboardScreen(
                         BookmarkedLessonsStrip(
                             lessons = bookmarkedLessons,
                             onOpenStudentStudy = onOpenStudentStudy,
-                            onPreviewLessonPdf = onPreviewLessonPdf
+                            onPreviewLessonPdf = onPreviewLessonPages
                         )
                     }
                 }
@@ -618,8 +619,8 @@ fun DashboardScreen(
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onOpenStudentStudy(node.lesson)
                                     },
-                                    onPreviewPdf = if (!node.lesson.pdfPath.isNullOrBlank()) {
-                                        { onPreviewLessonPdf(node.lesson) }
+                                    onPreviewPdf = if (node.lesson.pdfPageStart != null && node.lesson.pdfPageEnd != null) {
+                                        { onPreviewLessonPages(node.lesson) }
                                     } else null,
                                     onOpenInStudio = { onOpenLessonInStudio(node.lesson) }
                                 )
