@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -370,10 +369,10 @@ class LibraryStudioIntegrationUiTest {
         }
 
         composeRule.onNodeWithText("النحو (GRAMMAR)").assertIsDisplayed()
-        composeRule.onNodeWithText("كتاب الطالب (COURSE)").assertDoesNotExist()
+        composeRule.onAllNodesWithText("كتاب الطالب (COURSE)").assertCountEquals(0)
         composeRule.onNodeWithTag("catalog_subject_ENG").performClick()
         composeRule.onNodeWithText("كتاب الطالب (COURSE)").assertIsDisplayed()
-        composeRule.onNodeWithText("النحو (GRAMMAR)").assertDoesNotExist()
+        composeRule.onAllNodesWithText("النحو (GRAMMAR)").assertCountEquals(0)
 
         composeRule.onNodeWithTag("catalog_component_key_input").performTextInput("WORKBOOK")
         composeRule.onNodeWithTag("catalog_component_name_input").performTextInput("كتاب الأنشطة")
