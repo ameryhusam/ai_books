@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.unit.LayoutDirection
@@ -27,6 +29,7 @@ import com.example.model.QuestionType
 import com.example.model.SyncUiState
 import com.example.model.TaskType
 import com.example.model.WorkspaceSummary
+import com.example.ui.components.SubjectComponentsManagementCard
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.StudioScreen
 import com.example.ui.theme.EduMiniTheme
@@ -348,4 +351,35 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onAllNodesWithTag("studio_bulk_questions_panel").assertCountEquals(0)
         assertTrue(true)
     }
+    @Test
+    fun subjectComponentManagerShowsRoomScopedOptionsAndRegistersUnderSelectedSubject() {
+        var registered: Triple<String, String, String>? = null
+        composeRule.setContent {
+            EduMiniTheme {
+                SubjectComponentsManagementCard(
+                    subjects = mapOf("ARAB" to "اللغة العربية", "ENG" to "اللغة الإنجليزية"),
+                    componentsBySubject = mapOf(
+                        "ARAB" to mapOf("GRAMMAR" to "النحو"),
+                        "ENG" to mapOf("COURSE" to "كتاب الطالب")
+                    ),
+                    onRegisterComponent = { subject, key, name ->
+                        registered = Triple(subject, key, name)
+                    }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("النحو (GRAMMAR)").assertIsDisplayed()
+        composeRule.onNodeWithText("كتاب الطالب (COURSE)").assertDoesNotExist()
+        composeRule.onNodeWithTag("catalog_subject_ENG").performClick()
+        composeRule.onNodeWithText("كتاب الطالب (COURSE)").assertIsDisplayed()
+        composeRule.onNodeWithText("النحو (GRAMMAR)").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("catalog_component_key_input").performTextInput("WORKBOOK")
+        composeRule.onNodeWithTag("catalog_component_name_input").performTextInput("كتاب الأنشطة")
+        composeRule.onNodeWithTag("catalog_register_component_button").performClick()
+
+        assertEquals(Triple("ENG", "WORKBOOK", "كتاب الأنشطة"), registered)
+    }
+
 }
