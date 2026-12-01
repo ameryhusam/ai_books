@@ -355,7 +355,11 @@ fun LessonReviewCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "درس ${lessonIdx + 1}: PDF ${startPhysical ?: "?"}–${endPhysical ?: "?"} / ${draft.totalPdfPages}",
+                        text = if (draft.directImageNumbering) {
+                            "درس ${lessonIdx + 1}: صورة ${startPhysical ?: "?"}–${endPhysical ?: "?"} / ${(draft.totalPdfPages - 1).coerceAtLeast(0)}"
+                        } else {
+                            "درس ${lessonIdx + 1}: PDF ${startPhysical ?: "?"}–${endPhysical ?: "?"} / ${draft.totalPdfPages}"
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = if (pagesValid) EduGreenDark else EduRed,
                         fontWeight = FontWeight.Bold
