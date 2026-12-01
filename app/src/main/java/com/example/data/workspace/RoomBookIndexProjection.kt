@@ -399,8 +399,6 @@ object RoomBookIndexProjection {
                         title = lesson.title.trim(),
                         partKey = cleanUnitPart,
                         pageRange = "$physicalStart–$physicalEnd",
-                        pdfPath = null,
-                        sourceTextPath = null,
                         interactivePath = null,
                         printedPageRange = printedRange,
                         printedPageStart = printedStart,
