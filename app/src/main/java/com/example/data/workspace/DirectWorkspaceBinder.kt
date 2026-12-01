@@ -655,17 +655,6 @@ class DirectWorkspaceBinder(private val context: Context) {
                 return@forEach
             }
 
-            val invalidPdfs = parsedLessons.filter { lesson ->
-                lesson.pdfPath.isNullOrBlank() || !hasPdfHeaderOrExists(lesson.pdfPath)
-            }
-            if (validation.canonicalContract && invalidPdfs.isNotEmpty()) {
-                val sampleBad = invalidPdfs.take(2).joinToString("، ") { "${it.unitKey}/${it.lessonKey}" }
-                rejectionErrors.add("$bookLabel: لم تجتز ملفات PDF فحص القراءة ($sampleBad)؛ تم استبعاد الكتاب من خيارات الربط.")
-                return@forEach
-            }
-            if (invalidPdfs.isNotEmpty()) {
-                warnings.add("$bookLabel: توجد ${invalidPdfs.size} دروس بلا PDF صالح؛ راجع التحذيرات قبل اعتماد الربط.")
-            }
 
             validSlots.add(slot)
             val bookIdentity = "${slot.gradeKey}|${slot.bookKey}|${slot.bookRelPath}"
