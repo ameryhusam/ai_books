@@ -7,18 +7,20 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipInputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlinx.coroutines.runBlocking
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class WorkspaceImageArchiveTest {
 
     @Test
-    fun imageArchiveRestoresOnlyRoomKnownBookImagesAndChecksRequiredPages() {
+    fun imageArchiveRestoresOnlyRoomKnownBookImagesAndChecksRequiredPages() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val root = kotlin.io.path.createTempDirectory("workspace-image-restore-").toFile()
         val archive = File(root.parentFile, "workspace-images-${System.nanoTime()}.zip")
