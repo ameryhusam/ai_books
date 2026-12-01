@@ -37,13 +37,11 @@ class BookContentProgressCalculatorTest {
             unitTitle = "الأعداد",
             lessonKey = "lesson_01",
             title = "الكسور",
-            pdfPath = "/ws/l1.pdf",
             workspaceId = "ws-1"
         )
         val lesson2 = lesson1.copy(
             lessonKey = "lesson_02",
             title = "النسب",
-            pdfPath = null
         )
         val workspace = ImportedWorkspace(
             workspaceId = "ws-1",
