@@ -4,6 +4,7 @@ import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.os.ParcelFileDescriptor
@@ -213,6 +214,7 @@ class WorkspaceImageArchiveTest {
             val page = File(source, "1.png").apply { writeBytes(png) }
             val authority = "com.example.test.bookimages." + System.nanoTime()
             val provider = FakeImageTreeProvider(mapOf("cover-doc" to cover, "page-doc" to page))
+            provider.attachInfo(context, ProviderInfo().apply { this.authority = authority })
             ShadowContentResolver.registerProviderInternal(authority, provider)
             val treeUri = DocumentsContract.buildTreeDocumentUri(authority, "root")
 
