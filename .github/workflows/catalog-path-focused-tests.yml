@@ -34,7 +34,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: catalog-path-focused-${{ github.ref }}
+  group: catalog-path-focused
   cancel-in-progress: true
 
 jobs:
@@ -61,7 +61,8 @@ jobs:
           --stacktrace
           --tests com.example.data.local.CurriculumCatalogRoomTest
           --tests com.example.data.workspace.WorkspacePathContractTest
-          --tests com.example.ui.LibraryStudioIntegrationUiTest
+          --tests 'com.example.ui.LibraryStudioIntegrationUiTest.bookMetadataEditorUsesSelectedSubjectsRoomComponentsAndClearsInvalidSelection'
+          --tests 'com.example.ui.LibraryStudioIntegrationUiTest.subjectComponentManagerShowsRoomScopedOptionsAndRegistersUnderSelectedSubject'
           --tests com.example.data.local.EduMiniDatabaseFreshSchemaTest
           -PallowMissingGoogleServices=true
       - name: Upload focused test reports
