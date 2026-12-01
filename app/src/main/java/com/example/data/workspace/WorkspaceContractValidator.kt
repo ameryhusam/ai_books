@@ -305,12 +305,23 @@ object WorkspaceContractValidator {
                     errors.add("[index.json → units[$unitKey].lessons] مفتاح الدرس مكرر: $lessonKey")
                 }
 
-                val startPage = firstInt(lesson, "pdfPageStart", "pdfPage", "pageStart", "startPage")
-                val endPage = firstInt(lesson, "pdfPageEnd", "pdfPage", "pageEnd", "endPage")
+                val directImageNumbering = index.string("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)
+                val startPage = if (directImageNumbering) {
+                    firstInt(lesson, "printedPageStart")
+                } else {
+                    firstInt(lesson, "pdfPageStart", "pdfPage", "pageStart", "startPage")
+                }
+                val endPage = if (directImageNumbering) {
+                    firstInt(lesson, "printedPageEnd")
+                } else {
+                    firstInt(lesson, "pdfPageEnd", "pdfPage", "pageEnd", "endPage")
+                }
+                val minimumPage = if (directImageNumbering) 1 else 2
+                val pageLabel = if (directImageNumbering) "أرقام الصور" else "صفحات PDF"
                 if (canonical && (startPage == null || endPage == null)) {
-                    errors.add("[index.json → $unitKey/$lessonKey] نطاق صفحات PDF (pdfPageStart / pdfPageEnd) غير مكتمل للدرس «${lessonTitle.ifBlank { lessonKey }}».")
-                } else if (startPage != null && endPage != null && (startPage < 1 || endPage < startPage)) {
-                    errors.add("[index.json → $unitKey/$lessonKey] نطاق صفحات PDF غير صالح ($startPage..$endPage) للدرس «${lessonTitle.ifBlank { lessonKey }}».")
+                    errors.add("[index.json → $unitKey/$lessonKey] نطاق $pageLabel غير مكتمل للدرس «${lessonTitle.ifBlank { lessonKey }}».")
+                } else if (startPage != null && endPage != null && (startPage < minimumPage || endPage < startPage)) {
+                    errors.add("[index.json → $unitKey/$lessonKey] نطاق $pageLabel غير صالح ($startPage..$endPage) للدرس «${lessonTitle.ifBlank { lessonKey }}».")
                 }
 
                 val lessonPart = firstNonBlank(
@@ -318,11 +329,13 @@ object WorkspaceContractValidator {
                     lesson.string("part"),
                     partKey
                 ).uppercase(Locale.ROOT)
-                val imageCandidates = if (startPage != null && endPage != null && startPage >= 2 && endPage >= startPage) {
-                    (startPage..endPage).mapNotNull { pdfPage ->
-                        PdfImageNumbering().imageSequenceForPdfPage(pdfPage)?.let { imageNumber ->
-                            "${bookRelativePath.trimEnd('/')}/$imageNumber.png"
-                        }
+                val imageCandidates = if (startPage != null && endPage != null &&
+                    startPage >= minimumPage && endPage >= startPage
+                ) {
+                    (startPage..endPage).mapNotNull { pageNumber ->
+                        val imageNumber = if (directImageNumbering) pageNumber
+                        else PdfImageNumbering().imageSequenceForPdfPage(pageNumber)
+                        imageNumber?.let { "${bookRelativePath.trimEnd('/')}/$it.png" }
                     }
                 } else emptyList()
                 val allLessonImagesExist = imageCandidates.isNotEmpty() && imageCandidates.all { candidate ->
