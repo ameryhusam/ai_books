@@ -277,8 +277,7 @@ object DeterministicTocIndexParser {
             sourceLayout = layoutCandidate.layout,
             sourceLayoutEvidence = layoutCandidate.evidence,
             partKey = layoutCandidate.partKey,
-            offset = 0,
-            directImageNumbering = true,
+            offset = 1,
             selectedTemplateId = templateId,
             discoveryMethod = IndexDiscoveryMethod.BUILT_IN_TEMPLATE,
             discoveryConfidence = when {
