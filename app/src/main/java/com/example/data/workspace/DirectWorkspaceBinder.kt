@@ -278,9 +278,6 @@ class DirectWorkspaceBinder(
                 *buildList {
                     if (manifestCover != null) add(joinRel(bookRel, manifestCover))
                     add(joinRel(bookRel, "cover.png"))
-                    if (slot.gradePrefixRel.isNotBlank()) {
-                        add(joinRel(slot.gradePrefixRel, "${slot.subjectKey}/cover.png"))
-                    }
                 }.toTypedArray()
             )
 
