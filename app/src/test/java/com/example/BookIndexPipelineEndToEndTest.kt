@@ -1607,10 +1607,13 @@ editionKey = "2026",
             registeredRoot = File(vm.uiState.value.workspace!!.rootPath)
 
             // Out-of-bounds range must fail before any discovery request is run.
-            vm.updateBookIndexTocPageRange("24", "30")
+            // Arabic-Indic numerals must be normalized before validating the PDF page range.
+            vm.updateBookIndexTocPageRange("٢٤", "٢٦")
+            assertEquals("24", vm.uiState.value.bookIndexReview?.tocPageStartInput)
+            assertEquals("26", vm.uiState.value.bookIndexReview?.tocPageEndInput)
             vm.runSelectedBookIndexTemplateDiscovery()
             val errorMsg = vm.uiState.value.bookIndexReview?.discoveryError.orEmpty()
-            assertTrue(errorMsg.contains("1..25"))
+            assertTrue(errorMsg.contains("24–26"))
 
             vm.dismissBookIndexReview()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
