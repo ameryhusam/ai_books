@@ -1352,7 +1352,6 @@ class MainViewModel(
         if (!review.isRegistrationStage) return
         val draft = review.draft
         val errors = buildList {
-            if (draft.bookTitle.isBlank()) add("عنوان الكتاب مطلوب")
             if (com.example.data.workspace.BookMetadataMapper.normalizeGradeKey(draft.gradeKey) == null) add("حدد الصف الدراسي")
             if (com.example.data.workspace.WorkspacePathContract.normalizeEditionYear(draft.editionKey) == null) add("أدخل سنة طبعة من أربعة أرقام")
             if (com.example.data.workspace.BookMetadataMapper.normalizeSubjectKey(draft.subjectKey) == null || draft.subjectName.isBlank()) add("حدد المادة")
