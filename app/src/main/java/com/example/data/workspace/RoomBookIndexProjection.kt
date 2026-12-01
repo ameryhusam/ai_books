@@ -458,8 +458,11 @@ object RoomBookIndexProjection {
             put("sourceLayout", book.sourceLayout)
             put("sourceLayoutEvidence", book.sourceLayoutEvidence)
             put("partKey", effectivePartKey)
-            if (book.schemaVersion != "edu.book_index.v3") put("offset", book.offset)
-            put("pageNumberingMode", if (book.schemaVersion == "edu.book_index.v3") "DIRECT_IMAGE_NUMBERING" else "PDF_PHYSICAL_PAGE")
+            if (book.schemaVersion == "edu.book_index.v3") {
+                put("pageNumberingMode", "DIRECT_IMAGE_NUMBERING")
+            } else {
+                put("offset", book.offset)
+            }
             put("totalPdfPages", book.totalPdfPages)
             if (!book.sourceFileName.isNullOrBlank()) put("sourceFileName", book.sourceFileName)
             if (!book.sourceSha256.isNullOrBlank()) put("sourceSha256", book.sourceSha256)
@@ -555,8 +558,11 @@ object RoomBookIndexProjection {
             })
             put("totalPdfPages", book.totalPdfPages)
             put("totalPages", book.totalPdfPages)
-            if (book.schemaVersion != "edu.book_index.v3") put("offset", book.offset)
-            put("pageNumberingMode", if (book.schemaVersion == "edu.book_index.v3") "DIRECT_IMAGE_NUMBERING" else "PDF_PHYSICAL_PAGE")
+            if (book.schemaVersion == "edu.book_index.v3") {
+                put("pageNumberingMode", "DIRECT_IMAGE_NUMBERING")
+            } else {
+                put("offset", book.offset)
+            }
             if (!coverRelativePath.isNullOrBlank()) {
                 put("cover", coverRelativePath)
             }
