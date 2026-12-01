@@ -95,7 +95,7 @@ class BookIndexPipelineEndToEndTest {
             aiGenerationService = AiGenerationService(context),
             pdfBookSplitter = PdfBookSplitter(context),
             interactivePackageImporter = InteractivePackageImporter(context),
-            directWorkspaceBinder = DirectWorkspaceBinder(context),
+            directWorkspaceBinder = DirectWorkspaceBinder(context, db.curriculumCatalogDao()),
             appContext = context
         )
 
@@ -404,6 +404,7 @@ editionKey = "2026",
             assertEquals(8, pdfInfo.totalPages)
 
             val repo = buildTestRepository(context, db)
+            db.curriculumCatalogDao().registerCustomComponent("SOC", "GEO", "الجغرافيا")
             val mergedDraft = BookIndexIntakeDraft(
                 sourceFileName = pdfInfo.fileName,
                 sourceSha256 = pdfInfo.sha256,
