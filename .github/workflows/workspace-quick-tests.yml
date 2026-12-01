@@ -90,6 +90,7 @@ jobs:
           --tests com.example.data.workspace.WorkspaceImageArchiveTest
           --tests com.example.data.local.CurriculumCatalogRoomTest
           --tests 'com.example.ui.LibraryStudioIntegrationUiTest.subjectComponentManagerShowsRoomScopedOptionsAndRegistersUnderSelectedSubject'
+          --tests 'com.example.ui.LibraryStudioIntegrationUiTest.registeredBookWithSavedTocRangeExposesAiIndexDiscoveryAction'
           --tests 'com.example.ui.components.BookTocImageSelectorTest.*'
           --tests com.example.data.local.EduMiniDatabaseFreshSchemaTest
           --tests com.example.data.workspace.BookMetadataMapperComponentTest
