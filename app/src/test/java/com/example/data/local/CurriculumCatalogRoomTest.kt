@@ -1,6 +1,9 @@
 package com.example.data.local
 
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import com.example.data.workspace.WorkspacePathContract
@@ -77,4 +80,39 @@ class CurriculumCatalogRoomTest {
             context.deleteDatabase(databaseName)
         }
     }
+    @Test
+    fun migrationRemovesOnlyProvisionalExampleLinksAndPreservesExplicitAssociations() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(null)
+                .callback(object : SupportSQLiteOpenHelper.Callback(24) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            "CREATE TABLE curriculum_subject_components (subject_key TEXT NOT NULL, component_key TEXT NOT NULL, PRIMARY KEY(subject_key, component_key))"
+                        )
+                        db.execSQL("INSERT INTO curriculum_subject_components VALUES ('SOC', 'HIST')")
+                        db.execSQL("INSERT INTO curriculum_subject_components VALUES ('ENG', 'COURSE')")
+                        db.execSQL("INSERT INTO curriculum_subject_components VALUES ('ARAB', 'GRAMMAR')")
+                        db.execSQL("INSERT INTO curriculum_subject_components VALUES ('ENG', 'CUSTOM_READER')")
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val database = helper.writableDatabase
+            EduMiniDatabase.MIGRATION_24_25.migrate(database)
+            val associations = buildSet {
+                database.query("SELECT subject_key, component_key FROM curriculum_subject_components").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getString(1))
+                }
+            }
+            assertEquals(setOf("ARAB" to "GRAMMAR", "ENG" to "CUSTOM_READER"), associations)
+        } finally {
+            helper.close()
+        }
+    }
+
 }
