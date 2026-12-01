@@ -135,6 +135,13 @@ object PdfBoxBookImageRenderer {
         maxPixels: Long = 12_000_000L
     ) {
         require(file.isFile && file.length() >= 8L) { "ملف الصورة غير موجود أو فارغ: ${file.name}" }
+        val signature = ByteArray(8)
+        file.inputStream().use { input ->
+            require(input.read(signature) == 8 &&
+                signature.contentEquals(byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10))) {
+                "محتوى الملف ليس PNG صالحاً: ${file.name}"
+            }
+        }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         require(bounds.outWidth > 0 && bounds.outHeight > 0) {

@@ -1253,9 +1253,10 @@ class MainViewModel(
     }
 
     /**
-     * Stage 1: Ingests the picked book PDF, invokes AI index discovery when a configured
-     * provider + catalog model are available, and opens the editable Review UI (`BookIndexReviewUiState`).
-     * Never silently approves or discards the PDF if AI fails; falls back to an editable manual draft.
+     * Starts PDF book registration only: stages the source, creates a cover preview,
+     * and opens the editable metadata form. Index discovery is intentionally not run
+     * here; it becomes available later from the registered image archive after TOC
+     * pages are explicitly selected in the archive viewer.
      */
     fun startBookPdfDiscoveryIntake(uri: Uri) {
         if (_uiState.value.userRole == UserRole.LEARNER || _uiState.value.userRole == UserRole.PARENT) {
@@ -1643,10 +1644,14 @@ class MainViewModel(
         templateId: String = "ai_book_index_discovery"
     ) {
         val current = _uiState.value.bookIndexReview ?: return
-        if (current.isRegistrationStage) {
+        if (current.isRegistrationStage || current.isRegistered) {
             _uiState.update {
                 it.copy(bookIndexReview = current.copy(
-                    discoveryError = "سجل الكتاب واحفظ صوره أولاً قبل طلب اكتشاف الفهرس بالذكاء الاصطناعي."
+                    discoveryError = if (current.isRegistrationStage) {
+                        "سجل الكتاب واحفظ صوره أولاً قبل طلب اكتشاف الفهرس."
+                    } else {
+                        "استخراج الفهرس سيبدأ من صور أرشيف الكتاب بعد إتاحة العارض واختيار صفحات الفهرس."
+                    }
                 ))
             }
             return
