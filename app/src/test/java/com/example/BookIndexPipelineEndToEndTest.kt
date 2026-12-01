@@ -311,7 +311,7 @@ editionKey = "2026",
             assertEquals(6, persistedLessons[1].pdfPageEnd)
             assertFalse(persistedBook.coverPath?.contains("staging") == true)
             assertTrue(persistedLessons.all { lesson ->
-                lesson.pdfPath == null && lesson.sourceTextPath == null
+                lesson.pdfPageStart != null && lesson.pdfPageEnd != null
             })
             val persistedBookRelativePath = persistedBook.relativePath
             val persistedLessonImages = persistedLessons.flatMap { lesson ->
@@ -349,7 +349,7 @@ editionKey = "2026",
             assertEquals(sha256Hex(manifestRaw), indexRecord.manifestSha256)
 
             // 4. Verify image-only lesson source links; no per-lesson PDF or text files are created.
-            assertTrue(persistedLessons.all { it.pdfPath == null && it.sourceTextPath == null })
+            assertTrue(persistedLessons.all { it.pdfPageStart != null && it.pdfPageEnd != null })
             assertTrue(persistedLessonImages.any { it.endsWith("/images/2.png") })
             assertTrue(persistedLessonImages.all { relative -> File(destDir, relative).isFile })
 
@@ -522,8 +522,8 @@ editionKey = "2026",
             val bound = binder.bindSingleGrade(destDir.absolutePath, "G08")
             assertEquals(1, bound.workspace.books.size)
             assertEquals(2, bound.workspace.lessons.size)
-            assertTrue(bound.workspace.lessons.any { it.partKey == "P01" && it.pdfPath == null })
-            assertTrue(bound.workspace.lessons.any { it.partKey == "P02" && it.pdfPath == null })
+            assertTrue(bound.workspace.lessons.any { it.partKey == "P01" && it.pdfPageStart != null })
+            assertTrue(bound.workspace.lessons.any { it.partKey == "P02" && it.pdfPageStart != null })
         } finally {
             generatedRootDir?.deleteRecursively()
             tempSrc.delete()
@@ -849,7 +849,6 @@ editionKey = "2026",
                         title = "الدرس الأول",
                         partKey = "P01",
                         pageRange = "1–2",
-                        pdfPath = null,
                         pdfPageStart = 1,
                         pdfPageEnd = 2,
                         sortOrder = 0
@@ -868,7 +867,6 @@ editionKey = "2026",
                         title = "الدرس الثاني المتجاوز",
                         partKey = "P01",
                         pageRange = "3–9",
-                        pdfPath = null,
                         pdfPageStart = 3,
                         pdfPageEnd = 9,
                         sortOrder = 1
@@ -1582,7 +1580,6 @@ editionKey = "2026",
             createSamplePdf(tempSrc, pageCount = 25)
             val service = AiGenerationService(context)
             val targetedImages = service.extractLessonPdfPageImagesBase64(
-                pdfPath = tempSrc.absolutePath,
                 maxPages = 20,
                 sampleAcrossDocument = false,
                 pageRange = 22..24
