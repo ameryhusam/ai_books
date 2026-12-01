@@ -1668,7 +1668,7 @@ class EduMiniCoreTest {
                 "lessons":[{
                   "lessonKey":"lesson_01",
                   "title":"الدرس الأول",
-                  "pdfPageStart":1,
+                  "pdfPageStart":2,
                   "pdfPageEnd":2,
                   "sliceFile":{"workspaceUri":"G05/2026/SCI/BOTH/P01/units/unit_01/lesson_01.pdf"}
                 }]
