@@ -726,8 +726,13 @@ class EduMiniRepository(
             }
 
             onProgress("تثبيت صور الكتاب في مجلد الجزء", 75)
-            moveOrCopyDirectory(stagedBookDir, finalBookDir)
-            promoted = true
+            try {
+                moveOrCopyDirectory(stagedBookDir, finalBookDir)
+                promoted = true
+            } catch (promotionError: Throwable) {
+                finalBookDir.deleteRecursively()
+                throw promotionError
+            }
             val book = BookRef(
                 bookKey = identity.bookKey,
                 title = draft.bookTitle.trim(),
