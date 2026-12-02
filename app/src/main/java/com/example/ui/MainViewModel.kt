@@ -4512,16 +4512,24 @@ class MainViewModel(
                 _uiState.update { it.copy(alert = AlertMessage("حدد الدرس", "اختر درساً من المكتبة أولاً.")) }
                 return
             }
-            val hasPdfSource = snapshot.attachPdfPages && lesson.pdfPageStart != null && lesson.pdfPageEnd != null && lesson.pdfPageEnd >= lesson.pdfPageStart
+            val selectedBook = snapshot.workspace?.books?.firstOrNull { it.bookKey == lesson.bookKey }
+            val usesDirectImageNumbering = selectedBook?.schemaVersion == "edu.book_index.v3"
+            val lessonSourcePageStart = if (usesDirectImageNumbering) lesson.printedPageStart else lesson.pdfPageStart
+            val lessonSourcePageEnd = if (usesDirectImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd
+            val hasLessonPageSource = snapshot.attachPdfPages &&
+                lessonSourcePageStart != null &&
+                lessonSourcePageEnd != null &&
+                lessonSourcePageEnd >= lessonSourcePageStart &&
+                (usesDirectImageNumbering || lessonSourcePageStart >= 2)
             if (snapshot.studioGenerationOperation != StudioGenerationOperation.GENERATE && snapshot.generatedResult.isBlank()) {
                 _uiState.update {
                     it.copy(alert = AlertMessage("لا يوجد محتوى سابق", "حمّل مسودة أو ولّد محتوى أولاً قبل التحديث أو المراجعة."))
                 }
                 return
             }
-            if (snapshot.sourceText.trim().isEmpty() && !hasPdfSource) {
+            if (snapshot.sourceText.trim().isEmpty() && !hasLessonPageSource) {
                 _uiState.update {
-                    it.copy(alert = AlertMessage("أدخل نص المصدر", "اكتب نص الدرس أو فعّل إرفاق صفحات PDF."))
+                    it.copy(alert = AlertMessage("أدخل نص المصدر", "اكتب نص الدرس أو فعّل إرفاق صور صفحات الدرس المرتبطة بالفهرس المعتمد."))
                 }
                 return
             }
