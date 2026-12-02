@@ -22,6 +22,7 @@ import com.example.data.repository.LessonSequenceGate
 import com.example.data.repository.QuestionBankEngine
 import com.example.data.repository.QuestionGradingOutputException
 import com.example.data.repository.QuestionResponseReviewRecord
+import com.example.data.repository.StudentQuestionFeedbackRecord
 import com.example.data.workspace.BookIndexAiResponseParser
 import com.example.data.workspace.BookIndexDiscoveryAuditRecord
 import com.example.data.workspace.BookIndexDraftEditor
@@ -340,6 +341,20 @@ class MainViewModel(
         .map { it.workspace?.workspaceId.orEmpty() }
         .distinctUntilChanged()
         .flatMapLatest { wsId -> repository.observeConceptsForWorkspace(wsId) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val learnerQuestionFeedback: StateFlow<List<StudentQuestionFeedbackRecord>> = combine(
+        _uiState.map { it.workspace?.workspaceId.orEmpty() }.distinctUntilChanged(),
+        _uiState.map { it.activeLearner.userId }.distinctUntilChanged()
+    ) { workspaceId, userId -> workspaceId to userId }
+        .flatMapLatest { (workspaceId, userId) ->
+            repository.observePublishedQuestionFeedback(workspaceId, userId)
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
