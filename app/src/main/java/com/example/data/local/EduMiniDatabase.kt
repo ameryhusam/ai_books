@@ -1089,7 +1089,7 @@ interface EduMiniDao {
         if (attempts.isNotEmpty()) insertQuestionAttempts(attempts)
     }
 
-    @Query("UPDATE question_responses SET grading_status = 'AI_SUGGESTED', ai_suggestion_json = :suggestionJson, ai_suggested_points = :suggestedPoints, ai_requires_manual_review = :requiresManualReview, ai_provider = :provider, ai_model = :model, ai_template_version = :templateVersion, updated_at = :updatedAt WHERE id = :responseId AND grading_status IN ('PENDING_REVIEW', 'RETURNED_FOR_REVIEW')")
+    @Query("UPDATE question_responses SET grading_status = 'AI_SUGGESTED', ai_suggestion_json = :suggestionJson, ai_suggested_points = :suggestedPoints, ai_requires_manual_review = :requiresManualReview, ai_provider = :provider, ai_model = :model, ai_template_version = :templateVersion, updated_at = :updatedAt WHERE id = :responseId AND grading_status = 'PENDING_REVIEW'")
     suspend fun saveAiGradeSuggestion(responseId: String, suggestionJson: String, suggestedPoints: Double, requiresManualReview: Boolean, provider: String, model: String, templateVersion: Int, updatedAt: String): Int
 
     @Query("UPDATE question_responses SET grading_status = 'RETURNED_FOR_REVIEW', ai_requires_manual_review = 1, updated_at = :updatedAt WHERE id = :responseId AND grading_status = 'AI_SUGGESTED'")
