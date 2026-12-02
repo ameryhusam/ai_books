@@ -213,14 +213,25 @@ class WorkspaceImageAiAttachmentTest {
     fun lessonImageAttachmentRejectsCorruptImageInsteadOfSendingPartialPages() = runBlocking {
         val root = createTempDirectory(prefix = "workspace-image-corrupt-").toFile()
         try {
-            val image = File(root, "G07/2026/SCI/P01/1.png").apply { parentFile?.mkdirs() }
-            image.writeText("not-an-image")
+            val images = File(root, "G07/2026/SCI/P01").apply { mkdirs() }
+            val validImage = Bitmap.createBitmap(32, 48, Bitmap.Config.ARGB_8888)
+            try {
+                validImage.eraseColor(Color.WHITE)
+                File(images, "1.png").outputStream().use { output ->
+                    assertTrue(validImage.compress(Bitmap.CompressFormat.PNG, 100, output))
+                }
+            } finally {
+                validImage.recycle()
+            }
+            // The first page is valid; the second is corrupt. The method must reject the
+            // complete range rather than return a partial attachment list.
+            File(images, "2.png").writeText("not-an-image")
             val error = runCatching {
                 AiGenerationService().extractWorkspaceLessonPageImagesBase64(
                     workspaceRoot = root.absolutePath,
                     bookRelativePath = "G07/2026/SCI/P01",
                     pdfPageStart = 2,
-                    pdfPageEnd = 2
+                    pdfPageEnd = 3
                 )
             }.exceptionOrNull()
             assertTrue(
