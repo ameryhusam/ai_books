@@ -162,6 +162,7 @@ fun StudioScreen(
     questionStyle: String,
     questionDifficulty: QuestionDifficulty,
     attachPdfPages: Boolean,
+    sourceAttachmentMode: String = "workspace_images",
     sourceText: String,
     extraInstructions: String,
     generatedResult: String,
@@ -189,6 +190,7 @@ fun StudioScreen(
     onQuestionStyleChange: (String) -> Unit,
     onQuestionDifficultyChange: (QuestionDifficulty) -> Unit,
     onToggleAttachPdfPages: () -> Unit,
+    onSourceAttachmentModeChange: (String) -> Unit = {},
     onSourceChange: (String) -> Unit,
     onExtraChange: (String) -> Unit,
     onGeneratedResultChange: (String) -> Unit,
@@ -280,6 +282,7 @@ fun StudioScreen(
                     questionStyle = questionStyle,
                     questionDifficulty = questionDifficulty,
                     attachPdfPages = attachPdfPages,
+                    sourceAttachmentMode = sourceAttachmentMode,
                     sourceText = sourceText,
                     extraInstructions = extraInstructions,
                     generatedResult = generatedResult,
@@ -307,6 +310,7 @@ fun StudioScreen(
                     onQuestionStyleChange = onQuestionStyleChange,
                     onQuestionDifficultyChange = onQuestionDifficultyChange,
                     onToggleAttachPdfPages = onToggleAttachPdfPages,
+                    onSourceAttachmentModeChange = onSourceAttachmentModeChange,
                     onSourceChange = onSourceChange,
                     onExtraChange = onExtraChange,
                     onGeneratedResultChange = onGeneratedResultChange,
@@ -359,6 +363,7 @@ fun StudioScreen(
                     questionStyle = questionStyle,
                     questionDifficulty = questionDifficulty,
                     attachPdfPages = attachPdfPages,
+                    sourceAttachmentMode = sourceAttachmentMode,
                     sourceText = sourceText,
                     extraInstructions = extraInstructions,
                     generatedResult = generatedResult,
@@ -386,6 +391,7 @@ fun StudioScreen(
                     onQuestionStyleChange = onQuestionStyleChange,
                     onQuestionDifficultyChange = onQuestionDifficultyChange,
                     onToggleAttachPdfPages = onToggleAttachPdfPages,
+                    onSourceAttachmentModeChange = onSourceAttachmentModeChange,
                     onSourceChange = onSourceChange,
                     onExtraChange = onExtraChange,
                     onGeneratedResultChange = onGeneratedResultChange,
@@ -453,6 +459,7 @@ private fun StudioWorkbench(
     questionStyle: String,
     questionDifficulty: QuestionDifficulty,
     attachPdfPages: Boolean,
+    sourceAttachmentMode: String = "workspace_images",
     sourceText: String,
     extraInstructions: String,
     generatedResult: String,
@@ -480,6 +487,7 @@ private fun StudioWorkbench(
     onQuestionStyleChange: (String) -> Unit,
     onQuestionDifficultyChange: (QuestionDifficulty) -> Unit,
     onToggleAttachPdfPages: () -> Unit,
+    onSourceAttachmentModeChange: (String) -> Unit = {},
     onSourceChange: (String) -> Unit,
     onExtraChange: (String) -> Unit,
     onGeneratedResultChange: (String) -> Unit,
@@ -960,8 +968,36 @@ private fun StudioWorkbench(
                                     )
                                 }
                                 if (attachPdfPages) {
+                                    Text("طريقة إرفاق المصدر", style = MaterialTheme.typography.labelMedium, color = EduMuted)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (sourceAttachmentMode == "workspace_images") {
+                                            Button(onClick = { onSourceAttachmentModeChange("workspace_images") }, modifier = Modifier.weight(1f)) {
+                                                Text("صور مباشرة")
+                                            }
+                                        } else {
+                                            OutlinedButton(onClick = { onSourceAttachmentModeChange("workspace_images") }, modifier = Modifier.weight(1f)) {
+                                                Text("صور مباشرة")
+                                            }
+                                        }
+                                        if (sourceAttachmentMode == "workspace_pdf") {
+                                            Button(onClick = { onSourceAttachmentModeChange("workspace_pdf") }, modifier = Modifier.weight(1f)) {
+                                                Text("PDF مؤقت (Gemini)")
+                                            }
+                                        } else {
+                                            OutlinedButton(onClick = { onSourceAttachmentModeChange("workspace_pdf") }, modifier = Modifier.weight(1f)) {
+                                                Text("PDF مؤقت (Gemini)")
+                                            }
+                                        }
+                                    }
                                     Text(
-                                        text = "ستُرسل صور الصفحات المحددة من مساحة العمل مع طلب التوليد.",
+                                        text = if (sourceAttachmentMode == "workspace_pdf") {
+                                            "سيُنشأ ملف PDF مؤقت من صفحات الدرس المحددة بالترتيب ويُرسل إلى Gemini فقط."
+                                        } else {
+                                            "ستُرسل جميع صور الصفحات المحددة من مساحة العمل مباشرة دون إسقاط أي صفحة."
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = EduMuted,
                                         modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
