@@ -941,6 +941,12 @@ interface EduMiniDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertStudyDay(studyDay: StudyDayEntity)
 
+    @Query("SELECT * FROM questions WHERE id = :questionId LIMIT 1")
+    suspend fun getQuestionById(questionId: String): QuestionEntity?
+
+    @Query("SELECT * FROM assessment_attempts WHERE id = :attemptId LIMIT 1")
+    suspend fun getAssessmentAttempt(attemptId: String): AssessmentAttemptEntity?
+
     @Query("SELECT * FROM questions WHERE workspace_id = :workspaceId ORDER BY created_at DESC")
     fun observeQuestionsForWorkspace(workspaceId: String): Flow<List<QuestionEntity>>
 
