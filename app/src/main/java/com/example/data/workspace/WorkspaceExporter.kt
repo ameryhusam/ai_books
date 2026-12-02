@@ -320,28 +320,44 @@ object WorkspaceExporter {
     )
 
     /**
-     * Exports canonical page images together with the Room snapshot that owns their catalog.
-     * New archives are self-contained and do not require index.json for catalog discovery.
+     * Exports canonical book assets (page images, lesson PDFs and lesson resources)
+     * with the Room snapshot. Index/manifest files and duplicate generated records
+     * are deliberately omitted; Room owns the catalog and learning records.
      */
-    fun exportWorkspaceImagesZip(
+    fun exportRoomWorkspaceZip(
         outputStream: OutputStream,
         workspace: ImportedWorkspace,
         context: android.content.Context,
-        fullBackupJson: String? = null
+        fullBackupJson: String
     ): ExportReceipt {
+        require(fullBackupJson.isNotBlank()) { "تعذر إنشاء النسخة الاحتياطية لبيانات Room." }
         var entriesCount = 0
+        var pageImageCount = 0
         var prefixGrade = false
+        val writtenPaths = HashSet<String>()
         ZipOutputStream(outputStream).use { zos ->
-            fun writeImage(relativePath: String, input: java.io.InputStream) {
+            fun writeAsset(relativePath: String, input: java.io.InputStream) {
                 val normalized = relativePath.replace('\\', '/').trimStart('/')
-                if (!isCanonicalPageImagePath(normalized)) {
+                val archivePath = prefixGradePath(normalized, workspace.gradeKey, prefixGrade)
+                val fileName = archivePath.substringAfterLast('/').lowercase(Locale.ROOT)
+                if (!isWorkspaceBookAssetPath(archivePath) ||
+                    fileName in setOf("index.json", "book_manifest.json", "manifest.json", "full_backup.json")
+                ) {
                     input.close()
                     return
                 }
-                zos.putNextEntry(ZipEntry(prefixGradePath(normalized, workspace.gradeKey, prefixGrade)))
+                val safeArchivePath = requireNotNull(WorkspacePathContract.normalizeRelativePath(archivePath)) {
+                    "مسار أصل غير صالح داخل مساحة العمل: " + archivePath
+                }
+                if (!writtenPaths.add(safeArchivePath.lowercase(Locale.ROOT))) {
+                    input.close()
+                    return
+                }
+                zos.putNextEntry(ZipEntry(safeArchivePath))
                 input.use { it.copyTo(zos, 32 * 1024) }
                 zos.closeEntry()
                 entriesCount++
+                if (isCanonicalPageImagePath(safeArchivePath)) pageImageCount++
             }
 
             if (UriIO.isContentUri(workspace.rootPath)) {
@@ -349,41 +365,44 @@ object WorkspaceExporter {
                 val rootDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
                 prefixGrade = shouldPrefixSelectedGradeSafRoot(context, treeUri, rootDocId, workspace.gradeKey)
                 streamSafTreeIntoZip(context, treeUri, rootDocId, "") { relative, documentUri ->
-                    if (isCanonicalPageImagePath(relative)) {
-                        context.contentResolver.openInputStream(documentUri)?.let {
-                            writeImage(relative, it)
-                        }
+                    context.contentResolver.openInputStream(documentUri)?.let {
+                        writeAsset(relative, it)
                     }
                 }
             } else {
                 val root = File(workspace.rootPath)
-                require(root.isDirectory) { "Workspace image root is missing: ${workspace.rootPath}" }
+                require(root.isDirectory) { "Workspace asset root is missing: " + workspace.rootPath }
                 val canonicalRoot = root.canonicalPath + File.separator
                 val rootPath = root.toPath()
                 prefixGrade = shouldPrefixSelectedGradeFileRoot(root, workspace.gradeKey)
                 root.walkTopDown().filter { it.isFile }.forEach { file ->
-                    val canonical = file.canonicalPath
-                    require(canonical.startsWith(canonicalRoot)) {
-                        "Workspace contains a file outside its root: ${file.path}"
+                    require(file.canonicalPath.startsWith(canonicalRoot)) {
+                        "Workspace contains a file outside its root: " + file.path
                     }
                     val relative = rootPath.relativize(file.toPath()).toString().replace('\\', '/')
-                    if (isCanonicalPageImagePath(relative)) {
-                        writeImage(relative, file.inputStream().buffered())
-                    }
+                    writeAsset(relative, file.inputStream().buffered())
                 }
             }
-            if (!fullBackupJson.isNullOrBlank()) {
-                zos.putNextEntry(ZipEntry("full_backup.json"))
-                zos.write(fullBackupJson.toByteArray(Charsets.UTF_8))
-                zos.closeEntry()
-            }
+            zos.putNextEntry(ZipEntry("full_backup.json"))
+            zos.write(fullBackupJson.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+            entriesCount++
         }
-        require(entriesCount > 0) { "لا توجد صور صفحات في مساحة العمل لتصديرها." }
-        return ExportReceipt(
-            entriesCount = entriesCount + if (fullBackupJson.isNullOrBlank()) 0 else 1,
-            draftsCount = 0,
-            questionsCount = 0
-        )
+        require(pageImageCount > 0) { "لا توجد صور صفحات في مساحة العمل لتصديرها." }
+        return ExportReceipt(entriesCount = entriesCount, draftsCount = 0, questionsCount = 0)
+    }
+
+    private fun isWorkspaceBookAssetPath(relativePath: String): Boolean {
+        val segments = relativePath.replace('\\', '/').trim('/').split('/')
+        if (segments.size < 5) return false
+        if (BookMetadataMapper.normalizeGradeKey(segments[0]) == null) return false
+        if (WorkspacePathContract.normalizeEditionYear(segments[1]) == null) return false
+        val partIndex = when {
+            segments.getOrNull(3) in setOf("P01", "P02", "BOTH") -> 3
+            segments.getOrNull(4) in setOf("P01", "P02", "BOTH") -> 4
+            else -> return false
+        }
+        return segments.size > partIndex + 1
     }
 
     private fun isCanonicalPageImagePath(relativePath: String): Boolean {
