@@ -1891,3 +1891,114 @@ private fun TimedExamRunnerDialog(
         }
     )
 }
+
+
+@Composable
+private fun TeacherResponseReviewCard(
+    response: com.example.data.repository.QuestionResponseReviewRecord,
+    onRequestAi: () -> Unit,
+    onFinalize: (Double, String, String, Boolean) -> Unit
+) {
+    var pointsText by remember(response.responseId, response.aiSuggestedPoints) {
+        mutableStateOf((response.aiSuggestedPoints ?: 0.0).toString())
+    }
+    var feedback by remember(response.responseId) { mutableStateOf(response.aiSuggestedFeedback) }
+    var overrideReason by remember(response.responseId) { mutableStateOf("") }
+    val points = pointsText.toDoubleOrNull()
+    val canSave = points != null && points.isFinite() && points in 0.0..response.maxPoints && feedback.isNotBlank()
+    val hasSuggestion = response.aiSuggestedPoints != null
+    val canAcceptSuggestion = hasSuggestion && !response.aiRequiresManualReview
+
+    EduPanel(modifier = Modifier.fillMaxWidth(), borderColor = EduPurple) {
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(response.questionType.labelAr, style = MaterialTheme.typography.labelLarge, color = EduPurple)
+                Text(response.conceptTag, style = MaterialTheme.typography.labelSmall, color = EduMuted)
+            }
+            Text(response.questionPrompt, style = MaterialTheme.typography.titleSmall, color = EduInk)
+            Text("إجابة الطالب", style = MaterialTheme.typography.labelMedium, color = EduMuted)
+            Text(response.learnerResponse.ifBlank { "لم يكتب الطالب إجابة." }, style = MaterialTheme.typography.bodyMedium, color = EduInk)
+            if (hasSuggestion) {
+                Surface(shape = RoundedCornerShape(10.dp), color = EduLilac.copy(alpha = 0.45f)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            "اقتراح AI: ${response.aiSuggestedPoints}/${response.maxPoints}" +
+                                (response.aiSuggestionConfidence?.let { " • الثقة ${(it * 100).toInt()}%" } ?: ""),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EduPurple
+                        )
+                        if (response.aiSuggestedRationale.isNotBlank()) {
+                            Text(response.aiSuggestedRationale, style = MaterialTheme.typography.bodySmall, color = EduInk)
+                        }
+                        if (response.aiSuggestedFeedback.isNotBlank()) {
+                            Text("ملاحظة مقترحة: ${response.aiSuggestedFeedback}", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                        }
+                        if (response.aiRequiresManualReview) {
+                            Text("طلب AI مراجعة بشرية؛ لا يمكن اعتماد اقتراحه مباشرة.", style = MaterialTheme.typography.labelSmall, color = EduOrange)
+                        }
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = pointsText,
+                onValueChange = { pointsText = it },
+                label = { Text("الدرجة من ${response.maxPoints}") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = feedback,
+                onValueChange = { feedback = it },
+                label = { Text("ملاحظات المعلم للطالب") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (hasSuggestion && points != null &&
+                kotlin.math.abs(points - (response.aiSuggestedPoints ?: points)) > 0.001
+            ) {
+                OutlinedTextField(
+                    value = overrideReason,
+                    onValueChange = { overrideReason = it },
+                    label = { Text("سبب تعديل اقتراح AI") },
+                    minLines = 1,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onRequestAi,
+                    modifier = Modifier.weight(1f)
+                ) { Text(if (hasSuggestion) "إعادة طلب اقتراح AI" else "اقتراح تصحيح AI") }
+                Button(
+                    onClick = { if (canSave && points != null) onFinalize(points, feedback, overrideReason, false) },
+                    enabled = canSave,
+                    modifier = Modifier.weight(1f)
+                ) { Text("اعتماد يدوياً") }
+            }
+            if (canAcceptSuggestion && canSave && points != null &&
+                kotlin.math.abs(points - (response.aiSuggestedPoints ?: points)) < 0.001
+            ) {
+                OutlinedButton(
+                    onClick = { onFinalize(points, feedback, overrideReason, true) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("اعتماد اقتراح AI بعد المراجعة") }
+            }
+            if (hasSuggestion && canSave && points != null &&
+                kotlin.math.abs(points - (response.aiSuggestedPoints ?: points)) > 0.001 &&
+                overrideReason.isNotBlank()
+            ) {
+                OutlinedButton(
+                    onClick = { onFinalize(points, feedback, overrideReason, true) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("اعتماد الدرجة المعدّلة بمساعدة AI") }
+            }
+        }
+    }
+}
