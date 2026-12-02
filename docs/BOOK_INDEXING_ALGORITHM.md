@@ -261,7 +261,7 @@ The reference implementation demonstrates this sequence:
 9. The index-intake feature parses and validates the response against its database-derived intake contract, maps it to BookIndexIntakeDraft, and applies indexing-specific checks.
 10. Preserve raw response/provenance and show the editable draft. Persist the canonical index and slice the PDF only after explicit user approval.
 
-The user has confirmed a successful manual Indexer2 test: selecting a specific lesson and subject, requesting a question bank, receiving a JSON response, and displaying the returned questions in the question-bank page using that page's normal presentation. This is operational evidence for the tested Indexer2 question-generation path, not merely evidence that a route exists. The reusable pattern is: resolve the lesson PDF, render the configured task prompt, load its response contract, attach the PDF, receive JSON, validate it, and pass it to the question-bank feature. The separate Indexer2 index-extraction route exists in code, but its successful operation has not been confirmed by that question-bank test.
+Question generation and book-index discovery are separate feature workflows. Both use the shared AI execution service, but book-index discovery from registered books attaches only the explicitly selected TOC images and requires review before Room approval. Do not treat question-generation tests as evidence for book-index discovery; use the dedicated registered-image index pipeline tests.
 
 ### 12.2 Current Android implementation
 
