@@ -601,7 +601,7 @@ private fun StudioWorkbench(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().testTag("studio_screen_scroll"),
         contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 10.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
