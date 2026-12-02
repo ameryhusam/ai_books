@@ -1370,7 +1370,8 @@ class EduMiniCoreTest {
             workspaceImporter = WorkspaceImporter(context),
             aiGenerationService = AiGenerationService(),
             pdfBookSplitter = PdfBookSplitter(context),
-            interactivePackageImporter = InteractivePackageImporter(context)
+            interactivePackageImporter = InteractivePackageImporter(context),
+            appContext = context
         )
 
         val lesson = sampleLesson().copy(pdfPageStart = 2, pdfPageEnd = 3)
