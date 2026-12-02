@@ -17,6 +17,8 @@ on:
       - 'app/src/main/assets/prompts/book_indexing/source_question_extraction.prompt.md'
       - 'app/src/main/java/com/example/data/repository/QuestionBankService.kt'
       - 'app/src/main/java/com/example/data/repository/QuestionBankEngine.kt'
+      - 'app/src/main/java/com/example/data/repository/QuestionGradingEngine.kt'
+      - 'app/src/main/java/com/example/data/repository/QuestionGradingService.kt'
       - 'app/src/main/java/com/example/domain/progress/**'
       - 'app/src/main/java/com/example/model/Models.kt'
       - 'app/src/main/java/com/example/data/workspace/WorkspaceExporter.kt'
@@ -105,6 +107,8 @@ jobs:
           --tests 'com.example.ui.LibraryStudioIntegrationUiTest.registeredBookWithSavedTocRangeExposesAiIndexDiscoveryAction'
           --tests 'com.example.ui.components.BookTocImageSelectorTest.*'
           --tests com.example.data.local.EduMiniDatabaseFreshSchemaTest
+          --tests com.example.data.repository.QuestionGradingEngineTest
+          --tests com.example.data.repository.ErrorAnalysisQuestionTest
           --tests com.example.data.workspace.BookMetadataMapperComponentTest
           --tests com.example.BookIndexPipelineEndToEndTest
           --tests com.example.BookIndexIntakeWorkflowTest
