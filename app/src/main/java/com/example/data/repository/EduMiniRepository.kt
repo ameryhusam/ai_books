@@ -432,21 +432,53 @@ class EduMiniRepository(
                 lessons = incoming.lessons.map { lesson -> lesson.copy(workspaceId = targetWorkspaceId) }
             )
         }
+        val backupRestoreTargets = mutableSetOf<String>()
+        val preparedReplacements = replacements.map { incoming ->
+            val backupFile = File(incoming.rootPath, "full_backup.json")
+            if (!backupFile.isFile) return@map incoming
+            val rawBackup = backupFile.readText(Charsets.UTF_8)
+            val backupBundle = WorkspaceExporter.parseFullBackup(rawBackup)
+            val backupGrade = backupBundle.workspaceCatalog?.gradeKey
+            when {
+                backupGrade != null && !backupGrade.equals(incoming.gradeKey, ignoreCase = true) -> incoming.copy(
+                    warnings = (incoming.warnings + "تم تخطي بيانات التعلم في full_backup.json لأن الصف المسجل فيها لا يطابق " + incoming.gradeKey + ".").distinct()
+                )
+                backupGrade == null && replacements.size > 1 -> incoming.copy(
+                    warnings = (incoming.warnings + "تم تخطي full_backup.json لعدم وجود هوية صف موثوقة في أرشيف متعدد الصفوف.").distinct()
+                )
+                else -> {
+                    backupRestoreTargets.add(incoming.workspaceId)
+                    incoming
+                }
+            }
+        }
 
+        var catalogCommitted = false
         try {
             onProgress("حفظ الصفوف والمواد في قاعدة البيانات", 92)
             val graphs = mutableListOf<WorkspaceCatalogGraph>()
-            for (incoming in replacements) graphs.add(toWorkspaceCatalogGraph(incoming))
+            for (incoming in preparedReplacements) graphs.add(toWorkspaceCatalogGraph(incoming))
             dao.syncDirectWorkspaceCatalogBatch(graphs)
+            catalogCommitted = true
+            for (incoming in preparedReplacements.filter { it.workspaceId in backupRestoreTargets }) {
+                onProgress("استعادة بيانات Room للصف " + incoming.gradeKey, 96)
+                val backupFile = File(incoming.rootPath, "full_backup.json")
+                importFullBackupJson(
+                    rawJson = backupFile.readText(Charsets.UTF_8),
+                    targetWorkspaceId = incoming.workspaceId
+                )
+            }
         } catch (error: Exception) {
-            staged.forEach { deleteManagedWorkspaceDirectory(it.rootPath) }
+            if (!catalogCommitted) {
+                staged.forEach { deleteManagedWorkspaceDirectory(it.rootPath) }
+            }
             throw error
         }
 
         onProgress("اكتمل تحديث الصفوف والمواد", 100)
         // Keep replaced managed folders: other Room records may still reference their files.
         // Cleanup requires a separate reference audit and explicit migration/retention policy.
-        return replacements
+        return preparedReplacements
     }
 
     fun discardStagedPreview(preview: StagedWorkspacePreview) {
