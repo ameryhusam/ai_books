@@ -202,8 +202,7 @@ class QuestionGradingService(
     ): AiGradeSuggestion {
         val response = dao.getQuestionResponse(responseId) ?: error("الإجابة المطلوب تصحيحها غير موجودة.")
         require(response.gradingStatus in listOf(
-            ResponseGradingStatus.PENDING_REVIEW.id, ResponseGradingStatus.RETURNED_FOR_REVIEW.id,
-            ResponseGradingStatus.AI_SUGGESTED.id
+            ResponseGradingStatus.PENDING_REVIEW.id, ResponseGradingStatus.RETURNED_FOR_REVIEW.id
         )) { "هذه الإجابة لا تحتاج إلى اقتراح تصحيح جديد." }
         val profile = providers.firstOrNull { it.id == profileId && it.provider == selectedProvider && it.enabled }
             ?: error("مفتاح AI المحدد غير متاح أو غير مفعّل.")
@@ -364,7 +363,7 @@ class QuestionGradingService(
         dao.updateAssessmentAttemptGrading(
             attemptId = attemptId, correctCount = fullyCorrect, scorePercent = percent,
             passed = finalized && percent >= attempt.passScorePercent,
-            finalEarnedXp = if (finalized) fullyCorrect * 10 + if (percent >= attempt.passScorePercent) 15 else 5 else 0,
+            finalEarnedXp = if (finalized) attempt.pendingEarnedXp else 0,
             gradingStatus = if (finalized) "FINALIZED" else "PENDING_REVIEW",
             pendingReviewCount = pending
         )
