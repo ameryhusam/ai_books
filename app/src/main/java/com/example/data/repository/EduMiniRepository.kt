@@ -6,6 +6,7 @@ import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import com.example.data.ai.AiExecutionRequest
 import com.example.data.ai.AiGenerationService
+import com.example.data.ai.LessonSourceAttachmentMode
 import com.example.data.ai.BookIndexPromptRegistry
 import com.example.data.workspace.BookIndexPromptTemplate
 import com.example.data.ai.TemplateResponseAdapter
@@ -43,6 +44,9 @@ import com.example.data.workspace.PdfBookSplitter
 import com.example.data.workspace.UriIO
 import com.example.data.workspace.WorkspaceExporter
 import com.example.data.workspace.WorkspaceImporter
+import com.example.data.workspace.WorkspaceImagePdfConverter
+import com.example.data.workspace.RoomBookIndexProjection
+import com.example.data.workspace.LessonSourcePageRangeResolver
 import com.example.model.AssessmentAttemptRecord
 import com.example.model.AssessmentKind
 import com.example.model.AssessmentRecord
@@ -2473,26 +2477,59 @@ class EduMiniRepository(
                 )
             }
             ?: DEFAULT_PROMPT_TEMPLATES.firstOrNull { it.task == task }
-        onProgress(18, "تجهيز صور صفحات الدرس من مساحة العمل")
-        val attachmentMode = activeTemplate?.sourceAttachmentMode ?: "workspace_images"
-        val shouldAttachSource = attachPdfPages && attachmentMode != "none"
+        onProgress(18, "تجهيز مصدر صفحات الدرس من مساحة العمل")
+        val attachmentMode = LessonSourceAttachmentMode.parse(activeTemplate?.sourceAttachmentMode)
+        val shouldAttachSource = attachPdfPages && attachmentMode != LessonSourceAttachmentMode.NONE
         val book = dao.getBooksForWorkspaceSnapshot(workspaceId.ifBlank { lesson.workspaceId })
             .firstOrNull { it.bookKey == lesson.bookKey }
-        // Lesson source attachments are read from the canonical image workspace for every provider.
-        // The original intake PDF is not a persisted lesson dependency.
-        val pageImages = if (shouldAttachSource && book != null) {
-            val directImageNumbering = book.schemaVersion == "edu.book_index.v3"
-            aiGenerationService.extractWorkspaceLessonPageImagesBase64(
-                workspaceRoot = lesson.rootPath,
-                bookRelativePath = book.relativePath,
-                pdfPageStart = if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
-                pdfPageEnd = if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
-                directImageNumbering = directImageNumbering
+        val lessonPageRange = if (shouldAttachSource) {
+            val selectedBook = requireNotNull(book) {
+                "تعذر العثور على الكتاب المسجل في Room لقراءة مصدر الدرس."
+            }
+            requireNotNull(LessonSourcePageRangeResolver.resolve(selectedBook.schemaVersion, lesson)) {
+                "لا يوجد نطاق صور معتمد لهذا الدرس؛ راجع نطاق الصفحات في الفهرس المعتمد."
+            }
+        } else null
+        val lessonImagePaths = if (shouldAttachSource) {
+            val selectedBook = requireNotNull(book)
+            RoomBookIndexProjection.lessonPageImageRelativePaths(
+                bookRelativePath = selectedBook.relativePath,
+                pdfPageStart = lessonPageRange?.start,
+                pdfPageEnd = lessonPageRange?.end,
+                directImageNumbering = lessonPageRange?.directImageNumbering == true
             )
         } else emptyList()
-        onProgress(32, "تجهيز مرفقات الصور ومخطط الاستجابة")
-        require(effectiveSource.isNotBlank() || pageImages.isNotEmpty()) {
-            "لم يتم تجهيز نص أو صور صفحات صالحة؛ تحقق من ارتباط صور الدرس في مساحة العمل ثم أعد المحاولة."
+        val pageImages = if (shouldAttachSource && attachmentMode == LessonSourceAttachmentMode.WORKSPACE_IMAGES) {
+            aiGenerationService.extractWorkspaceLessonPageImagesBase64(
+                workspaceRoot = lesson.rootPath,
+                bookRelativePath = requireNotNull(book).relativePath,
+                pdfPageStart = lessonPageRange?.start,
+                pdfPageEnd = lessonPageRange?.end,
+                directImageNumbering = lessonPageRange?.directImageNumbering == true
+            )
+        } else emptyList()
+        val lessonPdfPayload = if (shouldAttachSource && attachmentMode == LessonSourceAttachmentMode.WORKSPACE_PDF) {
+            require(selectedProvider == ProviderType.GEMINI) {
+                "إرفاق PDF الدرس متاح حالياً مع Gemini فقط؛ اختر إرفاق الصور لهذا المزود."
+            }
+            val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب لتجهيز PDF الدرس.")
+            try {
+                WorkspaceImagePdfConverter.createRequestPayload(
+                    context = context,
+                    workspaceRoot = lesson.rootPath,
+                    imageRelativePaths = lessonImagePaths
+                )
+            } catch (failure: Throwable) {
+                if (failure is CancellationException) throw failure
+                throw IllegalStateException(
+                    "تعذر تجهيز مرفق PDF من صور الدرس المحددة: ${failure.message ?: "خطأ مصدر غير معروف"}",
+                    failure
+                )
+            }
+        } else null
+        onProgress(32, "التحقق من مرفقات المصدر ومخطط الاستجابة")
+        require(effectiveSource.isNotBlank() || pageImages.isNotEmpty() || lessonPdfPayload != null) {
+            "لم يتم تجهيز نص أو مرفق صالح؛ تحقق من ارتباط صور الدرس ونطاقه في مساحة العمل ثم أعد المحاولة."
         }
         // Question JSON is derived from the canonical question-content contract, not a second editable template schema.
         val responseSchema = when (task) {
@@ -2578,7 +2615,7 @@ class EduMiniRepository(
                 questionCount = questionCount,
                 questionTypeIds = questionTypeIds,
                 questionLanguage = questionLanguage,
-                attachedPdfPagesCount = pageImages.size,
+                attachedPdfPagesCount = lessonPageRange?.pageCount ?: 0,
                 questionStyleHint = questionStyleHint,
                 difficultyHint = difficultyHint,
                 responseSchemaJson = responseSchema,
@@ -2597,7 +2634,7 @@ class EduMiniRepository(
                 requestedProfileId = selectedProfileId,
                 modelFallbackIds = modelFallbackIds,
                 pdfPageImagesBase64 = pageImages,
-                pdfDocumentBase64 = null,
+                pdfDocumentBase64 = lessonPdfPayload?.base64,
                 responseSchemaJson = responseSchema,
                 responseFormat = responseFormat,
                 templateId = activeTemplate?.id.orEmpty(),
