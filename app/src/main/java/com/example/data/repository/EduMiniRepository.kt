@@ -4111,6 +4111,9 @@ class EduMiniRepository(
         targetWorkspaceId: String,
         restoreDeviceScopedState: Boolean = true
     ): String = withContext(Dispatchers.IO) {
+        val database = roomDatabase
+            ?: throw IllegalStateException("يجب تهيئة EduMiniDatabase لاستعادة النسخة الاحتياطية ذرياً.")
+        database.withTransaction {
         val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب لاستعادة النسخة الاحتياطية.")
         val bundle = WorkspaceExporter.parseFullBackup(rawJson)
         require(bundle.backupScope in setOf("LOCAL_FULL", "WORKSPACE")) {
@@ -4483,6 +4486,7 @@ class EduMiniRepository(
         }
         val lessonTextsSuffix = if (bundle.lessonTexts.isNotEmpty()) "، و${bundle.lessonTexts.size} نص درس" else ""
         "تمت استعادة ${bundle.drafts.size} مسودة، ${bundle.questions.size} سؤال، ${bundle.assessments.size} تقييم، و${bundle.teacherNotes.size} ملاحظة$lessonTextsSuffix بنجاح."
+        }
     }
 
     fun observeAssessmentsForWorkspace(workspaceId: String): Flow<List<AssessmentRecord>> {
