@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.firebase.AnalyticsTracker
+import com.example.data.local.ConceptEntity
 import com.example.data.ai.AiModelDefinition
 import com.example.data.ai.BookIndexPromptRegistry
 import com.example.data.ai.AiModelCatalogDefaults
@@ -333,6 +334,16 @@ class MainViewModel(
         )
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    val workspaceConcepts: StateFlow<List<ConceptEntity>> = _uiState
+        .map { it.workspace?.workspaceId.orEmpty() }
+        .distinctUntilChanged()
+        .flatMapLatest { wsId -> repository.observeConceptsForWorkspace(wsId) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
     val workspacePendingQuestionResponses: StateFlow<List<QuestionResponseReviewRecord>> = _uiState
         .map { it.workspace?.workspaceId.orEmpty() }
         .distinctUntilChanged()
@@ -4133,6 +4144,49 @@ class MainViewModel(
                     )
                 )
             }
+        }
+    }
+
+    fun createConceptDraft(conceptKey: String, title: String, description: String, sourceEvidence: String) {
+        val snapshot = _uiState.value
+        val authorizedTeacher = if (snapshot.isCloudAuthenticated) snapshot.authenticatedUserRole == UserRole.ADMIN
+            else snapshot.userRole == UserRole.ADMIN
+        val workspaceId = snapshot.workspace?.workspaceId.orEmpty()
+        if (!authorizedTeacher || workspaceId.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                repository.createConceptDraft(workspaceId, conceptKey, title, description, sourceEvidence, currentUserId)
+            }.onSuccess {
+                _uiState.update { it.copy(alert = AlertMessage("تم حفظ المفهوم", "أُضيف المفهوم كمسودة ويحتاج إلى اعتماد المعلم.")) }
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر حفظ المفهوم", error.message ?: "بيانات المفهوم غير مكتملة.")) }
+            }
+        }
+    }
+
+    fun approveConcept(conceptId: String) {
+        val snapshot = _uiState.value
+        val authorizedTeacher = if (snapshot.isCloudAuthenticated) snapshot.authenticatedUserRole == UserRole.ADMIN
+            else snapshot.userRole == UserRole.ADMIN
+        if (!authorizedTeacher) return
+        viewModelScope.launch {
+            runCatching { repository.approveConcept(conceptId, currentUserId) }
+                .onSuccess { _uiState.update { it.copy(alert = AlertMessage("تم اعتماد المفهوم", "أصبح المفهوم متاحاً للربط بالأسئلة.")) } }
+                .onFailure { error -> _uiState.update { it.copy(alert = AlertMessage("تعذر اعتماد المفهوم", error.message ?: "تعذر تحديث المفهوم.")) } }
+        }
+    }
+
+    fun mapQuestionToConcept(questionId: String, conceptId: String) {
+        val snapshot = _uiState.value
+        val authorizedTeacher = if (snapshot.isCloudAuthenticated) snapshot.authenticatedUserRole == UserRole.ADMIN
+            else snapshot.userRole == UserRole.ADMIN
+        val workspaceId = snapshot.workspace?.workspaceId.orEmpty()
+        if (!authorizedTeacher || workspaceId.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                repository.mapQuestionToApprovedConcepts(workspaceId, questionId, listOf(conceptId), currentUserId)
+            }.onSuccess { _uiState.update { it.copy(alert = AlertMessage("تم ربط السؤال", "حُفظ ارتباط السؤال بالمفهوم المعتمد.")) } }
+                .onFailure { error -> _uiState.update { it.copy(alert = AlertMessage("تعذر ربط السؤال", error.message ?: "تعذر حفظ الارتباط.")) } }
         }
     }
 
