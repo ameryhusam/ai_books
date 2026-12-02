@@ -116,6 +116,13 @@ class ErrorAnalysisQuestionTest {
         val correctError = question(QuestionType.CORRECT_ERROR, "180 درجة")
         assertFalse(QuestionBankEngine.isAnswerCorrect(findError, "الخطأ في الناتج 54 والتصحيح 56"))
         assertFalse(QuestionBankEngine.isAnswerCorrect(correctError, "180 درجة"))
+        val provisional = QuestionBankEngine.gradeQuiz(
+            listOf(findError, correctError),
+            mapOf(findError.id to "الخطأ في الناتج 54", correctError.id to "180 درجة")
+        )
+        assertEquals(0, provisional.correctCount)
+        assertEquals(2, provisional.totalQuestions)
+        assertEquals(0, provisional.earnedXp)
     }
 
     private fun generatedJson(type: String, options: String, rationale: String): String =
