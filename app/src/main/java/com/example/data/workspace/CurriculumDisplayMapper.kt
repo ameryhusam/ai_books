@@ -3,7 +3,7 @@ package com.example.data.workspace
 /**
  * Compatibility facade for existing UI call sites.
  * Canonical keys and identity validation remain controlled by BookMetadataMapper.
- * Declared display names from the canonical Indexer2 index may override labels without changing keys.
+ * Declared display names from the approved Room index may override labels without changing keys.
  */
 @Deprecated("Use BookMetadataMapper; this facade will be removed after call-site migration.")
 object CurriculumDisplayMapper {
