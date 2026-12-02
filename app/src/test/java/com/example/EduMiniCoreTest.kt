@@ -5653,6 +5653,13 @@ class EduMiniCoreTest {
             val savedIndexesV1 = dao.observeWorkspaceIndexes(boundV1.workspaceId).first()
             assertEquals(1, savedIndexesV1.size)
             assertEquals("G04|2026|MATH|BASE|BOTH", savedIndexesV1.single().bookKey)
+            val originalUnitSourcePath = dao.observeWorkspaceUnits(boundV1.workspaceId).first().single().sourceIndexPath
+            assertTrue(originalUnitSourcePath.isNotBlank())
+            val catalogBackup = ByteArrayOutputStream()
+            repository.exportFullBackupJson(catalogBackup, boundV1)
+            repository.importFullBackupJson(catalogBackup.toString(Charsets.UTF_8.name()), boundV1.workspaceId)
+            assertEquals(savedIndexesV1.single().indexSha256, dao.observeWorkspaceIndexes(boundV1.workspaceId).first().single().indexSha256)
+            assertEquals(originalUnitSourcePath, dao.observeWorkspaceUnits(boundV1.workspaceId).first().single().sourceIndexPath)
 
             val lesson1 = boundV1.lessons.single()
             val savedDraft = repository.persistDraft(
