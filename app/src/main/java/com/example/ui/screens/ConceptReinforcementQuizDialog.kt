@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.repository.QuestionBankEngine
+import com.example.data.repository.QuestionGradingEngine
 import com.example.model.QuestionItem
 import com.example.model.QuestionMasteryStats
 import com.example.ui.components.QuestionAnswerInputArea
@@ -93,10 +94,18 @@ fun ConceptReinforcementQuizDialog(
                         label = "النتيجة"
                     )
                     Text(
-                        text = "الإجابات الصحيحة: ${summary.correctCount} من ${summary.totalQuestions}",
+                        text = "الإجابات الصحيحة تلقائياً: ${summary.correctCount} من ${summary.totalQuestions}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = EduInk
                     )
+                    val pendingReviewCount = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
+                    if (pendingReviewCount > 0) {
+                        Text(
+                            "هناك $pendingReviewCount إجابة تحليلية بانتظار مراجعة المعلم. النتيجة الحالية مبدئية.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduYellow
+                        )
+                    }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = EduMint,
@@ -145,27 +154,39 @@ fun ConceptReinforcementQuizDialog(
                         onAnswerChange = { answers[current.id] = it }
                     )
                     if (checkedCurrent) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = EduMint.copy(alpha = 0.6f),
-                            border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.45f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                        if (QuestionGradingEngine.requiresTeacherReview(current.type)) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = EduYellow.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, EduYellow),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "الإجابة الصحيحة: ${current.correctAnswer}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = EduGreenDark
+                                    "تم تسجيل إجابتك، وسيعتمد المعلم التصحيح بعد المراجعة.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EduInk,
+                                    modifier = Modifier.padding(12.dp)
                                 )
-                                if (current.rationale.isNotBlank()) {
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = EduMint.copy(alpha = 0.6f),
+                                border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
                                     Text(
-                                        text = current.rationale,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = EduInk
+                                        text = "الإجابة الصحيحة: ${current.correctAnswer}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = EduGreenDark
                                     )
+                                    if (current.rationale.isNotBlank()) {
+                                        Text(current.rationale, style = MaterialTheme.typography.bodySmall, color = EduInk)
+                                    }
                                 }
                             }
                         }
@@ -190,7 +211,11 @@ fun ConceptReinforcementQuizDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
-                    Text("تحقق من الإجابة", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (current != null && QuestionGradingEngine.requiresTeacherReview(current.type)) "تسجيل الإجابة"
+                        else "تحقق من الإجابة",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 else -> Button(
                     onClick = {
