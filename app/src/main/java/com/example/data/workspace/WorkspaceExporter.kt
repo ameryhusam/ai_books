@@ -344,7 +344,7 @@ data class BackupLessonCatalogDto(
 
 @Serializable
 data class EduMiniBackupBundle(
-    val formatVersion: String = "edu-mini-backup-1.4",
+    val formatVersion: String = "edu-mini-backup-1.5",
     val backupScope: String = "LOCAL_FULL",
     val exportedAt: String = "",
     val workspaceId: String = "",
