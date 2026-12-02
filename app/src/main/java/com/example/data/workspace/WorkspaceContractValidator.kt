@@ -24,7 +24,7 @@ data class WorkspaceContractValidation(
     val isImportableWithReview: Boolean get() = errors.isEmpty()
 }
 
-/** Validates indexer2 source identity, approval, index fingerprint and lesson file references. */
+/** Validates canonical source identity, approval, index fingerprint and lesson file references. */
 object WorkspaceContractValidator {
     private val json = Json { ignoreUnknownKeys = true }
     private val PART_FROM_PATH_REGEX = Regex("(?:^|/)(P0[12])(?:/|$)", RegexOption.IGNORE_CASE)
@@ -442,7 +442,7 @@ object WorkspaceContractValidator {
     }
 
     /**
-     * Generates all valid indexer2 candidate relative paths for a lesson PDF, accommodating
+     * Generates supported legacy candidate relative paths for a lesson PDF, accommodating
      * full `workspace/Gxx/...`, grade-root `MATH/...`, and single-book root selections.
      */
     fun lessonPdfCandidates(
