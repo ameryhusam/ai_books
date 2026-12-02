@@ -489,11 +489,7 @@ class WorkspaceImporter(
                     }
                 }
             }
-            val coverCandidates = listOf(
-                relativePath + "/P01/cover.png",
-                relativePath + "/P02/cover.png",
-                relativePath + "/BOTH/cover.png"
-            )
+            val coverCandidates = listOf(relativePath + "/cover.png")
             val coverPath = coverCandidates.firstOrNull { candidate ->
                 zipNameSet.any { it.equals(candidate, ignoreCase = true) }
             }?.let { File(baseDir, it).absolutePath }
