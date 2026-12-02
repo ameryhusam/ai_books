@@ -1063,6 +1063,9 @@ interface EduMiniDao {
     @Query("UPDATE question_responses SET grading_status = 'AI_SUGGESTED', ai_suggestion_json = :suggestionJson, ai_suggested_points = :suggestedPoints, ai_requires_manual_review = :requiresManualReview, ai_provider = :provider, ai_model = :model, ai_template_version = :templateVersion, updated_at = :updatedAt WHERE id = :responseId AND grading_status IN ('PENDING_REVIEW', 'RETURNED_FOR_REVIEW', 'AI_SUGGESTED')")
     suspend fun saveAiGradeSuggestion(responseId: String, suggestionJson: String, suggestedPoints: Double, requiresManualReview: Boolean, provider: String, model: String, templateVersion: Int, updatedAt: String): Int
 
+    @Query("UPDATE question_responses SET grading_status = 'RETURNED_FOR_REVIEW', updated_at = :updatedAt WHERE id = :responseId AND grading_status = 'AI_SUGGESTED'")
+    suspend fun rejectAiGradeSuggestion(responseId: String, updatedAt: String): Int
+
     @Query("UPDATE question_responses SET grading_status = :status, grading_mode = :gradingMode, awarded_points = :awardedPoints, feedback = :feedback, graded_by = :gradedBy, graded_at = :gradedAt, override_reason = :overrideReason, updated_at = :gradedAt WHERE id = :responseId AND grading_status IN ('PENDING_REVIEW', 'AI_SUGGESTED', 'RETURNED_FOR_REVIEW')")
     suspend fun finalizeQuestionResponse(responseId: String, status: String, gradingMode: String, awardedPoints: Double, feedback: String, gradedBy: String, gradedAt: String, overrideReason: String): Int
 
