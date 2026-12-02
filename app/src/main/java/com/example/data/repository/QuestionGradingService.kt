@@ -85,6 +85,7 @@ class QuestionGradingService(
         require(createdBy.isNotBlank())
         val key = conceptKey.trim().lowercase()
         val id = "concept-" + workspaceId + "-" + key
+        require(dao.getConcept(id) == null) { "يوجد مفهوم بهذا المفتاح بالفعل؛ استخدم المفهوم الموجود بدلاً من استبداله." }
         dao.upsertConcept(ConceptEntity(
             id = id, workspaceId = workspaceId, conceptKey = key, title = title.trim(),
             description = description.trim(), sourceEvidence = sourceEvidence.trim(),
@@ -121,6 +122,8 @@ class QuestionGradingService(
         assessmentAttemptId: String? = null
     ): ResponseRecordingSummary {
         require(workspaceId.isNotBlank() && userId.isNotBlank() && attemptGroupId.isNotBlank())
+        require(questions.map { it.id }.distinct().size == questions.size) { "تحتوي المحاولة على سؤال مكرر." }
+        require(questions.all { it.workspaceId == workspaceId }) { "تحتوي المحاولة على سؤال من مساحة عمل أخرى." }
         val now = Instant.now().toString()
         val responses = questions.map { question ->
             val answer = answers[question.id].orEmpty().trim()
@@ -206,7 +209,11 @@ class QuestionGradingService(
                 requestFingerprint = "grade|" + response.id + "|" + response.updatedAt
             )
         )
-        val parsed = AiGradeSuggestion.parse(result.text, response.maxPoints)
+        val parsed = try {
+            AiGradeSuggestion.parse(result.text, response.maxPoints)
+        } catch (error: Exception) {
+            throw QuestionGradingOutputException(error.message ?: "صيغة استجابة التصحيح غير صالحة.")
+        }
         check(dao.saveAiGradeSuggestion(
             responseId = response.id, suggestionJson = result.text,
             suggestedPoints = parsed.suggestedPoints, requiresManualReview = parsed.shouldAbstain,
@@ -214,6 +221,16 @@ class QuestionGradingService(
             model = result.model, templateVersion = 1, updatedAt = Instant.now().toString()
         ) == 1) { "تغيرت حالة الإجابة أثناء طلب اقتراح AI؛ أعد تحميلها." }
         return parsed.copy(provider = result.providerLabel, model = result.model)
+    }
+
+    suspend fun rejectAiSuggestion(responseId: String) {
+        val response = dao.getQuestionResponse(responseId) ?: error("الإجابة غير موجودة.")
+        check(response.gradingStatus == ResponseGradingStatus.AI_SUGGESTED.id) {
+            "لا يوجد اقتراح AI قابل للرفض لهذه الإجابة."
+        }
+        check(dao.rejectAiGradeSuggestion(responseId, Instant.now().toString()) == 1) {
+            "تغيرت حالة الإجابة؛ أعد تحميل قائمة المراجعة."
+        }
     }
 
     suspend fun finalizeGrade(
