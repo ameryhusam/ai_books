@@ -285,6 +285,7 @@ data class BackupLessonCatalogDto(
 @Serializable
 data class EduMiniBackupBundle(
     val formatVersion: String = "edu-mini-backup-1.4",
+    val backupScope: String = "LOCAL_FULL",
     val exportedAt: String = "",
     val workspaceId: String = "",
     val learnerProfiles: List<BackupLearnerProfileDto> = emptyList(),
@@ -848,19 +849,25 @@ object WorkspaceExporter {
         workspace: WorkspaceEntity? = null,
         books: List<BookEntity> = emptyList(),
         units: List<WorkspaceUnitEntity> = emptyList(),
-        lessons: List<LessonEntity> = emptyList()
+        lessons: List<LessonEntity> = emptyList(),
+        backupScope: String = "LOCAL_FULL"
     ): String {
+        require(backupScope in setOf("LOCAL_FULL", "WORKSPACE")) {
+            "نطاق النسخة الاحتياطية غير معروف: " + backupScope
+        }
+        val includeDeviceScopedState = backupScope == "LOCAL_FULL"
         val bundle = EduMiniBackupBundle(
+            backupScope = backupScope,
             exportedAt = Instant.now().toString(),
             workspaceId = workspaceId,
-            learnerProfiles = learnerProfiles.distinctBy { it.userId }.map {
+            learnerProfiles = if (includeDeviceScopedState) learnerProfiles.distinctBy { it.userId }.map {
                 BackupLearnerProfileDto(
                     userId = it.userId,
                     displayName = it.displayName,
                     enrolledGradeKey = it.enrolledGradeKey
                 )
             },
-            activeLearnerId = activeLearnerId,
+            activeLearnerId = if (includeDeviceScopedState) activeLearnerId else LearnerProfile.DEFAULT_USER_ID,
             drafts = drafts.map {
                 BackupDraftDto(
                     id = it.id,
@@ -988,8 +995,8 @@ object WorkspaceExporter {
                     updatedAt = it.updatedAt
                 )
             },
-            studyDays = studyDays.map { it.activityDate }.distinct(),
-            promptTemplates = templates.map {
+            studyDays = if (includeDeviceScopedState) studyDays.map { it.activityDate }.distinct() else emptyList(),
+            promptTemplates = if (includeDeviceScopedState) templates.map {
                 BackupPromptTemplateDto(
                     id = it.id,
                     title = it.title,
@@ -1002,15 +1009,15 @@ object WorkspaceExporter {
                     sourceAttachmentMode = it.sourceAttachmentMode,
                     version = it.version
                 )
-            },
-            studyDayRecords = studyDays.map {
+            } else emptyList(),
+            studyDayRecords = if (includeDeviceScopedState) studyDays.map {
                 BackupStudyDayDto(
                     activityDate = it.activityDate,
                     actionsCount = it.actionsCount,
                     lastUpdatedAt = it.lastUpdatedAt,
                     userId = it.userId
                 )
-            },
+            } else emptyList(),
             lessonTexts = lessonTexts.map {
                 BackupLessonTextDto(
                     workspaceId = it.workspaceId,
