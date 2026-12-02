@@ -62,6 +62,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.repository.EduMiniRepository
 import com.example.data.repository.QuestionBankEngine
+import com.example.data.repository.QuestionGradingEngine
 import com.example.data.repository.InteractiveLessonParser
 import com.example.data.workspace.RoomBookIndexProjection
 import com.example.domain.quiz.LessonQuizSourcePolicy
@@ -713,7 +714,11 @@ private fun StudentLessonQuizTab(
             val displayCorrect = lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.correctCount ?: graded.correctCount
             val displayTotal = lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.totalQuestions ?: graded.totalQuestions
             val displayXp = lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.earnedXp ?: graded.earnedXp
-            val passed = displayPercent >= EduMiniRepository.LESSON_QUIZ_PASS_PERCENT
+            val pendingReviewCount = lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.pendingReviewCount
+                ?: questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
+            val passed = isCompleted || (
+                pendingReviewCount == 0 && displayPercent >= EduMiniRepository.LESSON_QUIZ_PASS_PERCENT
+            )
 
             EduPanel(
                 modifier = Modifier
@@ -731,7 +736,7 @@ private fun StudentLessonQuizTab(
                         percentage = displayPercent,
                         size = 76.dp,
                         strokeWidth = 7.dp,
-                        label = if (passed) "ناجح" else "تقوية"
+                        label = if (pendingReviewCount > 0 && !isCompleted) "مبدئية" else if (passed) "ناجح" else "تقوية"
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
@@ -744,11 +749,20 @@ private fun StudentLessonQuizTab(
                             color = if (passed) EduGreenDark else EduInk
                         )
                         Text(
-                            text = "النتيجة: $displayCorrect / $displayTotal ($displayPercent%) • +$displayXp XP",
+                            text = if (pendingReviewCount > 0 && !isCompleted) {
+                                "نتيجة مبدئية: $displayCorrect / $displayTotal • +$displayXp XP موضوعي"
+                            } else "النتيجة: $displayCorrect / $displayTotal ($displayPercent%) • +$displayXp XP",
                             style = MaterialTheme.typography.bodySmall,
                             color = EduInk
                         )
                     }
+                }
+                if (pendingReviewCount > 0 && !isCompleted) {
+                    Text(
+                        "هناك $pendingReviewCount إجابة تحليلية بانتظار مراجعة المعلم. لن يعتمد النجاح أو إتقان المفهوم قبل التصحيح.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduOrange
+                    )
                 }
 
                 val weak = lastQuizResult?.weakConcepts.orEmpty()
@@ -812,27 +826,38 @@ private fun StudentLessonQuizTab(
                     onAnswerChange = { answers[q.id] = it }
                 )
                 if (submitted) {
-                    val rightNow = QuestionBankEngine.isAnswerCorrect(q, picked)
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (rightNow) EduMint else EduRed.copy(alpha = 0.1f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                    if (QuestionGradingEngine.requiresTeacherReview(q.type)) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = EduOrange.copy(alpha = 0.12f),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = if (rightNow) "إجابة صحيحة ✓" else "الإجابة الصحيحة: ${q.correctAnswer}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (rightNow) EduGreenDark else EduRed
+                                "تم تسجيل الإجابة وبانتظار مراجعة المعلم. لن تظهر الإجابة النموذجية قبل اعتماد التصحيح.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduInk,
+                                modifier = Modifier.padding(8.dp)
                             )
-                            if (q.rationale.isNotBlank()) {
+                        }
+                    } else {
+                        val rightNow = QuestionBankEngine.isAnswerCorrect(q, picked)
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (rightNow) EduMint else EduRed.copy(alpha = 0.1f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(
-                                    text = q.rationale,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = EduInk
+                                    text = if (rightNow) "إجابة صحيحة ✓" else "الإجابة الصحيحة: ${q.correctAnswer}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (rightNow) EduGreenDark else EduRed
                                 )
+                                if (q.rationale.isNotBlank()) {
+                                    Text(q.rationale, style = MaterialTheme.typography.bodySmall, color = EduInk)
+                                }
                             }
                         }
                     }
