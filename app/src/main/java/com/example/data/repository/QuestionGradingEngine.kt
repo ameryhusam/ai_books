@@ -175,6 +175,9 @@ data class QuestionResponseReviewRecord(
     val aiSuggestedPoints: Double?,
     val aiRequiresManualReview: Boolean,
     val aiSuggestionJson: String,
+    val aiSuggestedRationale: String = "",
+    val aiSuggestedFeedback: String = "",
+    val aiSuggestionConfidence: Double? = null,
     val awardedPoints: Double?,
     val feedback: String,
     val submittedAt: String
