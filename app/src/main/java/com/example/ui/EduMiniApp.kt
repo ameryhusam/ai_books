@@ -875,6 +875,12 @@ private fun AuthenticatedEduMiniContent(
                                             onCreateAssessment = viewModel::createAssessment,
                                             onDeleteAssessment = viewModel::deleteAssessment,
                                             onRecordAssessmentAttempt = viewModel::recordAssessmentAttempt,
+                                            pendingResponses = workspacePendingQuestionResponses,
+                                            canGradeResponses = if (state.isCloudAuthenticated) {
+                                                state.authenticatedUserRole == UserRole.ADMIN
+                                            } else state.userRole == UserRole.ADMIN,
+                                            onFinalizeResponseGrade = viewModel::finalizeQuestionResponseGrade,
+                                            onRequestAiResponseGrade = viewModel::requestAiQuestionGrade,
                                             onExportAssessmentMarkdown = { assessment ->
                                                 viewModel.prepareExportAssessmentMarkdown(assessment)
                                                 val safeName = assessment.title
