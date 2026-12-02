@@ -332,6 +332,16 @@ class MainViewModel(
         )
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    val workspacePendingQuestionResponses: StateFlow<List<QuestionResponseReviewRecord>> = _uiState
+        .map { it.workspace?.workspaceId.orEmpty() }
+        .distinctUntilChanged()
+        .flatMapLatest { wsId -> repository.observePendingQuestionResponses(wsId) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
     val workspaceQuestionAttempts: StateFlow<List<QuestionAttemptRecord>> = _uiState
         .map { it.workspace?.workspaceId.orEmpty() to it.activeLearner.userId }
         .distinctUntilChanged()
@@ -4109,6 +4119,75 @@ class MainViewModel(
                         "$passLabel • $correctCount/$totalQuestions ($scorePercent%) • +$earnedXp XP$proctoringLabel."
                     )
                 )
+            }
+        }
+    }
+
+    fun finalizeQuestionResponseGrade(
+        responseId: String,
+        awardedPoints: Double,
+        feedback: String,
+        overrideReason: String = "",
+        acceptAiSuggestion: Boolean = false
+    ) {
+        val snapshot = _uiState.value
+        val authorizedTeacher = if (snapshot.isCloudAuthenticated) {
+            snapshot.authenticatedUserRole == UserRole.ADMIN
+        } else snapshot.userRole == UserRole.ADMIN
+        if (!authorizedTeacher) {
+            _uiState.update { it.copy(alert = AlertMessage("صلاحية غير كافية", "اعتماد تصحيح الإجابات متاح للمدير أو المعلم فقط.")) }
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                repository.finalizeQuestionResponseGrade(
+                    responseId, awardedPoints, feedback, currentUserId, overrideReason, acceptAiSuggestion
+                )
+            }.onSuccess {
+                _uiState.update { it.copy(alert = AlertMessage("تم اعتماد التصحيح", "حُفظت الدرجة النهائية وملاحظات المعلم.")) }
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر اعتماد التصحيح", error.message ?: "حدث خطأ غير متوقع.")) }
+            }
+        }
+    }
+
+    fun requestAiQuestionGrade(responseId: String) {
+        val snapshot = _uiState.value
+        val authorizedTeacher = if (snapshot.isCloudAuthenticated) {
+            snapshot.authenticatedUserRole == UserRole.ADMIN
+        } else snapshot.userRole == UserRole.ADMIN
+        if (!authorizedTeacher) {
+            _uiState.update { it.copy(alert = AlertMessage("صلاحية غير كافية", "التصحيح بمساعدة AI متاح للمدير أو المعلم فقط.")) }
+            return
+        }
+        val profile = snapshot.providers
+            .filter { it.provider == snapshot.selectedProvider && it.enabled }
+            .sortedWith(compareBy<com.example.model.ProviderConfig> { it.priority }.thenBy { it.createdAt })
+            .firstOrNull()
+        val modelId = snapshot.selectedGenerationModelId.ifBlank {
+            snapshot.aiModelCatalog.firstOrNull {
+                it.provider == snapshot.selectedProvider && it.isEnabled && it.isDefault &&
+                    it.supportsGenerateContent && it.lifecycleStatus != AiModelDefinition.STATUS_DEPRECATED
+            }?.modelId.orEmpty()
+        }
+        if (profile == null || modelId.isBlank()) {
+            _uiState.update { it.copy(alert = AlertMessage("إعدادات AI غير مكتملة", "فعّل مفتاح API واختر نموذجاً متاحاً من إعدادات المدير.")) }
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                repository.requestAiQuestionGrade(
+                    responseId, snapshot.providers, snapshot.selectedProvider, modelId, profile.id
+                )
+            }.onSuccess { suggestion ->
+                _uiState.update {
+                    it.copy(alert = AlertMessage(
+                        "اقتراح تصحيح جاهز",
+                        "اقترح AI درجة ${suggestion.suggestedPoints}/${suggestion.maxPoints} (الثقة ${(suggestion.confidence * 100).toInt()}%). راجع المعايير واعتمد أو عدّل يدوياً."
+                    ))
+                }
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر اقتراح التصحيح", error.message ?: "حدث خطأ أثناء طلب AI.")) }
             }
         }
     }
