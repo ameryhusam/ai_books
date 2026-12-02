@@ -52,7 +52,7 @@ class QuestionGradingServiceTest {
                     userId = "student-1",
                     gradingStatus = "PENDING_REVIEW",
                     pendingReviewCount = 1,
-                    pendingEarnedXp = 30,
+                    pendingEarnedXp = 10,
                     passScorePercent = 60
                 )
             )
