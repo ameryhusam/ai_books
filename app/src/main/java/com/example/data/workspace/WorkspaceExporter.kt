@@ -866,7 +866,7 @@ object WorkspaceExporter {
                     displayName = it.displayName,
                     enrolledGradeKey = it.enrolledGradeKey
                 )
-            },
+            } else emptyList(),
             activeLearnerId = if (includeDeviceScopedState) activeLearnerId else LearnerProfile.DEFAULT_USER_ID,
             drafts = drafts.map {
                 BackupDraftDto(
