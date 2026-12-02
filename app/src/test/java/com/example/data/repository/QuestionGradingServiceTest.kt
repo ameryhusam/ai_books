@@ -148,8 +148,8 @@ class QuestionGradingServiceTest {
                   "rationale":"التصحيح صحيح لكن الشرح مختصر.",
                   "feedback":"أحسنت في التصحيح.",
                   "criteria":[
-                    {"id":"correct","title":"التصحيح","awardedPoints":0.7,"maxPoints":0.7,"rationale":"قدم الناتج الصحيح."},
-                    {"id":"explain","title":"التفسير","awardedPoints":0.1,"maxPoints":0.3,"rationale":"التفسير جزئي."}
+                    {"id":"provide_correction","title":"التصحيح","awardedPoints":0.7,"maxPoints":0.7,"rationale":"قدم الناتج الصحيح."},
+                    {"id":"explain_reason","title":"التفسير","awardedPoints":0.1,"maxPoints":0.3,"rationale":"التفسير جزئي."}
                   ]
                 }
             """.trimIndent()
