@@ -4612,7 +4612,9 @@ class EduMiniRepository(
                     proctored = e.proctored,
                     focusLossCount = e.focusLossCount,
                     proctoringStatus = e.proctoringStatus,
-                    proctoringNotes = e.proctoringNotes
+                    proctoringNotes = e.proctoringNotes,
+                    gradingStatus = e.gradingStatus,
+                    pendingReviewCount = e.pendingReviewCount
                 )
             }
         }
