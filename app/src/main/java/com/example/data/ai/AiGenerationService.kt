@@ -56,6 +56,13 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+private val PNG_SIGNATURE = byteArrayOf(
+    0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
+)
+
+private fun hasPngSignature(bytes: ByteArray): Boolean =
+    bytes.size >= PNG_SIGNATURE.size && PNG_SIGNATURE.indices.all { bytes[it] == PNG_SIGNATURE[it] }
+
 enum class AiExecutionFailureKind {
     QUOTA_EXHAUSTED,
     RATE_LIMITED,
@@ -341,6 +348,9 @@ class AiGenerationService(
             } else {
                 File(workspaceRoot, relativePath).takeIf { it.isFile }?.readBytes()
             } ?: error("تعذر قراءة صورة الصفحة: $relativePath")
+            require(hasPngSignature(bytes)) {
+                "ملف صورة الصفحة تالف أو ليس ملف PNG صالحاً: $relativePath"
+            }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             require(bounds.outWidth > 0 && bounds.outHeight > 0) {
