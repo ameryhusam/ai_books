@@ -958,7 +958,9 @@ data class AssessmentAttemptRecord(
     val proctored: Boolean = false,
     val focusLossCount: Int = 0,
     val proctoringStatus: String = "UNPROCTORED",
-    val proctoringNotes: String = ""
+    val proctoringNotes: String = "",
+    val gradingStatus: String = "FINALIZED",
+    val pendingReviewCount: Int = 0
 )
 
 data class WeeklyAssessmentSummary(
