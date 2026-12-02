@@ -173,6 +173,7 @@ data class QuestionResponseReviewRecord(
     val maxPoints: Double,
     val gradingStatus: ResponseGradingStatus,
     val aiSuggestedPoints: Double?,
+    val aiRequiresManualReview: Boolean,
     val aiSuggestionJson: String,
     val awardedPoints: Double?,
     val feedback: String,
