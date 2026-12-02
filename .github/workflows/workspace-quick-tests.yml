@@ -104,7 +104,7 @@ jobs:
           --tests com.example.data.ai.LessonSourceAttachmentModeTest
           --tests com.example.data.workspace.WorkspaceCatalogBackupTest
           --tests com.example.data.local.CurriculumCatalogRoomTest
-          --tests 'com.example.ui.LibraryStudioIntegrationUiTest.subjectComponentManagerShowsRoomScopedOptionsAndRegistersUnderSelectedSubject'
+          --tests 'com.example.ui.LibraryStudioIntegrationUiTest.subjectComponentManagerPersistsToRoomReloadsAndScopesComponentsToSelectedSubject'
           --tests 'com.example.ui.LibraryStudioIntegrationUiTest.registeredBookWithSavedTocRangeExposesAiIndexDiscoveryAction'
           --tests 'com.example.ui.components.BookTocImageSelectorTest.*'
           --tests com.example.data.local.EduMiniDatabaseFreshSchemaTest
