@@ -21,7 +21,6 @@ import com.example.data.local.EduMiniDatabase
 
 import android.content.Context
 
-import androidx.test.core.app.ApplicationProvider
 
 import androidx.room.Room
 
@@ -48,7 +47,6 @@ import android.graphics.Bitmap
 import java.io.File
 import java.io.FileOutputStream
 import com.example.data.workspace.RoomBookIndexProjection
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -79,11 +77,9 @@ import com.example.ui.screens.StudioScreen
 import com.example.ui.theme.EduMiniTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
