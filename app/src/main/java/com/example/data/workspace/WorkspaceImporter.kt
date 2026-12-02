@@ -442,12 +442,21 @@ class WorkspaceImporter(
             require(relativePath.startsWith(gradeKey + "/", ignoreCase = true)) {
                 "مسار الكتاب لا ينتمي إلى الصف " + gradeKey + ": " + relativePath
             }
-            val identity = (parseCatalogPath(relativePath) as? WorkspacePathContract.ParseResult.Resolved)?.value
-                ?: throw IllegalArgumentException("مسار الكتاب لا يطابق عقد مساحة العمل: " + relativePath)
-            require(identity.gradeKey.equals(gradeKey, ignoreCase = true) &&
-                identity.editionKey == item.editionKey && identity.subjectKey == item.subjectKey &&
-                identity.componentKey == item.componentKey && identity.partKey == item.partKey &&
-                identity.bookKey == item.bookKey
+            val pathSegments = relativePath.split('/')
+            require(pathSegments.size in 4..5) { "مسار الكتاب لا يطابق البنية المعتمدة: " + relativePath }
+            val pathGrade = BookMetadataMapper.normalizeGradeKey(pathSegments[0])
+            val pathEdition = WorkspacePathContract.normalizeEditionYear(pathSegments[1])
+            val pathSubject = BookMetadataMapper.normalizeSubjectKey(pathSegments[2])
+            val pathComponent = if (pathSegments.size == 5) BookMetadataMapper.normalizeComponentKey(pathSegments[3]) else null
+            val pathPart = pathSegments.last().uppercase(java.util.Locale.ROOT)
+            require(pathPart in setOf("P01", "P02", "BOTH")) {
+                "مفتاح الجزء غير صالح في مسار الكتاب: " + relativePath
+            }
+            val expectedBookKey = listOf(pathGrade.orEmpty(), pathEdition.orEmpty(), pathSubject.orEmpty(), pathComponent ?: "BASE", pathPart).joinToString("|")
+            require(pathGrade.equals(gradeKey, ignoreCase = true) &&
+                pathEdition == item.editionKey && pathSubject == item.subjectKey &&
+                pathComponent == item.componentKey && pathPart == item.partKey &&
+                expectedBookKey == item.bookKey
             ) { "هوية الكتاب في Room لا تتطابق مع مساره: " + item.bookKey }
             val bookLessons = bundle.lessons.filter { it.bookKey == item.bookKey }
             require(bookLessons.isNotEmpty()) { "لا توجد دروس مسجلة للكتاب " + item.bookKey }
