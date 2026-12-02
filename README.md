@@ -4,7 +4,7 @@ Offline-first Android educational content preparation app built natively with Ko
 
 ## Features
 
-- **Workspace Import & Export**: Imports prepared grade ZIP workspaces through Android Storage Access Framework, validates archive paths and size limits, discovers grade folders, and reads canonical `index.json` and `book_manifest.json` metadata.
+- **Workspace Import & Export**: Exports one self-contained grade ZIP containing the Room catalog/learning backup (`full_backup.json`) and canonical page images. New-format imports discover books, units, and lessons from Room data, verify stable identities and decode every required lesson image before catalog persistence, and do not require `index.json`. Legacy ZIPs remain readable through the compatibility index/manifest parser.
 - **Library & Lesson Navigation**: Browses imported grades, books, subjects, parts, units, lessons, page ranges, and available lesson PDFs.
 - **PDF Source Handling**: Imports a selected PDF into the app's managed workspace, validates that it is readable and has pages, records source metadata and SHA-256, previews the source, and provides the PDF splitting engine for producing lesson-level PDFs from supplied page ranges.
 - **Book Index Intake Contracts**: Defines book/unit/lesson draft data, printed-page and physical-PDF-page coordinates, offset conversion, validation of page ranges, and an explicit approval gate before a reviewed index can be treated as approved. The AI index-discovery prompt asset and intake contracts are present; the complete upload → AI discovery → review UI → approved-index persistence → PDF-splitting workflow is not yet connected end to end.
@@ -12,6 +12,14 @@ Offline-first Android educational content preparation app built natively with Ko
 - **Question Bank**: Generates structured question content using an application-owned response contract derived from Kotlin serialization, validates the complete response before persistence, and maps accepted content to the existing Room entities.
 - **AI Provider API Keys & Test**: Manages multiple Gemini API keys and multiple OpenAI-compatible API keys independently. Keys are stored encrypted with Android Keystore AES-GCM and receive generated aliases such as `GEMINI_API_KEY_1` and `OPENAI_API_KEY_1`. On confirmed quota exhaustion or invalid credentials, generation can move to another enabled key of the same provider. Model selection and model fallback candidates are resolved separately from the provider model catalogue; changing a model does not require adding or editing an API key. The connection test uses the provider's enabled default model and displays the complete text response.
 - **Learning Progress & Cloud Sync**: Stores application learning data locally with Room and supports Firebase Authentication and per-user Firestore synchronization under the configured security rules.
+
+## Room-backed workspace archive contract
+
+- The Room snapshot in `full_backup.json` is the canonical catalog source for new ZIP archives; page images remain files in the workspace and are never stored as Room image rows or BLOBs.
+- A new archive contains the selected grade's canonical page images plus one `full_backup.json`. The importer validates the grade, canonical book path/key relationship, unique book/unit/lesson identities, page-image presence, and image decodability before accepting the catalog.
+- The importer restores the catalog from the Room snapshot and then restores learning records. It rejects importing a grade that is already registered instead of silently creating a second workspace for the same grade.
+- `index.json` and `book_manifest.json` are not emitted by the new Room-backed export path. Their parser remains available only for legacy ZIP compatibility.
+- Export and import are staged through the filesystem before Room catalog persistence. Filesystem extraction and Room writes are not one cross-resource atomic transaction; failed staging is cleaned up, while recovery of interrupted operations remains a separate concern.
 
 ## Generation Studio task isolation
 
