@@ -13,6 +13,7 @@ import com.example.data.ai.AiExecutionException
 import com.example.data.ai.AiExecutionFailureKind
 import com.example.data.firebase.FirestoreSyncRepository
 import com.example.data.repository.ConceptMasteryEngine
+import com.example.data.repository.CanonicalConceptMasteryEvidence
 import com.example.data.repository.EduMiniRepository
 import com.example.data.repository.InteractiveActivityParser
 import com.example.data.repository.InteractiveLessonParser
@@ -435,10 +436,21 @@ class MainViewModel(
             initialValue = emptyMap()
         )
 
+    val workspaceConceptEvidence: StateFlow<CanonicalConceptMasteryEvidence> = combine(
+        _uiState.map { it.workspace?.workspaceId.orEmpty() }.distinctUntilChanged(),
+        _uiState.map { it.activeLearner.userId }.distinctUntilChanged()
+    ) { workspaceId, userId -> workspaceId to userId }
+        .flatMapLatest { (workspaceId, userId) -> repository.observeConceptEvidence(workspaceId, userId) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = CanonicalConceptMasteryEvidence(emptyList(), emptyList(), emptyList(), emptyMap())
+        )
+
     val conceptMasterySummaries: StateFlow<List<ConceptMasterySummary>> =
-        combine(workspaceQuestions, workspaceQuestionAttempts, _uiState.map { it.workspace }) { questions, attempts, ws ->
+        combine(workspaceQuestions, workspaceQuestionAttempts, workspaceConceptEvidence, _uiState.map { it.workspace }) { questions, attempts, evidence, ws ->
             val bookTitles = ws?.books?.associate { it.bookKey to it.title }.orEmpty()
-            ConceptMasteryEngine.computeConceptSummaries(questions, attempts, bookTitles)
+            ConceptMasteryEngine.computeCanonicalConceptSummaries(questions, attempts, evidence, bookTitles)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
