@@ -308,10 +308,12 @@ class AiGenerationService(
         bookRelativePath: String,
         pdfPageStart: Int?,
         pdfPageEnd: Int?,
-        maxPages: Int = 4,
+        maxPages: Int = 20,
+        maxTotalAttachmentBytes: Int = 16 * 1024 * 1024,
         directImageNumbering: Boolean = false
     ): List<String> = withContext(Dispatchers.IO) {
         require(maxPages > 0) { "عدد صفحات الصور المطلوب يجب أن يكون أكبر من صفر" }
+        require(maxTotalAttachmentBytes > 0) { "حد حجم مرفقات الصور غير صالح." }
         val paths = RoomBookIndexProjection.lessonPageImageRelativePaths(
             bookRelativePath = bookRelativePath,
             pdfPageStart = pdfPageStart,
@@ -319,15 +321,11 @@ class AiGenerationService(
             directImageNumbering = directImageNumbering
         )
         require(paths.isNotEmpty()) { "لا توجد صور صفحات صالحة مرتبطة بنطاق هذا الدرس." }
-        val selectedIndexes = if (paths.size <= maxPages) {
-            paths.indices.toList()
-        } else {
-            (0 until maxPages).map { index ->
-                (index.toLong() * (paths.size - 1) / (maxPages - 1).coerceAtLeast(1)).toInt()
-            }.distinct()
+        require(paths.size <= maxPages) {
+            "نطاق الدرس يحتوي ${paths.size} صفحة، بينما الحد المدعوم هو $maxPages صفحة. لم يتم إسقاط أي صفحة؛ قلّص نطاق الدرس أو اختر طريقة مرفقات أخرى."
         }
-        selectedIndexes.map { index ->
-            val relativePath = paths[index]
+        var totalAttachmentBytes = 0L
+        paths.map { relativePath ->
             val bytes = if (workspaceRoot.startsWith("safroot::") ||
                 (context != null && UriIO.isTreeUri(workspaceRoot))
             ) {
@@ -366,6 +364,10 @@ class AiGenerationService(
                         "تعذر تجهيز صورة الصفحة للإرسال: $relativePath"
                     }
                     output.toByteArray()
+                }
+                totalAttachmentBytes += jpeg.size
+                require(totalAttachmentBytes <= maxTotalAttachmentBytes) {
+                    "تجاوزت صور الدرس حد حجم المرفقات المدعوم ($maxTotalAttachmentBytes بايت). لم يتم إسقاط أي صفحة؛ قلّص نطاق الدرس أو استخدم مرفق PDF إذا كان متاحاً."
                 }
                 Base64.encodeToString(jpeg, Base64.NO_WRAP)
             } finally {
