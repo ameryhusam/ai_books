@@ -1,5 +1,19 @@
 # Edu Mini Generation Studio — Functional, Template and Provider Contract
 
+## Current lesson-source attachment contract
+
+For the active image-first Workspace flow, approved lesson ranges resolve directly to page images under the registered book path. The original intake PDF may already have been deleted and is not a lesson-generation dependency.
+
+The selected prompt template's `sourceAttachmentMode` is interpreted as follows:
+
+- `none`: do not attach lesson pages;
+- `workspace_images`: attach every image in the exact approved contiguous range;
+- `workspace_pdf`: build one temporary PDF from exactly those images, in order, and attach it as `application/pdf`. This mode is supported only for Gemini; OpenAI-compatible providers must use `workspace_images`.
+- Legacy `pdf_native` values are treated as `workspace_images` to preserve the previous application behavior, which already read Workspace images rather than a persisted lesson PDF.
+
+Unknown modes, invalid/missing approved ranges, missing/corrupt images, provider incompatibility, and size-limit violations fail explicitly. There is no silent page sampling or provider switch. The generated PDF exists only in memory for the request and is not saved into Workspace. When attachment is disabled, the existing text-only Generation Studio path remains unchanged.
+
+
 **Document status:** corrected against the current Android implementation and the accepted design decisions  
 **Scope:** Generation Studio, reusable prompt templates, source PDF attachment, database-derived response contracts, shared AI execution, provider isolation, exact model selection/retry policy, draft persistence and future work.
 
