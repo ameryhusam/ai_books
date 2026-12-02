@@ -32,4 +32,4 @@
 
 ## Final acceptance evidence
 
-The focused CI workflow includes the registered-image pipeline, ZIP/SAF image import, TOC selector, approved Room index, lesson image attachment, temporary PDF conversion, and Room-backed ZIP export tests. A successful workflow run on the final code commit is required before Issue #13 can be closed.
+The focused CI workflow includes the registered-image pipeline, ZIP/SAF image import, TOC selector, approved Room index, lesson image attachment, temporary PDF conversion, Room-backed ZIP export, and full Room image archive export/import round-trip tests. A successful workflow run on the final code commit is required before Issue #13 can be closed.
