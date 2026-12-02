@@ -146,6 +146,11 @@ fun QuestionBankScreen(
     canGradeResponses: Boolean = false,
     onFinalizeResponseGrade: (String, Double, String, String, Boolean) -> Unit = { _, _, _, _, _ -> },
     onRequestAiResponseGrade: (String) -> Unit = {},
+    concepts: List<com.example.data.local.ConceptEntity> = emptyList(),
+    canManageConcepts: Boolean = false,
+    onCreateConceptDraft: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    onApproveConcept: (String) -> Unit = {},
+    onMapQuestionToConcept: (String, String) -> Unit = { _, _ -> },
     onOpenStudio: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -160,6 +165,8 @@ fun QuestionBankScreen(
     var showQuizDialog by remember { mutableStateOf(false) }
     var showFlashcardsDialog by remember { mutableStateOf(false) }
     var showCreateAssessmentDialog by remember { mutableStateOf(false) }
+    var showConceptDialog by remember { mutableStateOf(false) }
+    var mappingConcept by remember { mutableStateOf<com.example.data.local.ConceptEntity?>(null) }
     var activeTimedAssessment by remember { mutableStateOf<AssessmentRecord?>(null) }
     val clipboardManager = LocalClipboardManager.current
 
@@ -260,6 +267,14 @@ fun QuestionBankScreen(
                                     active = activeTab == 2,
                                     onClick = { activeTab = 2 },
                                     testTag = "qb_tab_grading"
+                                )
+                            }
+                            if (canManageConcepts) {
+                                EduPill(
+                                    text = "المفاهيم (${concepts.size})",
+                                    active = activeTab == 3,
+                                    onClick = { activeTab = 3 },
+                                    testTag = "qb_tab_concepts"
                                 )
                             }
                         }
@@ -598,8 +613,90 @@ fun QuestionBankScreen(
                         )
                     }
                 }
+            } else if (activeTab == 3 && canManageConcepts) {
+                item(key = "concept_management_header") {
+                    EduPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("المفاهيم التعليمية", style = MaterialTheme.typography.titleMedium, color = EduInk)
+                            Text(
+                                "أنشئ مفاهيم مرتبطة بدليل من الدرس، ثم اعتمدها واربطها بالأسئلة. لا تدخل المفاهيم غير المعتمدة في التحليل.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduMuted
+                            )
+                            EduYellowButton(
+                                text = "إضافة مفهوم",
+                                onClick = { showConceptDialog = true },
+                                icon = Icons.Rounded.Add,
+                                testTag = "add_concept_button"
+                            )
+                        }
+                    }
+                }
+                if (concepts.isEmpty()) {
+                    item(key = "concepts_empty") {
+                        EduPanel(modifier = Modifier.fillMaxWidth()) {
+                            Text("لا توجد مفاهيم محفوظة", style = MaterialTheme.typography.titleSmall, color = EduInk)
+                            Text("ابدأ بإضافة مفهوم مع دليل من نص الدرس.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                        }
+                    }
+                } else {
+                    items(items = concepts, key = { "concept_${it.id}" }) { concept ->
+                        EduPanel(modifier = Modifier.fillMaxWidth()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(concept.title, style = MaterialTheme.typography.titleSmall, color = EduInk)
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (concept.reviewStatus == "APPROVED") EduMint else EduOrange.copy(alpha = 0.15f)
+                                    ) {
+                                        Text(
+                                            if (concept.reviewStatus == "APPROVED") "معتمد" else "مسودة",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (concept.reviewStatus == "APPROVED") EduGreenDark else EduOrange,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                Text(concept.description, style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                                Text("دليل المصدر: ${concept.sourceEvidence}", style = MaterialTheme.typography.bodySmall, color = EduInk)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (concept.reviewStatus == "DRAFT") {
+                                        OutlinedButton(onClick = { onApproveConcept(concept.id) }) { Text("اعتماد المفهوم") }
+                                    } else {
+                                        OutlinedButton(onClick = { mappingConcept = concept }) { Text("ربط بالأسئلة") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+
+    if (showConceptDialog) {
+        ConceptDraftDialog(
+            onDismiss = { showConceptDialog = false },
+            onSave = { key, title, description, evidence ->
+                onCreateConceptDraft(key, title, description, evidence)
+                showConceptDialog = false
+            }
+        )
+    }
+    mappingConcept?.let { concept ->
+        ConceptQuestionMappingDialog(
+            concept = concept,
+            questions = questions.filter { it.reviewed },
+            onDismiss = { mappingConcept = null },
+            onSave = { questionIds ->
+                questionIds.forEach { questionId -> onMapQuestionToConcept(questionId, concept.id) }
+                mappingConcept = null
+            }
+        )
     }
 
     if (showAddDialog) {
