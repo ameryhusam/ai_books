@@ -324,6 +324,61 @@ object WorkspaceExporter {
      * with the Room snapshot. Index/manifest files and duplicate generated records
      * are deliberately omitted; Room owns the catalog and learning records.
      */
+    /**
+     * Backward-compatible image-only archive used by the legacy image archive flow.
+     * New workspace backups must use exportRoomWorkspaceZip so Room remains canonical.
+     */
+    fun exportWorkspaceImagesZip(
+        outputStream: OutputStream,
+        workspace: ImportedWorkspace,
+        context: android.content.Context
+    ): ExportReceipt {
+        var entriesCount = 0
+        val writtenPaths = HashSet<String>()
+        ZipOutputStream(outputStream).use { zos ->
+            fun writeImage(relativePath: String, input: java.io.InputStream) {
+                val normalized = relativePath.replace('\\\\', '/').trimStart('/')
+                val archivePath = prefixGradePath(normalized, workspace.gradeKey, prefixGrade)
+                val safePath = WorkspacePathContract.normalizeRelativePath(archivePath)
+                if (safePath == null || !isCanonicalPageImagePath(safePath) ||
+                    !writtenPaths.add(safePath.lowercase(java.util.Locale.ROOT))
+                ) {
+                    input.close()
+                    return
+                }
+                zos.putNextEntry(ZipEntry(safePath))
+                input.use { it.copyTo(zos, 32 * 1024) }
+                zos.closeEntry()
+                entriesCount++
+            }
+
+            var prefixGrade = false
+            if (UriIO.isContentUri(workspace.rootPath)) {
+                val treeUri = android.net.Uri.parse(workspace.rootPath)
+                val rootDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                prefixGrade = shouldPrefixSelectedGradeSafRoot(context, treeUri, rootDocId, workspace.gradeKey)
+                streamSafTreeIntoZip(context, treeUri, rootDocId, "") { relative, documentUri ->
+                    context.contentResolver.openInputStream(documentUri)?.let { writeImage(relative, it) }
+                }
+            } else {
+                val root = File(workspace.rootPath)
+                require(root.isDirectory) { "Workspace image root is missing: " + workspace.rootPath }
+                val canonicalRoot = root.canonicalPath + File.separator
+                val rootPath = root.toPath()
+                prefixGrade = shouldPrefixSelectedGradeFileRoot(root, workspace.gradeKey)
+                root.walkTopDown().filter { it.isFile }.forEach { file ->
+                    require(file.canonicalPath.startsWith(canonicalRoot)) {
+                        "Workspace contains a file outside its root: " + file.path
+                    }
+                    val relative = rootPath.relativize(file.toPath()).toString().replace('\\\\', '/')
+                    writeImage(relative, file.inputStream().buffered())
+                }
+            }
+        }
+        require(entriesCount > 0) { "لا توجد صور صفحات في مساحة العمل لتصديرها." }
+        return ExportReceipt(entriesCount = entriesCount, draftsCount = 0, questionsCount = 0)
+    }
+
     fun exportRoomWorkspaceZip(
         outputStream: OutputStream,
         workspace: ImportedWorkspace,
