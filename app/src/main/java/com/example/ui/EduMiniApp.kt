@@ -369,6 +369,7 @@ private fun AuthenticatedEduMiniContent(
     val workspaceAssessments by viewModel.workspaceAssessments.collectAsStateWithLifecycle()
     val workspaceAttempts by viewModel.workspaceAttempts.collectAsStateWithLifecycle()
     val workspacePendingQuestionResponses by viewModel.workspacePendingQuestionResponses.collectAsStateWithLifecycle()
+    val learnerQuestionFeedback by viewModel.learnerQuestionFeedback.collectAsStateWithLifecycle()
     val workspaceConcepts by viewModel.workspaceConcepts.collectAsStateWithLifecycle()
     val workspaceTeacherNotes by viewModel.workspaceTeacherNotes.collectAsStateWithLifecycle()
     val currentTeacherNote by viewModel.currentTeacherNote.collectAsStateWithLifecycle()
@@ -1067,6 +1068,7 @@ private fun AuthenticatedEduMiniContent(
                         isCompleted = isCompleted,
                         hasNextLesson = hasNextLesson,
                         lastQuizResult = state.lastLessonQuizResult,
+                        gradedFeedback = learnerQuestionFeedback,
                         showAdminShortcuts = state.userRole == UserRole.ADMIN,
                         onOpenGenerateQuestions = { viewModel.openLessonQuestionsInStudio(studyLesson) },
                         onSubmitLessonQuiz = { questions, answers ->
