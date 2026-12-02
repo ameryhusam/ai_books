@@ -20,6 +20,7 @@ import com.example.data.repository.InteractiveLessonParser
 import com.example.data.repository.LearningProgressAnalytics
 import com.example.data.repository.LessonSequenceGate
 import com.example.data.repository.QuestionBankEngine
+import com.example.data.repository.QuestionGradingOutputException
 import com.example.data.repository.QuestionResponseReviewRecord
 import com.example.data.workspace.BookIndexAiResponseParser
 import com.example.data.workspace.BookIndexDiscoveryAuditRecord
