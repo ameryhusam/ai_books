@@ -1057,6 +1057,14 @@ interface EduMiniDao {
     @Query("SELECT * FROM question_responses WHERE workspace_id = :workspaceId AND user_id = :userId ORDER BY submitted_at DESC")
     fun observeQuestionResponsesForUser(workspaceId: String, userId: String): Flow<List<QuestionResponseEntity>>
 
+    @Query("""
+        SELECT * FROM question_responses
+        WHERE workspace_id = :workspaceId AND user_id = :userId
+          AND grading_status IN ('GRADED_AUTO', 'GRADED_MANUAL', 'GRADED_AI_APPROVED')
+        ORDER BY submitted_at DESC
+    """)
+    fun observeFinalQuestionResponsesForUser(workspaceId: String, userId: String): Flow<List<QuestionResponseEntity>>
+
     @Query("SELECT * FROM question_responses WHERE workspace_id = :workspaceId ORDER BY submitted_at DESC")
     suspend fun getQuestionResponsesForWorkspace(workspaceId: String): List<QuestionResponseEntity>
 
