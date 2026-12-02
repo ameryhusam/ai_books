@@ -3936,11 +3936,15 @@ class EduMiniRepository(
             learnerProfiles = learnerProfiles,
             activeLearnerId = activeLearnerId
         )
-        WorkspaceExporter.exportWorkspaceImagesZip(
+        val receipt = WorkspaceExporter.exportWorkspaceImagesZip(
             outputStream = outputStream,
             workspace = workspace,
             context = context,
             fullBackupJson = backupBuffer.toString(Charsets.UTF_8.name())
+        )
+        receipt.copy(
+            draftsCount = dao.observeDraftsForWorkspace(workspace.workspaceId, workspace.rootPath).first().size,
+            questionsCount = dao.observeQuestionsForWorkspace(workspace.workspaceId).first().size
         )
     }
 
