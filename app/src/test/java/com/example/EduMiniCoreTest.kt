@@ -1373,7 +1373,7 @@ class EduMiniCoreTest {
             interactivePackageImporter = InteractivePackageImporter(context)
         )
 
-        val lesson = sampleLesson().copy(pdfPageStart = 2, pdfPageEnd = 2)
+        val lesson = sampleLesson().copy(pdfPageStart = 2, pdfPageEnd = 3)
         val workspaceRoot = File(context.cacheDir, "ws-qb-export").apply {
             deleteRecursively()
             mkdirs()
@@ -1386,6 +1386,7 @@ class EduMiniCoreTest {
         File(bookRoot, "1.png").writeBytes(
             java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
         )
+        File(bookRoot, "2.png").writeBytes(File(bookRoot, "1.png").readBytes())
         val ws = ImportedWorkspace(
             workspaceId = "ws-qb-export",
             gradeKey = "G04",
@@ -1470,6 +1471,7 @@ class EduMiniCoreTest {
         }
 
         assertTrue(zipNames.contains("G04/2026/ARAB/BOTH/1.png"))
+        assertTrue(zipNames.contains("G04/2026/ARAB/BOTH/2.png"))
         assertTrue(zipNames.contains("full_backup.json"))
         assertFalse(zipNames.any { it.endsWith("/index.json") || it == "index.json" })
 
@@ -1492,6 +1494,28 @@ class EduMiniCoreTest {
         }.exceptionOrNull()
         assertNotNull(corruptImageError)
         assertTrue(corruptImageError?.message.orEmpty().contains("غير قابل للقراءة"))
+
+        val missingImageArchive = ByteArrayOutputStream()
+        java.util.zip.ZipInputStream(ByteArrayInputStream(baos.toByteArray())).use { source ->
+            ZipOutputStream(missingImageArchive).use { target ->
+                var entry = source.nextEntry
+                while (entry != null) {
+                    val bytes = source.readBytes()
+                    if (!entry.name.endsWith("/2.png")) {
+                        target.putNextEntry(ZipEntry(entry.name))
+                        target.write(bytes)
+                        target.closeEntry()
+                    }
+                    source.closeEntry()
+                    entry = source.nextEntry
+                }
+            }
+        }
+        val missingImageError = runCatching {
+            WorkspaceImporter(context).inspectZipFromStream(ByteArrayInputStream(missingImageArchive.toByteArray()))
+        }.exceptionOrNull()
+        assertNotNull(missingImageError)
+        assertTrue(missingImageError?.message.orEmpty().contains("صورة مطلوبة غير موجودة"))
 
         // Exercise the complete Room-only ZIP round trip and the duplicate-grade guard.
         repo.deleteWorkspace(ws.workspaceId, ws.rootPath)
