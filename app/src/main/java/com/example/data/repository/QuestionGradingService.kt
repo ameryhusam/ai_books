@@ -6,6 +6,7 @@ import com.example.data.local.EduMiniDao
 import com.example.data.local.QuestionAttemptEntity
 import com.example.data.local.QuestionConceptEntity
 import com.example.data.local.QuestionResponseEntity
+import com.example.data.local.LessonProgressEntity
 import com.example.model.ProviderConfig
 import com.example.model.ProviderType
 import com.example.model.QuestionItem
@@ -221,6 +222,40 @@ class QuestionGradingService(
             sourceMode = response.sourceMode, answeredAt = now
         )))
         response.assessmentAttemptId?.let { recalculateAssessmentAttempt(it) }
+        recalculateLessonQuizGroup(response.attemptGroupId)
+    }
+
+    private suspend fun recalculateLessonQuizGroup(attemptGroupId: String) {
+        val responses = dao.getQuestionResponsesForAttempt(attemptGroupId)
+        if (responses.isEmpty() || responses.any { it.sourceMode != "lesson_quiz" }) return
+        val pending = responses.count { it.gradingStatus in setOf(
+            ResponseGradingStatus.PENDING_REVIEW.id, ResponseGradingStatus.AI_SUGGESTED.id,
+            ResponseGradingStatus.RETURNED_FOR_REVIEW.id
+        ) }
+        if (pending > 0) return
+        val maximum = responses.sumOf { it.maxPoints }
+        if (maximum <= 0.0) return
+        val score = QuestionGradingEngine.scorePercent(responses.sumOf { it.awardedPoints ?: 0.0 }, maximum)
+        if (score < 60) return
+        val question = dao.getQuestionById(responses.first().questionId) ?: return
+        val existing = dao.observeProgressForWorkspace(responses.first().workspaceId, responses.first().userId)
+            .first()
+            .firstOrNull {
+                it.bookKey == question.bookKey && it.unitKey == question.unitKey && it.lessonKey == question.lessonKey
+            }
+        if (existing?.completed == true) return
+        dao.upsertLessonProgress(
+            LessonProgressEntity(
+                workspaceId = responses.first().workspaceId,
+                bookKey = question.bookKey,
+                unitKey = question.unitKey,
+                lessonKey = question.lessonKey,
+                completed = true,
+                pointsEarned = 50 + responses.count { (it.awardedPoints ?: 0.0) >= it.maxPoints } * 5,
+                completedAt = Instant.now().toString(),
+                userId = responses.first().userId
+            )
+        )
     }
 
     private suspend fun recalculateAssessmentAttempt(attemptId: String) {
