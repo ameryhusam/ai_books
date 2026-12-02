@@ -329,25 +329,50 @@ object WorkspaceContractValidator {
                     lesson.string("part"),
                     partKey
                 ).uppercase(Locale.ROOT)
-                val imageCandidates = if (startPage != null && endPage != null &&
-                    startPage >= minimumPage && endPage >= startPage
-                ) {
-                    (startPage..endPage).mapNotNull { pageNumber ->
-                        val imageNumber = if (directImageNumbering) pageNumber
-                        else PdfImageNumbering().imageSequenceForPdfPage(pageNumber)
-                        imageNumber?.let { "${bookRelativePath.trimEnd('/')}/$it.png" }
+                if (directImageNumbering) {
+                    // edu.book_index.v3 stores printed page numbers that map directly to
+                    // extracted page images. Older PDF-slice contracts must not be forced
+                    // through this image-only validation path.
+                    val imageCandidates = if (startPage != null && endPage != null &&
+                        startPage >= minimumPage && endPage >= startPage
+                    ) {
+                        (startPage..endPage).map { pageNumber ->
+                            "${bookRelativePath.trimEnd('/')}/$pageNumber.png"
+                        }
+                    } else emptyList()
+                    val allLessonImagesExist = imageCandidates.isNotEmpty() && imageCandidates.all { candidate ->
+                        val normalized = normalizePath(candidate)
+                        normalized in available || available.any { it.endsWith("/$normalized") }
                     }
-                } else emptyList()
-                val allLessonImagesExist = imageCandidates.isNotEmpty() && imageCandidates.all { candidate ->
-                    val normalized = normalizePath(candidate)
-                    normalized in available || available.any { it.endsWith("/$normalized") }
-                }
-                if (!allLessonImagesExist) {
-                    val samplePaths = imageCandidates.take(3).joinToString(" | ").ifBlank {
-                        "${bookRelativePath.trimEnd('/')}/<page>.png"
+                    if (!allLessonImagesExist) {
+                        val samplePaths = imageCandidates.take(3).joinToString(" | ").ifBlank {
+                            "${bookRelativePath.trimEnd('/')}/<page>.png"
+                        }
+                        val message = "[index.json → $unitKey/$lessonKey] صور صفحات الدرس غير مكتملة أو مفقودة (تم التحقق من: $samplePaths)."
+                        if (canonical) errors.add(message) else warnings.add(message)
                     }
-                    val message = "[index.json → $unitKey/$lessonKey] صور صفحات الدرس غير مكتملة أو مفقودة (تم التحقق من: $samplePaths)."
-                    if (canonical) errors.add(message) else warnings.add(message)
+                } else {
+                    // v1/v2 lesson records refer to the sliced PDF itself. Validate the
+                    // declared/legacy PDF path rather than incorrectly requiring PNGs.
+                    val pdfCandidates = lessonPdfCandidates(
+                        lesson = lesson,
+                        unit = unit,
+                        lessonPart = lessonPart,
+                        bookRelativePath = bookRelativePath,
+                        expectedGrade = expectedGrade,
+                        expectedSubject = expectedSubject
+                    )
+                    val hasLessonPdf = pdfCandidates.any { candidate ->
+                        val normalized = normalizePath(candidate)
+                        normalized in available || available.any { it.endsWith("/$normalized") }
+                    }
+                    if (!hasLessonPdf) {
+                        val samplePaths = pdfCandidates.take(3).joinToString(" | ").ifBlank {
+                            "${bookRelativePath.trimEnd('/')}/units/<unit>/<lesson>.pdf"
+                        }
+                        val message = "[index.json → $unitKey/$lessonKey] ملف PDF المقسّم للدرس غير موجود أو مساره غير صالح (تم التحقق من: $samplePaths)."
+                        if (canonical) errors.add(message) else warnings.add(message)
+                    }
                 }
             }
         }
