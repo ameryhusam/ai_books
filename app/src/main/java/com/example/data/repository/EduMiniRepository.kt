@@ -29,11 +29,13 @@ import com.example.data.local.InteractivePackageEntity
 import com.example.data.local.LessonEntity
 import com.example.data.local.LessonProgressEntity
 import com.example.data.local.LessonTextEntity
+import com.example.data.local.ParentStudentLinkEntity
 import com.example.data.local.PromptTemplateEntity
 import com.example.data.local.QuestionAttemptEntity
 import com.example.data.local.QuestionEntity
 import com.example.data.local.StudyDayEntity
 import com.example.data.local.TeacherNoteEntity
+import com.example.data.local.UserAccountEntity
 import com.example.data.local.WorkspaceEntity
 import com.example.data.local.WorkspaceIndexEntity
 import com.example.data.local.WorkspaceUnitEntity
@@ -42,6 +44,7 @@ import com.example.data.packageimport.InteractiveBundleBuilder
 import com.example.data.packageimport.InteractivePackageImporter
 import com.example.model.InteractiveActivityModel
 import com.example.model.LearnerProfile
+import com.example.model.ParentProfile
 import com.example.data.security.ProviderStorage
 import com.example.data.workspace.DirectWorkspaceBinder
 import com.example.data.workspace.ExportReceipt
@@ -151,6 +154,8 @@ class EduMiniRepository(
     }
     private val _parentLinksVersion = MutableStateFlow(0L)
     val parentLinksVersion: StateFlow<Long> = _parentLinksVersion.asStateFlow()
+    private val userMigrationMutex = Mutex()
+    @Volatile private var userMigrationComplete = false
 
     val allWorkspaces: Flow<List<WorkspaceSummary>> = dao.observeAllWorkspaces().map { entities ->
         ensureApprovalRecovery()
@@ -749,12 +754,80 @@ class EduMiniRepository(
         }
     }
 
+    data class BookRegistrationProgress(
+        val phaseLabel: String,
+        val stageMessage: String,
+        val completedPages: Int,
+        val totalPages: Int,
+        val percent: Int,
+        val verificationStatus: String
+    )
+
+    data class ResumableRegistrationState(
+        val validImagesCount: Int,
+        val totalPages: Int,
+        val lastFailedPdfPage: Int?,
+        val profile: com.example.data.workspace.PdfImageRenderProfile
+    )
+
+    private fun resumableRegistrationDir(
+        context: Context,
+        sourceSha256: String,
+        bookKey: String
+    ): File {
+        val root = File(context.filesDir, "edumini/resumable-registration").apply { mkdirs() }
+        val keyHash = sha256Text(bookKey).take(12)
+        return File(root, "${sourceSha256.take(16)}_$keyHash")
+    }
+
+    private fun sha256Text(text: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    suspend fun inspectResumableBookRegistration(
+        pdfInfo: PdfBookInfo,
+        bookKey: String,
+        renderProfile: com.example.data.workspace.PdfImageRenderProfile
+    ): ResumableRegistrationState? = withContext(Dispatchers.IO) {
+        val context = appContext ?: return@withContext null
+        if (bookKey.isBlank() || pdfInfo.sha256.isBlank() || pdfInfo.totalPages <= 0) return@withContext null
+        val dir = resumableRegistrationDir(context, pdfInfo.sha256, bookKey)
+        val metaFile = File(dir, ".conversion_meta.properties")
+        if (!dir.isDirectory || !metaFile.isFile) return@withContext null
+        val props = runCatching {
+            Properties().apply { FileInputStream(metaFile).use { load(it) } }
+        }.getOrNull() ?: return@withContext null
+        if (!props.getProperty("sourceSha256").equals(pdfInfo.sha256, ignoreCase = true)) return@withContext null
+        if (props.getProperty("totalPdfPages")?.toIntOrNull() != pdfInfo.totalPages) return@withContext null
+        if (props.getProperty("renderProfile") != renderProfile.name) return@withContext null
+        val report = com.example.data.workspace.PdfBoxBookImageRenderer.inspectStagedArchive(
+            bookDir = dir,
+            totalPdfPages = pdfInfo.totalPages,
+            contentMaxDimension = renderProfile.maxDimensionPx
+        )
+        if (report.validPdfPages.isEmpty()) return@withContext null
+        ResumableRegistrationState(
+            validImagesCount = report.validPdfPages.size,
+            totalPages = pdfInfo.totalPages,
+            lastFailedPdfPage = props.getProperty("failedPdfPage")?.toIntOrNull(),
+            profile = renderProfile
+        )
+    }
+
     suspend fun registerBookImagesOnly(
         draft: com.example.data.workspace.BookIndexIntakeDraft,
         pdfInfo: PdfBookInfo,
         renderProfile: com.example.data.workspace.PdfImageRenderProfile =
             com.example.data.workspace.PdfImageRenderProfile.STANDARD,
-        onProgress: (String, Int) -> Unit = { _, _ -> }
+        onProgress: (String, Int) -> Unit = { _, _ -> },
+        onDetailedProgress: (BookRegistrationProgress) -> Unit = {},
+        pageBitmapRendererOverride: ((
+            document: com.tom_roush.pdfbox.pdmodel.PDDocument,
+            pageIndex: Int,
+            dpi: Float
+        ) -> android.graphics.Bitmap)? = null
     ): ImportedWorkspace = withContext(Dispatchers.IO) {
         bookRegistrationMutex.withLock {
             ensureApprovalRecovery()
@@ -768,7 +841,7 @@ class EduMiniRepository(
             require(draft.gradeKey.isNotBlank()) { "الصف مطلوب." }
             require(draft.editionKey.isNotBlank()) { "سنة الطبعة مطلوبة." }
             require(draft.subjectKey.isNotBlank() && draft.subjectName.isNotBlank()) { "المادة مطلوبة." }
-            require(draft.sourceLayoutEvidence.isNotBlank()) { "أدخل سبب تحديد بنية الملف." }
+            require(draft.sourceLayoutEvidence.isNotBlank()) { "أدخل سبب تصنيف بنية الملف." }
 
             val identity = com.example.data.workspace.RoomBookIndexProjection.canonicalBookIdentity(
                 gradeKey = draft.gradeKey,
@@ -826,6 +899,53 @@ class EduMiniRepository(
                 "مجلد هذا الكتاب موجود مسبقاً دون سجل Room؛ لن تتم الكتابة فوقه تلقائياً: ${identity.canonicalBookRel}"
             }
 
+            fun emitProgress(
+                phaseLabel: String,
+                stageMessage: String,
+                completedPages: Int,
+                totalPages: Int,
+                percent: Int,
+                verificationStatus: String
+            ) {
+                onProgress(stageMessage, percent)
+                onDetailedProgress(
+                    BookRegistrationProgress(
+                        phaseLabel = phaseLabel,
+                        stageMessage = stageMessage,
+                        completedPages = completedPages,
+                        totalPages = totalPages,
+                        percent = percent,
+                        verificationStatus = verificationStatus
+                    )
+                )
+            }
+
+            val resumableDir = resumableRegistrationDir(context, actualSha, identity.bookKey).apply { mkdirs() }
+            val resumableMetaFile = File(resumableDir, ".conversion_meta.properties")
+            val existingMeta = if (resumableMetaFile.isFile) {
+                runCatching {
+                    Properties().apply { FileInputStream(resumableMetaFile).use { load(it) } }
+                }.getOrNull()
+            } else null
+            val canResumeSameProfile = existingMeta != null &&
+                existingMeta.getProperty("sourceSha256").equals(actualSha, ignoreCase = true) &&
+                existingMeta.getProperty("totalPdfPages")?.toIntOrNull() == pdfInfo.totalPages &&
+                existingMeta.getProperty("renderProfile") == renderProfile.name &&
+                existingMeta.getProperty("bookKey") == identity.bookKey
+            if (!canResumeSameProfile) {
+                resumableDir.listFiles()
+                    ?.filter { it.isFile && (it.name == "cover.png" || it.name.matches(Regex("\\d+\\.png")) || it.name.endsWith(".tmp")) }
+                    ?.forEach { it.delete() }
+            }
+            val conversionMeta = Properties().apply {
+                setProperty("sourceSha256", actualSha)
+                setProperty("totalPdfPages", pdfInfo.totalPages.toString())
+                setProperty("renderProfile", renderProfile.name)
+                setProperty("bookKey", identity.bookKey)
+                setProperty("updatedAt", System.currentTimeMillis().toString())
+            }
+            writeBookRegistrationJournal(resumableMetaFile, conversionMeta)
+
             val stagingDir = splitter.createStagingWorkspaceDir(workspaceId).canonicalFile
             val journalDir = File(context.filesDir, "edumini/book-registration-recovery").apply { mkdirs() }
             val journalFile = File(journalDir, "${UUID.randomUUID()}.properties")
@@ -854,32 +974,102 @@ class EduMiniRepository(
             registrationRecoveryComplete = false
 
             try {
-                val stagedBookDir = File(stagingDir, identity.canonicalBookRel).apply { mkdirs() }
-                onProgress("تحويل صفحة الغلاف وبقية صفحات PDF إلى صور", 35)
-                val rendered = com.example.data.workspace.PdfBoxBookImageRenderer.renderAllPages(
-                    context = context,
-                    pdfFile = sourcePdf,
-                    outputDir = stagedBookDir,
-                    expectedPdfPages = pdfInfo.totalPages,
-                    profile = renderProfile
+                val activeContext = kotlin.coroutines.coroutineContext
+                emitProgress(
+                    phaseLabel = "قراءة ملف PDF",
+                    stageMessage = "التحقق من سلامة الملف وتجهيز التحويل (${pdfInfo.totalPages} صفحة)",
+                    completedPages = 0,
+                    totalPages = pdfInfo.totalPages,
+                    percent = 8,
+                    verificationStatus = "فحص المصدر وبصمة الملف"
                 )
-                check(rendered.totalPdfPages == pdfInfo.totalPages &&
-                    rendered.pageImageCount == (pdfInfo.totalPages - 1).coerceAtLeast(0)) {
-                    "عدد صور المحتوى الناتجة لا يطابق صفحات PDF بعد استثناء الغلاف."
-                }
-                com.example.data.workspace.PdfBoxBookImageRenderer.validateRenderedArchive(
-                    stagedBookDir, pdfInfo.totalPages
-                )
-                journal.setProperty("phase", "FILES_READY")
-                writeBookRegistrationJournal(journalFile, journal)
 
-                onProgress("تثبيت صور الكتاب في مجلد الجزء", 75)
-                moveOrCopyDirectory(stagedBookDir, finalBookDir)
-                com.example.data.workspace.PdfBoxBookImageRenderer.validateRenderedArchive(
-                    finalBookDir, pdfInfo.totalPages
+                val rendered = try {
+                    com.example.data.workspace.PdfBoxBookImageRenderer.renderAllPages(
+                        context = context,
+                        pdfFile = sourcePdf,
+                        outputDir = resumableDir,
+                        expectedPdfPages = pdfInfo.totalPages,
+                        profile = renderProfile,
+                        resumeExisting = canResumeSameProfile,
+                        isCancelled = { activeContext[kotlinx.coroutines.Job]?.isActive == false },
+                        pageBitmapRendererOverride = pageBitmapRendererOverride,
+                        onProgress = { conv ->
+                            emitProgress(
+                                phaseLabel = conv.phaseLabel,
+                                stageMessage = "صفحة ${conv.completedPages} من ${conv.totalPages} • متبقي ${conv.remainingPages}",
+                                completedPages = conv.completedPages,
+                                totalPages = conv.totalPages,
+                                percent = conv.percent,
+                                verificationStatus = conv.verificationSummary
+                            )
+                        }
+                    )
+                } catch (convError: com.example.data.workspace.PdfPageConversionException) {
+                    convError.failedPdfPage?.let {
+                        conversionMeta.setProperty("failedPdfPage", it.toString())
+                        runCatching { writeBookRegistrationJournal(resumableMetaFile, conversionMeta) }
+                    }
+                    throw convError
+                }
+
+                emitProgress(
+                    phaseLabel = "التحقق من اكتمال الصور",
+                    stageMessage = "التحقق من سلامة الغلاف و${rendered.pageImageCount} صورة محتوى",
+                    completedPages = pdfInfo.totalPages,
+                    totalPages = pdfInfo.totalPages,
+                    percent = 84,
+                    verificationStatus = "فحص تطابق الأسماء وسلامة فك ترميز كل PNG"
                 )
-                journal.setProperty("phase", "FILES_PROMOTED")
-                writeBookRegistrationJournal(journalFile, journal)
+                try {
+                    check(
+                        rendered.totalPdfPages == pdfInfo.totalPages &&
+                            rendered.pageImageCount == (pdfInfo.totalPages - 1).coerceAtLeast(0)
+                    ) {
+                        "عدد صور المحتوى الناتجة لا يطابق صفحات PDF بعد استثناء الغلاف."
+                    }
+                    val stagedBookDir = File(stagingDir, identity.canonicalBookRel).apply { mkdirs() }
+                    resumableDir.listFiles()
+                        ?.filter { it.isFile && (it.name == "cover.png" || it.name.matches(Regex("\\d+\\.png"))) }
+                        ?.forEach { img ->
+                            img.copyTo(File(stagedBookDir, img.name), overwrite = true)
+                        }
+                    com.example.data.workspace.PdfBoxBookImageRenderer.validateRenderedArchive(
+                        stagedBookDir, pdfInfo.totalPages, fullDecode = false
+                    )
+                    journal.setProperty("phase", "FILES_READY")
+                    writeBookRegistrationJournal(journalFile, journal)
+
+                    emitProgress(
+                        phaseLabel = "حفظ الصور في مساحة العمل",
+                        stageMessage = "نقل وتثبيت الصور في مجلد الكتاب المعتمد",
+                        completedPages = pdfInfo.totalPages,
+                        totalPages = pdfInfo.totalPages,
+                        percent = 90,
+                        verificationStatus = "تثبيت ${pdfInfo.totalPages} صورة والتحقق النهائي"
+                    )
+                    moveOrCopyDirectory(stagedBookDir, finalBookDir)
+                    com.example.data.workspace.PdfBoxBookImageRenderer.validateRenderedArchive(
+                        finalBookDir, pdfInfo.totalPages, fullDecode = false
+                    )
+                    journal.setProperty("phase", "FILES_PROMOTED")
+                    writeBookRegistrationJournal(journalFile, journal)
+                } catch (verifyError: Throwable) {
+                    if (verifyError is CancellationException) throw verifyError
+                    if (verifyError is com.example.data.workspace.PdfPageConversionException) throw verifyError
+                    val report = com.example.data.workspace.PdfBoxBookImageRenderer.inspectStagedArchive(
+                        resumableDir, pdfInfo.totalPages, renderProfile.maxDimensionPx
+                    )
+                    throw com.example.data.workspace.PdfPageConversionException(
+                        failureKind = com.example.data.workspace.PdfConversionFailureKind.VERIFICATION_FAILED,
+                        failedPdfPage = report.corruptPdfPages.firstOrNull() ?: report.missingPdfPages.firstOrNull(),
+                        completedPages = report.validPdfPages.size,
+                        totalPages = pdfInfo.totalPages,
+                        userMessage = "اكتمل التحويل لكن تعذر التحقق من سلامة الأرشيف الكامل: ${verifyError.message ?: "ملف ناقص أو تالف"}",
+                        technicalDetails = verifyError.stackTraceToString().take(800),
+                        cause = verifyError
+                    )
+                }
 
                 val book = BookRef(
                     bookKey = identity.bookKey,
@@ -933,28 +1123,51 @@ class EduMiniRepository(
                     warnings = emptyList()
                 )
 
-                onProgress("حفظ سجل الكتاب في Room دون إنشاء فهرس أو دروس", 92)
-                saveImportedWorkspace(updatedWorkspace)
-                journal.setProperty("phase", "ROOM_COMMITTED")
-                writeBookRegistrationJournal(journalFile, journal)
-
-                val committedBook = dao.getBookSnapshot(workspaceId, identity.bookKey)
-                    ?: error("لم يتم تثبيت سجل الكتاب في Room بعد انتهاء عملية الحفظ.")
-                check(committedBook.relativePath == identity.canonicalBookRel &&
-                    committedBook.sourceSha256.equals(actualSha, ignoreCase = true)) {
-                    "بيانات الكتاب المحفوظة في Room لا تطابق عملية التسجيل الحالية."
-                }
-                com.example.data.workspace.PdfBoxBookImageRenderer.validateRenderedArchive(
-                    finalBookDir, pdfInfo.totalPages
+                emitProgress(
+                    phaseLabel = "تسجيل الكتاب في Room",
+                    stageMessage = "حفظ بيانات الكتاب والروابط في قاعدة البيانات",
+                    completedPages = pdfInfo.totalPages,
+                    totalPages = pdfInfo.totalPages,
+                    percent = 95,
+                    verificationStatus = "تثبيت سجل الكتاب دون إنشاء فهرس أو دروس"
                 )
+                try {
+                    saveImportedWorkspace(updatedWorkspace)
+                    journal.setProperty("phase", "ROOM_COMMITTED")
+                    writeBookRegistrationJournal(journalFile, journal)
 
-                // Source PDF is disposable only after both the Workspace archive and Room record
-                // have been verified. Keep the journal until deletion and cleanup are complete.
+                    val committedBook = dao.getBookSnapshot(workspaceId, identity.bookKey)
+                        ?: error("لم يتم تثبيت سجل الكتاب في Room بعد انتهاء عملية الحفظ.")
+                    check(
+                        committedBook.relativePath == identity.canonicalBookRel &&
+                            committedBook.sourceSha256.equals(actualSha, ignoreCase = true)
+                    ) {
+                        "بيانات الكتاب المحفوظة في Room لا تطابق عملية التسجيل الحالية."
+                    }
+                    com.example.data.workspace.PdfBoxBookImageRenderer.validateRenderedArchive(
+                        finalBookDir, pdfInfo.totalPages
+                    )
+                } catch (roomError: Throwable) {
+                    if (roomError is CancellationException) throw roomError
+                    throw com.example.data.workspace.PdfPageConversionException(
+                        failureKind = com.example.data.workspace.PdfConversionFailureKind.ROOM_SAVE_FAILED,
+                        failedPdfPage = null,
+                        completedPages = pdfInfo.totalPages,
+                        totalPages = pdfInfo.totalPages,
+                        userMessage = "اكتمل تحويل والتحقق من جميع الصور (${pdfInfo.totalPages}/${pdfInfo.totalPages})، لكن تعذر تسجيل الكتاب في قاعدة البيانات: ${roomError.message ?: "خطأ في الحفظ"}",
+                        technicalDetails = roomError.stackTraceToString().take(800),
+                        cause = roomError
+                    )
+                }
+
+                // Source PDF and resumable staging are disposable only after both the Workspace archive
+                // and Room record have been verified.
                 check(!sourcePdf.exists() || sourcePdf.delete()) {
                     "تم تسجيل الكتاب والتحقق من صوره، لكن تعذر حذف PDF الأصلي؛ ستُعاد محاولة التنظيف عند تشغيل التطبيق."
                 }
                 journal.setProperty("phase", "SOURCE_DELETED")
                 writeBookRegistrationJournal(journalFile, journal)
+                runCatching { resumableDir.deleteRecursively() }
                 check(stagingDir.deleteRecursively() || !stagingDir.exists()) {
                     "تم تسجيل الكتاب وحذف PDF، لكن تعذر تنظيف مجلد التحويل المؤقت."
                 }
@@ -962,7 +1175,14 @@ class EduMiniRepository(
                     "اكتمل التسجيل، لكن تعذر حذف سجل الاستعادة المؤقت."
                 }
                 registrationRecoveryComplete = true
-                onProgress("اكتمل التسجيل والتحقق وحذف PDF الأصلي", 100)
+                emitProgress(
+                    phaseLabel = "اكتمل التسجيل",
+                    stageMessage = "تم تسجيل الكتاب والتحقق من ${pdfInfo.totalPages} صورة",
+                    completedPages = pdfInfo.totalPages,
+                    totalPages = pdfInfo.totalPages,
+                    percent = 100,
+                    verificationStatus = "مكتمل وسليم 100%"
+                )
                 updatedWorkspace
             } catch (error: Throwable) {
                 runCatching { recoverBookRegistrationJournal(journalFile) }
@@ -4116,6 +4336,22 @@ class EduMiniRepository(
         val catalogBooks = dao.getBooksForWorkspaceSnapshot(workspace.workspaceId)
         val catalogUnits = dao.observeWorkspaceUnits(workspace.workspaceId).first()
         val catalogLessons = dao.getLessonsForWorkspaceSnapshot(workspace.workspaceId)
+        val roomLearners = if (includeDeviceScopedState) {
+            dao.getUsersByRoleSnapshot(UserAccountEntity.ROLE_LEARNER).map {
+                LearnerProfile(userId = it.userId, displayName = it.displayName, enrolledGradeKey = it.enrolledGradeKey)
+            }
+        } else emptyList()
+        val effectiveLearners = if (includeDeviceScopedState) {
+            (learnerProfiles + roomLearners).distinctBy { it.userId }
+        } else emptyList()
+        val parentProfiles = if (includeDeviceScopedState) {
+            dao.getUsersByRoleSnapshot(UserAccountEntity.ROLE_PARENT).map {
+                ParentProfile(userId = it.userId, displayName = it.displayName, isDefault = it.isDefault)
+            }
+        } else emptyList()
+        val parentLinks = if (includeDeviceScopedState) {
+            dao.observeAllParentStudentLinks().first()
+        } else emptyList()
         val payload = WorkspaceExporter.serializeFullBackup(
             workspaceId = workspace.workspaceId,
             drafts = drafts,
@@ -4130,14 +4366,16 @@ class EduMiniRepository(
             concepts = concepts,
             questionConcepts = questionConcepts,
             questionResponses = questionResponses,
-            learnerProfiles = learnerProfiles,
+            learnerProfiles = effectiveLearners,
             activeLearnerId = activeLearnerId,
             lessonTexts = lessonTexts,
             workspace = workspaceCatalog,
             books = catalogBooks,
             units = catalogUnits,
             lessons = catalogLessons,
-            backupScope = backupScope
+            backupScope = backupScope,
+            parentProfiles = parentProfiles,
+            parentStudentLinks = parentLinks
         )
         outputStream.writer(Charsets.UTF_8).use { writer ->
             writer.write(payload)
@@ -4609,6 +4847,21 @@ class EduMiniRepository(
                     else listOf(LearnerProfile.DEFAULT) + profiles
                 }
             if (restoredProfiles.isNotEmpty()) {
+                val nowIso = Instant.now().toString()
+                dao.upsertUserAccounts(
+                    restoredProfiles.map { profile ->
+                        UserAccountEntity(
+                            userId = profile.userId,
+                            role = UserAccountEntity.ROLE_LEARNER,
+                            displayName = profile.displayName,
+                            enrolledGradeKey = profile.enrolledGradeKey,
+                            isDefault = profile.userId == LearnerProfile.DEFAULT_USER_ID,
+                            isActive = true,
+                            createdAt = nowIso,
+                            updatedAt = nowIso
+                        )
+                    }
+                )
                 val restoredActiveId = bundle.activeLearnerId.takeIf { id ->
                     restoredProfiles.any { it.userId == id }
                 } ?: restoredProfiles.first().userId
@@ -4620,6 +4873,55 @@ class EduMiniRepository(
                     )
                 )
             }
+        }
+        if (shouldRestoreDeviceScopedState && bundle.parentProfiles.isNotEmpty()) {
+            val nowIso = Instant.now().toString()
+            val restoredParents = bundle.parentProfiles
+                .filter { it.userId.isNotBlank() && it.displayName.isNotBlank() }
+                .distinctBy { it.userId }
+                .map { parent ->
+                    UserAccountEntity(
+                        userId = parent.userId,
+                        role = UserAccountEntity.ROLE_PARENT,
+                        displayName = parent.displayName,
+                        isDefault = parent.isDefault || parent.userId == LOCAL_PARENT_ACCOUNT_ID,
+                        isActive = true,
+                        createdAt = nowIso,
+                        updatedAt = nowIso
+                    )
+                }
+            if (restoredParents.isNotEmpty()) {
+                dao.upsertUserAccounts(restoredParents)
+            }
+        }
+        if (shouldRestoreDeviceScopedState && bundle.parentStudentLinks.isNotEmpty()) {
+            val nowIso = Instant.now().toString()
+            bundle.parentStudentLinks.groupBy { it.parentUserId }.forEach { (parentId, items) ->
+                val cleanParent = parentId.trim()
+                if (cleanParent.isNotBlank()) {
+                    ensureUserPlaceholderInRoom(cleanParent, UserAccountEntity.ROLE_PARENT, "ولي أمر", nowIso)
+                    val studentIds = items.map { it.studentUserId.trim() }.filter { it.isNotEmpty() }.distinct()
+                    studentIds.forEach { sid ->
+                        ensureUserPlaceholderInRoom(sid, UserAccountEntity.ROLE_LEARNER, "طالب", nowIso)
+                    }
+                    dao.replaceParentStudentLinks(
+                        cleanParent,
+                        studentIds.map { sid ->
+                            ParentStudentLinkEntity(
+                                parentUserId = cleanParent,
+                                studentUserId = sid,
+                                createdAt = nowIso,
+                                createdBy = "backup_restore"
+                            )
+                        }
+                    )
+                    writeLearnerPrefs(
+                        PARENT_LINKS_PREFS_NAME,
+                        mapOf("links_$cleanParent" to json.encodeToString(studentIds))
+                    )
+                }
+            }
+            _parentLinksVersion.value += 1L
         }
         val lessonTextsSuffix = if (bundle.lessonTexts.isNotEmpty()) "، و${bundle.lessonTexts.size} نص درس" else ""
         "تمت استعادة ${bundle.drafts.size} مسودة، ${bundle.questions.size} سؤال، ${bundle.assessments.size} تقييم، و${bundle.teacherNotes.size} ملاحظة$lessonTextsSuffix بنجاح."
@@ -5263,8 +5565,238 @@ class EduMiniRepository(
         }.apply()
     }
 
-    fun getLinkedStudentIds(parentAccountId: String): List<String> {
+    fun observeLearners(): Flow<List<LearnerProfile>> =
+        dao.observeUsersByRole(UserAccountEntity.ROLE_LEARNER).map { entities ->
+            entities.map {
+                LearnerProfile(
+                    userId = it.userId,
+                    displayName = it.displayName,
+                    enrolledGradeKey = it.enrolledGradeKey
+                )
+            }
+        }
+
+    fun observeParents(): Flow<List<ParentProfile>> =
+        dao.observeUsersByRole(UserAccountEntity.ROLE_PARENT).map { entities ->
+            entities.map {
+                ParentProfile(
+                    userId = it.userId,
+                    displayName = it.displayName,
+                    isDefault = it.isDefault
+                )
+            }
+        }
+
+    fun observeAllParentLinks(): Flow<Map<String, List<String>>> =
+        dao.observeAllParentStudentLinks().map { links ->
+            links.groupBy({ it.parentUserId }, { it.studentUserId })
+                .mapValues { (_, ids) -> ids.distinct() }
+        }
+
+    private suspend fun ensureUserPlaceholderInRoom(
+        userId: String,
+        role: String,
+        fallbackName: String,
+        nowIso: String
+    ) {
+        if (dao.getUserAccount(userId) == null) {
+            dao.insertUserAccountIfMissing(
+                UserAccountEntity(
+                    userId = userId,
+                    role = role,
+                    displayName = fallbackName,
+                    enrolledGradeKey = null,
+                    isDefault = (userId == LearnerProfile.DEFAULT_USER_ID || userId == LOCAL_PARENT_ACCOUNT_ID),
+                    isActive = true,
+                    createdAt = nowIso,
+                    updatedAt = nowIso
+                )
+            )
+        }
+    }
+
+    suspend fun migrateLegacyUsersAndLinksIfNeeded() = userMigrationMutex.withLock {
+        if (userMigrationComplete) return@withLock
+        val nowIso = Instant.now().toString()
+        val existingLearners = dao.getUsersByRoleSnapshot(UserAccountEntity.ROLE_LEARNER)
+        val rawLearnersJson = readLearnerPref("edumini_learner_profiles", "profiles_json")
+        val legacyLearners = if (!rawLearnersJson.isNullOrBlank()) {
+            runCatching { json.decodeFromString<List<LearnerProfile>>(rawLearnersJson) }
+                .getOrDefault(emptyList())
+                .filter { it.userId.isNotBlank() && it.displayName.isNotBlank() }
+        } else emptyList()
+
+        val seededLearners = buildList {
+            if (existingLearners.none { it.userId == LearnerProfile.DEFAULT_USER_ID } &&
+                legacyLearners.none { it.userId == LearnerProfile.DEFAULT_USER_ID }
+            ) {
+                add(LearnerProfile.DEFAULT)
+            }
+            addAll(legacyLearners)
+        }.distinctBy { it.userId }
+
+        seededLearners.forEach { profile ->
+            if (existingLearners.none { it.userId == profile.userId }) {
+                dao.insertUserAccountIfMissing(
+                    UserAccountEntity(
+                        userId = profile.userId,
+                        role = UserAccountEntity.ROLE_LEARNER,
+                        displayName = profile.displayName,
+                        enrolledGradeKey = profile.enrolledGradeKey?.trim()?.uppercase()?.takeIf { it.isNotBlank() },
+                        isDefault = profile.userId == LearnerProfile.DEFAULT_USER_ID,
+                        isActive = true,
+                        createdAt = nowIso,
+                        updatedAt = nowIso
+                    )
+                )
+            }
+        }
+
+        val existingParents = dao.getUsersByRoleSnapshot(UserAccountEntity.ROLE_PARENT)
+        if (existingParents.none { it.userId == LOCAL_PARENT_ACCOUNT_ID }) {
+            dao.insertUserAccountIfMissing(
+                UserAccountEntity(
+                    userId = LOCAL_PARENT_ACCOUNT_ID,
+                    role = UserAccountEntity.ROLE_PARENT,
+                    displayName = ParentProfile.DEFAULT.displayName,
+                    isDefault = true,
+                    isActive = true,
+                    createdAt = nowIso,
+                    updatedAt = nowIso
+                )
+            )
+        }
+
+        // Migrate any SharedPreferences parent links idempotently into Room if Room has none for that parent.
+        val parentPrefs = appContext?.getSharedPreferences(PARENT_LINKS_PREFS_NAME, Context.MODE_PRIVATE)
+        val allLinkKeys = parentPrefs?.all?.keys.orEmpty().filter { it.startsWith("links_") }
+        allLinkKeys.forEach { prefKey ->
+            val parentId = prefKey.removePrefix("links_").trim()
+            if (parentId.isNotBlank()) {
+                val roomLinks = dao.getLinkedStudentIdsSnapshot(parentId)
+                if (roomLinks.isEmpty()) {
+                    val raw = parentPrefs?.getString(prefKey, null)
+                    val legacyIds = if (!raw.isNullOrBlank()) {
+                        runCatching { json.decodeFromString<List<String>>(raw) }
+                            .getOrDefault(emptyList())
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                            .distinct()
+                    } else emptyList()
+                    if (legacyIds.isNotEmpty()) {
+                        ensureUserPlaceholderInRoom(parentId, UserAccountEntity.ROLE_PARENT, "ولي الأمر", nowIso)
+                        legacyIds.forEach { sid ->
+                            ensureUserPlaceholderInRoom(sid, UserAccountEntity.ROLE_LEARNER, "طالب", nowIso)
+                        }
+                        dao.insertParentStudentLinks(
+                            legacyIds.map { sid ->
+                                ParentStudentLinkEntity(
+                                    parentUserId = parentId,
+                                    studentUserId = sid,
+                                    createdAt = nowIso,
+                                    createdBy = "migration"
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        userMigrationComplete = true
+    }
+
+    suspend fun syncLearnerProfilesToRoom(profiles: List<LearnerProfile>, activeId: String? = null) {
+        val nowIso = Instant.now().toString()
+        val normalized = profiles
+            .filter { it.userId.isNotBlank() && it.displayName.isNotBlank() }
+            .distinctBy { it.userId }
+            .let { list ->
+                if (list.any { it.userId == LearnerProfile.DEFAULT_USER_ID }) list
+                else listOf(LearnerProfile.DEFAULT) + list
+            }
+        val existingIds = dao.getUsersByRoleSnapshot(UserAccountEntity.ROLE_LEARNER).map { it.userId }.toSet()
+        val keepIds = normalized.map { it.userId }.toSet()
+        (existingIds - keepIds).forEach { removedId ->
+            dao.deleteNonDefaultUserAccount(removedId)
+        }
+        dao.upsertUserAccounts(
+            normalized.map { profile ->
+                UserAccountEntity(
+                    userId = profile.userId,
+                    role = UserAccountEntity.ROLE_LEARNER,
+                    displayName = profile.displayName,
+                    enrolledGradeKey = profile.enrolledGradeKey?.trim()?.uppercase()?.takeIf { it.isNotBlank() },
+                    isDefault = profile.userId == LearnerProfile.DEFAULT_USER_ID,
+                    isActive = true,
+                    createdAt = nowIso,
+                    updatedAt = nowIso
+                )
+            }
+        )
+        val pairs = mutableMapOf("profiles_json" to json.encodeToString(normalized))
+        if (!activeId.isNullOrBlank()) {
+            pairs["active_learner_id"] = activeId
+        }
+        writeLearnerPrefs("edumini_learner_profiles", pairs)
+    }
+
+    suspend fun ensureParentAccount(
+        userId: String,
+        displayName: String,
+        cloudUid: String? = null,
+        isDefault: Boolean = false
+    ): ParentProfile {
+        val cleanId = userId.trim().ifBlank { LOCAL_PARENT_ACCOUNT_ID }
+        val cleanName = displayName.trim().ifBlank { ParentProfile.DEFAULT.displayName }
+        val nowIso = Instant.now().toString()
+        val existing = dao.getUserAccount(cleanId)
+        dao.upsertUserAccount(
+            UserAccountEntity(
+                userId = cleanId,
+                role = UserAccountEntity.ROLE_PARENT,
+                displayName = cleanName,
+                cloudUid = cloudUid ?: existing?.cloudUid,
+                isDefault = isDefault || existing?.isDefault == true || cleanId == LOCAL_PARENT_ACCOUNT_ID,
+                isActive = true,
+                createdAt = existing?.createdAt ?: nowIso,
+                updatedAt = nowIso
+            )
+        )
+        return ParentProfile(
+            userId = cleanId,
+            displayName = cleanName,
+            isDefault = isDefault || cleanId == LOCAL_PARENT_ACCOUNT_ID
+        )
+    }
+
+    suspend fun createParentAccount(displayName: String): ParentProfile {
+        val cleanName = displayName.trim()
+        require(cleanName.isNotEmpty()) { "أدخل اسم ولي الأمر." }
+        val existing = dao.getUsersByRoleSnapshot(UserAccountEntity.ROLE_PARENT)
+        val duplicate = existing.firstOrNull { it.displayName.equals(cleanName, ignoreCase = true) }
+        if (duplicate != null) {
+            return ParentProfile(duplicate.userId, duplicate.displayName, duplicate.isDefault)
+        }
+        val parentId = "parent_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}"
+        return ensureParentAccount(userId = parentId, displayName = cleanName, isDefault = false)
+    }
+
+    suspend fun deleteParentAccount(parentUserId: String): Boolean {
+        if (parentUserId == LOCAL_PARENT_ACCOUNT_ID) return false
+        val deleted = dao.deleteNonDefaultUserAccount(parentUserId)
+        if (deleted > 0) {
+            appContext?.getSharedPreferences(PARENT_LINKS_PREFS_NAME, Context.MODE_PRIVATE)
+                ?.edit()?.remove("links_$parentUserId")?.apply()
+            _parentLinksVersion.value += 1L
+        }
+        return deleted > 0
+    }
+
+    suspend fun getLinkedStudentIds(parentAccountId: String): List<String> {
         val cleanParent = parentAccountId.trim().ifBlank { return emptyList() }
+        migrateLegacyUsersAndLinksIfNeeded()
+        val roomLinks = dao.getLinkedStudentIdsSnapshot(cleanParent)
+        if (roomLinks.isNotEmpty()) return roomLinks
         val raw = readLearnerPref(PARENT_LINKS_PREFS_NAME, "links_$cleanParent") ?: return emptyList()
         return runCatching { json.decodeFromString<List<String>>(raw) }
             .getOrDefault(emptyList())
@@ -5273,9 +5805,35 @@ class EduMiniRepository(
             .distinct()
     }
 
-    fun setLinkedStudentIds(parentAccountId: String, studentIds: List<String>) {
+    suspend fun setLinkedStudentIds(parentAccountId: String, studentIds: List<String>) {
         val cleanParent = parentAccountId.trim().ifBlank { return }
         val cleanStudents = studentIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val nowIso = Instant.now().toString()
+        ensureUserPlaceholderInRoom(
+            userId = cleanParent,
+            role = UserAccountEntity.ROLE_PARENT,
+            fallbackName = if (cleanParent == LOCAL_PARENT_ACCOUNT_ID) ParentProfile.DEFAULT.displayName else "ولي الأمر",
+            nowIso = nowIso
+        )
+        cleanStudents.forEach { sid ->
+            ensureUserPlaceholderInRoom(
+                userId = sid,
+                role = UserAccountEntity.ROLE_LEARNER,
+                fallbackName = if (sid == LearnerProfile.DEFAULT_USER_ID) LearnerProfile.DEFAULT.displayName else "طالب",
+                nowIso = nowIso
+            )
+        }
+        dao.replaceParentStudentLinks(
+            cleanParent,
+            cleanStudents.map { sid ->
+                ParentStudentLinkEntity(
+                    parentUserId = cleanParent,
+                    studentUserId = sid,
+                    createdAt = nowIso,
+                    createdBy = "admin"
+                )
+            }
+        )
         writeLearnerPrefs(
             PARENT_LINKS_PREFS_NAME,
             mapOf("links_$cleanParent" to json.encodeToString(cleanStudents))
@@ -5283,7 +5841,7 @@ class EduMiniRepository(
         _parentLinksVersion.value += 1L
     }
 
-    fun toggleStudentParentLink(parentAccountId: String, studentId: String): List<String> {
+    suspend fun toggleStudentParentLink(parentAccountId: String, studentId: String): List<String> {
         val cleanStudent = studentId.trim()
         if (cleanStudent.isBlank()) return getLinkedStudentIds(parentAccountId)
         val current = getLinkedStudentIds(parentAccountId)

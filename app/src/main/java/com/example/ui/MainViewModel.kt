@@ -61,6 +61,7 @@ import com.example.model.LearningProgressReport
 import com.example.model.LessonProgress
 import com.example.model.LessonQuizCompletionResult
 import com.example.model.LessonRef
+import com.example.model.ParentProfile
 import com.example.model.PdfBookInfo
 import com.example.model.PromptBlueprintSpec
 import com.example.model.PromptTemplateRecord
@@ -475,7 +476,12 @@ class MainViewModel(
 
     val parentProgressSummary: StateFlow<com.example.model.ParentProgressSummary> =
         combine(
-            _uiState.map { it.activeLearner }.distinctUntilChanged(),
+            _uiState.map { state ->
+                val authorized = state.authorizedLearnersForActiveParent
+                authorized.firstOrNull { it.userId == state.activeLearner.userId }
+                    ?: authorized.firstOrNull()
+                    ?: state.activeLearner
+            }.distinctUntilChanged(),
             dashboardSummary,
             learningProgressReport,
             conceptMasterySummaries,
@@ -504,6 +510,68 @@ class MainViewModel(
     init {
         loadLearnerProfiles()
         refreshCurriculumCatalog()
+        viewModelScope.launch {
+            runCatching { repository.migrateLegacyUsersAndLinksIfNeeded() }
+        }
+        viewModelScope.launch {
+            repository.observeLearners().collect { roomLearners ->
+                if (roomLearners.isNotEmpty()) {
+                    val savedActiveId = repository.readLearnerPref(LEARNER_PREFS_NAME, KEY_ACTIVE_LEARNER_ID)
+                    _uiState.update { state ->
+                        val normalized = if (roomLearners.any { it.userId == LearnerProfile.DEFAULT_USER_ID }) {
+                            roomLearners
+                        } else {
+                            listOf(LearnerProfile.DEFAULT) + roomLearners
+                        }
+                        val nextActive = normalized.firstOrNull { it.userId == state.activeLearner.userId }
+                            ?: savedActiveId?.let { id -> normalized.firstOrNull { it.userId == id } }
+                            ?: normalized.first()
+                        state.copy(
+                            availableLearners = normalized,
+                            activeLearner = nextActive
+                        )
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            repository.observeParents().collect { roomParents ->
+                val savedParentId = repository.readLearnerPref(LEARNER_PREFS_NAME, KEY_ACTIVE_PARENT_ID)
+                _uiState.update { state ->
+                    val normalized = if (roomParents.any { it.userId == ParentProfile.DEFAULT_PARENT_ID }) {
+                        roomParents
+                    } else {
+                        listOf(ParentProfile.DEFAULT) + roomParents
+                    }
+                    val nextActiveParent = normalized.firstOrNull { it.userId == state.activeParent.userId }
+                        ?: savedParentId?.let { id -> normalized.firstOrNull { it.userId == id } }
+                        ?: normalized.first()
+                    state.copy(
+                        availableParents = normalized,
+                        activeParent = nextActiveParent
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            repository.observeAllParentLinks().collect { linkMap ->
+                _uiState.update { state ->
+                    val updatedState = state.copy(parentLinksByParentId = linkMap)
+                    if (updatedState.userRole == UserRole.PARENT) {
+                        val authorized = updatedState.authorizedLearnersForActiveParent
+                        val snapped = authorized.firstOrNull { it.userId == updatedState.activeLearner.userId }
+                            ?: authorized.firstOrNull()
+                        if (snapped != null && snapped.userId != updatedState.activeLearner.userId) {
+                            updatedState.copy(activeLearner = snapped)
+                        } else {
+                            updatedState
+                        }
+                    } else {
+                        updatedState
+                    }
+                }
+            }
+        }
         viewModelScope.launch {
             if (isCloudAuthenticated) {
                 _uiState.update { it.copy(aiModelCatalog = emptyList()) }
@@ -692,6 +760,39 @@ class MainViewModel(
                 displayName = resolution.displayName ?: currentUserDisplayName ?: "الطالب",
                 enrolledGradeKey = resolution.enrolledGradeKey
             )
+        } else if (nextRole == UserRole.PARENT) {
+            val parentName = resolution.displayName ?: currentUserDisplayName ?: "ولي الأمر"
+            val parentProfile = ParentProfile(
+                userId = currentUserId,
+                displayName = parentName,
+                isDefault = false
+            )
+            viewModelScope.launch {
+                runCatching {
+                    repository.ensureParentAccount(
+                        userId = currentUserId,
+                        displayName = parentName,
+                        cloudUid = currentUserId,
+                        isDefault = false
+                    )
+                    if (resolution.linkedStudentIds.isNotEmpty()) {
+                        repository.setLinkedStudentIds(currentUserId, resolution.linkedStudentIds)
+                    }
+                }
+            }
+            _uiState.update { state ->
+                val parents = (state.availableParents + parentProfile).distinctBy { it.userId }
+                val nextLinks = if (resolution.linkedStudentIds.isNotEmpty()) {
+                    state.parentLinksByParentId + (currentUserId to resolution.linkedStudentIds)
+                } else state.parentLinksByParentId
+                val updatedWithParent = state.copy(
+                    availableParents = parents,
+                    activeParent = parentProfile,
+                    parentLinksByParentId = nextLinks
+                )
+                val firstLinked = updatedWithParent.authorizedLearnersForActiveParent.firstOrNull()
+                if (firstLinked != null) updatedWithParent.copy(activeLearner = firstLinked) else updatedWithParent
+            }
         }
         _studentDashboardState.value = StudentDashboardState()
         _uiState.update { state ->
@@ -769,9 +870,16 @@ class MainViewModel(
                 UserRole.ADMIN -> AppPage.ADMIN_DASHBOARD
                 UserRole.ENTRY -> state.page
             }
+            val nextActiveLearner = if (role == UserRole.PARENT) {
+                val authorized = state.authorizedLearnersForActiveParent
+                authorized.firstOrNull { it.userId == state.activeLearner.userId }
+                    ?: authorized.firstOrNull()
+                    ?: state.activeLearner
+            } else state.activeLearner
             state.copy(
                 userRole = role,
                 page = targetPage,
+                activeLearner = nextActiveLearner,
                 studentStudyLesson = null,
                 lastLessonQuizResult = null,
                 globalSearchOpen = false,
@@ -927,6 +1035,96 @@ class MainViewModel(
                     KEY_ACTIVE_LEARNER_ID to activeId
                 )
             )
+        }
+        viewModelScope.launch {
+            runCatching { repository.syncLearnerProfilesToRoom(profiles, activeId) }
+        }
+    }
+
+    fun selectParentProfile(parentUserId: String) {
+        val match = _uiState.value.availableParents.firstOrNull { it.userId == parentUserId } ?: return
+        repository.writeLearnerPrefs(LEARNER_PREFS_NAME, mapOf(KEY_ACTIVE_PARENT_ID to match.userId))
+        _uiState.update { state ->
+            val updated = state.copy(activeParent = match)
+            val authorized = updated.authorizedLearnersForActiveParent
+            val snappedLearner = authorized.firstOrNull { it.userId == updated.activeLearner.userId }
+                ?: authorized.firstOrNull()
+                ?: updated.activeLearner
+            updated.copy(
+                activeLearner = snappedLearner,
+                toastMessage = "تم تحديد حساب ولي الأمر: ${match.displayName}"
+            )
+        }
+    }
+
+    fun addParentAccount(displayName: String) {
+        val cleanName = displayName.trim()
+        if (cleanName.isBlank()) return
+        viewModelScope.launch {
+            runCatching { repository.createParentAccount(cleanName) }
+                .onSuccess { created ->
+                    repository.writeLearnerPrefs(LEARNER_PREFS_NAME, mapOf(KEY_ACTIVE_PARENT_ID to created.userId))
+                    _uiState.update { state ->
+                        val updatedParents = (state.availableParents + created).distinctBy { it.userId }
+                        state.copy(
+                            availableParents = updatedParents,
+                            activeParent = created,
+                            toastMessage = "تم إنشاء حساب ولي الأمر «${created.displayName}»"
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(toastMessage = error.message ?: "تعذر إنشاء حساب ولي الأمر")
+                    }
+                }
+        }
+    }
+
+    fun deleteParentAccount(parentUserId: String) {
+        if (parentUserId == ParentProfile.DEFAULT_PARENT_ID) return
+        viewModelScope.launch {
+            val removed = runCatching { repository.deleteParentAccount(parentUserId) }.getOrDefault(false)
+            if (removed) {
+                _uiState.update { state ->
+                    val remaining = state.availableParents.filterNot { it.userId == parentUserId }
+                        .ifEmpty { listOf(ParentProfile.DEFAULT) }
+                    val nextActive = if (state.activeParent.userId == parentUserId) {
+                        remaining.first()
+                    } else state.activeParent
+                    state.copy(
+                        availableParents = remaining,
+                        activeParent = nextActive,
+                        parentLinksByParentId = state.parentLinksByParentId - parentUserId,
+                        toastMessage = "تم حذف حساب ولي الأمر"
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleParentStudentLink(parentUserId: String, studentUserId: String) {
+        viewModelScope.launch {
+            runCatching {
+                repository.syncLearnerProfilesToRoom(_uiState.value.availableLearners, _uiState.value.activeLearner.userId)
+                repository.toggleStudentParentLink(parentUserId, studentUserId)
+            }.onSuccess { updatedIds ->
+                _uiState.update { state ->
+                    val updatedMap = state.parentLinksByParentId + (parentUserId to updatedIds)
+                    state.copy(
+                        parentLinksByParentId = updatedMap,
+                        toastMessage = if (studentUserId in updatedIds) {
+                            "تم ربط الطالب بحساب ولي الأمر"
+                        } else {
+                            "تم إلغاء ربط الطالب بحساب ولي الأمر"
+                        }
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(toastMessage = error.message ?: "تعذر تحديث ربط ولي الأمر بالطالب")
+                }
+            }
         }
     }
 
@@ -1422,11 +1620,78 @@ class MainViewModel(
         }
     }
 
+    private var bookRegistrationJob: kotlinx.coroutines.Job? = null
+
     fun selectBookPdfRenderProfile(profile: com.example.data.workspace.PdfImageRenderProfile) {
         _uiState.update { state ->
             val review = state.bookIndexReview ?: return@update state
             if (!review.isRegistrationStage || state.isBusy) return@update state
-            state.copy(bookIndexReview = review.copy(renderProfile = profile))
+            state.copy(
+                bookIndexReview = review.copy(
+                    renderProfile = profile,
+                    conversionOutcome = null
+                )
+            )
+        }
+        refreshResumableBookRegistrationSummary()
+    }
+
+    fun clearBookConversionOutcome() {
+        _uiState.update { state ->
+            val review = state.bookIndexReview ?: return@update state
+            state.copy(bookIndexReview = review.copy(conversionOutcome = null))
+        }
+    }
+
+    fun cancelBookRegistration() {
+        bookRegistrationJob?.cancel(CancellationException("تم إيقاف عملية التحويل بناءً على طلب المستخدم."))
+    }
+
+    private fun refreshResumableBookRegistrationSummary() {
+        val review = _uiState.value.bookIndexReview ?: return
+        if (!review.isRegistrationStage) return
+        val draft = review.draft
+        val identity = runCatching {
+            RoomBookIndexProjection.canonicalBookIdentity(
+                gradeKey = draft.gradeKey,
+                editionKey = draft.editionKey,
+                subjectKey = draft.subjectKey,
+                componentKey = draft.componentKey,
+                sourceLayout = draft.sourceLayout,
+                partKey = draft.partKey
+            )
+        }.getOrNull()
+        if (identity == null) {
+            _uiState.update { state ->
+                val latest = state.bookIndexReview ?: return@update state
+                if (latest.resumableSummary == null) state
+                else state.copy(bookIndexReview = latest.copy(resumableSummary = null))
+            }
+            return
+        }
+        viewModelScope.launch {
+            val resumable = repository.inspectResumableBookRegistration(
+                pdfInfo = review.pdfInfo,
+                bookKey = identity.bookKey,
+                renderProfile = review.renderProfile
+            )
+            _uiState.update { state ->
+                val latest = state.bookIndexReview ?: return@update state
+                if (latest.pdfInfo.sha256 != review.pdfInfo.sha256 ||
+                    latest.renderProfile != review.renderProfile
+                ) {
+                    return@update state
+                }
+                val uiSummary = resumable?.let {
+                    ResumableConversionUiSummary(
+                        validImagesCount = it.validImagesCount,
+                        totalPages = it.totalPages,
+                        lastFailedPdfPage = it.lastFailedPdfPage,
+                        profile = it.profile
+                    )
+                }
+                state.copy(bookIndexReview = latest.copy(resumableSummary = uiSummary))
+            }
         }
     }
 
@@ -1441,19 +1706,19 @@ class MainViewModel(
             return
         }
         val review = _uiState.value.bookIndexReview ?: return
-        if (!review.isRegistrationStage) return
+        if (!review.isRegistrationStage || _uiState.value.isBusy) return
         val draft = review.draft
         val errors = buildList {
             if (com.example.data.workspace.BookMetadataMapper.normalizeGradeKey(draft.gradeKey) == null) add("حدد الصف الدراسي")
             if (com.example.data.workspace.WorkspacePathContract.normalizeEditionYear(draft.editionKey) == null) add("أدخل سنة طبعة من أربعة أرقام")
             if (com.example.data.workspace.BookMetadataMapper.normalizeSubjectKey(draft.subjectKey) == null || draft.subjectName.isBlank()) add("حدد المادة")
             if (draft.sourceLayout == IndexSourceLayout.UNKNOWN) add("حدد بنية ملف المصدر")
-            if (draft.sourceLayoutEvidence.isBlank()) add("أدخل سبب تحديد بنية المصدر من الغلاف")
+            if (draft.sourceLayoutEvidence.isBlank()) add("أدخل سبب تصنيف بنية الملف")
             if (draft.sourceLayout == IndexSourceLayout.SINGLE_PART_FILE && draft.partKey !in setOf("P01", "P02")) {
-                add("حدد الجزء P01 أو P02")
+                add("حدد الجزء الأول أو الثاني")
             }
             if (draft.sourceLayout == IndexSourceLayout.MERGED_PARTS_FILE && draft.partKey != "BOTH") {
-                add("الملف المدمج يجب أن يكون BOTH")
+                add("الملف المدمج يتطلب تحديد الكتاب الكامل (الجزأين)")
             }
             if (review.coverPreviewPath.isNullOrBlank() || !java.io.File(review.coverPreviewPath).isFile) {
                 add("معاينة الغلاف غير متاحة؛ أعد اختيار ملف PDF")
@@ -1468,14 +1733,22 @@ class MainViewModel(
             }
             return
         }
-        viewModelScope.launch {
+        bookRegistrationJob?.cancel()
+        bookRegistrationJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isBusy = true,
+                    bookIndexReview = review.copy(conversionOutcome = null),
                     workspaceOperation = WorkspaceOperationProgress(
-                        title = "تسجيل الكتاب وحفظ الصور",
-                        stage = "التحقق من هوية الكتاب...",
-                        percent = 10
+                        title = "تسجيل ${draft.bookTitle}",
+                        stage = "التحقق من هوية الكتاب ومصدر PDF...",
+                        percent = 5,
+                        phaseLabel = "قراءة ملف PDF",
+                        completedCount = 0,
+                        totalCount = review.pdfInfo.totalPages,
+                        remainingCount = review.pdfInfo.totalPages,
+                        verificationStatus = "فحص الهوية وسلامة الملف",
+                        canCancel = true
                     )
                 )
             }
@@ -1484,13 +1757,21 @@ class MainViewModel(
                     draft = draft,
                     pdfInfo = review.pdfInfo,
                     renderProfile = review.renderProfile,
-                    onProgress = { stage, percent ->
+                    onDetailedProgress = { progress ->
                         _uiState.update { state ->
-                            state.copy(workspaceOperation = WorkspaceOperationProgress(
-                                title = "تسجيل ${draft.bookTitle}",
-                                stage = stage,
-                                percent = percent
-                            ))
+                            state.copy(
+                                workspaceOperation = WorkspaceOperationProgress(
+                                    title = "تسجيل ${draft.bookTitle}",
+                                    stage = progress.stageMessage,
+                                    percent = progress.percent,
+                                    phaseLabel = progress.phaseLabel,
+                                    completedCount = progress.completedPages,
+                                    totalCount = progress.totalPages,
+                                    remainingCount = (progress.totalPages - progress.completedPages).coerceAtLeast(0),
+                                    verificationStatus = progress.verificationStatus,
+                                    canCancel = progress.percent < 85
+                                )
+                            )
                         }
                     }
                 )
@@ -1504,25 +1785,128 @@ class MainViewModel(
                 ).bookKey
                 val updatedDiskBytes = repository.computeWorkspaceDiskBytes(updatedWorkspace.rootPath)
                 _uiState.update {
+                    val latestReview = it.bookIndexReview ?: review
                     it.copy(
                         workspace = updatedWorkspace,
                         selectedWorkspaceId = updatedWorkspace.workspaceId,
                         selectedBookKey = registeredBookKey,
                         activeWorkspaceDiskBytes = updatedDiskBytes,
-                        bookIndexReview = review.copy(
+                        bookIndexReview = latestReview.copy(
                             isRegistrationStage = false,
                             isRegistered = true,
-                            discoveryError = null
+                            discoveryError = null,
+                            conversionOutcome = null,
+                            resumableSummary = null
                         ),
                         toastMessage = "تم تسجيل الكتاب وحفظ الغلاف والصور في Room وWorkspace دون إنشاء فهرس أو دروس. يمكنك الآن بدء اكتشاف الفهرس يدوياً."
                     )
                 }
             } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(alert = AlertMessage("تعذر تسجيل الكتاب", e.message ?: "فشل حفظ الصور أو سجل Room"))
+                val identity = runCatching {
+                    RoomBookIndexProjection.canonicalBookIdentity(
+                        gradeKey = draft.gradeKey,
+                        editionKey = draft.editionKey,
+                        subjectKey = draft.subjectKey,
+                        componentKey = draft.componentKey,
+                        sourceLayout = draft.sourceLayout,
+                        partKey = draft.partKey
+                    )
+                }.getOrNull()
+                val resumable = identity?.let {
+                    repository.inspectResumableBookRegistration(review.pdfInfo, it.bookKey, review.renderProfile)
                 }
+                val completed = resumable?.validImagesCount ?: 0
+                val total = review.pdfInfo.totalPages
+                val remaining = (total - completed).coerceAtLeast(0)
+                _uiState.update { state ->
+                    val latest = state.bookIndexReview ?: return@update state
+                    state.copy(
+                        bookIndexReview = latest.copy(
+                            resumableSummary = resumable?.let {
+                                ResumableConversionUiSummary(it.validImagesCount, it.totalPages, it.lastFailedPdfPage, it.profile)
+                            },
+                            conversionOutcome = BookConversionOutcomeUiState(
+                                failureKind = if (completed > 0) {
+                                    com.example.data.workspace.PdfConversionFailureKind.PARTIAL_CONVERSION
+                                } else {
+                                    com.example.data.workspace.PdfConversionFailureKind.NONE_CONVERTED
+                                },
+                                title = "تم إيقاف عملية التحويل",
+                                summary = if (completed > 0) {
+                                    "تم الاحتفاظ بـ $completed صورة سليمة من أصل $total، وبقيت $remaining صفحة دون تحويل."
+                                } else {
+                                    "توقف التحويل قبل حفظ أي صفحة؛ لم تُعتمد أي تغييرات."
+                                },
+                                nextActionHint = if (completed > 0) {
+                                    "اضغط «استكمال التحويل» لمتابعة الصفحات المتبقية دون إعادة الصفحات المكتملة."
+                                } else {
+                                    "يمكنك تعديل الجودة أو إعادة بدء التحويل عند الجاهزية."
+                                },
+                                completedPages = completed,
+                                totalPages = total,
+                                remainingPages = remaining,
+                                failedPdfPage = null,
+                                technicalDetails = e.message ?: "Cancelled by user"
+                            )
+                        )
+                    )
+                }
+            } catch (e: com.example.data.workspace.PdfPageConversionException) {
+                val outcomeTitle = when (e.failureKind) {
+                    com.example.data.workspace.PdfConversionFailureKind.NONE_CONVERTED -> "لم يتم تحويل أي صفحة"
+                    com.example.data.workspace.PdfConversionFailureKind.PARTIAL_CONVERSION -> "اكتمل التحويل جزئياً (${e.completedPages} من ${e.totalPages})"
+                    com.example.data.workspace.PdfConversionFailureKind.VERIFICATION_FAILED -> "اكتمل التحويل لكن فشل التحقق من الصور"
+                    com.example.data.workspace.PdfConversionFailureKind.ROOM_SAVE_FAILED -> "تم حفظ الصور وفشل تسجيل الكتاب في Room"
+                }
+                val nextHint = when (e.failureKind) {
+                    com.example.data.workspace.PdfConversionFailureKind.NONE_CONVERTED ->
+                        "جرّب اختيار جودة أقل (اقتصادي 120 DPI) أو تحقق من سلامة ملف PDF ثم أعد المحاولة."
+                    com.example.data.workspace.PdfConversionFailureKind.PARTIAL_CONVERSION ->
+                        "تم حفظ ${e.completedPages} صورة صالحة مؤقتاً. يمكنك استكمال الصفحات المتبقية أو تقليل الدقة."
+                    com.example.data.workspace.PdfConversionFailureKind.VERIFICATION_FAILED ->
+                        "أعد التحقق من الصور الناقصة أو أعد تحويلها دون فقد الصفحات السليمة."
+                    com.example.data.workspace.PdfConversionFailureKind.ROOM_SAVE_FAILED ->
+                        "الصور السليمة محفوظة مؤقتاً ولم تُعتمد بيانات ناقصة. اضغط «إعادة المحاولة» لحفظ سجل الكتاب في Room."
+                }
+                _uiState.update { state ->
+                    val latest = state.bookIndexReview ?: return@update state
+                    state.copy(
+                        bookIndexReview = latest.copy(
+                            conversionOutcome = BookConversionOutcomeUiState(
+                                failureKind = e.failureKind,
+                                title = outcomeTitle,
+                                summary = e.userMessage,
+                                nextActionHint = nextHint,
+                                completedPages = e.completedPages,
+                                totalPages = e.totalPages,
+                                remainingPages = (e.totalPages - e.completedPages).coerceAtLeast(0),
+                                failedPdfPage = e.failedPdfPage,
+                                technicalDetails = e.technicalDetails
+                            )
+                        )
+                    )
+                }
+                refreshResumableBookRegistrationSummary()
+            } catch (e: Exception) {
+                _uiState.update { state ->
+                    val latest = state.bookIndexReview ?: return@update state
+                    state.copy(
+                        bookIndexReview = latest.copy(
+                            conversionOutcome = BookConversionOutcomeUiState(
+                                failureKind = com.example.data.workspace.PdfConversionFailureKind.NONE_CONVERTED,
+                                title = "تعذر تسجيل الكتاب",
+                                summary = e.message ?: "تعذر إتمام عملية تسجيل الكتاب وتحويل صوره.",
+                                nextActionHint = "راجع بيانات الكتاب وإعدادات الدقة ثم أعد المحاولة.",
+                                completedPages = 0,
+                                totalPages = review.pdfInfo.totalPages,
+                                remainingPages = review.pdfInfo.totalPages,
+                                failedPdfPage = null,
+                                technicalDetails = e.stackTraceToString().take(800)
+                            )
+                        )
+                    )
+                }
+                refreshResumableBookRegistrationSummary()
             } finally {
                 _uiState.update { it.copy(isBusy = false, workspaceOperation = null) }
             }
@@ -2328,11 +2712,18 @@ class MainViewModel(
     fun updateBookIndexDraft(transform: (BookIndexIntakeDraft) -> BookIndexIntakeDraft) {
         _uiState.update { state ->
             val current = state.bookIndexReview ?: return@update state
-            state.copy(bookIndexReview = current.copy(draft = transform(current.draft)))
+            state.copy(
+                bookIndexReview = current.copy(
+                    draft = transform(current.draft),
+                    conversionOutcome = null
+                )
+            )
         }
+        refreshResumableBookRegistrationSummary()
     }
 
     fun dismissBookIndexReview() {
+        bookRegistrationJob?.cancel()
         val review = _uiState.value.bookIndexReview
         _uiState.update { it.copy(bookIndexReview = null) }
         if (review != null) {
@@ -5672,6 +6063,7 @@ class MainViewModel(
         private const val LEARNER_PREFS_NAME = "edumini_learner_profiles"
         private const val KEY_LEARNER_PROFILES_JSON = "profiles_json"
         private const val KEY_ACTIVE_LEARNER_ID = "active_learner_id"
+        private const val KEY_ACTIVE_PARENT_ID = "active_parent_id"
         internal const val BLOCKED_UNASSIGNED_WORKSPACE_ID = "__blocked_unassigned_grade__"
 
         internal fun resolveEffectiveWorkspaceId(

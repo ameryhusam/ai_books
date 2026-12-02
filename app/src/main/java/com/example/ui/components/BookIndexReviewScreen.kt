@@ -73,6 +73,7 @@ import com.example.data.workspace.IndexDiscoveryMethod
 import com.example.data.workspace.IndexSourceLayout
 import com.example.data.workspace.PdfImageRenderProfile
 import com.example.ui.BookIndexReviewUiState
+import com.example.ui.WorkspaceOperationProgress
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduGreen
 import com.example.ui.theme.EduGreenDark
@@ -96,6 +97,7 @@ fun BookIndexReviewScreen(
     isBusy: Boolean,
     progressStage: String? = null,
     progressPercent: Int? = null,
+    operationProgress: WorkspaceOperationProgress? = null,
     onUpdateDraft: ((BookIndexIntakeDraft) -> BookIndexIntakeDraft) -> Unit,
     onSelectTemplate: (String) -> Unit = {},
     onUpdateDiscoveryHints: (String) -> Unit = {},
@@ -106,6 +108,8 @@ fun BookIndexReviewScreen(
     onPreviewPdf: () -> Unit,
     onApproveAndSplit: () -> Unit,
     onRegisterBookOnly: () -> Unit = {},
+    onCancelRegistration: () -> Unit = {},
+    onClearConversionOutcome: () -> Unit = {},
     onSelectRenderProfile: (PdfImageRenderProfile) -> Unit = {},
     availableGrades: Map<String, String> = BookMetadataMapper.allGrades(),
     availableSubjects: Map<String, String> = BookMetadataMapper.allSubjects(),
@@ -118,6 +122,15 @@ fun BookIndexReviewScreen(
     BackHandler(enabled = !isBusy) { onClose() }
 
     val draft = state.draft
+    val fileSuggestion = remember(state.pdfInfo.fileName, availableGrades, availableSubjects) {
+        if (state.isRegistrationStage) {
+            BookIndexDraftEditor.suggestFromFileName(
+                fileName = state.pdfInfo.fileName,
+                availableGrades = availableGrades,
+                availableSubjects = availableSubjects
+            )
+        } else null
+    }
     val registeredBookRelativePath = remember(
         draft.gradeKey, draft.editionKey, draft.subjectKey, draft.componentKey,
         draft.sourceLayout, draft.partKey, state.isRegistered
@@ -143,18 +156,17 @@ fun BookIndexReviewScreen(
     ) {
         buildList {
             val canonicalSubjectName = availableSubjects[draft.subjectKey.uppercase()]
-            if (canonicalSubjectName.isNullOrBlank()) add("اختر المادة من كتالوج Room")
-            else if (draft.bookTitle != canonicalSubjectName) add("عنوان الكتاب يجب أن يطابق اسم المادة في كتالوج Room")
-            if (draft.gradeKey.uppercase() !in availableGrades) add("اختر الصف من كتالوج Room")
-            if (com.example.data.workspace.WorkspacePathContract.normalizeEditionYear(draft.editionKey) == null) add("أدخل سنة الطبعة")
-            if (draft.subjectKey.uppercase() !in availableSubjects) add("اختر المادة من كتالوج Room")
+            if (canonicalSubjectName.isNullOrBlank()) add("اختر المادة من القائمة")
+            else if (draft.bookTitle != canonicalSubjectName) add("عنوان الكتاب يجب أن يطابق اسم المادة المختارة")
+            if (draft.gradeKey.uppercase() !in availableGrades) add("اختر الصف الدراسي")
+            if (com.example.data.workspace.WorkspacePathContract.normalizeEditionYear(draft.editionKey) == null) add("أدخل سنة الطبعة (4 أرقام)")
             if (!draft.componentKey.isNullOrBlank() &&
                 draft.componentKey.uppercase() !in availableComponentsBySubject[draft.subjectKey.uppercase()].orEmpty()
-            ) add("القسم المحدد غير مرتبط بالمادة في كتالوج Room")
-            if (draft.sourceLayout == IndexSourceLayout.UNKNOWN) add("حدد بنية الملف")
-            if (draft.sourceLayoutEvidence.isBlank()) add("أدخل سبب تحديد بنية الملف")
-            if (draft.sourceLayout == IndexSourceLayout.SINGLE_PART_FILE && draft.partKey !in setOf("P01", "P02")) add("حدد الجزء P01 أو P02")
-            if (draft.sourceLayout == IndexSourceLayout.MERGED_PARTS_FILE && draft.partKey != "BOTH") add("الملف المدمج يتطلب BOTH")
+            ) add("القسم المحدد غير مرتبط بالمادة")
+            if (draft.sourceLayout == IndexSourceLayout.UNKNOWN) add("حدد بنية ملف الكتاب")
+            if (draft.sourceLayoutEvidence.isBlank()) add("أدخل سبب تصنيف بنية الملف")
+            if (draft.sourceLayout == IndexSourceLayout.SINGLE_PART_FILE && draft.partKey !in setOf("P01", "P02")) add("حدد الجزء الأول أو الثاني")
+            if (draft.sourceLayout == IndexSourceLayout.MERGED_PARTS_FILE && draft.partKey != "BOTH") add("الكتاب الكامل يتطلب اختيار الجزأين معاً")
             if (state.coverPreviewPath.isNullOrBlank()) add("معاينة الغلاف غير متاحة")
         }
     }
@@ -188,7 +200,10 @@ fun BookIndexReviewScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.review_screen_title),
+                        text = stringResource(
+                            if (state.isRegistrationStage) R.string.registration_screen_title
+                            else R.string.review_screen_title
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onPrimary,
                         fontWeight = FontWeight.Bold
@@ -196,8 +211,17 @@ fun BookIndexReviewScreen(
                     val confidenceBadge = draft.discoveryConfidence?.let {
                         " • ثقة ${(it * 100).roundToInt()}%"
                     }.orEmpty()
+                    val methodLabel = when (draft.discoveryMethod) {
+                        IndexDiscoveryMethod.AI_PROMPT -> "الذكاء الاصطناعي"
+                        IndexDiscoveryMethod.BUILT_IN_TEMPLATE -> "التحليل المحلي"
+                    }
+                    val headerSubtitle = if (state.isRegistrationStage) {
+                        "${state.pdfInfo.fileName} • ${state.pdfInfo.totalPages} صفحة • إعداد وتحويل الصفحات"
+                    } else {
+                        "${state.pdfInfo.fileName} • ${state.pdfInfo.totalPages} صفحة • ${state.aiModel ?: methodLabel}$confidenceBadge"
+                    }
                     Text(
-                        text = "${state.pdfInfo.fileName} • ${state.pdfInfo.totalPages} صفحة • ${state.aiModel ?: draft.discoveryMethod.name}$confidenceBadge",
+                        text = headerSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.92f)
                     )
@@ -218,25 +242,55 @@ fun BookIndexReviewScreen(
         }
 
         if (isBusy || state.isDiscovering) {
+            val activeStage = operationProgress?.stage?.takeIf { it.isNotBlank() }
+                ?: progressStage?.takeIf { it.isNotBlank() }
+                ?: if (state.isDiscovering) {
+                    stringResource(R.string.review_discovering_stage)
+                } else {
+                    stringResource(R.string.review_splitting_stage)
+                }
+            val pct = operationProgress?.percent ?: progressPercent
             Surface(color = EduWhite, modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Text(
-                        text = progressStage?.takeIf { it.isNotBlank() }
-                            ?: if (state.isDiscovering) {
-                                stringResource(R.string.review_discovering_stage)
-                            } else {
-                                stringResource(R.string.review_splitting_stage)
-                            },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EduGreenDark,
-                        fontWeight = FontWeight.Medium
-                    )
-                    val pct = progressPercent
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            operationProgress?.phaseLabel?.takeIf { it.isNotBlank() }?.let { phase ->
+                                Text(
+                                    text = phase,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = EduInk,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = activeStage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduGreenDark,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        if (operationProgress?.canCancel == true) {
+                            OutlinedButton(
+                                onClick = onCancelRegistration,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, EduRed),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("book_registration_cancel_button")
+                            ) {
+                                Text("إيقاف", color = EduRed, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
                     if (pct != null && pct in 0..100) {
                         LinearProgressIndicator(
                             progress = { pct / 100f },
@@ -249,6 +303,24 @@ fun BookIndexReviewScreen(
                             modifier = Modifier.fillMaxWidth(),
                             color = EduGreen,
                             trackColor = EduLine
+                        )
+                    }
+                    val completed = operationProgress?.completedCount
+                    val total = operationProgress?.totalCount
+                    val remaining = operationProgress?.remainingCount
+                    if (completed != null && total != null && total > 0) {
+                        Text(
+                            text = "الصفحات: $completed من $total • المتبقي: ${remaining ?: 0}" +
+                                (pct?.let { " • $it%" } ?: ""),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduInk
+                        )
+                    }
+                    operationProgress?.verificationStatus?.takeIf { it.isNotBlank() }?.let { verification ->
+                        Text(
+                            text = verification,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduMuted
                         )
                     }
                 }
@@ -271,12 +343,25 @@ fun BookIndexReviewScreen(
                 ) {
                     Column(
                         modifier = Modifier
-                            .weight(0.43f)
+                            .weight(0.45f)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        CoverPreviewCard(state.coverPreviewPath)
+                        if (state.isRegistrationStage) {
+                            PdfSourceSummaryCard(
+                                pdfInfo = state.pdfInfo,
+                                draft = draft,
+                                coverPreviewPath = state.coverPreviewPath,
+                                selectedProfile = state.renderProfile,
+                                fileSuggestion = fileSuggestion,
+                                onApplySuggestion = { suggestion ->
+                                    onUpdateDraft { BookIndexDraftEditor.applyFileNameSuggestion(it, suggestion) }
+                                }
+                            )
+                        } else {
+                            CoverPreviewCard(state.coverPreviewPath)
+                        }
                         if (state.isRegistered && !awaitingArchiveViewer && !workspaceRoot.isNullOrBlank() && registeredBookRelativePath != null) {
                             BookTocImageSelector(
                                 workspaceRoot = workspaceRoot,
@@ -288,26 +373,26 @@ fun BookIndexReviewScreen(
                             )
                         }
                         if (!state.isRegistrationStage && !awaitingArchiveViewer) {
-                        ReviewQuickToolsPanel(
-                            state = state,
-                            draft = draft,
-                            isBusy = isBusy,
-                            onPreviewPdf = onPreviewPdf,
-                            showPdfPreview = !state.isRegistered,
-                            onSelectTemplate = onSelectTemplate,
-                            onUpdateDiscoveryHints = onUpdateDiscoveryHints,
-                            onUpdateTocPageRange = onUpdateTocPageRange,
-                            onTogglePreserveConfirmed = onTogglePreserveConfirmed,
-                            onRunSelectedTemplate = onRunSelectedTemplate,
-                            onRetryAiDiscovery = onRetryAiDiscovery
-                        )
-                        BookIndexCoverageSummaryCard(
-                            draft = draft,
-                            summary = coverageSummary,
-                            onConfirmAll = {
-                                onUpdateDraft { BookIndexDraftEditor.confirmAllUnitsAndLessons(it) }
-                            }
-                        )
+                            ReviewQuickToolsPanel(
+                                state = state,
+                                draft = draft,
+                                isBusy = isBusy,
+                                onPreviewPdf = onPreviewPdf,
+                                showPdfPreview = !state.isRegistered,
+                                onSelectTemplate = onSelectTemplate,
+                                onUpdateDiscoveryHints = onUpdateDiscoveryHints,
+                                onUpdateTocPageRange = onUpdateTocPageRange,
+                                onTogglePreserveConfirmed = onTogglePreserveConfirmed,
+                                onRunSelectedTemplate = onRunSelectedTemplate,
+                                onRetryAiDiscovery = onRetryAiDiscovery
+                            )
+                            BookIndexCoverageSummaryCard(
+                                draft = draft,
+                                summary = coverageSummary,
+                                onConfirmAll = {
+                                    onUpdateDraft { BookIndexDraftEditor.confirmAllUnitsAndLessons(it) }
+                                }
+                            )
                         }
                         if (!awaitingArchiveViewer) {
                             BookMetadataReviewCard(
@@ -324,32 +409,28 @@ fun BookIndexReviewScreen(
 
                     if (state.isRegistrationStage) {
                         Column(
-                            modifier = Modifier.weight(0.57f).fillMaxHeight().padding(18.dp),
+                            modifier = Modifier
+                                .weight(0.55f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text("مرحلة تسجيل الكتاب", style = MaterialTheme.typography.titleMedium, color = EduInk, fontWeight = FontWeight.Bold)
-                            Text("راجع معاينة الغلاف وأدخل بيانات الكتاب وأقسام المادة والجزء. لن يتم تشغيل الذكاء الاصطناعي أو OCR ولن ينشأ فهرس أو دروس في هذه الخطوة.", style = MaterialTheme.typography.bodyMedium, color = EduMuted)
-                            Text("دقة صور المحتوى", style = MaterialTheme.typography.titleSmall, color = EduInk, fontWeight = FontWeight.Bold)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                PdfImageRenderProfile.values().forEach { profile ->
-                                    OutlinedButton(
-                                        onClick = { onSelectRenderProfile(profile) },
-                                        enabled = !isBusy,
-                                        modifier = Modifier.testTag("pdf_render_profile_${profile.name.lowercase()}")
-                                    ) {
-                                        Text(if (state.renderProfile == profile) "✓ ${profile.labelAr}" else profile.labelAr)
-                                    }
-                                }
+                            state.conversionOutcome?.let { outcome ->
+                                BookConversionOutcomeCard(
+                                    outcome = outcome,
+                                    resumableSummary = state.resumableSummary,
+                                    isBusy = isBusy,
+                                    onRetryOrResume = onRegisterBookOnly,
+                                    onDismissOutcome = onClearConversionOutcome
+                                )
                             }
-                            Text(
-                                "${state.renderProfile.maxDpi.toInt()} DPI كحد أقصى • ${state.renderProfile.maxDimensionPx} بكسل للبعد الأطول. الدقة الأعلى تزيد الوضوح وحجم التخزين ووقت المعالجة.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = EduMuted
+                            PdfRenderSettingsCard(
+                                pdfInfo = state.pdfInfo,
+                                selectedProfile = state.renderProfile,
+                                isBusy = isBusy,
+                                resumableSummary = state.resumableSummary,
+                                onSelectProfile = onSelectRenderProfile
                             )
-                            registrationErrors.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = EduRed) }
                         }
                     } else if (awaitingArchiveViewer) {
                         Column(
@@ -432,11 +513,47 @@ fun BookIndexReviewScreen(
                             .fillMaxHeight()
                             .widthIn(max = 720.dp)
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp),
+                            .padding(horizontal = 14.dp)
+                            .testTag("book_index_review_lazy_list"),
                         contentPadding = PaddingValues(top = 10.dp, bottom = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        item(key = "cover_preview") { CoverPreviewCard(state.coverPreviewPath) }
+                        if (state.isRegistrationStage) {
+                            state.conversionOutcome?.let { outcome ->
+                                item(key = "conversion_outcome") {
+                                    BookConversionOutcomeCard(
+                                        outcome = outcome,
+                                        resumableSummary = state.resumableSummary,
+                                        isBusy = isBusy,
+                                        onRetryOrResume = onRegisterBookOnly,
+                                        onDismissOutcome = onClearConversionOutcome
+                                    )
+                                }
+                            }
+                            item(key = "pdf_source_summary") {
+                                PdfSourceSummaryCard(
+                                    pdfInfo = state.pdfInfo,
+                                    draft = draft,
+                                    coverPreviewPath = state.coverPreviewPath,
+                                    selectedProfile = state.renderProfile,
+                                    fileSuggestion = fileSuggestion,
+                                    onApplySuggestion = { suggestion ->
+                                        onUpdateDraft { BookIndexDraftEditor.applyFileNameSuggestion(it, suggestion) }
+                                    }
+                                )
+                            }
+                            item(key = "pdf_render_settings") {
+                                PdfRenderSettingsCard(
+                                    pdfInfo = state.pdfInfo,
+                                    selectedProfile = state.renderProfile,
+                                    isBusy = isBusy,
+                                    resumableSummary = state.resumableSummary,
+                                    onSelectProfile = onSelectRenderProfile
+                                )
+                            }
+                        } else {
+                            item(key = "cover_preview") { CoverPreviewCard(state.coverPreviewPath) }
+                        }
                         if (state.isRegistered && !awaitingArchiveViewer && !workspaceRoot.isNullOrBlank() && registeredBookRelativePath != null) {
                             item(key = "book_toc_image_selector") {
                                 BookTocImageSelector(
@@ -561,18 +678,27 @@ fun BookIndexReviewScreen(
                 .imePadding()
         ) {
             if (state.isRegistrationStage) {
+                val resumable = state.resumableSummary
+                val registerCtaText = when {
+                    isBusy -> "جارٍ تحويل الصور وتسجيل الكتاب..."
+                    resumable != null && resumable.validImagesCount > 0 ->
+                        "استكمال التحويل (${resumable.validImagesCount}/${resumable.totalPages})"
+                    else -> "تسجيل الكتاب وحفظ الصور"
+                }
                 Column(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "سيتم حفظ cover.png للصفحة الأولى، ثم 1.png للصفحة الثانية و2.png للثالثة... مباشرة داخل مجلد الجزء. لا يتم إنشاء فهرس أو دروس الآن.",
+                        text = "سيتم حفظ الغلاف و${(state.pdfInfo.totalPages - 1).coerceAtLeast(0)} صفحة محتوى داخل مساحة الكتاب دون إنشاء فهرس أو دروس الآن.",
                         style = MaterialTheme.typography.bodySmall,
                         color = EduMuted
                     )
-                    registrationErrors.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = EduRed) }
+                    registrationErrors.forEach {
+                        Text("• $it", style = MaterialTheme.typography.bodySmall, color = EduRed)
+                    }
                     EduYellowButton(
-                        text = if (isBusy) "جارٍ تسجيل الكتاب..." else "تسجيل الكتاب وحفظ الصور",
+                        text = registerCtaText,
                         onClick = onRegisterBookOnly,
                         enabled = canRegister,
                         icon = Icons.Rounded.Verified,

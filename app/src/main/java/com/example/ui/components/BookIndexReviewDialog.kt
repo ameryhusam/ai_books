@@ -13,6 +13,7 @@ import com.example.data.workspace.BookIndexIntakeDraft
 import com.example.data.workspace.BookMetadataMapper
 import com.example.data.workspace.PdfImageRenderProfile
 import com.example.ui.BookIndexReviewUiState
+import com.example.ui.WorkspaceOperationProgress
 import com.example.ui.theme.EduBg
 
 /**
@@ -24,6 +25,7 @@ fun BookIndexReviewDialog(
     isBusy: Boolean,
     progressStage: String? = null,
     progressPercent: Int? = null,
+    operationProgress: WorkspaceOperationProgress? = null,
     onUpdateDraft: ((BookIndexIntakeDraft) -> BookIndexIntakeDraft) -> Unit,
     onSelectTemplate: (String) -> Unit = {},
     onUpdateDiscoveryHints: (String) -> Unit = {},
@@ -34,6 +36,8 @@ fun BookIndexReviewDialog(
     onPreviewPdf: () -> Unit,
     onApproveAndSplit: () -> Unit,
     onRegisterBookOnly: () -> Unit = {},
+    onCancelRegistration: () -> Unit = {},
+    onClearConversionOutcome: () -> Unit = {},
     onSelectRenderProfile: (PdfImageRenderProfile) -> Unit = {},
     availableGrades: Map<String, String> = BookMetadataMapper.allGrades(),
     availableSubjects: Map<String, String> = BookMetadataMapper.allSubjects(),
@@ -60,6 +64,7 @@ fun BookIndexReviewDialog(
                 isBusy = isBusy,
                 progressStage = progressStage,
                 progressPercent = progressPercent,
+                operationProgress = operationProgress,
                 onUpdateDraft = onUpdateDraft,
                 onSelectTemplate = onSelectTemplate,
                 onUpdateDiscoveryHints = onUpdateDiscoveryHints,
@@ -70,6 +75,8 @@ fun BookIndexReviewDialog(
                 onPreviewPdf = onPreviewPdf,
                 onApproveAndSplit = onApproveAndSplit,
                 onRegisterBookOnly = onRegisterBookOnly,
+                onCancelRegistration = onCancelRegistration,
+                onClearConversionOutcome = onClearConversionOutcome,
                 onSelectRenderProfile = onSelectRenderProfile,
                 availableGrades = availableGrades,
                 availableSubjects = availableSubjects,

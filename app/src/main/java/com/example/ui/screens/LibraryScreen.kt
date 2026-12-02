@@ -518,7 +518,7 @@ private fun LibraryCommandHeader(
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = workspace?.let { "${it.title} • ${it.gradeKey}" }
+                            text = workspace?.let { "الصف المعروض: ${it.title} (${it.gradeKey}) • ${it.books.size} كتاب" }
                                 ?: "اربط مجلد صف أو استورد كتاب PDF لتجهيز الفهارس والدروس",
                             style = MaterialTheme.typography.bodySmall,
                             color = EduHeroSub,

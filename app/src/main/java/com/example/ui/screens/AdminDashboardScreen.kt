@@ -29,8 +29,10 @@ import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LibraryBooks
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.BookContentProgressSummary
 import com.example.model.LearnerProfile
+import com.example.model.ParentProfile
 import com.example.model.UserRole
 import com.example.model.WorkspaceSummary
 import com.example.ui.components.BookContentProgressCard
@@ -117,6 +120,11 @@ fun AdminDashboardScreen(
     onAddLearner: (displayName: String, enrolledGradeKey: String?) -> Unit,
     onUpdateLearnerGrade: (userId: String, enrolledGradeKey: String?) -> Unit,
     onDeleteLearner: (userId: String) -> Unit,
+    availableParents: List<ParentProfile> = listOf(ParentProfile.DEFAULT),
+    parentLinksByParentId: Map<String, List<String>> = emptyMap(),
+    onAddParent: (displayName: String) -> Unit = {},
+    onDeleteParent: (parentUserId: String) -> Unit = {},
+    onToggleParentStudentLink: (parentUserId: String, studentUserId: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var classQuery by remember { mutableStateOf("") }
@@ -125,6 +133,8 @@ fun AdminDashboardScreen(
 
     var showAddClassDialog by remember { mutableStateOf(false) }
     var showAddStudentDialog by remember { mutableStateOf(false) }
+    var showAddParentDialog by remember { mutableStateOf(false) }
+    var linkingParentTarget by remember { mutableStateOf<ParentProfile?>(null) }
     var assigningClassTarget by remember { mutableStateOf<WorkspaceSummary?>(null) }
     var pendingDeleteClass by remember { mutableStateOf<WorkspaceSummary?>(null) }
 
@@ -485,6 +495,62 @@ fun AdminDashboardScreen(
                     )
                 }
             }
+
+            item(key = "parents_header") {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "أولياء الأمور والربط بالطلاب (${availableParents.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = EduInk
+                        )
+                        Text(
+                            text = "اربط كل ولي أمر بأبنائه الطلاب ليظهر له تقدمهم وإحصائياتهم فقط.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduMuted
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showAddParentDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, EduGreenDark.copy(alpha = 0.6f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("admin_add_parent_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "إضافة ولي أمر",
+                            tint = EduGreenDark,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "إضافة ولي أمر",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = EduGreenDark,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            items(availableParents, key = { "parent_${it.userId}" }) { parent ->
+                val linkedIds = parentLinksByParentId[parent.userId].orEmpty().toSet()
+                val linkedStudents = availableLearners.filter { it.userId in linkedIds }
+                ParentAccountCard(
+                    parent = parent,
+                    linkedStudents = linkedStudents,
+                    onManageLinks = { linkingParentTarget = parent },
+                    onDeleteParent = { onDeleteParent(parent.userId) }
+                )
+            }
         }
     }
 
@@ -521,6 +587,29 @@ fun AdminDashboardScreen(
                 )
             },
             onDismiss = { assigningClassTarget = null }
+        )
+    }
+
+    if (showAddParentDialog) {
+        AddParentAccountDialog(
+            onConfirm = { name ->
+                onAddParent(name)
+                showAddParentDialog = false
+            },
+            onDismiss = { showAddParentDialog = false }
+        )
+    }
+
+    linkingParentTarget?.let { parent ->
+        val freshParent = availableParents.firstOrNull { it.userId == parent.userId } ?: parent
+        LinkStudentsToParentDialog(
+            parent = freshParent,
+            students = availableLearners,
+            linkedStudentIds = parentLinksByParentId[freshParent.userId].orEmpty().toSet(),
+            onToggleLink = { studentId ->
+                onToggleParentStudentLink(freshParent.userId, studentId)
+            },
+            onDismiss = { linkingParentTarget = null }
         )
     }
 
@@ -1249,6 +1338,243 @@ private fun AssignStudentsToClassroomDialog(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .testTag("admin_dialog_assign_done_button")
+            ) {
+                Text("تم", color = EduGreenDark, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ParentAccountCard(
+    parent: ParentProfile,
+    linkedStudents: List<LearnerProfile>,
+    onManageLinks: () -> Unit,
+    onDeleteParent: () -> Unit
+) {
+    EduPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_parent_card_${parent.userId}"),
+        borderColor = if (linkedStudents.isNotEmpty()) EduGreen.copy(alpha = 0.45f) else EduLine
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = EduMint.copy(alpha = 0.65f),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.FamilyRestroom,
+                        contentDescription = null,
+                        tint = EduGreenDark,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = parent.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = EduInk,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (linkedStudents.isEmpty()) {
+                        if (parent.isDefault) "وضع عام: يعرض كل الطلاب ما لم يُربط بطالب محدد"
+                        else "غير مرتبط بأي طالب بعد"
+                    } else {
+                        "مرتبط بـ ${linkedStudents.size} طالب"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduMuted
+                )
+            }
+            OutlinedButton(
+                onClick = onManageLinks,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, EduGreenDark.copy(alpha = 0.5f)),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("admin_manage_parent_links_${parent.userId}")
+            ) {
+                Icon(Icons.Rounded.Link, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(15.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("ربط الطلاب", style = MaterialTheme.typography.labelSmall, color = EduGreenDark, fontWeight = FontWeight.Bold)
+            }
+            if (!parent.isDefault && parent.userId != ParentProfile.DEFAULT_PARENT_ID) {
+                IconButton(
+                    onClick = onDeleteParent,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("admin_delete_parent_${parent.userId}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = "حذف ولي الأمر",
+                        tint = EduRed
+                    )
+                }
+            }
+        }
+        if (linkedStudents.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                linkedStudents.forEach { student ->
+                    val gradeTag = student.enrolledGradeKey?.takeIf { it.isNotBlank() } ?: "عام"
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = EduMint.copy(alpha = 0.4f)
+                    ) {
+                        Text(
+                            text = "${student.displayName} • $gradeTag",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduGreenDark,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddParentAccountDialog(
+    onConfirm: (displayName: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = EduWhite,
+        title = {
+            Text("إضافة حساب ولي أمر", style = MaterialTheme.typography.titleMedium, color = EduInk)
+        },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("اسم ولي الأمر") },
+                placeholder = { Text("مثال: والد الطالب أحمد") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = EduFieldBg,
+                    unfocusedContainerColor = EduFieldBg,
+                    focusedBorderColor = EduGreenDark,
+                    unfocusedBorderColor = EduLine
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_add_parent_name_input")
+            )
+        },
+        confirmButton = {
+            Button(
+                enabled = name.trim().isNotEmpty(),
+                onClick = { onConfirm(name.trim()) },
+                colors = ButtonDefaults.buttonColors(containerColor = EduGreenDark, contentColor = EduWhite),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("admin_confirm_add_parent_button")
+            ) {
+                Text("حفظ ولي الأمر")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("إلغاء", color = EduMuted)
+            }
+        }
+    )
+}
+
+@Composable
+private fun LinkStudentsToParentDialog(
+    parent: ParentProfile,
+    students: List<LearnerProfile>,
+    linkedStudentIds: Set<String>,
+    onToggleLink: (studentUserId: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = EduWhite,
+        title = {
+            Text(
+                text = "ربط الطلاب بـ ${parent.displayName}",
+                style = MaterialTheme.typography.titleMedium,
+                color = EduInk
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "اختر الطالب أو الطلاب الذين يتابعهم ولي الأمر:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduMuted
+                )
+                if (students.isEmpty()) {
+                    Text("لا يوجد طلاب مسجّلون بعد.", style = MaterialTheme.typography.bodyMedium, color = EduInk)
+                } else {
+                    students.forEach { student ->
+                        val isLinked = student.userId in linkedStudentIds
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isLinked) EduMint.copy(alpha = 0.45f) else EduFieldBg,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .minimumInteractiveComponentSize()
+                                .clickable { onToggleLink(student.userId) }
+                                .testTag("admin_dialog_toggle_parent_student_${student.userId}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = student.displayName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = EduInk,
+                                        fontWeight = if (isLinked) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                    Text(
+                                        text = student.enrolledGradeKey?.let { "الصف $it" } ?: "غير مسجّل في صف",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EduMuted
+                                    )
+                                }
+                                Checkbox(
+                                    checked = isLinked,
+                                    onCheckedChange = { onToggleLink(student.userId) },
+                                    colors = CheckboxDefaults.colors(checkedColor = EduGreenDark)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("admin_dialog_parent_link_done_button")
             ) {
                 Text("تم", color = EduGreenDark, fontWeight = FontWeight.Bold)
             }

@@ -4,12 +4,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -167,6 +169,9 @@ fun StudentStudyDialog(
     // Without a PDF, start directly in the published interactive lesson when available.
     var activeTab by remember(lesson.lessonKey, lesson.bookKey, lesson.unitKey, lessonImagePaths, hasInteractive) {
         mutableIntStateOf(initialStudentStudyTab(hasPdf = lessonImagePaths.isNotEmpty()))
+    }
+    var showPagesAlongsideInteractive by remember(lesson.lessonKey, lesson.bookKey, lesson.unitKey, lessonImagePaths) {
+        mutableStateOf(lessonImagePaths.isNotEmpty())
     }
     var interactiveCompletedXp by remember(lesson.lessonKey) { mutableStateOf<Int?>(null) }
 
@@ -375,7 +380,7 @@ fun StudentStudyDialog(
                                     ) {
                                         if (lessonImagePaths.isNotEmpty()) {
                                             OutlinedButton(
-                                                onClick = { activeTab = 0 },
+                                                onClick = { showPagesAlongsideInteractive = !showPagesAlongsideInteractive },
                                                 shape = RoundedCornerShape(10.dp),
                                                 border = BorderStroke(1.dp, EduGreen),
                                                 modifier = Modifier
@@ -384,7 +389,11 @@ fun StudentStudyDialog(
                                             ) {
                                                 Icon(Icons.Outlined.Image, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(15.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("عرض ملف PDF", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
+                                                Text(
+                                                    text = if (showPagesAlongsideInteractive) "إخفاء صفحات الكتاب" else "عرض صفحات الكتاب بجانب الدرس",
+                                                    color = EduGreenDark,
+                                                    style = MaterialTheme.typography.labelMedium
+                                                )
                                             }
                                         }
                                         Spacer(modifier = Modifier.weight(1f))
@@ -438,80 +447,125 @@ fun StudentStudyDialog(
                                 }
                             }
 
-                            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                Column(
-                                    modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    if (interactiveLesson != null) {
-                                        EduPanel(modifier = Modifier.fillMaxWidth()) {
-                                            Text(interactiveLesson.title, style = MaterialTheme.typography.titleLarge, color = EduInk, fontWeight = FontWeight.Bold)
-                                            if (interactiveLesson.objective.isNotBlank()) Text("هدف الدرس: ${interactiveLesson.objective}", style = MaterialTheme.typography.bodyMedium, color = EduGreenDark)
-                                            if (interactiveLesson.introduction.isNotBlank()) EduMarkdownReader(text = interactiveLesson.introduction, headerLabel = "تمهيد الدرس")
-                                        }
-                                        interactiveLesson.sections.forEachIndexed { index, section ->
+                            val interactiveBody: @Composable (Modifier) -> Unit = { bodyMod ->
+                                Column(modifier = bodyMod) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        if (interactiveLesson != null) {
                                             EduPanel(modifier = Modifier.fillMaxWidth()) {
-                                                Text("${index + 1}. ${section.title}", style = MaterialTheme.typography.titleMedium, color = EduInk, fontWeight = FontWeight.Bold)
-                                                if (section.conceptTag.isNotBlank()) Text("المفهوم: ${section.conceptTag}", style = MaterialTheme.typography.labelMedium, color = EduPurple)
-                                                EduMarkdownReader(text = section.explanation, headerLabel = "شرح المفهوم")
-                                                if (section.visualDescription.isNotBlank()) EduMarkdownReader(text = section.visualDescription, headerLabel = if (section.visualType.isBlank()) "وسيلة توضيح" else "وسيلة توضيح • ${section.visualType}")
-                                                if (section.workedExample.isNotBlank()) EduMarkdownReader(text = section.workedExample, headerLabel = "مثال تطبيقي محلول")
+                                                Text(interactiveLesson.title, style = MaterialTheme.typography.titleLarge, color = EduInk, fontWeight = FontWeight.Bold)
+                                                if (interactiveLesson.objective.isNotBlank()) Text("هدف الدرس: ${interactiveLesson.objective}", style = MaterialTheme.typography.bodyMedium, color = EduGreenDark)
+                                                if (interactiveLesson.introduction.isNotBlank()) EduMarkdownReader(text = interactiveLesson.introduction, headerLabel = "تمهيد الدرس")
                                             }
-                                            if (section.checkpointQuestion.isNotBlank() && section.checkpointOptions.isNotEmpty()) {
-                                                InteractiveLessonCheckpointCard(
-                                                    section = section,
-                                                    onAnswered = { selected, correct, isCorrect ->
-                                                        onInteractiveQuestionAnswered(
-                                                            section.checkpointQuestion, section.conceptTag.ifBlank { lesson.title }, selected, correct, isCorrect,
-                                                            section.checkpointOptions, "interactive_lesson_checkpoint"
-                                                        )
+                                            interactiveLesson.sections.forEachIndexed { index, section ->
+                                                EduPanel(modifier = Modifier.fillMaxWidth()) {
+                                                    Text("${index + 1}. ${section.title}", style = MaterialTheme.typography.titleMedium, color = EduInk, fontWeight = FontWeight.Bold)
+                                                    if (section.conceptTag.isNotBlank()) Text("المفهوم: ${section.conceptTag}", style = MaterialTheme.typography.labelMedium, color = EduPurple)
+                                                    EduMarkdownReader(text = section.explanation, headerLabel = "شرح المفهوم")
+                                                    if (section.visualDescription.isNotBlank()) EduMarkdownReader(text = section.visualDescription, headerLabel = if (section.visualType.isBlank()) "وسيلة توضيح" else "وسيلة توضيح • ${section.visualType}")
+                                                    if (section.workedExample.isNotBlank()) EduMarkdownReader(text = section.workedExample, headerLabel = "مثال تطبيقي محلول")
+                                                }
+                                                if (section.checkpointQuestion.isNotBlank() && section.checkpointOptions.isNotEmpty()) {
+                                                    InteractiveLessonCheckpointCard(
+                                                        section = section,
+                                                        onAnswered = { selected, correct, isCorrect ->
+                                                            onInteractiveQuestionAnswered(
+                                                                section.checkpointQuestion, section.conceptTag.ifBlank { lesson.title }, selected, correct, isCorrect,
+                                                                section.checkpointOptions, "interactive_lesson_checkpoint"
+                                                            )
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                            if (interactiveLesson.keyPoints.isNotEmpty()) {
+                                                EduPanel(modifier = Modifier.fillMaxWidth()) {
+                                                    Text("أهم نقاط المذاكرة", style = MaterialTheme.typography.titleMedium, color = EduGreenDark, fontWeight = FontWeight.Bold)
+                                                    interactiveLesson.keyPoints.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium, color = EduInk) }
+                                                }
+                                            }
+                                            if (interactiveLesson.summary.isNotBlank()) EduMarkdownReader(text = interactiveLesson.summary, headerLabel = "ملخص الدرس")
+                                            if (linkedBookQuestions.isNotEmpty()) {
+                                                EduPanel(modifier = Modifier.fillMaxWidth()) {
+                                                    Text("أسئلة الكتاب المرتبطة بهذا الدرس", style = MaterialTheme.typography.titleMedium, color = EduInk, fontWeight = FontWeight.Bold)
+                                                    Text("هذه الأسئلة معروضة من بنك الأسئلة مباشرة؛ نصوصها الأصلية لم تُنسخ إلى محتوى الدرس.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                                                    linkedBookQuestions.forEachIndexed { index, question ->
+                                                        Text("${index + 1}. ${question.prompt}", style = MaterialTheme.typography.bodyMedium, color = EduInk)
+                                                        question.options.forEach { option -> Text("• $option", style = MaterialTheme.typography.bodySmall, color = EduMuted) }
+                                                        if (!question.sourcePages.isNullOrBlank()) Text("صفحة الكتاب: ${question.sourcePages}", style = MaterialTheme.typography.labelSmall, color = EduGreenDark)
                                                     }
-                                                )
-                                            }
-                                        }
-                                        if (interactiveLesson.keyPoints.isNotEmpty()) {
-                                            EduPanel(modifier = Modifier.fillMaxWidth()) {
-                                                Text("أهم نقاط المذاكرة", style = MaterialTheme.typography.titleMedium, color = EduGreenDark, fontWeight = FontWeight.Bold)
-                                                interactiveLesson.keyPoints.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium, color = EduInk) }
-                                            }
-                                        }
-                                        if (interactiveLesson.summary.isNotBlank()) EduMarkdownReader(text = interactiveLesson.summary, headerLabel = "ملخص الدرس")
-                                        if (linkedBookQuestions.isNotEmpty()) {
-                                            EduPanel(modifier = Modifier.fillMaxWidth()) {
-                                                Text("أسئلة الكتاب المرتبطة بهذا الدرس", style = MaterialTheme.typography.titleMedium, color = EduInk, fontWeight = FontWeight.Bold)
-                                                Text("هذه الأسئلة معروضة من بنك الأسئلة مباشرة؛ نصوصها الأصلية لم تُنسخ إلى محتوى الدرس.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
-                                                linkedBookQuestions.forEachIndexed { index, question ->
-                                                    Text("${index + 1}. ${question.prompt}", style = MaterialTheme.typography.bodyMedium, color = EduInk)
-                                                    question.options.forEach { option -> Text("• $option", style = MaterialTheme.typography.bodySmall, color = EduMuted) }
-                                                    if (!question.sourcePages.isNullOrBlank()) Text("صفحة الكتاب: ${question.sourcePages}", style = MaterialTheme.typography.labelSmall, color = EduGreenDark)
-                                                }
-                                                OutlinedButton(onClick = { activeTab = 3 }, modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()) {
-                                                    Text("حل أسئلة الكتاب في اختبار الدرس")
+                                                    OutlinedButton(onClick = { activeTab = 3 }, modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()) {
+                                                        Text("حل أسئلة الكتاب في اختبار الدرس")
+                                                    }
                                                 }
                                             }
+                                        } else {
+                                            EduPanel(modifier = Modifier.fillMaxWidth()) {
+                                                Text("لم يتم اعتماد درس تفاعلي كامل لهذا الدرس بعد. ملف المصدر النصي لا يظهر للطالب؛ يرجى مراجعة المعلم لتجهيز الدرس.", style = MaterialTheme.typography.bodyMedium, color = EduMuted)
+                                            }
                                         }
-                                    } else {
-                                        EduPanel(modifier = Modifier.fillMaxWidth()) {
-                                            Text("لم يتم اعتماد درس تفاعلي كامل لهذا الدرس بعد. ملف المصدر النصي لا يظهر للطالب؛ يرجى مراجعة المعلم لتجهيز الدرس.", style = MaterialTheme.typography.bodyMedium, color = EduMuted)
+                                    }
+                                    if (publishedActivitiesPkg != null) {
+                                        Surface(color = EduWhite, border = BorderStroke(1.dp, EduLine), modifier = Modifier.fillMaxWidth()) {
+                                            Text("أنشطة تعليمية", modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium, color = EduGreenDark, fontWeight = FontWeight.Bold)
                                         }
+                                        SandboxedPackageWebView(
+                                            rootDir = publishedActivitiesPkg.rootDir,
+                                            entryFile = publishedActivitiesPkg.entryFile,
+                                            modifier = Modifier.fillMaxWidth().height(460.dp),
+                                            onWebQuestionAnswered = { prompt, conceptTag, selected, correct, isCorrect ->
+                                                onInteractiveQuestionAnswered(prompt, conceptTag.ifBlank { lesson.title }, selected, correct, isCorrect, emptyList(), "educational_activity_html")
+                                            },
+                                            onWebInteractiveCompleted = { _, earnedXp ->
+                                                interactiveCompletedXp = earnedXp
+                                                onInteractiveXpEarned(earnedXp)
+                                            }
+                                        )
                                     }
                                 }
-                                if (publishedActivitiesPkg != null) {
-                                    Surface(color = EduWhite, border = BorderStroke(1.dp, EduLine), modifier = Modifier.fillMaxWidth()) {
-                                        Text("أنشطة تعليمية", modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium, color = EduGreenDark, fontWeight = FontWeight.Bold)
+                            }
+
+                            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                val showSplit = showPagesAlongsideInteractive && lessonImagePaths.isNotEmpty()
+                                val wideSplit = maxWidth >= 720.dp
+                                if (showSplit && wideSplit) {
+                                    Row(modifier = Modifier.fillMaxSize()) {
+                                        interactiveBody(Modifier.weight(1f).fillMaxHeight())
+                                        LessonPageImageViewer(
+                                            workspaceRoot = lesson.rootPath,
+                                            imageRelativePaths = lessonImagePaths,
+                                            title = "صفحات الدرس: ${lesson.title}",
+                                            viewerMinHeight = 260.dp,
+                                            viewerMaxHeight = 680.dp,
+                                            modifier = Modifier
+                                                .weight(0.95f)
+                                                .fillMaxHeight()
+                                                .padding(8.dp)
+                                                .testTag("interactive_side_page_viewer")
+                                        )
                                     }
-                                    SandboxedPackageWebView(
-                                        rootDir = publishedActivitiesPkg.rootDir,
-                                        entryFile = publishedActivitiesPkg.entryFile,
-                                        modifier = Modifier.fillMaxWidth().height(460.dp),
-                                        onWebQuestionAnswered = { prompt, conceptTag, selected, correct, isCorrect ->
-                                            onInteractiveQuestionAnswered(prompt, conceptTag.ifBlank { lesson.title }, selected, correct, isCorrect, emptyList(), "educational_activity_html")
-                                        },
-                                        onWebInteractiveCompleted = { _, earnedXp ->
-                                            interactiveCompletedXp = earnedXp
-                                            onInteractiveXpEarned(earnedXp)
+                                } else {
+                                    Column(modifier = Modifier.fillMaxSize()) {
+                                        if (showSplit) {
+                                            LessonPageImageViewer(
+                                                workspaceRoot = lesson.rootPath,
+                                                imageRelativePaths = lessonImagePaths,
+                                                title = "صفحات الدرس: ${lesson.title}",
+                                                viewerMinHeight = 160.dp,
+                                                viewerMaxHeight = 250.dp,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                    .testTag("interactive_side_page_viewer")
+                                            )
                                         }
-                                    )
+                                        interactiveBody(Modifier.weight(1f).fillMaxWidth())
+                                    }
                                 }
                             }
                         }

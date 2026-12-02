@@ -86,6 +86,8 @@ fun ParentDashboardScreen(
     summary: ParentProgressSummary,
     availableLearners: List<LearnerProfile>,
     onSelectLearner: (String) -> Unit,
+    activeParentName: String? = null,
+    isExplicitlyLinked: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -102,7 +104,12 @@ fun ParentDashboardScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "parent_hero") {
-                ParentHeroCard(summary = summary)
+                ParentHeroCard(
+                    summary = summary,
+                    activeParentName = activeParentName,
+                    isExplicitlyLinked = isExplicitlyLinked,
+                    hasAuthorizedStudents = availableLearners.isNotEmpty()
+                )
             }
 
             if (availableLearners.size > 1) {
@@ -183,7 +190,29 @@ fun ParentDashboardScreen(
                 }
             }
 
-            if (!summary.hasWorkspace) {
+            if (availableLearners.isEmpty()) {
+                item(key = "parent_no_linked_students") {
+                    EduPanel(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("parent_no_linked_students_card"),
+                        borderColor = EduOrange.copy(alpha = 0.5f),
+                        containerColor = EduOrange.copy(alpha = 0.08f)
+                    ) {
+                        Text(
+                            text = "لا يوجد طلاب مرتبطون بحساب ولي الأمر حالياً",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = EduInk,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "اطلب من مدير المدرسة أو المعلم ربط ملف الطالب بحساب «${activeParentName ?: "ولي الأمر"}» من قسم إدارة أولياء الأمور والربط بالطلاب.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduMuted
+                        )
+                    }
+                }
+            } else if (!summary.hasWorkspace) {
                 item(key = "parent_empty_workspace") {
                     EduPanel(modifier = Modifier.fillMaxWidth()) {
                         Text(
@@ -277,7 +306,12 @@ fun ParentDashboardScreen(
 }
 
 @Composable
-private fun ParentHeroCard(summary: ParentProgressSummary) {
+private fun ParentHeroCard(
+    summary: ParentProgressSummary,
+    activeParentName: String? = null,
+    isExplicitlyLinked: Boolean = false,
+    hasAuthorizedStudents: Boolean = true
+) {
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = EduGreenDark,
@@ -303,7 +337,7 @@ private fun ParentHeroCard(summary: ParentProgressSummary) {
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 RadialProgressIndicator(
-                    percentage = summary.overallCompletionPercent,
+                    percentage = if (hasAuthorizedStudents) summary.overallCompletionPercent else 0,
                     size = 86.dp,
                     strokeWidth = 8.dp,
                     trackColor = EduWhite.copy(alpha = 0.22f),
@@ -326,22 +360,25 @@ private fun ParentHeroCard(summary: ParentProgressSummary) {
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "لوحة متابعة ولي الأمر",
+                            text = if (!activeParentName.isNullOrBlank()) "لوحة $activeParentName" else "لوحة متابعة ولي الأمر",
                             style = MaterialTheme.typography.labelSmall,
                             color = EduHeroKicker
                         )
                     }
                     Text(
-                        text = summary.learner.displayName,
+                        text = if (hasAuthorizedStudents) summary.learner.displayName else (activeParentName ?: "ولي الأمر"),
                         style = MaterialTheme.typography.headlineSmall,
                         color = EduWhite,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (summary.hasWorkspace) {
-                            "${summary.gradeKey} • ${summary.workspaceTitle} • ${summary.completedLessons}/${summary.totalLessons} درس"
-                        } else {
-                            "الصف المسجّل: ${summary.learner.enrolledGradeKey ?: "غير محدد"}"
+                        text = when {
+                            !hasAuthorizedStudents -> "بانتظار ربط حساب الطالب من إدارة المدرسة"
+                            summary.hasWorkspace -> {
+                                val linkedPrefix = if (isExplicitlyLinked) "مرتبط رسمياً • " else ""
+                                "$linkedPrefix${summary.gradeKey} • ${summary.workspaceTitle} • ${summary.completedLessons}/${summary.totalLessons} درس"
+                            }
+                            else -> "الصف المسجّل: ${summary.learner.enrolledGradeKey ?: "غير محدد"}"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = EduHeroSub

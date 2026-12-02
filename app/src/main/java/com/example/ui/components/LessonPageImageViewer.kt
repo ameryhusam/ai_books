@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.workspace.DirectWorkspaceBinder
 import com.example.data.workspace.UriIO
@@ -55,7 +56,9 @@ fun LessonPageImageViewer(
     workspaceRoot: String,
     imageRelativePaths: List<String>,
     title: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    viewerMinHeight: Dp = 220.dp,
+    viewerMaxHeight: Dp = 620.dp
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -171,7 +174,7 @@ fun LessonPageImageViewer(
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             }
             Surface(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 620.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = viewerMinHeight, max = viewerMaxHeight),
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant
             ) {

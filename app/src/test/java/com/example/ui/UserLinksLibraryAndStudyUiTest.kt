@@ -1,0 +1,458 @@
+package com.example.ui
+
+import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.ai.AiGenerationService
+import com.example.data.local.CurriculumCatalogSeedCallback
+import com.example.data.local.EduMiniDatabase
+import com.example.data.local.WorkspaceEntity
+import com.example.data.packageimport.InteractivePackageImporter
+import com.example.data.repository.EduMiniRepository
+import com.example.data.security.ProviderStorage
+import com.example.data.workspace.WorkspaceImporter
+import com.example.model.BookProgressSummary
+import com.example.model.BookRef
+import com.example.model.DashboardSummary
+import com.example.model.DraftRecord
+import com.example.model.DraftStatus
+import com.example.model.ImportedWorkspace
+import com.example.model.LearnerProfile
+import com.example.model.LearningLessonNode
+import com.example.model.LearningNodeStatus
+import com.example.model.LearningUnitPath
+import com.example.model.LessonRef
+import com.example.model.TaskType
+import com.example.model.UnitCompletionStatus
+import com.example.model.UserRole
+import com.example.ui.components.LibraryBookTreeView
+import com.example.ui.components.StudentStudyDialog
+import com.example.ui.screens.DashboardScreen
+import com.example.ui.theme.EduMiniTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w390dp-h844dp-port")
+class UserLinksLibraryAndStudyUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun repositoryMigratesLegacyPrefsToRoomUserAccountsAndLinksAndRoundTripsBackup() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "repo-user-links-${System.nanoTime()}.db"
+        val db = Room.databaseBuilder(context, EduMiniDatabase::class.java, dbName)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+
+        context.getSharedPreferences("edumini_learner_profiles", Context.MODE_PRIVATE).edit()
+            .putString(
+                "profiles_json",
+                """[{"userId":"learner_ali","displayName":"علي","enrolledGradeKey":"G04"}]"""
+            )
+            .commit()
+        context.getSharedPreferences("edumini_parent_links", Context.MODE_PRIVATE).edit()
+            .putStringSet("linked_parent_local", setOf("learner_ali"))
+            .commit()
+
+        try {
+            val repo = EduMiniRepository(
+                dao = db.eduMiniDao(),
+                providerStorage = ProviderStorage(context),
+                workspaceImporter = WorkspaceImporter(context),
+                aiGenerationService = AiGenerationService(context),
+                interactivePackageImporter = InteractivePackageImporter(context),
+                appContext = context,
+                curriculumCatalogDao = db.curriculumCatalogDao(),
+                roomDatabase = db
+            )
+
+            db.eduMiniDao().insertWorkspace(
+                WorkspaceEntity(
+                    workspaceId = "ws_test_1",
+                    gradeKey = "G04",
+                    rootPath = "/tmp/ws_test_1",
+                    title = "الصف الرابع",
+                    filesCount = 0,
+                    warningsJson = "[]",
+                    importedAt = 1L
+                )
+            )
+
+            repo.migrateLegacyUsersAndLinksIfNeeded()
+
+            val learners = repo.observeLearners().first()
+            assertTrue(learners.any { it.userId == "learner_ali" && it.enrolledGradeKey == "G04" })
+
+            val linkedForDefault = repo.getLinkedStudentIds("parent_local")
+            assertEquals(listOf("learner_ali"), linkedForDefault)
+
+            val customParent = repo.createParentAccount("والد أحمد")
+            repo.setLinkedStudentIds(customParent.userId, listOf("learner_ali"))
+            assertEquals(listOf("learner_ali"), repo.getLinkedStudentIds(customParent.userId))
+
+            val workspace = ImportedWorkspace(
+                workspaceId = "ws_test_1",
+                gradeKey = "G04",
+                rootPath = "/tmp/ws_test_1",
+                title = "الصف الرابع",
+                books = emptyList(),
+                lessons = emptyList(),
+                filesCount = 0,
+                warnings = emptyList()
+            )
+            val baos = ByteArrayOutputStream()
+            repo.exportFullBackupJson(
+                outputStream = baos,
+                workspace = workspace,
+                learnerProfiles = learners,
+                activeLearnerId = "learner_ali"
+            )
+            val backupJson = baos.toString("UTF-8")
+            assertTrue(backupJson.contains("والد أحمد"))
+            assertTrue(backupJson.contains("learner_ali"))
+
+            // Wipe Room user tables and restore from JSON backup
+            db.eduMiniDao().deleteNonDefaultUserAccount(customParent.userId)
+            db.eduMiniDao().deleteNonDefaultUserAccount("learner_ali")
+            repo.importFullBackupJson(rawJson = backupJson, targetWorkspaceId = "ws_test_1")
+
+            val restoredParents = repo.observeParents().first()
+            val restoredLearners = repo.observeLearners().first()
+            assertTrue(restoredParents.any { it.userId == customParent.userId && it.displayName == "والد أحمد" })
+            assertTrue(restoredLearners.any { it.userId == "learner_ali" && it.displayName == "علي" })
+            assertEquals(listOf("learner_ali"), repo.getLinkedStudentIds(customParent.userId))
+        } finally {
+            db.close()
+            context.deleteDatabase(dbName)
+        }
+        Unit
+    }
+
+    @Test
+    fun studentStudyDialogShowsPageViewerAlongsideInteractiveLessonAndTogglesCleanly() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val tempWorkspace = File(context.cacheDir, "study-dialog-test-${System.nanoTime()}")
+        val bookRel = "G04/2026/ARAB/P01"
+        val imagesDir = File(tempWorkspace, bookRel).apply { mkdirs() }
+        // Create valid placeholder page PNGs (1.png, 2.png)
+        File(imagesDir, "1.png").writeBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47))
+        File(imagesDir, "2.png").writeBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47))
+
+        try {
+            val lesson = LessonRef(
+                grade = "G04",
+                rootPath = tempWorkspace.absolutePath,
+                bookKey = "G04_2026_ARAB_P01",
+                bookTitle = "اللغة العربية",
+                subjectKey = "ARAB",
+                unitKey = "U01",
+                unitTitle = "الوحدة الأولى",
+                lessonKey = "L01",
+                title = "الدرس الأول",
+                workspaceId = tempWorkspace.absolutePath,
+                pdfPageStart = 2,
+                pdfPageEnd = 3,
+                pageRange = "1-2"
+            )
+            val interactiveDraft = DraftRecord(
+                id = "draft_interactive_1",
+                workspaceId = tempWorkspace.absolutePath,
+                grade = "G04",
+                bookKey = lesson.bookKey,
+                unitKey = lesson.unitKey,
+                lessonKey = lesson.lessonKey,
+                task = TaskType.INTERACTIVE_LESSON,
+                title = "درس تفاعلي",
+                provider = "GEMINI",
+                model = "gemini-2.5-flash",
+                content = """
+                    {
+                      "schemaVersion": "edu.interactive_lesson.v1",
+                      "lessonTitle": "الدرس الأول",
+                      "sections": [
+                        {
+                          "id": "sec_1",
+                          "type": "CONCEPT",
+                          "title": "الفكرة الرئيسية",
+                          "body": "نص الدرس التفاعلي التعليمي",
+                          "prompt": "",
+                          "options": [],
+                          "correctAnswer": "",
+                          "hint": "",
+                          "conceptTag": "فهم"
+                        }
+                      ],
+                      "bookQuestionIds": []
+                    }
+                """.trimIndent(),
+                status = DraftStatus.APPROVED.id,
+                version = 1,
+                createdAt = "2026-12-02T00:00:00Z"
+            )
+
+            composeRule.setContent {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    EduMiniTheme {
+                        StudentStudyDialog(
+                            lesson = lesson,
+                            bookRelativePath = bookRel,
+                            drafts = listOf(interactiveDraft),
+                            packages = emptyList(),
+                            lessonQuestions = emptyList(),
+                            isCompleted = false,
+                            onSubmitLessonQuiz = { _, _ -> },
+                            onDismiss = {}
+                        )
+                    }
+                }
+            }
+
+            // Switch to Interactive Lesson tab (index 1)
+            composeRule.onNodeWithTag("study_tab_1").performClick()
+            composeRule.waitForIdle()
+
+            // Side-by-side / pinned book page viewer is displayed alongside interactive content
+            composeRule.onNodeWithTag("interactive_side_page_viewer").assertIsDisplayed()
+            composeRule.onNodeWithText("الفكرة الرئيسية").assertIsDisplayed()
+            composeRule.onNodeWithTag("study_toggle_pdf_button")
+                .assertIsDisplayed()
+                .assertTextContains("إخفاء صفحات الكتاب")
+
+            // Toggle off and back on
+            composeRule.onNodeWithTag("study_toggle_pdf_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onAllNodesWithTag("interactive_side_page_viewer").assertCountEquals(0)
+            composeRule.onNodeWithTag("study_toggle_pdf_button")
+                .assertTextContains("عرض صفحات الكتاب بجانب الدرس")
+        } finally {
+            tempWorkspace.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun libraryBookTreeGroupsBySubjectFiltersAndDisplaysProminentCovers() {
+        val arabBook = BookRef(
+            bookKey = "G07_2026_ARAB_P01",
+            title = "اللغة العربية",
+            subjectKey = "ARAB",
+            subjectName = "اللغة العربية",
+            editionKey = "2026",
+            partKey = "P01",
+            relativePath = "G07/2026/ARAB/P01",
+            lessonsCount = 1,
+            approvalStatus = "APPROVED",
+            requiresReview = false
+        )
+        val mathBook = BookRef(
+            bookKey = "G07_2026_MATH_P01",
+            title = "الرياضيات",
+            subjectKey = "MATH",
+            subjectName = "الرياضيات",
+            editionKey = "2026",
+            partKey = "P01",
+            relativePath = "G07/2026/MATH/P01",
+            lessonsCount = 1,
+            approvalStatus = "APPROVED",
+            requiresReview = false
+        )
+        val workspace = ImportedWorkspace(
+            workspaceId = "ws_g07",
+            gradeKey = "G07",
+            rootPath = "/tmp/ws_g07",
+            title = "الصف السابع",
+            books = listOf(arabBook, mathBook),
+            lessons = listOf(
+                LessonRef(
+                    grade = "G07",
+                    rootPath = "/tmp/ws_g07",
+                    bookKey = arabBook.bookKey,
+                    bookTitle = arabBook.title,
+                    subjectKey = "ARAB",
+                    unitKey = "U01",
+                    unitTitle = "الوحدة الأولى",
+                    lessonKey = "L01",
+                    title = "درس عربي",
+                    pdfPageStart = 2,
+                    pdfPageEnd = 4
+                ),
+                LessonRef(
+                    grade = "G07",
+                    rootPath = "/tmp/ws_g07",
+                    bookKey = mathBook.bookKey,
+                    bookTitle = mathBook.title,
+                    subjectKey = "MATH",
+                    unitKey = "U01",
+                    unitTitle = "الوحدة الأولى",
+                    lessonKey = "L01",
+                    title = "درس رياضيات",
+                    pdfPageStart = 2,
+                    pdfPageEnd = 5
+                )
+            ),
+            filesCount = 2,
+            warnings = emptyList()
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        LibraryBookTreeView(
+                            workspace = workspace,
+                            selectedBookKey = "",
+                            selectedLesson = null,
+                            bookContentProgress = emptyList(),
+                            lessonReadiness = emptyMap(),
+                            onSelectBook = {},
+                            onPreviewBookCover = {},
+                            onOpenLessonInStudio = {},
+                            onOpenStudentStudy = {},
+                            onPreviewPdf = { _, _, _ -> }
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("library_subject_filter_strip").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("library_subject_group_ARAB").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("library_subject_group_MATH").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("book_cover_${arabBook.bookKey}").performScrollTo().assertIsDisplayed()
+
+        // Filter by MATH subject
+        composeRule.onNodeWithTag("library_subject_filter_MATH").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("library_subject_group_MATH").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithTag("library_subject_group_ARAB").assertCountEquals(0)
+    }
+
+    @Test
+    fun learnerDashboardShowsBookCoversCarouselAndPageTerminology() {
+        val book = BookRef(
+            bookKey = "G04_2026_ARAB_P01",
+            title = "اللغة العربية",
+            subjectKey = "ARAB",
+            subjectName = "اللغة العربية",
+            editionKey = "2026",
+            partKey = "P01",
+            relativePath = "G04/2026/ARAB/P01",
+            lessonsCount = 1
+        )
+        val lesson = LessonRef(
+            grade = "G04",
+            rootPath = "/tmp/ws_g04",
+            bookKey = book.bookKey,
+            bookTitle = book.title,
+            subjectKey = "ARAB",
+            unitKey = "U01",
+            unitTitle = "الوحدة الأولى",
+            lessonKey = "L01",
+            title = "درس القراءة",
+            pdfPageStart = 2,
+            pdfPageEnd = 4,
+            pageRange = "1-3"
+        )
+        val summary = DashboardSummary(
+            hasWorkspace = true,
+            workspaceTitle = "الصف الرابع",
+            gradeKey = "G04",
+            totalLessons = 1,
+            completedLessons = 0,
+            bookProgress = listOf(
+                BookProgressSummary(
+                    book = book,
+                    completedLessons = 0,
+                    preparedLessons = 1,
+                    totalLessons = 1,
+                    completionPercent = 0,
+                    preparationPercent = 100,
+                    earnedPoints = 0
+                )
+            ),
+            unitPaths = listOf(
+                LearningUnitPath(
+                    unitKey = "U01",
+                    unitTitle = "الوحدة الأولى",
+                    bookTitle = book.title,
+                    completedCount = 0,
+                    totalCount = 1,
+                    completionPercent = 0,
+                    questionsCount = 2,
+                    generatedContentCount = 1,
+                    nodes = listOf(
+                        LearningLessonNode(
+                            lesson = lesson,
+                            status = LearningNodeStatus.READY,
+                            isCompleted = false,
+                            draftsCount = 1,
+                            approvedDraftsCount = 1,
+                            packagesCount = 0,
+                            publishedPackagesCount = 0,
+                            pointsEarned = 0,
+                            maxPossiblePoints = 20,
+                            questionsCount = 2
+                        )
+                    ),
+                    status = UnitCompletionStatus.NOT_STARTED
+                )
+            ),
+            nextRecommendedLesson = lesson
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    DashboardScreen(
+                        summary = summary,
+                        userRole = UserRole.LEARNER,
+                        activeLearner = LearnerProfile(
+                            userId = "learner_1",
+                            displayName = "سالم",
+                            enrolledGradeKey = "G04"
+                        )
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("student_books_showcase_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("student_book_card_${book.bookKey}").assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard_next_pdf_button").assertTextContains("صفحات الدرس")
+        composeRule.onAllNodesWithText("عرض PDF").assertCountEquals(0)
+    }
+}

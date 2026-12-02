@@ -33,7 +33,7 @@ class EduMiniDatabaseFreshSchemaTest {
 
         try {
             val sqlite = database.openHelper.writableDatabase
-            assertEquals(27, sqlite.version)
+            assertEquals(28, sqlite.version)
 
             val tables = buildSet {
                 sqlite.query(
@@ -45,6 +45,8 @@ class EduMiniDatabaseFreshSchemaTest {
 
             assertTrue(tables.contains("workspaces"))
             assertTrue(tables.contains("books"))
+            assertTrue(tables.contains("user_accounts"))
+            assertTrue(tables.contains("parent_student_links"))
             val bookColumns = buildSet {
                 sqlite.query("PRAGMA table_info(books)").use { cursor ->
                     while (cursor.moveToNext()) add(cursor.getString(1))
@@ -77,6 +79,23 @@ class EduMiniDatabaseFreshSchemaTest {
             assertTrue(responseColumns.contains("ai_suggestion_json"))
             assertTrue(responseColumns.contains("ai_requires_manual_review"))
             assertTrue(responseColumns.contains("concept_ids_snapshot_json"))
+            val userAccountColumns = buildSet {
+                sqlite.query("PRAGMA table_info(user_accounts)").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(1))
+                }
+            }
+            assertTrue(userAccountColumns.containsAll(setOf(
+                "user_id", "role", "display_name", "enrolled_grade_key", "cloud_uid",
+                "is_default", "is_active", "created_at", "updated_at"
+            )))
+            val parentLinkColumns = buildSet {
+                sqlite.query("PRAGMA table_info(parent_student_links)").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(1))
+                }
+            }
+            assertTrue(parentLinkColumns.containsAll(setOf(
+                "parent_user_id", "student_user_id", "created_at", "created_by"
+            )))
 
             val dao = database.eduMiniDao()
             dao.upsertConcept(
@@ -134,6 +153,43 @@ class EduMiniDatabaseFreshSchemaTest {
             assertNotNull(dao.getConcept("concept-math-multiply"))
             dao.deleteWorkspaceGraph("ws-1")
             assertTrue(dao.observeConcepts("ws-1").first().isEmpty())
+
+            // Verify user_accounts + parent_student_links CRUD and FK cascade delete
+            dao.upsertUserAccounts(
+                listOf(
+                    UserAccountEntity(
+                        userId = "parent_1",
+                        role = UserAccountEntity.ROLE_PARENT,
+                        displayName = "ولي أمر 1",
+                        isDefault = false,
+                        createdAt = "2026-12-02T00:00:00Z",
+                        updatedAt = "2026-12-02T00:00:00Z"
+                    ),
+                    UserAccountEntity(
+                        userId = "student_1",
+                        role = UserAccountEntity.ROLE_LEARNER,
+                        displayName = "طالب 1",
+                        enrolledGradeKey = "G07",
+                        isDefault = false,
+                        createdAt = "2026-12-02T00:00:00Z",
+                        updatedAt = "2026-12-02T00:00:00Z"
+                    )
+                )
+            )
+            dao.insertParentStudentLinks(
+                listOf(
+                    ParentStudentLinkEntity(
+                        parentUserId = "parent_1",
+                        studentUserId = "student_1",
+                        createdAt = "2026-12-02T00:00:00Z",
+                        createdBy = "admin"
+                    )
+                )
+            )
+            assertEquals(listOf("student_1"), dao.getLinkedStudentIdsSnapshot("parent_1"))
+            dao.deleteNonDefaultUserAccount("parent_1")
+            assertTrue(dao.getLinkedStudentIdsSnapshot("parent_1").isEmpty())
+            assertTrue(dao.observeAllParentStudentLinks().first().isEmpty())
         } finally {
             database.close()
         }
@@ -231,4 +287,45 @@ class EduMiniDatabaseFreshSchemaTest {
         }
     }
 
+    @Test
+    fun migration2728CreatesUserAccountsAndParentLinksTablesMatchingSchema() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-27-28-test.db"
+        context.deleteDatabase(name)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(27) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE workspaces (workspaceId TEXT NOT NULL PRIMARY KEY)")
+                    }
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val db = helper.writableDatabase
+            EduMiniDatabase.MIGRATION_27_28.migrate(db)
+            val tables = buildSet {
+                db.query("SELECT name FROM sqlite_master WHERE type='table'").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(0))
+                }
+            }
+            assertTrue(tables.containsAll(setOf("user_accounts", "parent_student_links")))
+            val indexes = buildSet {
+                db.query("SELECT name FROM sqlite_master WHERE type='index'").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(0))
+                }
+            }
+            assertTrue(indexes.containsAll(setOf(
+                "idx_user_accounts_role",
+                "idx_user_accounts_grade",
+                "idx_parent_links_parent",
+                "idx_parent_links_student"
+            )))
+        } finally {
+            helper.close()
+            context.deleteDatabase(name)
+        }
+    }
 }

@@ -476,4 +476,232 @@ object BookIndexDraftEditor {
             reviewNotes = mergedNotes
         )
     }
+
+    fun suggestFromFileName(
+        fileName: String,
+        availableGrades: Map<String, String> = BookMetadataMapper.allGrades(),
+        availableSubjects: Map<String, String> = BookMetadataMapper.allSubjects()
+    ): BookFileNameSuggestion? {
+        val base = fileName.substringBeforeLast('.', fileName).trim()
+        if (base.isBlank()) return null
+        val lower = base.lowercase()
+        val tokens = lower.split(Regex("[\\s_\\-.()\\[\\]]+")).filter { it.isNotBlank() }
+
+        val detectedPart = when {
+            tokens.any { it in setOf("both", "merged", "complete", "full") } ||
+                lower.contains("الجزأين") || lower.contains("كامل") ->
+                IndexSourceLayout.MERGED_PARTS_FILE to "BOTH"
+            tokens.any { it in setOf("part2", "p2", "p02", "term2", "book2", "sem2") } ||
+                Regex("(?:^|[^a-z0-9])(part|book|term|semester)[\\s_-]*(2|two|ii)(?=$|[^a-z0-9])").containsMatchIn(lower) ||
+                lower.contains("الجزء الثاني") || lower.contains("جزء2") || lower.contains("الجزء_الثاني") ->
+                IndexSourceLayout.SINGLE_PART_FILE to "P02"
+            tokens.any { it in setOf("part1", "p1", "p01", "term1", "book1", "sem1") } ||
+                Regex("(?:^|[^a-z0-9])(part|book|term|semester)[\\s_-]*(1|one|i)(?=$|[^a-z0-9])").containsMatchIn(lower) ||
+                lower.contains("الجزء الأول") || lower.contains("الجزء الاول") || lower.contains("جزء1") || lower.contains("الجزء_الأول") ->
+                IndexSourceLayout.SINGLE_PART_FILE to "P01"
+            else -> null
+        }
+
+        val detectedGrade = detectGradeKeyFromTokens(lower, tokens)
+            ?.takeIf { it in availableGrades }
+        val detectedSubject = detectSubjectKeyFromTokens(lower, tokens)
+            ?.takeIf { it in availableSubjects }
+        val detectedEdition = Regex("(?:^|[^0-9])(20\\d{2})(?=$|[^0-9])")
+            .find(base)?.groupValues?.getOrNull(1)
+
+        if (detectedPart == null && detectedGrade == null && detectedSubject == null && detectedEdition == null) {
+            return null
+        }
+
+        val evidence = when (detectedPart?.second) {
+            "P01" -> "مستنتج من اسم الملف ($fileName) باعتباره الجزء الأول"
+            "P02" -> "مستنتج من اسم الملف ($fileName) باعتباره الجزء الثاني"
+            "BOTH" -> "مستنتج من اسم الملف ($fileName) باعتباره كتاباً مدمجاً"
+            else -> null
+        }
+        return BookFileNameSuggestion(
+            gradeKey = detectedGrade,
+            gradeName = detectedGrade?.let { availableGrades[it] },
+            subjectKey = detectedSubject,
+            subjectName = detectedSubject?.let { availableSubjects[it] },
+            editionKey = detectedEdition,
+            sourceLayout = detectedPart?.first,
+            partKey = detectedPart?.second,
+            sourceLayoutEvidence = evidence
+        )
+    }
+
+    fun applyFileNameSuggestion(
+        draft: BookIndexIntakeDraft,
+        suggestion: BookFileNameSuggestion
+    ): BookIndexIntakeDraft {
+        var updated = draft
+        if (suggestion.gradeKey != null && suggestion.gradeName != null) {
+            updated = updateBookMetadata(
+                updated,
+                gradeKey = suggestion.gradeKey,
+                gradeName = suggestion.gradeName
+            )
+        }
+        if (suggestion.subjectKey != null && suggestion.subjectName != null) {
+            updated = updateBookMetadata(
+                updated,
+                bookTitle = suggestion.subjectName,
+                subjectKey = suggestion.subjectKey,
+                subjectName = suggestion.subjectName
+            )
+        }
+        if (!suggestion.editionKey.isNullOrBlank()) {
+            updated = updated.copy(editionKey = suggestion.editionKey, reviewerConfirmed = false)
+        }
+        if (suggestion.sourceLayout != null) {
+            updated = setSourceLayout(updated, suggestion.sourceLayout)
+            if (suggestion.sourceLayout == IndexSourceLayout.SINGLE_PART_FILE && suggestion.partKey != null) {
+                updated = setSinglePartKey(updated, suggestion.partKey)
+            }
+        }
+        if (!suggestion.sourceLayoutEvidence.isNullOrBlank()) {
+            updated = updated.copy(sourceLayoutEvidence = suggestion.sourceLayoutEvidence, reviewerConfirmed = false)
+        }
+        return updated
+    }
+
+    fun detectRegistrationConflicts(draft: BookIndexIntakeDraft): List<BookRegistrationConflict> {
+        val conflicts = mutableListOf<BookRegistrationConflict>()
+        val evidence = draft.sourceLayoutEvidence.trim()
+        val evidenceLower = evidence.lowercase()
+        val mentionsPart1 = evidence.contains("الجزء الأول") || evidence.contains("الجزء الاول") ||
+            Regex("\\bp0?1\\b", RegexOption.IGNORE_CASE).containsMatchIn(evidenceLower) ||
+            Regex("\\bpart\\s*(1|one)\\b", RegexOption.IGNORE_CASE).containsMatchIn(evidenceLower)
+        val mentionsPart2 = evidence.contains("الجزء الثاني") ||
+            Regex("\\bp0?2\\b", RegexOption.IGNORE_CASE).containsMatchIn(evidenceLower) ||
+            Regex("\\bpart\\s*(2|two)\\b", RegexOption.IGNORE_CASE).containsMatchIn(evidenceLower)
+        val mentionsMerged = evidence.contains("الجزأين") || evidence.contains("مدمج") ||
+            evidence.contains("كامل") || Regex("\\bboth\\b", RegexOption.IGNORE_CASE).containsMatchIn(evidenceLower)
+
+        if (draft.sourceLayout == IndexSourceLayout.SINGLE_PART_FILE && evidence.isNotBlank()) {
+            when (draft.partKey) {
+                "P02" -> if (mentionsPart1 && !mentionsPart2) {
+                    conflicts += BookRegistrationConflict(
+                        message = "تعارض منطقي: الجزء المختار هو الجزء الثاني، بينما سبب التصنيف المكتوب يذكر الجزء الأول.",
+                        suggestedEvidenceFix = "مذكور في صفحة الغلاف واسم الملف أن هذا الكتاب هو الجزء الثاني"
+                    )
+                }
+                "P01" -> if (mentionsPart2 && !mentionsPart1) {
+                    conflicts += BookRegistrationConflict(
+                        message = "تعارض منطقي: الجزء المختار هو الجزء الأول، بينما سبب التصنيف المكتوب يذكر الجزء الثاني.",
+                        suggestedEvidenceFix = "مذكور في صفحة الغلاف واسم الملف أن هذا الكتاب هو الجزء الأول"
+                    )
+                }
+            }
+        } else if (draft.sourceLayout == IndexSourceLayout.MERGED_PARTS_FILE && evidence.isNotBlank()) {
+            if ((mentionsPart1 || mentionsPart2) && !(mentionsPart1 && mentionsPart2) && !mentionsMerged) {
+                conflicts += BookRegistrationConflict(
+                    message = "تعارض منطقي: البنية المختارة كتاب كامل (الجزآن معاً)، بينما سبب التصنيف يشير إلى جزء واحد فقط.",
+                    suggestedEvidenceFix = "الملف يضم الجزأين الأول والثاني معاً في كتاب واحد"
+                )
+            }
+        }
+
+        val fileSuggestion = suggestFromFileName(draft.sourceFileName)
+        if (fileSuggestion?.partKey != null && draft.partKey != null &&
+            fileSuggestion.partKey != draft.partKey
+        ) {
+            val fileLabel = when (fileSuggestion.partKey) {
+                "P01" -> "الجزء الأول"
+                "P02" -> "الجزء الثاني"
+                "BOTH" -> "الكتاب الكامل (الجزأين)"
+                else -> fileSuggestion.partKey
+            }
+            val selectedLabel = when (draft.partKey) {
+                "P01" -> "الجزء الأول"
+                "P02" -> "الجزء الثاني"
+                "BOTH" -> "الكتاب الكامل (الجزأين)"
+                else -> draft.partKey
+            }
+            conflicts += BookRegistrationConflict(
+                message = "تنبيه: اسم الملف (${draft.sourceFileName}) يشير إلى «$fileLabel»، بينما الاختيار الحالي هو «$selectedLabel». تأكد من صفحة الغلاف قبل الحفظ.",
+                suggestedEvidenceFix = null
+            )
+        }
+        return conflicts
+    }
+
+    private fun detectGradeKeyFromTokens(lower: String, tokens: List<String>): String? {
+        val ordinalMap = mapOf(
+            "1st" to "G01", "first" to "G01", "1" to null,
+            "2nd" to "G02", "second" to "G02",
+            "3rd" to "G03", "third" to "G03",
+            "4th" to "G04", "fourth" to "G04",
+            "5th" to "G05", "fifth" to "G05",
+            "6th" to "G06", "sixth" to "G06",
+            "7th" to "G07", "seventh" to "G07",
+            "8th" to "G08", "eighth" to "G08",
+            "9th" to "G09", "ninth" to "G09",
+            "10th" to "G10", "tenth" to "G10",
+            "11th" to "G11", "eleventh" to "G11",
+            "12th" to "G12", "twelfth" to "G12"
+        )
+        tokens.forEach { token ->
+            Regex("^g0?([1-9]|1[0-2])$").matchEntire(token)?.let { m ->
+                return "G%02d".format(m.groupValues[1].toInt())
+            }
+            ordinalMap[token]?.let { return it }
+        }
+        Regex("(?:grade|class|الصف)[\\s_-]*(\\d{1,2})").find(lower)?.let { m ->
+            val num = m.groupValues[1].toIntOrNull()
+            if (num != null && num in 1..12) return "G%02d".format(num)
+        }
+        val arabicGrades = listOf(
+            "الأول_الثانوي" to "G10", "العاشر" to "G10",
+            "الثاني_الثانوي" to "G11", "الحادي_عشر" to "G11",
+            "الثالث_الثانوي" to "G12", "الثاني_عشر" to "G12",
+            "الأول" to "G01", "الثاني" to "G02", "الثالث" to "G03",
+            "الرابع" to "G04", "الخامس" to "G05", "السادس" to "G06",
+            "السابع" to "G07", "الثامن" to "G08", "التاسع" to "G09"
+        )
+        if (lower.contains("الصف") || lower.contains("grade")) {
+            arabicGrades.firstOrNull { (k, _) ->
+                lower.contains(k.replace('_', ' ')) || lower.contains(k)
+            }?.let { return it.second }
+        }
+        return null
+    }
+
+    private fun detectSubjectKeyFromTokens(lower: String, tokens: List<String>): String? {
+        val tokenMap = mapOf(
+            "arab" to "ARAB", "arabic" to "ARAB", "العربية" to "ARAB", "عربي" to "ARAB",
+            "math" to "MATH", "maths" to "MATH", "mathematics" to "MATH", "الرياضيات" to "MATH", "رياضيات" to "MATH",
+            "sci" to "SCI", "science" to "SCI", "العلوم" to "SCI", "علوم" to "SCI",
+            "eng" to "ENG", "english" to "ENG", "الإنجليزية" to "ENG", "انجليزي" to "ENG",
+            "isl" to "ISL", "islamic" to "ISL", "الإسلامية" to "ISL", "اسلامية" to "ISL",
+            "qur" to "QUR", "quran" to "QUR", "القرآن" to "QUR", "قرآن" to "QUR",
+            "soc" to "SOC", "social" to "SOC", "الاجتماعية" to "SOC", "اجتماعيات" to "SOC",
+            "comp" to "COMP", "computer" to "COMP", "الحاسوب" to "COMP", "حاسوب" to "COMP",
+            "bio" to "BIO", "biology" to "BIO", "الأحياء" to "BIO", "احياء" to "BIO",
+            "chem" to "CHEM", "chemistry" to "CHEM", "الكيمياء" to "CHEM", "كيمياء" to "CHEM",
+            "phys" to "PHYS", "physics" to "PHYS", "الفيزياء" to "PHYS", "فيزياء" to "PHYS"
+        )
+        tokens.forEach { token ->
+            tokenMap[token]?.let { return it }
+        }
+        tokenMap.entries.firstOrNull { (k, _) -> k.length >= 4 && lower.contains(k) }?.let { return it.value }
+        return null
+    }
 }
+
+data class BookFileNameSuggestion(
+    val gradeKey: String? = null,
+    val gradeName: String? = null,
+    val subjectKey: String? = null,
+    val subjectName: String? = null,
+    val editionKey: String? = null,
+    val sourceLayout: IndexSourceLayout? = null,
+    val partKey: String? = null,
+    val sourceLayoutEvidence: String? = null
+)
+
+data class BookRegistrationConflict(
+    val message: String,
+    val suggestedEvidenceFix: String? = null
+)

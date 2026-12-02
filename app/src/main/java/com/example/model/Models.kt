@@ -161,6 +161,22 @@ data class LearnerProfile(
     }
 }
 
+@Serializable
+data class ParentProfile(
+    val userId: String,
+    val displayName: String,
+    val isDefault: Boolean = false
+) {
+    companion object {
+        const val DEFAULT_PARENT_ID = "parent_local"
+        val DEFAULT = ParentProfile(
+            userId = DEFAULT_PARENT_ID,
+            displayName = "ولي الأمر الأساسي",
+            isDefault = true
+        )
+    }
+}
+
 data class QuestionAttemptRecord(
     val id: String,
     val workspaceId: String,
@@ -556,7 +572,13 @@ data class PdfBookInfo(
     val fileName: String,
     val storedPdfPath: String,
     val totalPages: Int,
-    val sha256: String
+    val sha256: String,
+    val fileSizeBytes: Long = 0L,
+    val pageWidthPoints: Float = 0f,
+    val pageHeightPoints: Float = 0f,
+    val maxPageWidthPoints: Float = 0f,
+    val maxPageHeightPoints: Float = 0f,
+    val hasMixedPageSizes: Boolean = false
 )
 
 enum class PdfSplitTemplate(

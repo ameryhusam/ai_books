@@ -291,8 +291,12 @@ fun EduMiniApp(
                                 workspaces = state.workspaces,
                                 availableLearners = state.availableLearners,
                                 activeLearner = state.activeLearner,
+                                availableParents = state.availableParents,
+                                activeParent = state.activeParent,
+                                parentLinksByParentId = state.parentLinksByParentId,
                                 isBusy = state.isBusy,
                                 onSelectLearner = viewModel::selectLearnerProfile,
+                                onSelectParent = viewModel::selectParentProfile,
                                 onSelectRole = viewModel::selectRole,
                                 onBindDirectFolder = { folderPickerLauncher.launch(null) },
                                 onOpenGoogleAuth = { localDemoBypass = false }
@@ -319,7 +323,15 @@ fun EduMiniApp(
                                     )
                                 },
                                 text = {
-                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        operation.phaseLabel?.takeIf { it.isNotBlank() }?.let { phase ->
+                                            Text(
+                                                text = phase,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = EduGreenDark,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                         Text(
                                             text = operation.stage,
                                             style = MaterialTheme.typography.bodyMedium,
@@ -333,15 +345,43 @@ fun EduMiniApp(
                                                 progress = { (percent / 100f).coerceIn(0f, 1f) },
                                                 modifier = Modifier.fillMaxWidth()
                                             )
+                                        }
+                                        val completed = operation.completedCount
+                                        val total = operation.totalCount
+                                        val remaining = operation.remainingCount
+                                        if (completed != null && total != null && total > 0) {
+                                            Text(
+                                                text = "الصفحات المكتملة: $completed من $total • المتبقي: ${remaining ?: 0}" +
+                                                    (percent?.let { " ($it%)" } ?: ""),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduInk
+                                            )
+                                        } else if (percent != null) {
                                             Text(
                                                 text = "$percent%",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = EduMuted
                                             )
                                         }
+                                        operation.verificationStatus?.takeIf { it.isNotBlank() }?.let { verification ->
+                                            Text(
+                                                text = verification,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduMuted
+                                            )
+                                        }
                                     }
                                 },
-                                confirmButton = {}
+                                confirmButton = {
+                                    if (operation.canCancel) {
+                                        TextButton(
+                                            onClick = viewModel::cancelBookRegistration,
+                                            modifier = Modifier.testTag("workspace_operation_cancel_button")
+                                        ) {
+                                            Text("إيقاف التحويل", color = EduRed, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
                             )
                         }
 
@@ -494,8 +534,12 @@ private fun AuthenticatedEduMiniContent(
                         workspaces = state.workspaces,
                         availableLearners = state.availableLearners,
                         activeLearner = state.activeLearner,
+                        availableParents = state.availableParents,
+                        activeParent = state.activeParent,
+                        parentLinksByParentId = state.parentLinksByParentId,
                         isBusy = state.isBusy,
                         onSelectLearner = viewModel::selectLearnerProfile,
+                        onSelectParent = viewModel::selectParentProfile,
                         onSelectRole = viewModel::selectRole,
                         onBindDirectFolder = { folderPickerLauncher.launch(null) }
                     )
@@ -531,7 +575,7 @@ private fun AuthenticatedEduMiniContent(
                                             state.activeLearner.displayName
                                         }
                                     }
-                                    UserRole.PARENT -> "ولي الأمر • ${state.activeLearner.displayName}"
+                                    UserRole.PARENT -> "${state.activeParent.displayName} • ${state.activeLearner.displayName}"
                                     UserRole.ADMIN, UserRole.ENTRY -> null
                                 },
                                 hasWorkspace = state.workspace != null,
@@ -683,8 +727,10 @@ private fun AuthenticatedEduMiniContent(
 
                                         AppPage.PARENT_DASHBOARD -> ParentDashboardScreen(
                                             summary = parentProgressSummary,
-                                            availableLearners = state.availableLearners,
-                                            onSelectLearner = viewModel::selectLearnerProfile
+                                            availableLearners = state.authorizedLearnersForActiveParent,
+                                            onSelectLearner = viewModel::selectLearnerProfile,
+                                            activeParentName = state.activeParent.displayName,
+                                            isExplicitlyLinked = state.isActiveParentExplicitlyLinked
                                         )
 
                                         AppPage.ADMIN_DASHBOARD -> AdminDashboardScreen(
@@ -713,7 +759,12 @@ private fun AuthenticatedEduMiniContent(
                                             },
                                             onAddLearner = viewModel::addLearnerProfile,
                                             onUpdateLearnerGrade = viewModel::updateLearnerGrade,
-                                            onDeleteLearner = viewModel::deleteLearnerProfile
+                                            onDeleteLearner = viewModel::deleteLearnerProfile,
+                                            availableParents = state.availableParents,
+                                            parentLinksByParentId = state.parentLinksByParentId,
+                                            onAddParent = viewModel::addParentAccount,
+                                            onDeleteParent = viewModel::deleteParentAccount,
+                                            onToggleParentStudentLink = viewModel::toggleParentStudentLink
                                         )
 
                                         AppPage.LIBRARY -> LibraryScreen(
@@ -1110,6 +1161,7 @@ private fun AuthenticatedEduMiniContent(
                         isBusy = state.isBusy,
                         progressStage = state.workspaceOperation?.stage ?: state.generationStage,
                         progressPercent = state.workspaceOperation?.percent ?: state.generationProgressPercent,
+                        operationProgress = state.workspaceOperation,
                         onUpdateDraft = viewModel::updateBookIndexDraft,
                         onSelectTemplate = viewModel::selectBookIndexTemplate,
                         onUpdateDiscoveryHints = viewModel::updateBookIndexDiscoveryHints,
@@ -1126,6 +1178,8 @@ private fun AuthenticatedEduMiniContent(
                         },
                         onApproveAndSplit = viewModel::approveAndSplitBookIndex,
                         onRegisterBookOnly = viewModel::registerBookImagesOnly,
+                        onCancelRegistration = viewModel::cancelBookRegistration,
+                        onClearConversionOutcome = viewModel::clearBookConversionOutcome,
                         onSelectRenderProfile = viewModel::selectBookPdfRenderProfile,
                         availableGrades = state.curriculumGrades,
                         availableSubjects = state.curriculumSubjects,

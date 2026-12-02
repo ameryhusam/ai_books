@@ -33,7 +33,32 @@ data class ProviderFormState(
 data class WorkspaceOperationProgress(
     val title: String,
     val stage: String,
-    val percent: Int? = null
+    val percent: Int? = null,
+    val phaseLabel: String? = null,
+    val completedCount: Int? = null,
+    val totalCount: Int? = null,
+    val remainingCount: Int? = null,
+    val verificationStatus: String? = null,
+    val canCancel: Boolean = false
+)
+
+data class ResumableConversionUiSummary(
+    val validImagesCount: Int,
+    val totalPages: Int,
+    val lastFailedPdfPage: Int?,
+    val profile: PdfImageRenderProfile
+)
+
+data class BookConversionOutcomeUiState(
+    val failureKind: com.example.data.workspace.PdfConversionFailureKind,
+    val title: String,
+    val summary: String,
+    val nextActionHint: String,
+    val completedPages: Int,
+    val totalPages: Int,
+    val remainingPages: Int,
+    val failedPdfPage: Int?,
+    val technicalDetails: String
 )
 
 data class BookIndexReviewUiState(
@@ -53,7 +78,9 @@ data class BookIndexReviewUiState(
     val coverPreviewPath: String? = null,
     val isRegistrationStage: Boolean = false,
     val isRegistered: Boolean = false,
-    val renderProfile: PdfImageRenderProfile = PdfImageRenderProfile.STANDARD
+    val renderProfile: PdfImageRenderProfile = PdfImageRenderProfile.STANDARD,
+    val conversionOutcome: BookConversionOutcomeUiState? = null,
+    val resumableSummary: ResumableConversionUiSummary? = null
 )
 
 enum class StudioGenerationMode(val labelAr: String) {
@@ -75,6 +102,9 @@ data class MainUiState(
     val authRoleCheckState: AuthRoleCheckState = AuthRoleCheckState.Idle,
     val availableLearners: List<LearnerProfile> = listOf(LearnerProfile.DEFAULT),
     val activeLearner: LearnerProfile = LearnerProfile.DEFAULT,
+    val availableParents: List<ParentProfile> = listOf(ParentProfile.DEFAULT),
+    val activeParent: ParentProfile = ParentProfile.DEFAULT,
+    val parentLinksByParentId: Map<String, List<String>> = emptyMap(),
     val page: AppPage = AppPage.DASHBOARD,
     val selectedWorkspaceId: String? = null,
     val workspace: ImportedWorkspace? = null,
@@ -150,4 +180,19 @@ data class MainUiState(
 ) {
     val availableBoundGrades: List<String>
         get() = workspaces.map { it.gradeKey.uppercase() }.distinct().sorted()
+
+    val authorizedLearnersForActiveParent: List<LearnerProfile>
+        get() {
+            val linkedIds = parentLinksByParentId[activeParent.userId].orEmpty().toSet()
+            return when {
+                linkedIds.isNotEmpty() -> availableLearners.filter { it.userId in linkedIds }
+                activeParent.userId != ParentProfile.DEFAULT_PARENT_ID || isCloudAuthenticated -> emptyList()
+                else -> availableLearners
+            }
+        }
+
+    val isActiveParentExplicitlyLinked: Boolean
+        get() = parentLinksByParentId[activeParent.userId].orEmpty().isNotEmpty() ||
+            activeParent.userId != ParentProfile.DEFAULT_PARENT_ID ||
+            isCloudAuthenticated
 }

@@ -1476,7 +1476,7 @@ editionKey = "2026",
                 )
             }
             vm.registerBookImagesOnly()
-            val registrationDeadline = System.currentTimeMillis() + 15_000L
+            val registrationDeadline = System.currentTimeMillis() + 30_000L
             while (System.currentTimeMillis() < registrationDeadline &&
                 vm.uiState.value.bookIndexReview?.isRegistrationStage != false &&
                 vm.uiState.value.alert == null

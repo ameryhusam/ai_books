@@ -50,7 +50,8 @@ class PdfBookSplitter(private val context: Context) {
             require(totalBytes > 0L && partialFile.isFile) { "ملف PDF المختار فارغ." }
             check(partialFile.renameTo(storedFile)) { "تعذر تثبيت نسخة PDF المؤقتة بعد اكتمال نسخها." }
 
-            val pageCount = countPages(storedFile)
+            val inspection = PdfBoxBookImageRenderer.inspectPdf(context, storedFile)
+            val pageCount = inspection.totalPages
             require(pageCount > 0) { "ملف PDF لا يحتوي صفحات صالحة." }
             val shaHex = digest.digest().joinToString("") { "%02x".format(it) }
 
@@ -58,7 +59,13 @@ class PdfBookSplitter(private val context: Context) {
                 fileName = fileName,
                 storedPdfPath = storedFile.absolutePath,
                 totalPages = pageCount,
-                sha256 = shaHex
+                sha256 = shaHex,
+                fileSizeBytes = totalBytes,
+                pageWidthPoints = inspection.firstPageWidthPoints,
+                pageHeightPoints = inspection.firstPageHeightPoints,
+                maxPageWidthPoints = inspection.maxPageWidthPoints,
+                maxPageHeightPoints = inspection.maxPageHeightPoints,
+                hasMixedPageSizes = inspection.hasMixedPageSizes
             )
         } catch (error: Throwable) {
             partialFile.delete()
@@ -77,6 +84,13 @@ class PdfBookSplitter(private val context: Context) {
             val candidate = File(pdfInfo.storedPdfPath).canonicalFile
             if (candidate.path.startsWith(root.path + File.separator)) {
                 candidate.delete()
+            }
+            val prefix = pdfInfo.sha256.trim().take(16)
+            if (prefix.length == 16) {
+                val resumableRoot = File(context.filesDir, "edumini/resumable-registration")
+                resumableRoot.listFiles { dir ->
+                    dir.isDirectory && dir.name.startsWith("${prefix}_")
+                }?.forEach { it.deleteRecursively() }
             }
         }
     }

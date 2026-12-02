@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.ImportedWorkspace
 import com.example.model.LearnerProfile
+import com.example.model.ParentProfile
 import com.example.model.UserRole
 import com.example.model.WorkspaceSummary
 import com.example.ui.components.EduPanel
@@ -80,8 +81,12 @@ fun RoleEntryScreen(
     workspaces: List<WorkspaceSummary> = emptyList(),
     availableLearners: List<LearnerProfile> = listOf(LearnerProfile.DEFAULT),
     activeLearner: LearnerProfile = LearnerProfile.DEFAULT,
+    availableParents: List<ParentProfile> = listOf(ParentProfile.DEFAULT),
+    activeParent: ParentProfile = ParentProfile.DEFAULT,
+    parentLinksByParentId: Map<String, List<String>> = emptyMap(),
     isBusy: Boolean,
     onSelectLearner: (String) -> Unit = {},
+    onSelectParent: (String) -> Unit = {},
     onSelectRole: (UserRole) -> Unit,
     onBindDirectFolder: () -> Unit,
     onOpenGoogleAuth: (() -> Unit)? = null,
@@ -324,11 +329,23 @@ fun RoleEntryScreen(
             }
 
             item(key = "role_parent_card") {
-                val enrolledGrade = activeLearner.enrolledGradeKey?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
-                val parentTargetLabel = if (enrolledGrade != null) {
-                    "متابعة ${activeLearner.displayName} • $enrolledGrade"
+                val linkedIds = parentLinksByParentId[activeParent.userId].orEmpty().toSet()
+                val authorizedLearners = if (linkedIds.isNotEmpty()) {
+                    availableLearners.filter { it.userId in linkedIds }
+                } else if (activeParent.userId != ParentProfile.DEFAULT_PARENT_ID) {
+                    emptyList()
                 } else {
-                    "متابعة ${activeLearner.displayName}"
+                    availableLearners
+                }
+                val previewChild = authorizedLearners.firstOrNull { it.userId == activeLearner.userId }
+                    ?: authorizedLearners.firstOrNull()
+                val enrolledGrade = previewChild?.enrolledGradeKey?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+                val parentTargetLabel = when {
+                    previewChild != null && enrolledGrade != null ->
+                        "دخول ${activeParent.displayName} (${previewChild.displayName} • $enrolledGrade)"
+                    previewChild != null ->
+                        "دخول ${activeParent.displayName} (${previewChild.displayName})"
+                    else -> "دخول ${activeParent.displayName}"
                 }
                 RoleChoiceCard(
                     title = "الدخول كولي أمر",
@@ -341,6 +358,78 @@ fun RoleEntryScreen(
                     buttonContainer = EduGreenDark,
                     buttonContent = EduWhite,
                     testTag = "enter_as_parent_button",
+                    extraContent = {
+                        if (availableParents.size > 1 || linkedIds.isNotEmpty() || activeParent.userId != ParentProfile.DEFAULT_PARENT_ID) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (availableParents.size > 1) {
+                                    Text(
+                                        text = "اختر حساب ولي الأمر:",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = EduInk,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        availableParents.forEach { parent ->
+                                            val selected = parent.userId == activeParent.userId
+                                            val count = parentLinksByParentId[parent.userId].orEmpty().size
+                                            Surface(
+                                                shape = RoundedCornerShape(20.dp),
+                                                color = if (selected) EduGreenDark else EduFieldBg,
+                                                border = BorderStroke(1.dp, if (selected) EduGreenDark else EduLine),
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(20.dp))
+                                                    .minimumInteractiveComponentSize()
+                                                    .clickable { onSelectParent(parent.userId) }
+                                                    .testTag("entry_parent_chip_${parent.userId}")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.FamilyRestroom,
+                                                        contentDescription = null,
+                                                        tint = if (selected) EduWhite else EduMuted,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Text(
+                                                        text = if (count > 0) "${parent.displayName} ($count)" else parent.displayName,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = if (selected) EduWhite else EduInk,
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                val linkNotice = when {
+                                    authorizedLearners.isEmpty() ->
+                                        "لا يوجد طلاب مرتبطون بحساب «${activeParent.displayName}» بعد — اربطهم من حساب المدير."
+                                    linkedIds.isNotEmpty() ->
+                                        "الطلاب المرتبطون: ${authorizedLearners.joinToString("، ") { it.displayName }}"
+                                    else ->
+                                        "سيتم عرض تقدم: ${previewChild?.displayName ?: activeLearner.displayName}"
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (authorizedLearners.isEmpty()) EduOrange.copy(alpha = 0.14f) else EduMint.copy(alpha = 0.45f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = linkNotice,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = EduInk,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                    },
                     onClick = { onSelectRole(UserRole.PARENT) }
                 )
             }

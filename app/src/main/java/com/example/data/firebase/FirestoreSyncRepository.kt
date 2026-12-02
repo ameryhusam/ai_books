@@ -72,11 +72,18 @@ class FirestoreSyncRepository(
             docPath = docRef.path
             val snapshot = docRef.get().await()
             if (snapshot.exists()) {
+                val linkedStudentIds = (snapshot.get("linkedStudentIds") as? List<*>)
+                    ?.mapNotNull { it as? String }
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.distinct()
+                    .orEmpty()
                 val resolution = resolveUserRoleFromDocument(
                     roleValue = snapshot.getString("role"),
                     enrolledGradeKey = snapshot.getString("enrolledGradeKey"),
                     displayName = snapshot.getString("displayName") ?: defaultDisplayName,
-                    documentExists = true
+                    documentExists = true,
+                    linkedStudentIds = linkedStudentIds
                 )
                 Result.success(resolution)
             } else {
@@ -549,10 +556,12 @@ class FirestoreSyncRepository(
             roleValue: String?,
             enrolledGradeKey: String? = null,
             displayName: String? = null,
-            documentExists: Boolean = true
+            documentExists: Boolean = true,
+            linkedStudentIds: List<String> = emptyList()
         ): UserRoleResolution {
             val normalizedRole = roleValue?.trim()?.lowercase().orEmpty()
             val cleanDisplayName = displayName?.trim()?.takeIf { it.isNotBlank() }
+            val cleanLinks = linkedStudentIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             return when (normalizedRole) {
                 CloudUserAccount.ROLE_ADMIN -> UserRoleResolution(
                     rawRole = CloudUserAccount.ROLE_ADMIN,
@@ -568,7 +577,8 @@ class FirestoreSyncRepository(
                     destination = AuthRoleDestination.PARENT_DASHBOARD,
                     enrolledGradeKey = enrolledGradeKey?.trim()?.uppercase()?.takeIf { it.isNotBlank() },
                     displayName = cleanDisplayName,
-                    documentExists = documentExists
+                    documentExists = documentExists,
+                    linkedStudentIds = cleanLinks
                 )
                 else -> UserRoleResolution(
                     rawRole = CloudUserAccount.ROLE_STUDENT,

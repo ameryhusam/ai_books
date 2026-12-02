@@ -5,6 +5,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -488,6 +489,60 @@ data class QuestionResponseEntity(
     @ColumnInfo(name = "ai_template_version") val aiTemplateVersion: Int = 1,
     @ColumnInfo(name = "submitted_at") val submittedAt: String,
     @ColumnInfo(name = "updated_at") val updatedAt: String
+)
+
+@Entity(
+    tableName = "user_accounts",
+    indices = [
+        Index(name = "idx_user_accounts_role", value = ["role"]),
+        Index(name = "idx_user_accounts_grade", value = ["enrolled_grade_key"])
+    ]
+)
+data class UserAccountEntity(
+    @PrimaryKey @ColumnInfo(name = "user_id") val userId: String,
+    @ColumnInfo(name = "role") val role: String,
+    @ColumnInfo(name = "display_name") val displayName: String,
+    @ColumnInfo(name = "enrolled_grade_key") val enrolledGradeKey: String? = null,
+    @ColumnInfo(name = "cloud_uid") val cloudUid: String? = null,
+    @ColumnInfo(name = "is_default", defaultValue = "0") val isDefault: Boolean = false,
+    @ColumnInfo(name = "is_active", defaultValue = "1") val isActive: Boolean = true,
+    @ColumnInfo(name = "created_at") val createdAt: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: String
+) {
+    companion object {
+        const val ROLE_LEARNER = "LEARNER"
+        const val ROLE_PARENT = "PARENT"
+        const val ROLE_ADMIN = "ADMIN"
+    }
+}
+
+@Entity(
+    tableName = "parent_student_links",
+    primaryKeys = ["parent_user_id", "student_user_id"],
+    foreignKeys = [
+        ForeignKey(
+            entity = UserAccountEntity::class,
+            parentColumns = ["user_id"],
+            childColumns = ["parent_user_id"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = UserAccountEntity::class,
+            parentColumns = ["user_id"],
+            childColumns = ["student_user_id"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(name = "idx_parent_links_parent", value = ["parent_user_id"]),
+        Index(name = "idx_parent_links_student", value = ["student_user_id"])
+    ]
+)
+data class ParentStudentLinkEntity(
+    @ColumnInfo(name = "parent_user_id") val parentUserId: String,
+    @ColumnInfo(name = "student_user_id") val studentUserId: String,
+    @ColumnInfo(name = "created_at") val createdAt: String,
+    @ColumnInfo(name = "created_by", defaultValue = "'admin'") val createdBy: String = "admin"
 )
 
 data class WorkspaceCatalogGraph(
@@ -1288,6 +1343,59 @@ interface EduMiniDao {
         deleteGenerationRunsByWorkspace(workspaceId)
         deleteQuestionAttemptsByWorkspace(workspaceId)
     }
+
+    @Query("SELECT * FROM user_accounts ORDER BY is_default DESC, created_at ASC, user_id ASC")
+    fun observeUserAccounts(): Flow<List<UserAccountEntity>>
+
+    @Query("SELECT * FROM user_accounts WHERE role = :role ORDER BY is_default DESC, created_at ASC, user_id ASC")
+    fun observeUsersByRole(role: String): Flow<List<UserAccountEntity>>
+
+    @Query("SELECT * FROM user_accounts WHERE role = :role ORDER BY is_default DESC, created_at ASC, user_id ASC")
+    suspend fun getUsersByRoleSnapshot(role: String): List<UserAccountEntity>
+
+    @Query("SELECT * FROM user_accounts WHERE user_id = :userId LIMIT 1")
+    suspend fun getUserAccount(userId: String): UserAccountEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertUserAccount(user: UserAccountEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertUserAccountIfMissing(user: UserAccountEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertUserAccounts(users: List<UserAccountEntity>)
+
+    @Query("UPDATE user_accounts SET enrolled_grade_key = :gradeKey, updated_at = :updatedAt WHERE user_id = :userId")
+    suspend fun updateUserEnrolledGrade(userId: String, gradeKey: String?, updatedAt: String): Int
+
+    @Query("DELETE FROM user_accounts WHERE user_id = :userId AND is_default = 0")
+    suspend fun deleteNonDefaultUserAccount(userId: String): Int
+
+    @Query("SELECT * FROM parent_student_links ORDER BY parent_user_id ASC, created_at ASC")
+    fun observeAllParentStudentLinks(): Flow<List<ParentStudentLinkEntity>>
+
+    @Query("SELECT student_user_id FROM parent_student_links WHERE parent_user_id = :parentUserId ORDER BY created_at ASC")
+    fun observeLinkedStudentIds(parentUserId: String): Flow<List<String>>
+
+    @Query("SELECT student_user_id FROM parent_student_links WHERE parent_user_id = :parentUserId ORDER BY created_at ASC")
+    suspend fun getLinkedStudentIdsSnapshot(parentUserId: String): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertParentStudentLinks(links: List<ParentStudentLinkEntity>)
+
+    @Query("DELETE FROM parent_student_links WHERE parent_user_id = :parentUserId")
+    suspend fun deleteLinksForParent(parentUserId: String)
+
+    @Query("DELETE FROM parent_student_links WHERE parent_user_id = :parentUserId AND student_user_id = :studentUserId")
+    suspend fun deleteParentStudentLink(parentUserId: String, studentUserId: String)
+
+    @Transaction
+    suspend fun replaceParentStudentLinks(parentUserId: String, links: List<ParentStudentLinkEntity>) {
+        deleteLinksForParent(parentUserId)
+        if (links.isNotEmpty()) {
+            insertParentStudentLinks(links)
+        }
+    }
 }
 
 @Database(
@@ -1314,9 +1422,11 @@ interface EduMiniDao {
         CurriculumSubjectComponentEntity::class,
         ConceptEntity::class,
         QuestionConceptEntity::class,
-        QuestionResponseEntity::class
+        QuestionResponseEntity::class,
+        UserAccountEntity::class,
+        ParentStudentLinkEntity::class
     ],
-    version = 27,
+    version = 28,
     exportSchema = true
 )
 abstract class EduMiniDatabase : RoomDatabase() {
@@ -1480,6 +1590,39 @@ abstract class EduMiniDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_27_28 = object : Migration(27, 28) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS user_accounts (
+                        user_id TEXT NOT NULL PRIMARY KEY,
+                        role TEXT NOT NULL,
+                        display_name TEXT NOT NULL,
+                        enrolled_grade_key TEXT,
+                        cloud_uid TEXT,
+                        is_default INTEGER NOT NULL DEFAULT 0,
+                        is_active INTEGER NOT NULL DEFAULT 1,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_user_accounts_role ON user_accounts(role)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_user_accounts_grade ON user_accounts(enrolled_grade_key)")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS parent_student_links (
+                        parent_user_id TEXT NOT NULL,
+                        student_user_id TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        created_by TEXT NOT NULL DEFAULT 'admin',
+                        PRIMARY KEY(parent_user_id, student_user_id),
+                        FOREIGN KEY(parent_user_id) REFERENCES user_accounts(user_id) ON DELETE CASCADE,
+                        FOREIGN KEY(student_user_id) REFERENCES user_accounts(user_id) ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_parent_links_parent ON parent_student_links(parent_user_id)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_parent_links_student ON parent_student_links(student_user_id)")
+            }
+        }
+
         @Volatile
         private var instance: EduMiniDatabase? = null
 
@@ -1490,7 +1633,7 @@ abstract class EduMiniDatabase : RoomDatabase() {
                     EduMiniDatabase::class.java,
                     "edu-mini-local.db"
                 )
-                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27)
+                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28)
                     .fallbackToDestructiveMigration()
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .addCallback(CurriculumCatalogSeedCallback())

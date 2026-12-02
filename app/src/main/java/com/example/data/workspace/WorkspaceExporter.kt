@@ -7,6 +7,7 @@ import com.example.data.local.DraftEntity
 import com.example.data.local.LessonProgressEntity
 import com.example.data.local.LessonEntity
 import com.example.data.local.LessonTextEntity
+import com.example.data.local.ParentStudentLinkEntity
 import com.example.data.local.PromptTemplateEntity
 import com.example.data.local.QuestionEntity
 import com.example.data.local.QuestionResponseEntity
@@ -18,6 +19,7 @@ import com.example.data.local.WorkspaceEntity
 import com.example.data.local.WorkspaceUnitEntity
 import com.example.model.ImportedWorkspace
 import com.example.model.LearnerProfile
+import com.example.model.ParentProfile
 import com.example.model.QuestionItem
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -274,6 +276,19 @@ data class BackupLearnerProfileDto(
 )
 
 @Serializable
+data class BackupParentProfileDto(
+    val userId: String,
+    val displayName: String,
+    val isDefault: Boolean = false
+)
+
+@Serializable
+data class BackupParentStudentLinkDto(
+    val parentUserId: String,
+    val studentUserId: String
+)
+
+@Serializable
 data class BackupWorkspaceCatalogDto(
     val gradeKey: String,
     val title: String,
@@ -367,7 +382,9 @@ data class EduMiniBackupBundle(
     val workspaceCatalog: BackupWorkspaceCatalogDto? = null,
     val books: List<BackupBookCatalogDto> = emptyList(),
     val units: List<BackupWorkspaceUnitDto> = emptyList(),
-    val lessons: List<BackupLessonCatalogDto> = emptyList()
+    val lessons: List<BackupLessonCatalogDto> = emptyList(),
+    val parentProfiles: List<BackupParentProfileDto> = emptyList(),
+    val parentStudentLinks: List<BackupParentStudentLinkDto> = emptyList()
 )
 
 object WorkspaceExporter {
@@ -916,7 +933,9 @@ object WorkspaceExporter {
         books: List<BookEntity> = emptyList(),
         units: List<WorkspaceUnitEntity> = emptyList(),
         lessons: List<LessonEntity> = emptyList(),
-        backupScope: String = "LOCAL_FULL"
+        backupScope: String = "LOCAL_FULL",
+        parentProfiles: List<ParentProfile> = emptyList(),
+        parentStudentLinks: List<ParentStudentLinkEntity> = emptyList()
     ): String {
         require(backupScope in setOf("LOCAL_FULL", "WORKSPACE")) {
             "نطاق النسخة الاحتياطية غير معروف: " + backupScope
@@ -934,6 +953,21 @@ object WorkspaceExporter {
                 )
             } else emptyList(),
             activeLearnerId = if (includeDeviceScopedState) activeLearnerId else LearnerProfile.DEFAULT_USER_ID,
+            parentProfiles = if (includeDeviceScopedState) parentProfiles.distinctBy { it.userId }.map {
+                BackupParentProfileDto(
+                    userId = it.userId,
+                    displayName = it.displayName,
+                    isDefault = it.isDefault
+                )
+            } else emptyList(),
+            parentStudentLinks = if (includeDeviceScopedState) parentStudentLinks.distinctBy {
+                it.parentUserId to it.studentUserId
+            }.map {
+                BackupParentStudentLinkDto(
+                    parentUserId = it.parentUserId,
+                    studentUserId = it.studentUserId
+                )
+            } else emptyList(),
             drafts = drafts.map {
                 BackupDraftDto(
                     id = it.id,
