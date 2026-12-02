@@ -1523,13 +1523,20 @@ class EduMiniCoreTest {
             writeBytes(baos.toByteArray())
         }
         val zipUri = android.net.Uri.fromFile(zipFile)
-        val imported = repo.importWorkspaceZip(zipUri)
+        val firstPreview = repo.inspectWorkspaceZip(zipUri)
+        val imported = repo.commitStagedWorkspaces(firstPreview, listOf("G04")).single()
         val backupFile = File(imported.rootPath, "full_backup.json")
         assertTrue(backupFile.isFile)
         assertTrue(File(imported.rootPath, "G04/2026/ARAB/BOTH/1.png").isFile)
         assertFalse(File(imported.rootPath, "G04/2026/ARAB/BOTH/index.json").exists())
         assertEquals(2, repo.observeQuestionsForWorkspace(imported.workspaceId).first().size)
         assertEquals(1, db.eduMiniDao().observeWorkspaceUnits(imported.workspaceId).first().size)
+
+        val secondPreview = repo.inspectWorkspaceZip(zipUri)
+        val reimported = repo.commitStagedWorkspaces(secondPreview, listOf("G04")).single()
+        assertEquals(imported.workspaceId, reimported.workspaceId)
+        assertEquals(2, repo.observeQuestionsForWorkspace(reimported.workspaceId).first().size)
+        assertEquals(1, db.eduMiniDao().observeWorkspaceUnits(reimported.workspaceId).first().size)
 
         val duplicateImport = runCatching { repo.importWorkspaceZip(zipUri) }.exceptionOrNull()
         assertNotNull(duplicateImport)
