@@ -62,7 +62,8 @@ class BookLibraryManagementTest {
             aiGenerationService = AiGenerationService(),
             pdfBookSplitter = PdfBookSplitter(context),
             interactivePackageImporter = InteractivePackageImporter(context),
-            appContext = context
+            appContext = context,
+            roomDatabase = db
         )
     }
 
