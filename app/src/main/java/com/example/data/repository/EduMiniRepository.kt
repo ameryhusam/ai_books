@@ -4683,7 +4683,7 @@ class EduMiniRepository(
                 correctCount = finalCorrectCount,
                 scorePercent = finalScore,
                 passed = passed,
-                finalEarnedXp = if (finalized && passed) earnedXp else 0,
+                finalEarnedXp = if (finalized) earnedXp else 0,
                 gradingStatus = if (finalized) "FINALIZED" else "PENDING_REVIEW",
                 pendingReviewCount = pending
             )
@@ -4705,7 +4705,7 @@ class EduMiniRepository(
             scorePercent = finalScore,
             passed = passed,
             durationSeconds = durationSeconds,
-            earnedXp = if (finalized && passed) earnedXp else 0,
+            earnedXp = if (finalized) earnedXp else 0,
             completedAt = Instant.now().toString(),
             proctored = proctored,
             focusLossCount = focusLossCount,
