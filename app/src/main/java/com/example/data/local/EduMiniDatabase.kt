@@ -477,6 +477,7 @@ data class QuestionResponseEntity(
     @ColumnInfo(name = "grading_mode") val gradingMode: String = "MANUAL",
     @ColumnInfo(name = "ai_suggestion_json") val aiSuggestionJson: String = "",
     @ColumnInfo(name = "ai_suggested_points") val aiSuggestedPoints: Double? = null,
+    @ColumnInfo(name = "ai_requires_manual_review", defaultValue = "1") val aiRequiresManualReview: Boolean = true,
     @ColumnInfo(name = "awarded_points") val awardedPoints: Double? = null,
     @ColumnInfo(name = "feedback") val feedback: String = "",
     @ColumnInfo(name = "graded_by") val gradedBy: String? = null,
@@ -1044,8 +1045,8 @@ interface EduMiniDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertQuestionResponses(responses: List<QuestionResponseEntity>)
 
-    @Query("UPDATE question_responses SET grading_status = 'AI_SUGGESTED', ai_suggestion_json = :suggestionJson, ai_suggested_points = :suggestedPoints, ai_provider = :provider, ai_model = :model, ai_template_version = :templateVersion, updated_at = :updatedAt WHERE id = :responseId AND grading_status IN ('PENDING_REVIEW', 'RETURNED_FOR_REVIEW', 'AI_SUGGESTED')")
-    suspend fun saveAiGradeSuggestion(responseId: String, suggestionJson: String, suggestedPoints: Double, provider: String, model: String, templateVersion: Int, updatedAt: String): Int
+    @Query("UPDATE question_responses SET grading_status = 'AI_SUGGESTED', ai_suggestion_json = :suggestionJson, ai_suggested_points = :suggestedPoints, ai_requires_manual_review = :requiresManualReview, ai_provider = :provider, ai_model = :model, ai_template_version = :templateVersion, updated_at = :updatedAt WHERE id = :responseId AND grading_status IN ('PENDING_REVIEW', 'RETURNED_FOR_REVIEW', 'AI_SUGGESTED')")
+    suspend fun saveAiGradeSuggestion(responseId: String, suggestionJson: String, suggestedPoints: Double, requiresManualReview: Boolean, provider: String, model: String, templateVersion: Int, updatedAt: String): Int
 
     @Query("UPDATE question_responses SET grading_status = :status, grading_mode = :gradingMode, awarded_points = :awardedPoints, feedback = :feedback, graded_by = :gradedBy, graded_at = :gradedAt, override_reason = :overrideReason, updated_at = :gradedAt WHERE id = :responseId AND grading_status IN ('PENDING_REVIEW', 'AI_SUGGESTED', 'RETURNED_FOR_REVIEW')")
     suspend fun finalizeQuestionResponse(responseId: String, status: String, gradingMode: String, awardedPoints: Double, feedback: String, gradedBy: String, gradedAt: String, overrideReason: String): Int
@@ -1375,6 +1376,7 @@ abstract class EduMiniDatabase : RoomDatabase() {
                         grading_mode TEXT NOT NULL DEFAULT 'MANUAL',
                         ai_suggestion_json TEXT NOT NULL DEFAULT '',
                         ai_suggested_points REAL,
+                        ai_requires_manual_review INTEGER NOT NULL DEFAULT 1,
                         awarded_points REAL,
                         feedback TEXT NOT NULL DEFAULT '',
                         graded_by TEXT,
