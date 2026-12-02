@@ -365,11 +365,14 @@ class AiGenerationService(
                     }
                     output.toByteArray()
                 }
-                totalAttachmentBytes += jpeg.size
+                val encoded = Base64.encodeToString(jpeg, Base64.NO_WRAP)
+                // Count the actual ASCII Base64 payload sent in the JSON request, not only
+                // the compressed JPEG bytes (Base64 adds roughly one third overhead).
+                totalAttachmentBytes += encoded.length
                 require(totalAttachmentBytes <= maxTotalAttachmentBytes) {
-                    "تجاوزت صور الدرس حد حجم المرفقات المدعوم ($maxTotalAttachmentBytes بايت). لم يتم إسقاط أي صفحة؛ قلّص نطاق الدرس أو استخدم مرفق PDF إذا كان متاحاً."
+                    "تجاوزت صور الدرس حد حجم حمولة المرفقات المدعوم ($maxTotalAttachmentBytes بايت بعد الترميز). لم يتم إسقاط أي صفحة؛ قلّص نطاق الدرس أو استخدم مرفق PDF إذا كان متاحاً."
                 }
-                Base64.encodeToString(jpeg, Base64.NO_WRAP)
+                encoded
             } finally {
                 bitmap.recycle()
             }
