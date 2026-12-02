@@ -579,11 +579,13 @@ object QuestionBankEngine {
             return QuizResultSummary(totalQuestions = 0, correctCount = 0, scorePercent = 0, earnedXp = 0)
         }
         val correct = questions.count { q ->
+            if (QuestionGradingEngine.requiresTeacherReview(q.type)) return@count false
             val picked = selectedAnswers[q.id]?.trim().orEmpty()
             isAnswerCorrect(q, picked)
         }
         val percent = LearningProgressCalculator.calculateCompletionPercent(correct, questions.size)
-        val earnedXp = (correct * 10) + if (percent >= 60) 15 else 5
+        val pendingReviewCount = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
+        val earnedXp = (correct * 10) + if (pendingReviewCount == 0 && percent >= 60) 15 else 0
         return QuizResultSummary(
             totalQuestions = questions.size,
             correctCount = correct,
@@ -611,8 +613,8 @@ object QuestionBankEngine {
                 val expectedPairs = expected.split(";").map { normalizeForFingerprint(it) }.filter { it.isNotBlank() }.toSet()
                 pickedPairs.isNotEmpty() && pickedPairs == expectedPairs
             }
-            QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER,
-            QuestionType.FIND_ERROR, QuestionType.CORRECT_ERROR -> {
+            QuestionType.FIND_ERROR, QuestionType.CORRECT_ERROR -> false
+            QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER -> {
                 val normPicked = normalizeForFingerprint(picked)
                 val normExpected = normalizeForFingerprint(expected)
                 normPicked == normExpected || (normExpected.length > 3 && normPicked.contains(normExpected))
