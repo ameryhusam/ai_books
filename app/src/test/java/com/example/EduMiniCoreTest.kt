@@ -21,6 +21,9 @@ import com.example.data.local.WorkspaceIndexEntity
 import com.example.data.local.WorkspaceUnitEntity
 import com.example.data.local.GenerationRunEntity
 import com.example.data.local.AssessmentAttemptEntity
+import com.example.data.local.QuestionResponseEntity
+import com.example.data.local.QuestionConceptEntity
+import com.example.data.local.ConceptEntity
 import com.example.data.local.EduMiniDatabase
 import com.example.data.local.CurriculumCatalogSeedCallback
 import com.example.data.local.InteractivePackageEntity
@@ -2046,6 +2049,55 @@ class EduMiniCoreTest {
             rationale = "",
             difficulty = QuestionDifficulty.EASY
         )
+        val analyticalQuestion = repo.addManualQuestion(
+            workspaceId = ws.workspaceId,
+            lesson = lesson,
+            type = QuestionType.FIND_ERROR,
+            prompt = "اكتشف الخطأ في الحل: 7 × 8 = 54",
+            options = emptyList(),
+            correctAnswer = "الناتج الصحيح 56",
+            rationale = "7 × 8 = 56 وفق حقائق الضرب.",
+            difficulty = QuestionDifficulty.MEDIUM,
+            conceptTag = "حقائق الضرب"
+        )
+        val approvedConcept = ConceptEntity(
+            id = "concept-backup-multiplication",
+            workspaceId = ws.workspaceId,
+            conceptKey = "multiplication-facts",
+            title = "حقائق الضرب",
+            description = "استيعاب نواتج الضرب",
+            sourceEvidence = "7 × 8 = 56",
+            reviewStatus = "APPROVED",
+            createdAt = "2026-11-25T10:00:00Z",
+            approvedAt = "2026-11-25T10:01:00Z",
+            approvedBy = "teacher-1"
+        )
+        db.eduMiniDao().upsertConcept(approvedConcept)
+        db.eduMiniDao().insertQuestionConceptMappings(
+            listOf(QuestionConceptEntity(
+                workspaceId = ws.workspaceId,
+                questionId = analyticalQuestion.id,
+                conceptId = approvedConcept.id,
+                approvedAt = "2026-11-25T10:01:00Z",
+                approvedBy = "teacher-1"
+            ))
+        )
+        val analyticalResponse = QuestionResponseEntity(
+            id = "response-backup-pending",
+            workspaceId = ws.workspaceId,
+            userId = "learner-a",
+            questionId = analyticalQuestion.id,
+            attemptGroupId = "group-backup-pending",
+            sourceMode = "bank_quiz",
+            responseText = "الخطأ في الناتج 54 والصحيح 56",
+            conceptIdsSnapshotJson = """["concept-backup-multiplication"]""",
+            conceptTagSnapshot = "حقائق الضرب",
+            maxPoints = 1.0,
+            gradingStatus = "PENDING_REVIEW",
+            submittedAt = "2026-11-25T10:02:00Z",
+            updatedAt = "2026-11-25T10:02:00Z"
+        )
+        db.eduMiniDao().insertQuestionResponses(listOf(analyticalResponse))
         val asm = repo.createAssessment(
             workspaceId = ws.workspaceId,
             title = "اختبار تشخيصي",
@@ -2131,6 +2183,13 @@ class EduMiniCoreTest {
         assertEquals(100, restoredAssessmentAttempts.single().scorePercent)
         val restoredQuestionAttempts = db.eduMiniDao().observeQuestionAttemptsForWorkspace(ws.workspaceId).first()
         assertEquals(1, restoredQuestionAttempts.size)
+        val restoredConcept = db.eduMiniDao().getConcept(approvedConcept.id)
+        assertEquals("APPROVED", restoredConcept?.reviewStatus)
+        assertEquals(listOf(approvedConcept.id), db.eduMiniDao().getApprovedConceptIdsForQuestion(analyticalQuestion.id))
+        val restoredResponse = db.eduMiniDao().getQuestionResponse(analyticalResponse.id)
+        assertEquals("PENDING_REVIEW", restoredResponse?.gradingStatus)
+        assertEquals(analyticalQuestion.id, restoredResponse?.questionId)
+        assertEquals("""["concept-backup-multiplication"]""", restoredResponse?.conceptIdsSnapshotJson)
         assertEquals("learner-a", restoredQuestionAttempts.single().userId)
         assertEquals(q.id, restoredQuestionAttempts.single().questionId)
         val restoredProgress = db.eduMiniDao().observeAllProgressForWorkspace(ws.workspaceId).first()
@@ -2144,6 +2203,9 @@ class EduMiniCoreTest {
         assertEquals(1, repo.observeAssessmentsForWorkspace(ws.workspaceId).first().size)
         assertEquals(1, db.eduMiniDao().observeAllAssessmentAttempts(ws.workspaceId).first().size)
         assertEquals(1, db.eduMiniDao().observeQuestionAttemptsForWorkspace(ws.workspaceId).first().size)
+        assertEquals(1, db.eduMiniDao().observeQuestionResponsesForUser(ws.workspaceId, "learner-a").first().size)
+        assertEquals(1, db.eduMiniDao().observeConcepts(ws.workspaceId).first().size)
+        assertEquals(1, db.eduMiniDao().observeQuestionConceptMappingsForWorkspace(ws.workspaceId).first().size)
         assertEquals(1, db.eduMiniDao().observeAllProgressForWorkspace(ws.workspaceId).first().size)
         assertEquals(1, db.eduMiniDao().observeLessonTextsForWorkspace(ws.workspaceId).first().size)
 
