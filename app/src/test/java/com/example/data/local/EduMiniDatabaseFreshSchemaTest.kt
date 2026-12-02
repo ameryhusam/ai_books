@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import kotlinx.coroutines.flow.first
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -125,6 +126,13 @@ class EduMiniDatabaseFreshSchemaTest {
                 database.curriculumCatalogDao().getComponentsForSubject("ENG").map { it.catalogKey }.toSet()
             )
             assertTrue(database.curriculumCatalogDao().getComponentsForSubject("SCI").isEmpty())
+
+            dao.deleteQuestionGraph("q-1")
+            assertNull(dao.getQuestionResponse("qr-1"))
+            assertTrue(dao.observeQuestionConceptMappingsForWorkspace("ws-1").first().isEmpty())
+            assertNotNull(dao.getConcept("concept-math-multiply"))
+            dao.deleteWorkspaceGraph("ws-1")
+            assertTrue(dao.observeConcepts("ws-1").first().isEmpty())
         } finally {
             database.close()
         }
