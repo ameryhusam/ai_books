@@ -4230,6 +4230,18 @@ class MainViewModel(
         }
     }
 
+    fun rejectAiQuestionGrade(responseId: String) {
+        val snapshot = _uiState.value
+        val authorizedTeacher = if (snapshot.isCloudAuthenticated) snapshot.authenticatedUserRole == UserRole.ADMIN
+            else snapshot.userRole == UserRole.ADMIN
+        if (!authorizedTeacher) return
+        viewModelScope.launch {
+            runCatching { repository.rejectAiQuestionGradeSuggestion(responseId) }
+                .onSuccess { _uiState.update { it.copy(alert = AlertMessage("تم رفض اقتراح AI", "يمكنك الآن تصحيح الإجابة يدوياً.")) } }
+                .onFailure { error -> _uiState.update { it.copy(alert = AlertMessage("تعذر رفض الاقتراح", error.message ?: "تعذر تحديث الإجابة.")) } }
+        }
+    }
+
     fun requestAiQuestionGrade(responseId: String) {
         val snapshot = _uiState.value
         val authorizedTeacher = if (snapshot.isCloudAuthenticated) {
@@ -4275,7 +4287,11 @@ class MainViewModel(
                     ))
                 }
             }.onFailure { error ->
-                _uiState.update { it.copy(alert = AlertMessage("تعذر اقتراح التصحيح", error.message ?: "حدث خطأ أثناء طلب AI.")) }
+                val title = if (error is QuestionGradingOutputException) "استجابة AI غير صالحة" else "تعذر اقتراح التصحيح"
+                val message = if (error is QuestionGradingOutputException) {
+                    "لم تتوافق نتيجة التصحيح مع معايير التقييم؛ لم تُحفظ كاقتراح. يمكنك إعادة الطلب أو التصحيح يدوياً."
+                } else error.message ?: "حدث خطأ أثناء طلب AI."
+                _uiState.update { it.copy(alert = AlertMessage(title, message)) }
             }
         }
     }
