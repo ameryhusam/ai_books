@@ -6217,74 +6217,6 @@ internal fun ensureTestAndroidKeyStore() {
         }
     }
     java.security.Security.addProvider(provider)
-}
-
-class RobolectricAndroidKeyStoreSpi : java.security.KeyStoreSpi() {
-    override fun engineGetKey(alias: String?, password: CharArray?): java.security.Key? =
-        if (alias == null) null else testKeyStoreMap[alias]
-
-    override fun engineGetCertificateChain(alias: String?): Array<java.security.cert.Certificate>? = null
-    override fun engineGetCertificate(alias: String?): java.security.cert.Certificate? = null
-    override fun engineGetCreationDate(alias: String?): java.util.Date? = null
-    override fun engineSetKeyEntry(
-        alias: String?,
-        key: java.security.Key?,
-        password: CharArray?,
-        chain: Array<java.security.cert.Certificate>?
-    ) {
-        if (alias != null && key != null) testKeyStoreMap[alias] = key
-    }
-
-    override fun engineSetKeyEntry(
-        alias: String?,
-        key: ByteArray?,
-        chain: Array<java.security.cert.Certificate>?
-    ) = Unit
-
-    override fun engineSetCertificateEntry(alias: String?, cert: java.security.cert.Certificate?) = Unit
-    override fun engineDeleteEntry(alias: String?) {
-        if (alias != null) testKeyStoreMap.remove(alias)
-    }
-
-    override fun engineAliases(): java.util.Enumeration<String> =
-        java.util.Collections.enumeration(testKeyStoreMap.keys)
-
-    override fun engineContainsAlias(alias: String?): Boolean =
-        alias != null && testKeyStoreMap.containsKey(alias)
-
-    override fun engineSize(): Int = testKeyStoreMap.size
-    override fun engineIsKeyEntry(alias: String?): Boolean = engineContainsAlias(alias)
-    override fun engineIsCertificateEntry(alias: String?): Boolean = false
-    override fun engineGetCertificateAlias(cert: java.security.cert.Certificate?): String? = null
-    override fun engineStore(stream: java.io.OutputStream?, password: CharArray?) = Unit
-    override fun engineLoad(stream: java.io.InputStream?, password: CharArray?) = Unit
-}
-
-class RobolectricAndroidAesKeyGeneratorSpi : javax.crypto.KeyGeneratorSpi() {
-    private var alias: String = "edu_mini_providers_aes_key"
-    private var keySize: Int = 256
-
-    override fun engineInit(random: java.security.SecureRandom?) = Unit
-
-    override fun engineInit(params: java.security.spec.AlgorithmParameterSpec?, random: java.security.SecureRandom?) {
-        if (params is android.security.keystore.KeyGenParameterSpec) {
-            alias = params.keystoreAlias
-            if (params.keySize > 0) keySize = params.keySize
-        }
-    }
-
-    override fun engineInit(keysize: Int, random: java.security.SecureRandom?) {
-        if (keysize > 0) keySize = keysize
-    }
-
-    override fun engineGenerateKey(): javax.crypto.SecretKey {
-        val generator = javax.crypto.KeyGenerator.getInstance("AES")
-        generator.init(keySize)
-        val secretKey = generator.generateKey()
-        testKeyStoreMap[alias] = secretKey
-        return secretKey
-    }
-
     @Test
     fun stagedWorkspaceRestoreRollsBackCatalogWhenBackupWriteFails() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -6378,3 +6310,70 @@ class RobolectricAndroidAesKeyGeneratorSpi : javax.crypto.KeyGeneratorSpi() {
     }
 
 }
+}
+
+class RobolectricAndroidKeyStoreSpi : java.security.KeyStoreSpi() {
+    override fun engineGetKey(alias: String?, password: CharArray?): java.security.Key? =
+        if (alias == null) null else testKeyStoreMap[alias]
+
+    override fun engineGetCertificateChain(alias: String?): Array<java.security.cert.Certificate>? = null
+    override fun engineGetCertificate(alias: String?): java.security.cert.Certificate? = null
+    override fun engineGetCreationDate(alias: String?): java.util.Date? = null
+    override fun engineSetKeyEntry(
+        alias: String?,
+        key: java.security.Key?,
+        password: CharArray?,
+        chain: Array<java.security.cert.Certificate>?
+    ) {
+        if (alias != null && key != null) testKeyStoreMap[alias] = key
+    }
+
+    override fun engineSetKeyEntry(
+        alias: String?,
+        key: ByteArray?,
+        chain: Array<java.security.cert.Certificate>?
+    ) = Unit
+
+    override fun engineSetCertificateEntry(alias: String?, cert: java.security.cert.Certificate?) = Unit
+    override fun engineDeleteEntry(alias: String?) {
+        if (alias != null) testKeyStoreMap.remove(alias)
+    }
+
+    override fun engineAliases(): java.util.Enumeration<String> =
+        java.util.Collections.enumeration(testKeyStoreMap.keys)
+
+    override fun engineContainsAlias(alias: String?): Boolean =
+        alias != null && testKeyStoreMap.containsKey(alias)
+
+    override fun engineSize(): Int = testKeyStoreMap.size
+    override fun engineIsKeyEntry(alias: String?): Boolean = engineContainsAlias(alias)
+    override fun engineIsCertificateEntry(alias: String?): Boolean = false
+    override fun engineGetCertificateAlias(cert: java.security.cert.Certificate?): String? = null
+    override fun engineStore(stream: java.io.OutputStream?, password: CharArray?) = Unit
+    override fun engineLoad(stream: java.io.InputStream?, password: CharArray?) = Unit
+}
+
+class RobolectricAndroidAesKeyGeneratorSpi : javax.crypto.KeyGeneratorSpi() {
+    private var alias: String = "edu_mini_providers_aes_key"
+    private var keySize: Int = 256
+
+    override fun engineInit(random: java.security.SecureRandom?) = Unit
+
+    override fun engineInit(params: java.security.spec.AlgorithmParameterSpec?, random: java.security.SecureRandom?) {
+        if (params is android.security.keystore.KeyGenParameterSpec) {
+            alias = params.keystoreAlias
+            if (params.keySize > 0) keySize = params.keySize
+        }
+    }
+
+    override fun engineInit(keysize: Int, random: java.security.SecureRandom?) {
+        if (keysize > 0) keySize = keysize
+    }
+
+    override fun engineGenerateKey(): javax.crypto.SecretKey {
+        val generator = javax.crypto.KeyGenerator.getInstance("AES")
+        generator.init(keySize)
+        val secretKey = generator.generateKey()
+        testKeyStoreMap[alias] = secretKey
+        return secretKey
+    }
