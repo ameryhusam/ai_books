@@ -30,7 +30,7 @@ data class PdfPagesExtractionResult(
 )
 
 /**
- * Text-first offline-capable extraction compatible with the indexer2 intake philosophy:
+ * Text-first offline-capable extraction for local book intake:
  * preserve the original PDF, prefer embedded Arabic/English text per page, and run local
  * OCR (`ara+eng`) for image-only pages with PDFBox rendering fallback when native PdfRenderer
  * yields 0 pages. No extracted text is ever treated as reviewer-approved content.
