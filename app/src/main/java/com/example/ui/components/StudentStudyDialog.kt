@@ -747,12 +747,12 @@ private fun StudentLessonQuizTab(
             val pendingReviewCount = if (approvedAttempt != null) 0 else
                 lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.pendingReviewCount
                     ?: questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
-            val finalizedAfterTeacherReview = isCompleted && approvedAttempt != null &&
+            val finalizedAfterTeacherReview = approvedAttempt != null &&
                 (lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.pendingReviewCount ?: 0) > 0
             val displayXp = if (finalizedAfterTeacherReview) 50 + (approvedCorrect ?: 0) * 5 else
                 lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.earnedXp ?: graded.earnedXp
-            val passed = isCompleted || (
-                pendingReviewCount == 0 && displayPercent >= EduMiniRepository.LESSON_QUIZ_PASS_PERCENT
+            val passed = pendingReviewCount == 0 && (
+                isCompleted || displayPercent >= EduMiniRepository.LESSON_QUIZ_PASS_PERCENT
             )
 
             EduPanel(
@@ -799,7 +799,7 @@ private fun StudentLessonQuizTab(
                         )
                     }
                 }
-                if (pendingReviewCount > 0 && !isCompleted) {
+                if (pendingReviewCount > 0) {
                     Text(
                         "هناك $pendingReviewCount إجابة تحليلية بانتظار مراجعة المعلم. لن يعتمد النجاح أو إتقان المفهوم قبل التصحيح.",
                         style = MaterialTheme.typography.bodySmall,
