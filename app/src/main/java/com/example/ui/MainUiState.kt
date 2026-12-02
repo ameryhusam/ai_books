@@ -96,6 +96,7 @@ data class MainUiState(
     val questionStyle: String = "متنوعة",
     val questionDifficulty: QuestionDifficulty = QuestionDifficulty.MEDIUM,
     val attachPdfPages: Boolean = true,
+    val lessonSourceAttachmentMode: String = "workspace_images",
     val sourceText: String = "",
     val extraInstructions: String = "",
     val generatedResult: String = "",

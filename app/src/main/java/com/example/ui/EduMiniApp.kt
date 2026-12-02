@@ -224,7 +224,8 @@ fun EduMiniApp(
                                     pdfBookSplitter = PdfBookSplitter(app.applicationContext),
                                     interactivePackageImporter = InteractivePackageImporter(app),
                                     directWorkspaceBinder = DirectWorkspaceBinder(app, EduMiniDatabase.getInstance(app).curriculumCatalogDao()),
-                                    appContext = app
+                                    appContext = app,
+                                    roomDatabase = EduMiniDatabase.getInstance(app)
                                 )
                                 val firestoreSync = FirestoreSyncRepository(firestoreDb, firebaseAuthForSync)
                                 val analyticsTracker = AnalyticsTracker(app)
@@ -789,6 +790,7 @@ private fun AuthenticatedEduMiniContent(
                                             questionStyle = state.questionStyle,
                                             questionDifficulty = state.questionDifficulty,
                                             attachPdfPages = state.attachPdfPages,
+                                            sourceAttachmentMode = state.lessonSourceAttachmentMode,
                                             sourceText = state.sourceText,
                                             extraInstructions = state.extraInstructions,
                                             generatedResult = state.generatedResult,
@@ -816,6 +818,7 @@ private fun AuthenticatedEduMiniContent(
                                             onQuestionStyleChange = viewModel::updateQuestionStyle,
                                             onQuestionDifficultyChange = viewModel::updateQuestionDifficulty,
                                             onToggleAttachPdfPages = viewModel::toggleAttachPdfPages,
+                                            onSourceAttachmentModeChange = viewModel::updateLessonSourceAttachmentMode,
                                             onSourceChange = viewModel::updateSourceText,
                                             onExtraChange = viewModel::updateExtraInstructions,
                                             onGeneratedResultChange = viewModel::updateGeneratedResult,

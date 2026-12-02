@@ -5,6 +5,7 @@ on:
     paths:
       - 'app/src/main/java/com/example/data/workspace/**'
       - 'app/src/main/java/com/example/data/ai/AiGenerationService.kt'
+      - 'app/src/main/java/com/example/data/ai/LessonSourceAttachmentMode.kt'
       - 'app/src/main/java/com/example/data/repository/EduMiniRepository.kt'
       - 'app/src/main/java/com/example/data/local/EduMiniDatabase.kt'
       - 'app/src/main/java/com/example/data/repository/InteractiveActivityParser.kt'
@@ -40,6 +41,10 @@ on:
       - 'app/src/main/assets/prompts/book_indexing/book_index_discovery.prompt.md'
       - 'app/src/test/java/com/example/data/workspace/**'
       - 'app/src/test/java/com/example/data/ai/WorkspaceImageAiAttachmentTest.kt'
+      - 'app/src/test/java/com/example/data/ai/LessonSourceAttachmentModeTest.kt'
+      - 'app/src/test/java/com/example/data/workspace/WorkspaceImagePdfConverterTest.kt'
+      - 'app/src/test/java/com/example/data/workspace/WorkspaceRoomZipExportTest.kt'
+      - 'app/src/test/java/com/example/data/workspace/WorkspaceRoomZipRoundTripTest.kt'
       - 'app/src/test/java/com/example/BookIndexIntakeWorkflowTest.kt'
       - 'app/src/test/java/com/example/EduMiniCoreTest.kt'
       - 'app/src/test/java/com/example/BookIndexPipelineEndToEndTest.kt'
@@ -78,6 +83,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
+      # Keep live Room restore rollback and repeated-import regression tests selected below.
       - name: Run focused workspace and PDF index intake tests (no APK assembly)
         env:
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.id=gcs-maven-central -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2/
@@ -89,6 +95,10 @@ jobs:
           --tests com.example.data.workspace.WorkspacePathContractTest
           --tests com.example.data.workspace.PdfBoxBookImageRendererTest
           --tests com.example.data.workspace.WorkspaceImageArchiveTest
+          --tests com.example.data.workspace.WorkspaceImagePdfConverterTest
+          --tests com.example.data.workspace.WorkspaceRoomZipExportTest
+          --tests com.example.data.workspace.WorkspaceRoomZipRoundTripTest
+          --tests com.example.data.ai.LessonSourceAttachmentModeTest
           --tests com.example.data.workspace.WorkspaceCatalogBackupTest
           --tests com.example.data.local.CurriculumCatalogRoomTest
           --tests 'com.example.ui.LibraryStudioIntegrationUiTest.subjectComponentManagerShowsRoomScopedOptionsAndRegistersUnderSelectedSubject'
@@ -125,6 +135,7 @@ jobs:
           --tests 'com.example.EduMiniCoreTest.tocPageRangeMigrationAddsNullableColumnsWithoutChangingExistingBookRows'
           --tests 'com.example.EduMiniCoreTest.repositoryQuestionBankCrudAndRoomWorkspaceZip'
           --tests 'com.example.EduMiniCoreTest.repositoryAssessmentsNotesTemplatesAndFullBackupRoundtrip'
+          --tests 'com.example.EduMiniCoreTest.stagedWorkspaceRestoreRollsBackCatalogWhenBackupWriteFails'
           --tests 'com.example.EduMiniCoreTest.bindWorkspacePersistsSubjectIndexesAndPreservesLinkedGeneratedContentOnRebind'
           -PallowMissingGoogleServices=true
 

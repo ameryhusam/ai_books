@@ -1,5 +1,19 @@
 # Edu Mini Generation Studio — Functional, Template and Provider Contract
 
+## Current lesson-source attachment contract
+
+For the active image-first Workspace flow, approved lesson ranges resolve directly to page images under the registered book path. The original intake PDF may already have been deleted and is not a lesson-generation dependency.
+
+The selected prompt template's `sourceAttachmentMode` is interpreted as follows:
+
+- `none`: do not attach lesson pages;
+- `workspace_images`: attach every image in the exact approved contiguous range;
+- `workspace_pdf`: build one temporary PDF from exactly those images, in order, and attach it as `application/pdf`. This mode is supported only for Gemini; OpenAI-compatible providers must use `workspace_images`.
+- Legacy `pdf_native` values are treated as `workspace_images` to preserve the previous application behavior, which already read Workspace images rather than a persisted lesson PDF.
+
+Unknown modes, invalid/missing approved ranges, missing/corrupt images, provider incompatibility, and size-limit violations fail explicitly. There is no silent page sampling or provider switch. The generated PDF exists only in memory for the request and is not saved into Workspace. When attachment is disabled, the existing text-only Generation Studio path remains unchanged.
+
+
 **Document status:** corrected against the current Android implementation and the accepted design decisions  
 **Scope:** Generation Studio, reusable prompt templates, source PDF attachment, database-derived response contracts, shared AI execution, provider isolation, exact model selection/retry policy, draft persistence and future work.
 
@@ -123,12 +137,11 @@ The inspected code confirms some foundations, but not the complete extraction wo
 - It also accounts for a possible `.extraction.json` sidecar when reporting existing split files.
 - Writing the expected `sourceTextPath` into the index does not itself create the extracted TXT file. A missing sidecar must remain an absent optional artifact, not be treated as an extraction success.
 
-**Current text extraction in Indexer2**
-- `server/index.ts` contains `extractPdfText()`, which reads the embedded PDF text layer page by page using PDF.js.
-- It adds physical PDF page markers and stops at a default maximum of 80,000 characters.
-- `readLessonSources()` calls it for a resolved lesson PDF and also reads/Base64-encodes that PDF for Indexer2's own server-side AI workflow.
-- This function does not perform OCR for image-only pages, does not itself create a durable `.txt` sidecar, and does not expose a complete per-page extraction-quality/truncation contract.
-- It does not apply the lesson's `pdfPageStart`/`pdfPageEnd` values itself. In the intended post-segmentation workflow, it should receive the already sliced lesson PDF; it must not silently be given a whole-book PDF and assumed to know lesson boundaries.
+**Current local extraction boundary**
+- The Android application owns source registration, page-image storage, approved lesson page ranges and the provider attachment policy.
+- The original source PDF is temporary registration input and is deleted after successful image registration and Room commit.
+- OCR over the registered page-image archive is explicitly deferred. Do not assume a server-side or external extraction service is present, and do not treat missing `.txt` sidecars as successful extraction.
+- Lesson generation reads only the approved page images for the selected lesson, or a temporary PDF built from those same images.
 
 **Current Android workspace reading**
 - `LessonRef` has an optional `sourceTextPath`.
@@ -189,7 +202,7 @@ Printed page numbers and physical PDF page numbers are different coordinate syst
 
 ### 3.6 Extraction artifact contract
 
-Indexer2 should own the canonical extraction implementation and expose its result to the workspace/Android importer through a stable, versioned artifact contract. Do not implement a second competing PDF-to-text algorithm inside Generation Studio.
+The Android application owns the canonical extraction/attachment contract and must expose any derived text through a versioned Workspace artifact. Do not add an external runtime dependency or a second competing PDF-to-text algorithm inside Generation Studio.
 
 The extraction metadata should include at least:
 
@@ -624,7 +637,7 @@ Question generation is intentionally different from general prompt templates:
 - Application-owned persistence metadata (workspace/grade/book/unit/lesson IDs, generated question ID, fingerprint, timestamps, review state, draft/template provenance and index hash) is never requested from the model.
 - The strict parser decodes JSON into `QuestionContentPayload`, maps it to the app-owned `QuestionItem`, and `QuestionBankService` maps that model into `QuestionEntity`; `options` is encoded into the Room `options_json` column. The database remains the persistence authority.
 - For `TaskType.QUESTIONS`, the runtime ignores template-level `responseSchemaJson` and `responseMappingJson`. Template instructions remain editable, but the schema and field mapping are application-owned and cannot drift independently.
-- The prompt preview, Indexer2 question schema reference, built-in question template, provider request and strict parser all use QuestionResponseContract.schemaJson.
+- The prompt preview, built-in question template, provider request and strict parser all use QuestionResponseContract.schemaJson.
 - Current limitation: QuestionResponseContract generates the schema from QuestionContentPayload.serializer().descriptor. The payload mirrors model-authored fields persisted by QuestionEntity, but it is not directly derived from Room's exported database schema. This is an interim single-contract implementation, not completion of the database-first requirement.
 - Required target: derive the AI-writable question projection, JSON Schema and decoder/mapping from the current Room schema/model metadata through section 16. Exclude IDs, workspace/lesson foreign keys, fingerprints, timestamps, review flags and provenance.
 - Before insertion, the feature validates JSON shape, supported enums, non-empty prompt/answer, option/answer consistency, exact requested count, exact per-type distribution, selected difficulty and within-batch duplicates. Invalid batches are rejected; invalid rows are not silently dropped.
@@ -758,69 +771,17 @@ Safeguards:
 The learning-assessment/recommendation feature processes this output. AiGenerationService only transports the request and returns raw response plus execution metadata.
 
 
-## 19. Indexer2 versus ai_books: verified behavior and response-delivery diagnosis
+## 19. Current Android AI execution and validation boundary
 
-### 19.1 User-confirmed Indexer2 behavior
-
-The user confirmed a successful manual Indexer2 test: select a specific lesson and subject, request a question bank, receive JSON, and display the questions on the question-bank page using that page's normal UI. This proves the tested Indexer2 lesson-question workflow end to end. It does not prove that Indexer2's separate book-index extraction route was tested.
-
-### 19.2 Current ai_books execution path
-
-The current Android question-generation path is:
+The Android question-generation path is:
 
 1. MainViewModel captures the selected lesson/task and calls EduMiniRepository.generateContent().
-2. EduMiniRepository prepares the source, PDF attachment, prompt, and database-derived response contract.
-3. The compatibility method AiGenerationService.generate(lesson, task, ...) prepares the legacy lesson prompt and delegates to task-neutral AiGenerationService.execute(AiExecutionRequest).
-4. execute() performs same-provider routing/retries, dispatches the provider request, extracts provider content, and returns GeneratedResult. It does not parse questions, index data, student performance, or UI models.
-5. EduMiniRepository validates the returned content. Contract/domain findings are attached to GeneratedResult.validationIssues; they do not cause the raw response to be discarded.
-6. MainViewModel persists the returned text as a draft, attempts task-specific persistence separately, and updates generatedResult so the received content remains viewable.
+2. EduMiniRepository prepares the selected Workspace image/PDF attachment, prompt and response contract.
+3. AiGenerationService.execute(AiExecutionRequest) performs provider routing/retries, dispatches the provider request, extracts provider content and returns execution metadata.
+4. The calling feature validates and parses the response, then saves a draft or task-specific records in Room.
+5. Question-bank insertion remains blocked until validation and teacher approval succeed. Interactive lesson content remains a draft until its explicit approval/publish action.
 
-### 19.3 Failure categories and current behavior
-
-Provider/request failures and response-validation failures are separate outcomes.
-
-**Failures before a usable provider response**
-- Request preparation: missing/unreadable PDF, invalid attachment, invalid local input, or invalid response schema before dispatch.
-- Provider authentication/quota: invalid key, confirmed daily/project quota exhaustion, or disabled/unavailable profile.
-- Provider saturation: rate limiting, overload, 5xx or network failures after bounded retries.
-- Empty/blocked response: HTTP success without extractable text; the provider's finish/block reason is retained in the diagnostic when available.
-
-These are execution failures. `AiExecutionException` exposes a typed failure kind (quota exhausted, rate limited, invalid credentials, invalid request, empty response, network error, model unavailable, or provider unavailable). MainViewModel gives these failures distinct alert titles and shows the provider/profile/model/retry/failover details. They are not reported as JSON or Room validation failures.
-
-**Provider returned content, but the feature rejected it**
-- Malformed JSON or unexpected root structure.
-- Missing/extra fields, wrong field types, invalid enum values, or required-field violations.
-- Question count/type distribution/difficulty mismatch.
-- Empty question/answer text, invalid choices, answer not matching an option, or duplicate question fingerprints.
-- Mapping/adapter errors or Room insertion/transaction failures.
-
-These are feature/data-contract failures, not API transport failures. The raw response is retained in the GeneratedResult/draft, exposed through generatedResult, and accompanied by validationIssues and a review-required alert. The question-bank insertion attempt remains separate; an invalid batch is not inserted, but the received content remains available for review. No automatic mutation of the AI response is performed.
-
-### 19.4 Current code-level behavior after the correction
-
-- AiGenerationService.execute(AiExecutionRequest) is task-neutral and owns provider transport, same-provider retries/failover, response extraction and execution metadata.
-- Gemini transient overload/rate-limit/network/server failures receive up to three actual dispatches per catalogue model, then advance to the next enabled Gemini catalogue model. Confirmed quota exhaustion or invalid credentials skip the current API key and try another enabled Gemini key.
-- OpenAI-compatible requests keep the selected model. Transient failures receive up to three actual dispatches before the next enabled OpenAI-compatible API key is tried; confirmed quota exhaustion or invalid credentials skip the current key immediately.
-- Provider isolation remains strict: no Gemini-to-OpenAI or OpenAI-to-Gemini fallback.
-- ProviderStorage blocks a provider-confirmed quota-exhausted API key for the remainder of its configured quota day; the quota status resets when that key's timezone advances to the next day. The local dailyRequestLimit value is not used to infer provider quota. OpenAI-compatible rate-limited keys also receive a bounded cooldown after their three attempts; an explicit Retry-After header is honored.
-- OpenAI-compatible message.content may be a string or an array of text segments. Gemini no-text responses include finishReason/blockReason where returned.
-- EduMiniRepository no longer throws away a successful provider response because TemplateOutputValidator or QuestionBankEngine reports content issues. It attaches the findings to GeneratedResult.validationIssues and records RESPONSE_REVIEW_REQUIRED.
-- MainViewModel saves the response draft and displays the content plus diagnostics. Question-bank insertion remains blocked when validation fails and its failure is shown separately.
-
-### 19.5 Remaining verification and regression tests
-
-The source changes are in place, but behavior is not considered verified until the Android test/CI run passes. Required tests include:
-
-- Gemini transient overload: exactly three requests for model A, then configured model B; no provider crossing.
-- Gemini confirmed quota exhaustion: skip current API key immediately and try the next enabled Gemini key; no repeated calls on the exhausted key.
-- Gemini invalid API key: skip current key and try the next Gemini key.
-- OpenAI confirmed quota exhaustion/invalid key: rotate to the next OpenAI-compatible key without changing provider or model.
-- OpenAI transient failures: bounded three-dispatch retry before same-provider key failover.
-- Quota-exhausted keys remain skipped during the same configured quota day and become eligible after that key's quota-day rollover.
-- Gemini model cooldown does not block sibling models on the same profile.
-- A provider-success response with malformed JSON or a question-domain error is returned with raw text and validationIssues, saved as a reviewable draft, and not inserted into Room.
-- A valid question response reaches the question-bank feature, maps to Room entities, inserts transactionally and appears in the question-bank UI.
-- OpenAI string and content-array responses both extract correctly; Gemini finish/block diagnostics remain distinguishable from content-contract errors.
+Provider transport failures and feature/data-contract failures are distinct. A provider response that fails JSON/domain validation remains available as raw draft content with diagnostics; it is not inserted into the official question bank. No automatic provider switch or silent response repair is allowed.
 
 ### 8.2.1 Gemini model catalogue correction — 2026-11-27
 

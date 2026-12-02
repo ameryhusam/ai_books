@@ -3,6 +3,7 @@ package com.example.ui.screens
 import com.example.ui.components.QuestionGenerationOptions
 import com.example.ui.StudioGenerationMode
 import com.example.ui.StudioGenerationOperation
+import com.example.data.workspace.LessonSourcePageRangeResolver
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -161,6 +162,7 @@ fun StudioScreen(
     questionStyle: String,
     questionDifficulty: QuestionDifficulty,
     attachPdfPages: Boolean,
+    sourceAttachmentMode: String = "workspace_images",
     sourceText: String,
     extraInstructions: String,
     generatedResult: String,
@@ -188,6 +190,7 @@ fun StudioScreen(
     onQuestionStyleChange: (String) -> Unit,
     onQuestionDifficultyChange: (QuestionDifficulty) -> Unit,
     onToggleAttachPdfPages: () -> Unit,
+    onSourceAttachmentModeChange: (String) -> Unit = {},
     onSourceChange: (String) -> Unit,
     onExtraChange: (String) -> Unit,
     onGeneratedResultChange: (String) -> Unit,
@@ -279,6 +282,7 @@ fun StudioScreen(
                     questionStyle = questionStyle,
                     questionDifficulty = questionDifficulty,
                     attachPdfPages = attachPdfPages,
+                    sourceAttachmentMode = sourceAttachmentMode,
                     sourceText = sourceText,
                     extraInstructions = extraInstructions,
                     generatedResult = generatedResult,
@@ -306,6 +310,7 @@ fun StudioScreen(
                     onQuestionStyleChange = onQuestionStyleChange,
                     onQuestionDifficultyChange = onQuestionDifficultyChange,
                     onToggleAttachPdfPages = onToggleAttachPdfPages,
+                    onSourceAttachmentModeChange = onSourceAttachmentModeChange,
                     onSourceChange = onSourceChange,
                     onExtraChange = onExtraChange,
                     onGeneratedResultChange = onGeneratedResultChange,
@@ -358,6 +363,7 @@ fun StudioScreen(
                     questionStyle = questionStyle,
                     questionDifficulty = questionDifficulty,
                     attachPdfPages = attachPdfPages,
+                    sourceAttachmentMode = sourceAttachmentMode,
                     sourceText = sourceText,
                     extraInstructions = extraInstructions,
                     generatedResult = generatedResult,
@@ -385,6 +391,7 @@ fun StudioScreen(
                     onQuestionStyleChange = onQuestionStyleChange,
                     onQuestionDifficultyChange = onQuestionDifficultyChange,
                     onToggleAttachPdfPages = onToggleAttachPdfPages,
+                    onSourceAttachmentModeChange = onSourceAttachmentModeChange,
                     onSourceChange = onSourceChange,
                     onExtraChange = onExtraChange,
                     onGeneratedResultChange = onGeneratedResultChange,
@@ -452,6 +459,7 @@ private fun StudioWorkbench(
     questionStyle: String,
     questionDifficulty: QuestionDifficulty,
     attachPdfPages: Boolean,
+    sourceAttachmentMode: String = "workspace_images",
     sourceText: String,
     extraInstructions: String,
     generatedResult: String,
@@ -479,6 +487,7 @@ private fun StudioWorkbench(
     onQuestionStyleChange: (String) -> Unit,
     onQuestionDifficultyChange: (QuestionDifficulty) -> Unit,
     onToggleAttachPdfPages: () -> Unit,
+    onSourceAttachmentModeChange: (String) -> Unit = {},
     onSourceChange: (String) -> Unit,
     onExtraChange: (String) -> Unit,
     onGeneratedResultChange: (String) -> Unit,
@@ -538,6 +547,17 @@ private fun StudioWorkbench(
         promptTemplates.firstOrNull { it.id == activePromptTemplateId && it.task == studioTask }
             ?: promptTemplates.firstOrNull { it.task == studioTask }
     }
+    val selectedLessonBook = remember(selectedLesson, workspaceBooks, activeBook) {
+        selectedLesson?.let { lesson ->
+            workspaceBooks.firstOrNull { it.bookKey == lesson.bookKey }
+                ?: activeBook?.takeIf { it.bookKey == lesson.bookKey }
+        }
+    }
+    val lessonSourceRange = selectedLesson?.let { lesson ->
+        LessonSourcePageRangeResolver.resolve(selectedLessonBook?.schemaVersion, lesson)
+    }
+    val lessonSourcePageCount = lessonSourceRange?.pageCount ?: 0
+    val hasLessonPageRange = lessonSourceRange != null
     val templateInstructions = activePromptTemplate?.instructions.orEmpty().trim()
     val effectivePreviewExtra = if (templateInstructions.isNotBlank() && extraInstructions.contains(templateInstructions)) {
         extraInstructions.trim()
@@ -567,10 +587,7 @@ private fun StudioWorkbench(
                 questionCount = questionCount,
                 questionTypeIds = selectedQuestionTypeIds,
                 questionLanguage = questionLanguage,
-                attachedPdfPagesCount = if (attachPdfPages) {
-                    val firstImagePage = maxOf(selectedLesson.pdfPageStart ?: 0, 2)
-                    ((selectedLesson.pdfPageEnd ?: 0) - firstImagePage + 1).coerceAtLeast(0)
-                } else 0,
+                attachedPdfPagesCount = if (attachPdfPages) lessonSourcePageCount else 0,
                 questionStyleHint = questionStyle.takeIf { studioTask == TaskType.QUESTIONS && it != "متنوعة" }.orEmpty(),
                 difficultyHint = if (studioTask == TaskType.QUESTIONS) questionDifficulty.id else "",
                 promptTemplate = promptTemplateContent,
@@ -903,10 +920,7 @@ private fun StudioWorkbench(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    val imagePageCount = selectedLesson?.let { lesson ->
-                                        val firstImagePage = maxOf(lesson.pdfPageStart ?: 0, 2)
-                                        ((lesson.pdfPageEnd ?: 0) - firstImagePage + 1).coerceAtLeast(0)
-                                    } ?: 0
+                                    val imagePageCount = lessonSourcePageCount
                                     if (imagePageCount > 0) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -932,7 +946,7 @@ private fun StudioWorkbench(
                                 }
                             }
 
-                            if (selectedLesson?.pdfPageStart != null && selectedLesson.pdfPageEnd != null) {
+                            if (selectedLesson != null && hasLessonPageRange) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -948,14 +962,42 @@ private fun StudioWorkbench(
                                         modifier = Modifier.testTag("attach_lesson_images_checkbox")
                                     )
                                     Text(
-                                        text = "إرفاق صور صفحات الدرس",
+                                        text = "إرفاق صفحات الدرس",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = EduInk
                                     )
                                 }
                                 if (attachPdfPages) {
+                                    Text("طريقة إرفاق المصدر", style = MaterialTheme.typography.labelMedium, color = EduMuted)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (sourceAttachmentMode == "workspace_images") {
+                                            Button(onClick = { onSourceAttachmentModeChange("workspace_images") }, modifier = Modifier.weight(1f)) {
+                                                Text("صور مباشرة")
+                                            }
+                                        } else {
+                                            OutlinedButton(onClick = { onSourceAttachmentModeChange("workspace_images") }, modifier = Modifier.weight(1f)) {
+                                                Text("صور مباشرة")
+                                            }
+                                        }
+                                        if (sourceAttachmentMode == "workspace_pdf") {
+                                            Button(onClick = { onSourceAttachmentModeChange("workspace_pdf") }, modifier = Modifier.weight(1f)) {
+                                                Text("PDF مؤقت (Gemini)")
+                                            }
+                                        } else {
+                                            OutlinedButton(onClick = { onSourceAttachmentModeChange("workspace_pdf") }, modifier = Modifier.weight(1f)) {
+                                                Text("PDF مؤقت (Gemini)")
+                                            }
+                                        }
+                                    }
                                     Text(
-                                        text = "ستُرسل صور الصفحات المحددة من مساحة العمل مع طلب التوليد.",
+                                        text = if (sourceAttachmentMode == "workspace_pdf") {
+                                            "سيُنشأ ملف PDF مؤقت من صفحات الدرس المحددة بالترتيب ويُرسل إلى Gemini فقط."
+                                        } else {
+                                            "ستُرسل جميع صور الصفحات المحددة من مساحة العمل مباشرة دون إسقاط أي صفحة."
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = EduMuted,
                                         modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
@@ -2034,7 +2076,7 @@ private fun StudioModernHeroCard(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = "GENERATION STUDIO • INDEXER2",
+                            text = "GENERATION STUDIO • AI CONTENT",
                             style = MaterialTheme.typography.labelSmall,
                             color = EduHeroKicker
                         )

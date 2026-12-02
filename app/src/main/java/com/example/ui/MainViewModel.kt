@@ -31,6 +31,7 @@ import com.example.data.workspace.IndexAssignmentStatus
 import com.example.data.workspace.IndexDiscoveryMethod
 import com.example.data.workspace.IndexSourceLayout
 import com.example.data.workspace.RoomBookIndexProjection
+import com.example.data.workspace.LessonSourcePageRangeResolver
 import com.example.model.AppPage
 import com.example.model.AssessmentAttemptRecord
 import com.example.model.AssessmentKind
@@ -3228,6 +3229,11 @@ class MainViewModel(
         _uiState.update { it.copy(attachPdfPages = !it.attachPdfPages) }
     }
 
+    fun updateLessonSourceAttachmentMode(mode: String) {
+        if (mode !in setOf("workspace_images", "workspace_pdf")) return
+        _uiState.update { it.copy(lessonSourceAttachmentMode = mode) }
+    }
+
     fun updateSourceText(value: String) {
         _uiState.update { it.copy(sourceText = value) }
     }
@@ -4512,16 +4518,18 @@ class MainViewModel(
                 _uiState.update { it.copy(alert = AlertMessage("حدد الدرس", "اختر درساً من المكتبة أولاً.")) }
                 return
             }
-            val hasPdfSource = snapshot.attachPdfPages && lesson.pdfPageStart != null && lesson.pdfPageEnd != null && lesson.pdfPageEnd >= lesson.pdfPageStart
+            val selectedBook = snapshot.workspace?.books?.firstOrNull { it.bookKey == lesson.bookKey }
+            val lessonSourceRange = LessonSourcePageRangeResolver.resolve(selectedBook?.schemaVersion, lesson)
+            val hasLessonPageSource = snapshot.attachPdfPages && lessonSourceRange != null
             if (snapshot.studioGenerationOperation != StudioGenerationOperation.GENERATE && snapshot.generatedResult.isBlank()) {
                 _uiState.update {
                     it.copy(alert = AlertMessage("لا يوجد محتوى سابق", "حمّل مسودة أو ولّد محتوى أولاً قبل التحديث أو المراجعة."))
                 }
                 return
             }
-            if (snapshot.sourceText.trim().isEmpty() && !hasPdfSource) {
+            if (snapshot.sourceText.trim().isEmpty() && !hasLessonPageSource) {
                 _uiState.update {
-                    it.copy(alert = AlertMessage("أدخل نص المصدر", "اكتب نص الدرس أو فعّل إرفاق صفحات PDF."))
+                    it.copy(alert = AlertMessage("أدخل نص المصدر", "اكتب نص الدرس أو فعّل إرفاق صور صفحات الدرس المرتبطة بالفهرس المعتمد."))
                 }
                 return
             }
@@ -4713,6 +4721,7 @@ class MainViewModel(
                     questionTypeIds = snapshot.selectedQuestionTypeIds,
                     questionLanguage = snapshot.questionLanguage,
                     attachPdfPages = snapshot.attachPdfPages,
+                    sourceAttachmentModeOverride = snapshot.lessonSourceAttachmentMode,
                     questionStyleHint = snapshot.questionStyle.takeIf { effectiveTask == TaskType.QUESTIONS && it != "متنوعة" }.orEmpty(),
                     difficultyHint = if (effectiveTask == TaskType.QUESTIONS) snapshot.questionDifficulty.id else "",
                     template = promptTemplates.value.firstOrNull { it.id == snapshot.activePromptTemplateId && it.task == effectiveTask }

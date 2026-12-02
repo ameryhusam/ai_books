@@ -1,11 +1,13 @@
 package com.example.data.repository
 
 import android.content.Context
+import androidx.room.withTransaction
 import android.graphics.BitmapFactory
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import com.example.data.ai.AiExecutionRequest
 import com.example.data.ai.AiGenerationService
+import com.example.data.ai.LessonSourceAttachmentMode
 import com.example.data.ai.BookIndexPromptRegistry
 import com.example.data.workspace.BookIndexPromptTemplate
 import com.example.data.ai.TemplateResponseAdapter
@@ -16,6 +18,7 @@ import com.example.data.local.AssessmentEntity
 import com.example.data.local.BookEntity
 import com.example.data.local.DraftEntity
 import com.example.data.local.EduMiniDao
+import com.example.data.local.EduMiniDatabase
 import com.example.data.local.CurriculumCatalogDao
 import com.example.data.local.CurriculumCatalogPathResolver
 import com.example.data.local.GenerationRunEntity
@@ -43,6 +46,9 @@ import com.example.data.workspace.PdfBookSplitter
 import com.example.data.workspace.UriIO
 import com.example.data.workspace.WorkspaceExporter
 import com.example.data.workspace.WorkspaceImporter
+import com.example.data.workspace.WorkspaceImagePdfConverter
+import com.example.data.workspace.RoomBookIndexProjection
+import com.example.data.workspace.LessonSourcePageRangeResolver
 import com.example.model.AssessmentAttemptRecord
 import com.example.model.AssessmentKind
 import com.example.model.AssessmentRecord
@@ -128,7 +134,8 @@ class EduMiniRepository(
     private val interactivePackageImporter: InteractivePackageImporter,
     private val directWorkspaceBinder: DirectWorkspaceBinder? = null,
     private val appContext: Context? = null,
-    private val curriculumCatalogDao: CurriculumCatalogDao? = null
+    private val curriculumCatalogDao: CurriculumCatalogDao? = null,
+    private val roomDatabase: EduMiniDatabase? = null
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -458,26 +465,27 @@ class EduMiniRepository(
             throw error
         }
 
-        var catalogCommitted = false
+        val database = roomDatabase
+            ?: throw IllegalStateException("يجب تهيئة EduMiniDatabase لاستعادة حزمة مساحة العمل ذرياً.")
         try {
-            onProgress("حفظ الصفوف والمواد في قاعدة البيانات", 92)
-            val graphs = mutableListOf<WorkspaceCatalogGraph>()
-            for (incoming in preparedReplacements) graphs.add(toWorkspaceCatalogGraph(incoming))
-            dao.syncDirectWorkspaceCatalogBatch(graphs)
-            catalogCommitted = true
-            for (incoming in preparedReplacements.filter { it.workspaceId in backupRestoreTargets }) {
-                onProgress("استعادة بيانات Room للصف " + incoming.gradeKey, 96)
-                val backupFile = File(incoming.rootPath, "full_backup.json")
-                importFullBackupJson(
-                    rawJson = backupFile.readText(Charsets.UTF_8),
-                    targetWorkspaceId = incoming.workspaceId,
-                    restoreDeviceScopedState = false
-                )
+            database.withTransaction {
+                onProgress("حفظ الصفوف والمواد في قاعدة البيانات", 92)
+                val graphs = mutableListOf<WorkspaceCatalogGraph>()
+                for (incoming in preparedReplacements) graphs.add(toWorkspaceCatalogGraph(incoming))
+                dao.syncDirectWorkspaceCatalogBatch(graphs)
+                for (incoming in preparedReplacements.filter { it.workspaceId in backupRestoreTargets }) {
+                    onProgress("استعادة بيانات Room للصف " + incoming.gradeKey, 96)
+                    val backupFile = File(incoming.rootPath, "full_backup.json")
+                    importFullBackupJson(
+                        rawJson = backupFile.readText(Charsets.UTF_8),
+                        targetWorkspaceId = incoming.workspaceId,
+                        restoreDeviceScopedState = false
+                    )
+                }
             }
         } catch (error: Exception) {
-            if (!catalogCommitted) {
-                staged.forEach { deleteManagedWorkspaceDirectory(it.rootPath) }
-            }
+            // The Room transaction rolls back every selected grade; discard only staged files.
+            staged.forEach { deleteManagedWorkspaceDirectory(it.rootPath) }
             throw error
         }
 
@@ -502,28 +510,30 @@ class EduMiniRepository(
                 "الصف " + imported.gradeKey + " مسجل مسبقاً؛ أوقفنا الاستيراد لمنع إنشاء نسخة مكررة. استخدم مسار تحديث مساحة العمل الحالية."
             )
         }
-        var workspaceSaved = false
+        val database = roomDatabase
+            ?: throw IllegalStateException("يجب تهيئة EduMiniDatabase لاستيراد مساحة العمل ذرياً.")
         try {
-            val backupFile = File(imported.rootPath, "full_backup.json")
-            val rawBackup = backupFile.takeIf { it.isFile }?.readText(Charsets.UTF_8)
-            if (rawBackup != null) {
-                val backupGrade = WorkspaceExporter.parseFullBackup(rawBackup).workspaceCatalog?.gradeKey
-                require(backupGrade == null || backupGrade.equals(imported.gradeKey, ignoreCase = true)) {
-                    "بيانات full_backup.json لا تخص الصف " + imported.gradeKey + "؛ أوقفنا الاستعادة لمنع ربط بيانات صف آخر."
+            database.withTransaction {
+                val backupFile = File(imported.rootPath, "full_backup.json")
+                val rawBackup = backupFile.takeIf { it.isFile }?.readText(Charsets.UTF_8)
+                if (rawBackup != null) {
+                    val backupGrade = WorkspaceExporter.parseFullBackup(rawBackup).workspaceCatalog?.gradeKey
+                    require(backupGrade == null || backupGrade.equals(imported.gradeKey, ignoreCase = true)) {
+                        "بيانات full_backup.json لا تخص الصف " + imported.gradeKey + "؛ أوقفنا الاستعادة لمنع ربط بيانات صف آخر."
+                    }
                 }
-            }
-            saveImportedWorkspace(imported)
-            workspaceSaved = true
-            if (rawBackup != null) {
-                importFullBackupJson(
-                    rawJson = rawBackup,
-                    targetWorkspaceId = imported.workspaceId,
-                    restoreDeviceScopedState = false
-                )
+                saveImportedWorkspace(imported)
+                if (rawBackup != null) {
+                    importFullBackupJson(
+                        rawJson = rawBackup,
+                        targetWorkspaceId = imported.workspaceId,
+                        restoreDeviceScopedState = false
+                    )
+                }
             }
             return imported
         } catch (error: Exception) {
-            if (!workspaceSaved) File(imported.rootPath).deleteRecursively()
+            File(imported.rootPath).deleteRecursively()
             throw error
         }
     }
@@ -2427,6 +2437,7 @@ class EduMiniRepository(
         selectedProfileId: String,
         questionCount: Int,
         attachPdfPages: Boolean,
+        sourceAttachmentModeOverride: String? = null,
         questionTypeIds: List<String> = emptyList(),
         questionLanguage: String = "ar",
         questionStyleHint: String = "",
@@ -2473,26 +2484,61 @@ class EduMiniRepository(
                 )
             }
             ?: DEFAULT_PROMPT_TEMPLATES.firstOrNull { it.task == task }
-        onProgress(18, "تجهيز صور صفحات الدرس من مساحة العمل")
-        val attachmentMode = activeTemplate?.sourceAttachmentMode ?: "workspace_images"
-        val shouldAttachSource = attachPdfPages && attachmentMode != "none"
+        onProgress(18, "تجهيز مصدر صفحات الدرس من مساحة العمل")
+        val attachmentMode = if (attachPdfPages) {
+            LessonSourceAttachmentMode.parse(sourceAttachmentModeOverride ?: activeTemplate?.sourceAttachmentMode)
+        } else LessonSourceAttachmentMode.NONE
+        val shouldAttachSource = attachPdfPages && attachmentMode != LessonSourceAttachmentMode.NONE
         val book = dao.getBooksForWorkspaceSnapshot(workspaceId.ifBlank { lesson.workspaceId })
             .firstOrNull { it.bookKey == lesson.bookKey }
-        // Lesson source attachments are read from the canonical image workspace for every provider.
-        // The original intake PDF is not a persisted lesson dependency.
-        val pageImages = if (shouldAttachSource && book != null) {
-            val directImageNumbering = book.schemaVersion == "edu.book_index.v3"
-            aiGenerationService.extractWorkspaceLessonPageImagesBase64(
-                workspaceRoot = lesson.rootPath,
-                bookRelativePath = book.relativePath,
-                pdfPageStart = if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
-                pdfPageEnd = if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
-                directImageNumbering = directImageNumbering
+        val lessonPageRange = if (shouldAttachSource) {
+            val selectedBook = requireNotNull(book) {
+                "تعذر العثور على الكتاب المسجل في Room لقراءة مصدر الدرس."
+            }
+            requireNotNull(LessonSourcePageRangeResolver.resolve(selectedBook.schemaVersion, lesson)) {
+                "لا يوجد نطاق صور معتمد لهذا الدرس؛ راجع نطاق الصفحات في الفهرس المعتمد."
+            }
+        } else null
+        val lessonImagePaths = if (shouldAttachSource) {
+            val selectedBook = requireNotNull(book)
+            RoomBookIndexProjection.lessonPageImageRelativePaths(
+                bookRelativePath = selectedBook.relativePath,
+                pdfPageStart = lessonPageRange?.start,
+                pdfPageEnd = lessonPageRange?.end,
+                directImageNumbering = lessonPageRange?.directImageNumbering == true
             )
         } else emptyList()
-        onProgress(32, "تجهيز مرفقات الصور ومخطط الاستجابة")
-        require(effectiveSource.isNotBlank() || pageImages.isNotEmpty()) {
-            "لم يتم تجهيز نص أو صور صفحات صالحة؛ تحقق من ارتباط صور الدرس في مساحة العمل ثم أعد المحاولة."
+        val pageImages = if (shouldAttachSource && attachmentMode == LessonSourceAttachmentMode.WORKSPACE_IMAGES) {
+            aiGenerationService.extractWorkspaceLessonPageImagesBase64(
+                workspaceRoot = lesson.rootPath,
+                bookRelativePath = requireNotNull(book).relativePath,
+                pdfPageStart = lessonPageRange?.start,
+                pdfPageEnd = lessonPageRange?.end,
+                directImageNumbering = lessonPageRange?.directImageNumbering == true
+            )
+        } else emptyList()
+        val lessonPdfPayload = if (shouldAttachSource && attachmentMode == LessonSourceAttachmentMode.WORKSPACE_PDF) {
+            require(selectedProvider == ProviderType.GEMINI) {
+                "إرفاق PDF الدرس متاح حالياً مع Gemini فقط؛ اختر إرفاق الصور لهذا المزود."
+            }
+            val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب لتجهيز PDF الدرس.")
+            try {
+                WorkspaceImagePdfConverter.createRequestPayload(
+                    context = context,
+                    workspaceRoot = lesson.rootPath,
+                    imageRelativePaths = lessonImagePaths
+                )
+            } catch (failure: Throwable) {
+                if (failure is CancellationException) throw failure
+                throw IllegalStateException(
+                    "تعذر تجهيز مرفق PDF من صور الدرس المحددة: ${failure.message ?: "خطأ مصدر غير معروف"}",
+                    failure
+                )
+            }
+        } else null
+        onProgress(32, "التحقق من مرفقات المصدر ومخطط الاستجابة")
+        require(effectiveSource.isNotBlank() || pageImages.isNotEmpty() || lessonPdfPayload != null) {
+            "لم يتم تجهيز نص أو مرفق صالح؛ تحقق من ارتباط صور الدرس ونطاقه في مساحة العمل ثم أعد المحاولة."
         }
         // Question JSON is derived from the canonical question-content contract, not a second editable template schema.
         val responseSchema = when (task) {
@@ -2578,7 +2624,7 @@ class EduMiniRepository(
                 questionCount = questionCount,
                 questionTypeIds = questionTypeIds,
                 questionLanguage = questionLanguage,
-                attachedPdfPagesCount = pageImages.size,
+                attachedPdfPagesCount = lessonPageRange?.pageCount ?: 0,
                 questionStyleHint = questionStyleHint,
                 difficultyHint = difficultyHint,
                 responseSchemaJson = responseSchema,
@@ -2597,7 +2643,7 @@ class EduMiniRepository(
                 requestedProfileId = selectedProfileId,
                 modelFallbackIds = modelFallbackIds,
                 pdfPageImagesBase64 = pageImages,
-                pdfDocumentBase64 = null,
+                pdfDocumentBase64 = lessonPdfPayload?.base64,
                 responseSchemaJson = responseSchema,
                 responseFormat = responseFormat,
                 templateId = activeTemplate?.id.orEmpty(),
@@ -4067,6 +4113,9 @@ class EduMiniRepository(
         targetWorkspaceId: String,
         restoreDeviceScopedState: Boolean = true
     ): String = withContext(Dispatchers.IO) {
+        val database = roomDatabase
+            ?: throw IllegalStateException("يجب تهيئة EduMiniDatabase لاستعادة النسخة الاحتياطية ذرياً.")
+        database.withTransaction {
         val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب لاستعادة النسخة الاحتياطية.")
         val bundle = WorkspaceExporter.parseFullBackup(rawJson)
         require(bundle.backupScope in setOf("LOCAL_FULL", "WORKSPACE")) {
@@ -4439,6 +4488,7 @@ class EduMiniRepository(
         }
         val lessonTextsSuffix = if (bundle.lessonTexts.isNotEmpty()) "، و${bundle.lessonTexts.size} نص درس" else ""
         "تمت استعادة ${bundle.drafts.size} مسودة، ${bundle.questions.size} سؤال، ${bundle.assessments.size} تقييم، و${bundle.teacherNotes.size} ملاحظة$lessonTextsSuffix بنجاح."
+        }
     }
 
     fun observeAssessmentsForWorkspace(workspaceId: String): Flow<List<AssessmentRecord>> {

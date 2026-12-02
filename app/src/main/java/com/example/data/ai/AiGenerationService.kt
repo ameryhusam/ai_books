@@ -56,6 +56,13 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+private val PNG_SIGNATURE = byteArrayOf(
+    0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
+)
+
+private fun hasPngSignature(bytes: ByteArray): Boolean =
+    bytes.size >= PNG_SIGNATURE.size && PNG_SIGNATURE.indices.all { bytes[it] == PNG_SIGNATURE[it] }
+
 enum class AiExecutionFailureKind {
     QUOTA_EXHAUSTED,
     RATE_LIMITED,
@@ -308,10 +315,12 @@ class AiGenerationService(
         bookRelativePath: String,
         pdfPageStart: Int?,
         pdfPageEnd: Int?,
-        maxPages: Int = 4,
+        maxPages: Int = 20,
+        maxTotalAttachmentBytes: Int = 16 * 1024 * 1024,
         directImageNumbering: Boolean = false
     ): List<String> = withContext(Dispatchers.IO) {
         require(maxPages > 0) { "عدد صفحات الصور المطلوب يجب أن يكون أكبر من صفر" }
+        require(maxTotalAttachmentBytes > 0) { "حد حجم مرفقات الصور غير صالح." }
         val paths = RoomBookIndexProjection.lessonPageImageRelativePaths(
             bookRelativePath = bookRelativePath,
             pdfPageStart = pdfPageStart,
@@ -319,15 +328,11 @@ class AiGenerationService(
             directImageNumbering = directImageNumbering
         )
         require(paths.isNotEmpty()) { "لا توجد صور صفحات صالحة مرتبطة بنطاق هذا الدرس." }
-        val selectedIndexes = if (paths.size <= maxPages) {
-            paths.indices.toList()
-        } else {
-            (0 until maxPages).map { index ->
-                (index.toLong() * (paths.size - 1) / (maxPages - 1).coerceAtLeast(1)).toInt()
-            }.distinct()
+        require(paths.size <= maxPages) {
+            "نطاق الدرس يحتوي ${paths.size} صفحة، بينما الحد المدعوم هو $maxPages صفحة. لم يتم إسقاط أي صفحة؛ قلّص نطاق الدرس أو اختر طريقة مرفقات أخرى."
         }
-        selectedIndexes.map { index ->
-            val relativePath = paths[index]
+        var totalAttachmentBytes = 0L
+        paths.map { relativePath ->
             val bytes = if (workspaceRoot.startsWith("safroot::") ||
                 (context != null && UriIO.isTreeUri(workspaceRoot))
             ) {
@@ -343,6 +348,9 @@ class AiGenerationService(
             } else {
                 File(workspaceRoot, relativePath).takeIf { it.isFile }?.readBytes()
             } ?: error("تعذر قراءة صورة الصفحة: $relativePath")
+            require(hasPngSignature(bytes)) {
+                "ملف صورة الصفحة تالف أو ليس ملف PNG صالحاً: $relativePath"
+            }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             require(bounds.outWidth > 0 && bounds.outHeight > 0) {
@@ -367,7 +375,14 @@ class AiGenerationService(
                     }
                     output.toByteArray()
                 }
-                Base64.encodeToString(jpeg, Base64.NO_WRAP)
+                val encoded = Base64.encodeToString(jpeg, Base64.NO_WRAP)
+                // Count the actual ASCII Base64 payload sent in the JSON request, not only
+                // the compressed JPEG bytes (Base64 adds roughly one third overhead).
+                totalAttachmentBytes += encoded.length
+                require(totalAttachmentBytes <= maxTotalAttachmentBytes) {
+                    "تجاوزت صور الدرس حد حجم حمولة المرفقات المدعوم ($maxTotalAttachmentBytes بايت بعد الترميز). لم يتم إسقاط أي صفحة؛ قلّص نطاق الدرس أو استخدم مرفق PDF إذا كان متاحاً."
+                }
+                encoded
             } finally {
                 bitmap.recycle()
             }

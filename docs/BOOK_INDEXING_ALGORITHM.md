@@ -1,5 +1,22 @@
 # Book Indexing and Workspace Preparation Algorithm
 
+## Current image-first contract (supersedes older PDF-first sequence below)
+
+The active Issue #13 workflow is not a single PDF-upload → AI → lesson-splitting transaction. Treat these as independent stages:
+
+- **Register:** convert PDF physical page 1 to `cover.png`, physical page 2 to `1.png`, and subsequent pages to sequential images. Validate the staged archive, commit one Room book/source record, then remove the original PDF only after successful commit/recovery.
+- **Import images:** ZIP/SAF import targets an existing Room-registered book. It validates the complete expected image sequence before staged replacement; it cannot create a new book identity.
+- **Browse and select TOC:** the registered archive viewer uses image sequence paths and excludes the cover. The selected contiguous range is persisted separately from the AI request.
+- **Discover and approve:** AI indexing uses only the selected registered TOC images through the shared task-neutral AI service. The parsed response is a review draft; Room canonical index records are written only after explicit approval. AI output cannot change the identity established by Room/catalog mapping.
+- **Assign lesson ranges:** approved lesson ranges use the index version's explicit coordinate system. `edu.book_index.v3` uses direct image sequence numbers; legacy indexes use physical PDF pages, with the cover rejected. The offset is never applied to an already physical range.
+- **Attach lesson source:** Generation Studio may attach the exact approved page images, or (Gemini only) one temporary PDF assembled from exactly those same images in order. The temporary PDF is request-only and is never written as a canonical Workspace artifact. Unsupported/oversized requests fail explicitly; no page sampling or silent fallback is permitted.
+- **Export:** the Room-backed grade ZIP includes canonical page images and the grade-scoped Room snapshot; it excludes unlinked source PDFs and device-specific absolute paths.
+
+OCR on registered PNG archives (Phase 4A) is intentionally deferred under the current owner decision. Do not infer that the older PDF OCR code fulfills that separate image-archive capability.
+
+**Documentation precedence:** this current contract takes precedence over legacy PDF-first examples and status notes in the sections below. Those remain only as compatibility history until fully reconciled.
+
+
 ## 1. Responsibility boundary
 
 This document defines the indexing workflow owned and executed by ai_books. The application owns PDF discovery, curriculum identity, source-layout classification, unit-part assignment, index review, page calibration, lesson slicing, file paths, manifests and hashes.
@@ -227,65 +244,57 @@ The app-owned intake data contract and validation are the shared boundary. UI, P
 
 ## 12. Shared AI invocation and response workflow
 
-The application must reuse one AI invocation pipeline for index discovery and lesson-content generation. Only the task prompt, response schema, context values and source attachment preparation differ.
+Book-index discovery and lesson-content generation use the same task-neutral AI execution service. Their feature-level orchestration, prompt, response contract and source attachments remain separate.
 
-### 12.1 Reference workflow established in the existing generation path
+### 12.1 Registered-image discovery workflow
 
-The reference implementation demonstrates this sequence:
+1. Resolve the book identity and canonical image archive from Room.
+2. Require an administrator-selected contiguous TOC range. Physical PDF page 1 is the cover; the first content image `1.png` corresponds to physical PDF page 2.
+3. Resolve every selected TOC image through the canonical Workspace path. The request contains only those selected images; it does not attach the deleted source PDF, scan unrelated pages, or fall back to OCR.
+4. Load the book-index discovery prompt and the app-owned response contract derived from the approved Room/index projection.
+5. Build one `AiExecutionRequest` and call the shared `AiGenerationService.execute()` using the explicitly selected provider/profile/model. Gemini and OpenAI-compatible providers receive image inputs.
+6. Return raw provider text and execution metadata. The calling feature parses the response into an unapproved `BookIndexIntakeDraft`, records discovery provenance/diagnostics, and displays the editable review screen.
+7. Room remains the canonical persistence authority. Only explicit administrator approval may write the canonical index/catalog and regenerate derived index/manifest files.
 
-1. Resolve the exact source artifact. For question generation, resolve one approved lesson-level PDF from the canonical index; do not substitute another lesson or use metadata alone.
-2. Read the PDF bytes, validate the PDF signature and size, and calculate SHA-256.
-3. Load the task prompt/instructions from the task-template registry and derive the response schema from the current Room/database AI-writable projection.
-4. Render the prompt variables using the selected lesson/book context and user instructions.
-5. Attach the original lesson PDF to the prompt as `application/pdf` for Gemini. For OpenAI-compatible endpoints, render supported PDF pages to JPEG image inputs; do not claim native-PDF support for every compatible endpoint.
-6. Send prompt, source attachment and JSON response configuration in one provider request.
-7. Read the provider's response text and usage/model metadata.
-8. Return the raw response and execution metadata to the requesting feature. The shared AI execution service does not parse index JSON or apply indexing rules.
-9. The index-intake feature parses and validates the response against its database-derived intake contract, maps it to BookIndexIntakeDraft, and applies indexing-specific checks.
-10. Preserve raw response/provenance and show the editable draft. Persist the canonical index and slice the PDF only after explicit user approval.
+The model returns printed page evidence. The app preserves printed page numbers separately from physical PDF/image coordinates and validates every resolved range. Offset is applied only where the legacy physical-PDF contract requires it; it is not applied again to an already physical range or to v3 direct image coordinates.
 
-The user has confirmed a successful manual Indexer2 test: selecting a specific lesson and subject, requesting a question bank, receiving a JSON response, and displaying the returned questions in the question-bank page using that page's normal presentation. This is operational evidence for the tested Indexer2 question-generation path, not merely evidence that a route exists. The reusable pattern is: resolve the lesson PDF, render the configured task prompt, load its response contract, attach the PDF, receive JSON, validate it, and pass it to the question-bank feature. The separate Indexer2 index-extraction route exists in code, but its successful operation has not been confirmed by that question-bank test.
+### 12.2 Current Android implementation and evidence
 
-### 12.2 Current Android implementation
+- `MainViewModel.startRegisteredBookIndexDiscovery()` is the administrator-only UI entry point for a registered Room book with a saved TOC range.
+- `EduMiniRepository.discoverBookIndexFromWorkspaceImages()` resolves and attaches the selected registered TOC images through the shared task-neutral service.
+- `AiGenerationService.extractWorkspaceTocPageImages()` rejects invalid, duplicate, oversized or over-limit ranges; it never samples or silently drops selected pages.
+- `BookIndexAiResponseParser` maps provider JSON into an unapproved review draft. The review and explicit approval gate remain outside the AI transport service.
+- `BookIndexPipelineEndToEndTest.selectedTocImagesFlowThroughMockGeminiReviewParserAndRoomApproval` verifies selected TOC images through mock provider response, parsing, review and Room approval.
+- The Room-derived schema projection and index-domain checks are covered by the focused index pipeline tests.
 
-The Android application already has the provider transport building blocks in `AiGenerationService.kt`:
+Phase 4A OCR over registered image archives remains deferred by the approved project decision. This is not a hidden fallback: the image-based AI discovery path must fail clearly when selected images are missing or invalid.
 
-- Gemini receives the prompt and original PDF bytes as `application/pdf` inline data.
-- OpenAI-compatible providers receive prompt text plus rendered JPEG page images.
-- Gemini JSON mode sends `responseMimeType=application/json` and a normalized response schema when a valid JSON Schema is supplied.
-- OpenAI-compatible JSON mode currently sends `response_format=json_object`; the app must still validate the returned JSON locally.
-- Provider/profile/model selection, request cancellation, transient HTTP retry, quota reservation, rate-limit cooldown and provider isolation are already owned by the shared service and provider policy.
-- The question path uses `QuestionResponseContract` as its provider-facing schema source, validates output, then parses into the app's question model.
+### 12.3 Lesson generation attachment modes
 
-### 12.3 Current integration state and remaining work
+Lesson generation uses the approved lesson range, not the TOC range:
 
-The task-neutral execution path is implemented; the remaining gaps concern UI integration, database-first contract generation and canonical persistence:
-- `BookIndexPromptTemplate.responseSchemaJson` is now a versioned JSON Schema with nested unit/lesson contracts. OpenAI-compatible endpoints still use JSON-object mode and rely on local parsing/domain validation.
-- `discoverBookIndexFromPdf()` now loads the discovery prompt, attaches the source PDF, and calls the shared task-neutral execution path. The PDF picker/UI is not yet wired to this repository method.
-- `BookIndexAiResponseParser` now maps raw provider JSON into `BookIndexIntakeDraft`; the result remains unapproved. The interactive review gate is not yet connected to the PDF picker.
-- The AI extraction schema is intentionally a projection for model-writable fields, not the canonical index file. It is currently maintained explicitly and has not yet been generated from the Room schema/approved persistence projection; this alignment remains required before canonical serialization.
+- `workspace_images`: attach every image in the exact approved lesson range, in order.
+- `workspace_pdf`: build one bounded temporary PDF from exactly those images and attach it as `application/pdf`; this mode currently requires Gemini.
+- Legacy `pdf_native` template values preserve the previous direct-image behavior.
+- `none`: do not attach source pages.
 
-### 12.4 Required shared-service correction
+No mode may silently sample pages, use the deleted original PDF, switch providers, or write the temporary PDF back into Workspace. If an attachment cannot be prepared within configured limits, generation fails with an actionable message.
 
-Shared execution boundary (implemented in the current branch):
+### 12.4 Shared execution boundary
 
-- `AiExecutionRequest` is the task-neutral request contract for prompt, attachments, schema/format, provider/profile/model and provenance metadata.
-- `EduMiniRepository.executeAiTask()` is the common feature entry point. Content Studio/lesson preparation now build their feature prompt and call this method; PDF index discovery calls the same method.
-- `AiGenerationService.execute()` owns the provider transport, provider/model/key fallback, cancellation, retry/cooldown and response metadata. No feature creates a second HTTP client or provider retry loop.
-- Gemini receives the full PDF natively when it is at most 18 MiB. OpenAI-compatible requests receive rendered images of the first 20 pages; those same images are the fallback when the native Gemini payload is too large. A TOC beyond the first 20 pages may therefore require a later targeted-page selection step.
-- Preserve provider isolation and explicit selection. Gemini may advance through configured Gemini models after three transient attempts per model and may move to another Gemini API profile after confirmed quota exhaustion/invalid credentials. OpenAI-compatible requests may move to another OpenAI-compatible key/profile under its bounded retry/quota policy. Never switch providers. A key change does not guarantee new quota when profiles share the same provider project.
-- The index-intake feature parses and validates the raw response, maps it to the intake draft, runs deterministic domain checks, and leaves all inferred values unapproved until the user confirms them. AiGenerationService only returns raw response and execution metadata.
-- Persist prompt/schema versions and hashes, source PDF hash, selected model/provider, raw response and validation report for reproducibility. The current discovery method returns these values to its caller but does not yet persist an index-discovery draft record.
-
-The AI model extracts printed page numbers from the TOC. The application applies the default offset +1, allows the user to change it for special PDFs, checks the resulting ranges against the physical PDF page count, and requires approval. The model must not be asked to invent physical PDF positions from printed numbers.
+- `AiExecutionRequest` is task-neutral and carries prompt, attachments, response schema/format, selected provider/profile/model and provenance metadata.
+- `EduMiniRepository.executeAiTask()` is the common feature entry point.
+- `AiGenerationService.execute()` owns provider transport, provider-specific request encoding, cancellation, retry/cooldown, same-provider credential handling and response metadata.
+- The feature that called the service owns response parsing, validation, Room persistence, review state and UI. The AI transport layer does not interpret book-index or question-bank semantics.
+- Provider selection is explicit. Never switch Gemini to OpenAI-compatible or vice versa as an implicit fallback.
 
 ### 12.5 Prompt design rules
 
 Keep the discovery prompt short and task-focused. It should tell the model:
-1. inspect the attached book pages and identify grade, subject, book title and source-part evidence;
+1. inspect only the selected TOC images and identify grade, subject, book title and source-part evidence;
 2. extract unit and lesson titles in source order;
 3. copy the printed page numbers exactly as shown in the original table of contents;
-4. copy printed page values exactly; do not calculate offset or invent physical PDF positions—the app applies offset +1 by default and lets the user change it;
+4. copy printed page values exactly; do not calculate an offset or invent physical page positions—the app resolves the applicable coordinate system and validates it;
 5. return unknown/null and a concise evidence/review reason instead of guessing;
 6. return JSON only according to the supplied response schema.
 

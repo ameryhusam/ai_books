@@ -13,6 +13,7 @@ import okhttp3.OkHttpClient
 import kotlinx.serialization.json.JsonPrimitive
 import com.example.model.ProviderType
 import com.example.model.PdfBookInfo
+import com.example.model.LessonRef
 import com.example.model.ProviderConfig
 import com.example.data.workspace.BookIndexDraftEditor
 import com.example.data.workspace.BookIndexAiResponseParser
@@ -39,6 +40,7 @@ import com.example.data.workspace.IndexSourceLayout
 import com.example.data.workspace.PdfImageRenderProfile
 import com.example.data.workspace.PdfBookSplitter
 import com.example.data.workspace.RoomBookIndexProjection
+import com.example.data.workspace.LessonSourcePageRangeResolver
 import com.example.data.workspace.WorkspaceContractValidator
 import com.example.data.workspace.WorkspaceImporter
 import com.example.model.UserRole
@@ -2058,6 +2060,51 @@ editionKey = "2026",
     }
 
     @Test
+    fun approvedLessonSourceRangeUsesV3ImageCoordinatesAndLegacyPdfCoordinates() {
+        val lesson = LessonRef(
+            grade = "G07",
+            rootPath = "/workspace",
+            bookKey = "SCI_2026",
+            bookTitle = "العلوم",
+            subjectKey = "SCI",
+            unitKey = "unit_01",
+            unitTitle = "الوحدة الأولى",
+            lessonKey = "lesson_01",
+            title = "الدرس الأول",
+            printedPageStart = 1,
+            printedPageEnd = 3
+        )
+
+        val directRange = LessonSourcePageRangeResolver.resolve("edu.book_index.v3", lesson)
+        assertNotNull(directRange)
+        assertEquals(1, directRange!!.start)
+        assertEquals(3, directRange.end)
+        assertEquals(3, directRange.pageCount)
+        assertTrue(directRange.directImageNumbering)
+
+        val legacyLesson = lesson.copy(
+            printedPageStart = null,
+            printedPageEnd = null,
+            pdfPageStart = 2,
+            pdfPageEnd = 4
+        )
+        val legacyRange = LessonSourcePageRangeResolver.resolve("edu.book_index.v2", legacyLesson)
+        assertNotNull(legacyRange)
+        assertEquals(2, legacyRange!!.start)
+        assertEquals(4, legacyRange.end)
+        assertEquals(3, legacyRange.pageCount)
+        assertFalse(legacyRange.directImageNumbering)
+
+        assertEquals(
+            null,
+            LessonSourcePageRangeResolver.resolve(
+                "edu.book_index.v2",
+                legacyLesson.copy(pdfPageStart = 1)
+            )
+        )
+    }
+
+    @Test
     fun existingLessonGenerationAttachmentFlowReadsDirectImageNumberedPages() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val workspaceRoot = File(context.cacheDir, "direct_lesson_images_${System.currentTimeMillis()}")
@@ -2083,6 +2130,39 @@ editionKey = "2026",
             )
             assertEquals(2, images.size)
             assertTrue(images.all { it.isNotBlank() })
+        } finally {
+            workspaceRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun lessonImageAttachmentRejectsPageRangesThatWouldRequireSilentSampling() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val workspaceRoot = File(context.cacheDir, "lesson_image_limit_${System.currentTimeMillis()}")
+        val bookPath = "G07/2026/SCI/P01"
+        val bookDir = File(workspaceRoot, bookPath).apply { mkdirs() }
+        try {
+            (1..21).forEach { page ->
+                val bitmap = Bitmap.createBitmap(24, 36, Bitmap.Config.ARGB_8888)
+                try {
+                    File(bookDir, "$page.png").outputStream().use { output ->
+                        assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            val failure = runCatching {
+                AiGenerationService(context).extractWorkspaceLessonPageImagesBase64(
+                    workspaceRoot = workspaceRoot.absolutePath,
+                    bookRelativePath = bookPath,
+                    pdfPageStart = 1,
+                    pdfPageEnd = 21,
+                    directImageNumbering = true
+                )
+            }.exceptionOrNull()
+            assertTrue("Expected an explicit page-limit error, got: $failure", failure is IllegalArgumentException)
+            assertTrue(failure?.message.orEmpty().contains("لم يتم إسقاط أي صفحة"))
         } finally {
             workspaceRoot.deleteRecursively()
         }

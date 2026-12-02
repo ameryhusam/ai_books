@@ -54,7 +54,7 @@ class WorkspaceImageAiAttachmentTest {
     }
 
     @Test
-    fun pageSamplingRespectsMaximumAttachmentCount() = runBlocking {
+    fun lessonPageImagesRejectRangesAboveMaximumInsteadOfSampling() = runBlocking {
         val root = createTempDirectory(prefix = "workspace-image-sample-").toFile()
         try {
             val images = File(root, "G07/2026/SCI/P01").apply { mkdirs() }
@@ -70,15 +70,18 @@ class WorkspaceImageAiAttachmentTest {
                 }
             }
 
-            val pages = AiGenerationService().extractWorkspaceLessonPageImagesBase64(
-                workspaceRoot = root.absolutePath,
-                bookRelativePath = "G07/2026/SCI/P01",
-                pdfPageStart = 2,
-                pdfPageEnd = 9,
-                maxPages = 4
-            )
+            val error = runCatching {
+                AiGenerationService().extractWorkspaceLessonPageImagesBase64(
+                    workspaceRoot = root.absolutePath,
+                    bookRelativePath = "G07/2026/SCI/P01",
+                    pdfPageStart = 2,
+                    pdfPageEnd = 9,
+                    maxPages = 4
+                )
+            }.exceptionOrNull()
 
-            assertEquals(4, pages.size)
+            assertTrue(error is IllegalArgumentException)
+            assertTrue(error?.message.orEmpty().contains("لم يتم إسقاط أي صفحة"))
         } finally {
             root.deleteRecursively()
         }
@@ -157,4 +160,88 @@ class WorkspaceImageAiAttachmentTest {
             root.deleteRecursively()
         }
     }
+    @Test
+    fun lessonImageAttachmentAcceptsExactEncodedPayloadLimitAndRejectsOneByteLess() = runBlocking {
+        val root = createTempDirectory(prefix = "workspace-image-boundary-").toFile()
+        try {
+            val images = File(root, "G07/2026/SCI/P01").apply { mkdirs() }
+            val bitmap = Bitmap.createBitmap(320, 480, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(Color.rgb(31, 97, 173))
+                File(images, "1.png").outputStream().use {
+                    assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+            } finally {
+                bitmap.recycle()
+            }
+
+            val service = AiGenerationService()
+            val baseline = service.extractWorkspaceLessonPageImagesBase64(
+                workspaceRoot = root.absolutePath,
+                bookRelativePath = "G07/2026/SCI/P01",
+                pdfPageStart = 2,
+                pdfPageEnd = 2,
+                maxTotalAttachmentBytes = 1024 * 1024
+            )
+            val exactEncodedBytes = baseline.single().length
+            val exactLimitResult = service.extractWorkspaceLessonPageImagesBase64(
+                workspaceRoot = root.absolutePath,
+                bookRelativePath = "G07/2026/SCI/P01",
+                pdfPageStart = 2,
+                pdfPageEnd = 2,
+                maxTotalAttachmentBytes = exactEncodedBytes
+            )
+            assertEquals(exactEncodedBytes, exactLimitResult.single().length)
+
+            val belowLimitError = runCatching {
+                service.extractWorkspaceLessonPageImagesBase64(
+                    workspaceRoot = root.absolutePath,
+                    bookRelativePath = "G07/2026/SCI/P01",
+                    pdfPageStart = 2,
+                    pdfPageEnd = 2,
+                    maxTotalAttachmentBytes = exactEncodedBytes - 1
+                )
+            }.exceptionOrNull()
+            assertTrue(belowLimitError is IllegalArgumentException)
+            assertTrue(belowLimitError?.message.orEmpty().contains("تجاوزت صور الدرس حد حجم حمولة المرفقات"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun lessonImageAttachmentRejectsCorruptImageInsteadOfSendingPartialPages() = runBlocking {
+        val root = createTempDirectory(prefix = "workspace-image-corrupt-").toFile()
+        try {
+            val images = File(root, "G07/2026/SCI/P01").apply { mkdirs() }
+            val validImage = Bitmap.createBitmap(32, 48, Bitmap.Config.ARGB_8888)
+            try {
+                validImage.eraseColor(Color.WHITE)
+                File(images, "1.png").outputStream().use { output ->
+                    assertTrue(validImage.compress(Bitmap.CompressFormat.PNG, 100, output))
+                }
+            } finally {
+                validImage.recycle()
+            }
+            // The first page is valid; the second is corrupt. The method must reject the
+            // complete range rather than return a partial attachment list.
+            File(images, "2.png").writeText("not-an-image")
+            val error = runCatching {
+                AiGenerationService().extractWorkspaceLessonPageImagesBase64(
+                    workspaceRoot = root.absolutePath,
+                    bookRelativePath = "G07/2026/SCI/P01",
+                    pdfPageStart = 2,
+                    pdfPageEnd = 3
+                )
+            }.exceptionOrNull()
+            assertTrue(
+                "Expected IllegalArgumentException for corrupt image, actual=${error?.javaClass?.name}, message=${error?.message}",
+                error is IllegalArgumentException
+            )
+            assertTrue(error?.message.orEmpty().contains("ملف صورة الصفحة تالف"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
 }
