@@ -1553,7 +1553,7 @@ class EduMiniCoreTest {
         val duplicateImport = runCatching { repo.importWorkspaceZip(zipUri) }.exceptionOrNull()
         assertNotNull(duplicateImport)
         assertTrue(duplicateImport?.message.orEmpty().contains("مسجل مسبقاً"))
-        assertEquals(1, repo.observeAllWorkspaces().first().count { it.gradeKey == "G04" })
+        assertEquals(1, repo.allWorkspaces.first().count { it.gradeKey == "G04" })
 
         current = repo.observeQuestionsForWorkspace(imported.workspaceId).first()
         val restoredManual = current.first { it.prompt == "الماء سائل في درجة حرارة الغرفة." }
