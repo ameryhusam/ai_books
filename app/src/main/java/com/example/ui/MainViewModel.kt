@@ -31,6 +31,7 @@ import com.example.data.workspace.IndexAssignmentStatus
 import com.example.data.workspace.IndexDiscoveryMethod
 import com.example.data.workspace.IndexSourceLayout
 import com.example.data.workspace.RoomBookIndexProjection
+import com.example.data.workspace.LessonSourcePageRangeResolver
 import com.example.model.AppPage
 import com.example.model.AssessmentAttemptRecord
 import com.example.model.AssessmentKind
@@ -4513,14 +4514,8 @@ class MainViewModel(
                 return
             }
             val selectedBook = snapshot.workspace?.books?.firstOrNull { it.bookKey == lesson.bookKey }
-            val usesDirectImageNumbering = selectedBook?.schemaVersion == "edu.book_index.v3"
-            val lessonSourcePageStart = if (usesDirectImageNumbering) lesson.printedPageStart else lesson.pdfPageStart
-            val lessonSourcePageEnd = if (usesDirectImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd
-            val hasLessonPageSource = snapshot.attachPdfPages &&
-                lessonSourcePageStart != null &&
-                lessonSourcePageEnd != null &&
-                lessonSourcePageEnd >= lessonSourcePageStart &&
-                (usesDirectImageNumbering || lessonSourcePageStart >= 2)
+            val lessonSourceRange = LessonSourcePageRangeResolver.resolve(selectedBook?.schemaVersion, lesson)
+            val hasLessonPageSource = snapshot.attachPdfPages && lessonSourceRange != null
             if (snapshot.studioGenerationOperation != StudioGenerationOperation.GENERATE && snapshot.generatedResult.isBlank()) {
                 _uiState.update {
                     it.copy(alert = AlertMessage("لا يوجد محتوى سابق", "حمّل مسودة أو ولّد محتوى أولاً قبل التحديث أو المراجعة."))
