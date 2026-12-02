@@ -1045,11 +1045,33 @@ interface EduMiniDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertQuestionResponses(responses: List<QuestionResponseEntity>)
 
+    @Transaction
+    suspend fun insertQuestionResponsesAndAttempts(
+        responses: List<QuestionResponseEntity>,
+        attempts: List<QuestionAttemptEntity>
+    ) {
+        if (responses.isNotEmpty()) insertQuestionResponses(responses)
+        if (attempts.isNotEmpty()) insertQuestionAttempts(attempts)
+    }
+
     @Query("UPDATE question_responses SET grading_status = 'AI_SUGGESTED', ai_suggestion_json = :suggestionJson, ai_suggested_points = :suggestedPoints, ai_requires_manual_review = :requiresManualReview, ai_provider = :provider, ai_model = :model, ai_template_version = :templateVersion, updated_at = :updatedAt WHERE id = :responseId AND grading_status IN ('PENDING_REVIEW', 'RETURNED_FOR_REVIEW', 'AI_SUGGESTED')")
     suspend fun saveAiGradeSuggestion(responseId: String, suggestionJson: String, suggestedPoints: Double, requiresManualReview: Boolean, provider: String, model: String, templateVersion: Int, updatedAt: String): Int
 
     @Query("UPDATE question_responses SET grading_status = :status, grading_mode = :gradingMode, awarded_points = :awardedPoints, feedback = :feedback, graded_by = :gradedBy, graded_at = :gradedAt, override_reason = :overrideReason, updated_at = :gradedAt WHERE id = :responseId AND grading_status IN ('PENDING_REVIEW', 'AI_SUGGESTED', 'RETURNED_FOR_REVIEW')")
     suspend fun finalizeQuestionResponse(responseId: String, status: String, gradingMode: String, awardedPoints: Double, feedback: String, gradedBy: String, gradedAt: String, overrideReason: String): Int
+
+    @Transaction
+    suspend fun finalizeQuestionResponseAndAttempt(
+        responseId: String, status: String, gradingMode: String, awardedPoints: Double,
+        feedback: String, gradedBy: String, gradedAt: String, overrideReason: String,
+        attempt: QuestionAttemptEntity
+    ): Int {
+        val changed = finalizeQuestionResponse(
+            responseId, status, gradingMode, awardedPoints, feedback, gradedBy, gradedAt, overrideReason
+        )
+        if (changed == 1) insertQuestionAttempts(listOf(attempt))
+        return changed
+    }
 
     @Query("SELECT * FROM question_responses WHERE assessment_attempt_id = :assessmentAttemptId ORDER BY submitted_at")
     suspend fun getResponsesForAssessmentAttempt(assessmentAttemptId: String): List<QuestionResponseEntity>
