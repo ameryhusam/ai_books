@@ -1899,6 +1899,7 @@ class EduMiniCoreTest {
     fun directFolderBindingUpdatesExistingGradeFromAnotherSourceFolder() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val repo = EduMiniRepository(
@@ -3082,8 +3083,8 @@ class EduMiniCoreTest {
 
         // Initially: Unit 1 has questions (lessons are READY, unit NOT_STARTED), Unit 2 is NOT_STARTED
         val initialSummary = repo.observeDashboardSummary(ws).first()
-        val initialUnit1 = initialSummary.unitPaths.first { it.unitKey == "ARAB_unit_01" }
-        val initialUnit2 = initialSummary.unitPaths.first { it.unitKey == "ARAB_unit_02" }
+        val initialUnit1 = initialSummary.unitPaths.first { it.unitKey == "unit_01" }
+        val initialUnit2 = initialSummary.unitPaths.first { it.unitKey == "unit_02" }
         assertEquals(UnitCompletionStatus.NOT_STARTED, initialUnit1.status)
         assertEquals(UnitCompletionStatus.NOT_STARTED, initialUnit2.status)
         assertEquals(LearningNodeStatus.READY, initialUnit1.nodes[0].status)
@@ -3093,7 +3094,7 @@ class EduMiniCoreTest {
         val failRes = repo.recordLessonQuizAttempt(ws.workspaceId, u1Lesson1, listOf(q1), mapOf(q1.id to "خطأ"))
         assertFalse(failRes.passed)
         val afterFailSummary = repo.observeDashboardSummary(ws).first()
-        val afterFailUnit1 = afterFailSummary.unitPaths.first { it.unitKey == "ARAB_unit_01" }
+        val afterFailUnit1 = afterFailSummary.unitPaths.first { it.unitKey == "unit_01" }
         assertEquals(0, afterFailUnit1.completedCount)
         assertFalse(afterFailUnit1.nodes[0].isCompleted)
         assertEquals(1, afterFailUnit1.nodes[0].quizAttemptedCount)
@@ -3103,7 +3104,7 @@ class EduMiniCoreTest {
         val pass1 = repo.recordLessonQuizAttempt(ws.workspaceId, u1Lesson1, listOf(q1), mapOf(q1.id to "صح"))
         assertTrue(pass1.passed)
         val midSummary = repo.observeDashboardSummary(ws).first()
-        val midUnit1 = midSummary.unitPaths.first { it.unitKey == "ARAB_unit_01" }
+        val midUnit1 = midSummary.unitPaths.first { it.unitKey == "unit_01" }
         assertEquals(1, midUnit1.completedCount)
         assertEquals(UnitCompletionStatus.IN_PROGRESS, midUnit1.status)
         assertTrue(midUnit1.nodes[0].quizPassed)
@@ -3113,8 +3114,8 @@ class EduMiniCoreTest {
         val pass2 = repo.recordLessonQuizAttempt(ws.workspaceId, u1Lesson2, listOf(q2), mapOf(q2.id to "صح"))
         assertTrue(pass2.passed)
         val finalSummary = repo.observeDashboardSummary(ws).first()
-        val finalUnit1 = finalSummary.unitPaths.first { it.unitKey == "ARAB_unit_01" }
-        val finalUnit2 = finalSummary.unitPaths.first { it.unitKey == "ARAB_unit_02" }
+        val finalUnit1 = finalSummary.unitPaths.first { it.unitKey == "unit_01" }
+        val finalUnit2 = finalSummary.unitPaths.first { it.unitKey == "unit_02" }
         assertEquals(UnitCompletionStatus.COMPLETED, finalUnit1.status)
         assertEquals(100, finalUnit1.completionPercent)
         assertEquals(UnitCompletionStatus.NOT_STARTED, finalUnit2.status)
@@ -3464,10 +3465,10 @@ class EduMiniCoreTest {
             unitPaths = emptyList(),
             streak = com.example.data.repository.StudyStreakSnapshot(0, 0)
         )
-        assertTrue(badges.any { it.id == "badge_subject_SCI_25" && it.unlocked })
-        assertTrue(badges.any { it.id == "badge_subject_SCI_50" && it.unlocked })
-        assertFalse(badges.any { it.id == "badge_subject_SCI_75" && it.unlocked })
-        assertFalse(badges.any { it.id == "badge_subject_SCI_100" && it.unlocked })
+        assertTrue(badges.any { it.id == "badge_subject_${book.bookKey}_25" && it.unlocked })
+        assertTrue(badges.any { it.id == "badge_subject_${book.bookKey}_50" && it.unlocked })
+        assertFalse(badges.any { it.id == "badge_subject_${book.bookKey}_75" && it.unlocked })
+        assertFalse(badges.any { it.id == "badge_subject_${book.bookKey}_100" && it.unlocked })
     }
 
     @Test
@@ -3760,7 +3761,7 @@ class EduMiniCoreTest {
         )
         val restored = WorkspaceExporter.parseFullBackup(raw)
 
-        assertEquals("edu-mini-backup-1.4", restored.formatVersion)
+        assertEquals("edu-mini-backup-1.5", restored.formatVersion)
         assertEquals(setOf("learner_default", "learner_a", "learner_b"), restored.learnerProfiles.map { it.userId }.toSet())
         assertEquals("learner_b", restored.activeLearnerId)
         assertEquals(setOf("learner_a", "learner_b"), restored.attempts.map { it.userId }.toSet())
@@ -4685,7 +4686,8 @@ class EduMiniCoreTest {
             aiGenerationService = AiGenerationService(),
             pdfBookSplitter = PdfBookSplitter(context),
             interactivePackageImporter = InteractivePackageImporter(context),
-            appContext = context
+            appContext = context,
+            roomDatabase = database
         )
         val backup = WorkspaceExporter.serializeFullBackup(
             workspaceId = "ws-profile-restore",
@@ -5056,7 +5058,9 @@ class EduMiniCoreTest {
                         "partKey": "P01",
                         "lessons": [{
                           "lessonKey": "lesson_01",
-                          "title": "الدرس 1"
+                          "title": "الدرس 1",
+                          "pdfPageStart": 2,
+                          "pdfPageEnd": 2
                           $sliceJson
                         }]
                       }]
@@ -5388,7 +5392,8 @@ class EduMiniCoreTest {
                 aiGenerationService = AiGenerationService(context),
                 interactivePackageImporter = InteractivePackageImporter(context),
                 directWorkspaceBinder = DirectWorkspaceBinder(context),
-                appContext = context
+                appContext = context,
+                roomDatabase = database
             )
 
             // Admin binds multiple grades in one step
@@ -5779,7 +5784,8 @@ class EduMiniCoreTest {
         assertNull(mapper.subjectDisplayName("PHY"))
         assertNull(mapper.subjectDisplayName("PHY", "اسم عرض غير معتمد"))
         assertNull(mapper.componentDisplayName("STUDENT"))
-        assertFalse(mapper.isValidBookIdentity("G07", "SCI", "WB"))
+        assertTrue(mapper.isValidBookIdentity("G07", "SCI", "WB"))
+        assertFalse(mapper.isValidBookIdentity("G07", "SCI", "BAD-KEY"))
         assertFalse(mapper.isValidBookIdentity("G10", "SCI", null))
         assertFalse(mapper.isValidBookIdentity("G07", "BIO", null))
         assertTrue(mapper.isValidBookIdentity("G07", "ENG", "COURSE"))
@@ -6089,7 +6095,8 @@ class EduMiniCoreTest {
                 aiGenerationService = AiGenerationService(context),
                 interactivePackageImporter = InteractivePackageImporter(context),
                 directWorkspaceBinder = DirectWorkspaceBinder(context),
-                appContext = context
+                appContext = context,
+                roomDatabase = database
             )
             val firestoreSync = com.example.data.firebase.FirestoreSyncRepository(db = null, auth = null)
             val parentVm = com.example.ui.MainViewModel(
