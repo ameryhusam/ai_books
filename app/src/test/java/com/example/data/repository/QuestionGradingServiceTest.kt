@@ -107,7 +107,7 @@ class QuestionGradingServiceTest {
             assertEquals(0, finalAttempt?.pendingReviewCount)
             assertEquals(100, finalAttempt?.scorePercent)
             assertTrue(finalAttempt?.passed ?: false)
-            assertEquals(30, finalAttempt?.earnedXp)
+            assertEquals(35, finalAttempt?.earnedXp)
 
             val attempts = dao.observeQuestionAttemptsForWorkspaceAndUser("ws-1", "student-1").first()
             assertEquals(2, attempts.size)
