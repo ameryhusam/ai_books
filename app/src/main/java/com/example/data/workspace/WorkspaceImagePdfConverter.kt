@@ -28,6 +28,23 @@ data class WorkspaceLessonPdfPayload(
 
 object WorkspaceImagePdfConverter {
 
+    private class BoundedByteArrayOutputStream(
+        private val maxBytes: Int
+    ) : ByteArrayOutputStream() {
+        override fun write(value: Int) {
+            require(count < maxBytes) { "تجاوز PDF المؤقت الحد الأقصى للحجم قبل اكتمال إنشائه." }
+            super.write(value)
+        }
+
+        override fun write(buffer: ByteArray, offset: Int, length: Int) {
+            require(length >= 0 && count.toLong() + length <= maxBytes.toLong()) {
+                "تجاوز PDF المؤقت الحد الأقصى للحجم قبل اكتمال إنشائه."
+            }
+            super.write(buffer, offset, length)
+        }
+    }
+
+
     /**
      * Builds one temporary PDF from exactly the supplied Workspace images, in order.
      * The result remains an in-memory request artifact and is never written to Workspace.
@@ -39,7 +56,7 @@ object WorkspaceImagePdfConverter {
         maxBytes: Int = 18 * 1024 * 1024
     ): WorkspaceLessonPdfPayload {
         require(maxBytes > 0) { "حد حجم PDF غير صالح." }
-        val bytes = ByteArrayOutputStream().use { output ->
+        val bytes = BoundedByteArrayOutputStream(maxBytes).use { output ->
             writePdf(context, workspaceRoot, imageRelativePaths, output)
             output.toByteArray()
         }
