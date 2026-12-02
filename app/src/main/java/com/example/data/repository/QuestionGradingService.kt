@@ -41,7 +41,8 @@ class QuestionGradingService(
                     questionPrompt = question.prompt, questionType = QuestionType.fromId(question.type),
                     learnerResponse = response.responseText, conceptTag = response.conceptTagSnapshot,
                     maxPoints = response.maxPoints, gradingStatus = ResponseGradingStatus.fromId(response.gradingStatus),
-                    aiSuggestedPoints = response.aiSuggestedPoints, aiSuggestionJson = response.aiSuggestionJson,
+                    aiSuggestedPoints = response.aiSuggestedPoints, aiRequiresManualReview = response.aiRequiresManualReview,
+                    aiSuggestionJson = response.aiSuggestionJson,
                     awardedPoints = response.awardedPoints, feedback = response.feedback, submittedAt = response.submittedAt
                 )
             }
@@ -182,7 +183,8 @@ class QuestionGradingService(
         val parsed = AiGradeSuggestion.parse(result.text, response.maxPoints)
         check(dao.saveAiGradeSuggestion(
             responseId = response.id, suggestionJson = result.text,
-            suggestedPoints = parsed.suggestedPoints, provider = result.providerLabel,
+            suggestedPoints = parsed.suggestedPoints, requiresManualReview = parsed.shouldAbstain,
+            provider = result.providerLabel,
             model = result.model, templateVersion = 1, updatedAt = Instant.now().toString()
         ) == 1) { "تغيرت حالة الإجابة أثناء طلب اقتراح AI؛ أعد تحميلها." }
         return parsed.copy(provider = result.providerLabel, model = result.model)
