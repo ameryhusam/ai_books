@@ -125,8 +125,13 @@ object ConceptMasteryEngine {
         bookTitleByKey: Map<String, String> = emptyMap()
     ): List<ConceptMasterySummary> {
         val questionById = questions.associateBy { it.id }
-        val mappedQuestionIds = evidence.mappings.map { it.questionId }.toSet()
-        val responseQuestionIds = evidence.responses.filter { evidence.responseConceptIds[it.id].orEmpty().isNotEmpty() }
+        val approvedConceptIds = evidence.concepts.filter { it.reviewStatus == "APPROVED" }.map { it.id }.toSet()
+        val approvedMappings = evidence.mappings.filter { it.conceptId in approvedConceptIds }
+        val approvedResponseConceptIds = evidence.responseConceptIds.mapValues { (_, ids) ->
+            ids.filter { it in approvedConceptIds }
+        }
+        val mappedQuestionIds = approvedMappings.map { it.questionId }.toSet()
+        val responseQuestionIds = evidence.responses.filter { approvedResponseConceptIds[it.id].orEmpty().isNotEmpty() }
             .map { it.questionId }.toSet()
         val canonicalQuestionIds = mappedQuestionIds + responseQuestionIds
         val responseAttemptIds = evidence.responses.map { "qa-" + it.id }.toSet()
@@ -160,25 +165,32 @@ object ConceptMasteryEngine {
 
         val approvedConcepts = evidence.concepts.filter { it.reviewStatus == "APPROVED" }
         val canonicalSummaries = approvedConcepts.mapNotNull { concept ->
-            val mappedIds = evidence.mappings.filter { it.conceptId == concept.id }.map { it.questionId }
+            val mappedIds = approvedMappings.filter { it.conceptId == concept.id }.map { it.questionId }
             val attemptedIds = evidence.responses.filter {
-                concept.id in evidence.responseConceptIds[it.id].orEmpty()
+                concept.id in approvedResponseConceptIds[it.id].orEmpty()
             }.map { it.questionId }
             val questionIds = (mappedIds + attemptedIds).toSet()
             if (questionIds.isEmpty()) return@mapNotNull null
             val relevantResponses = evidence.responses.filter { response ->
-                concept.id in evidence.responseConceptIds[response.id].orEmpty() &&
+                concept.id in approvedResponseConceptIds[response.id].orEmpty() &&
                     response.gradingStatus in setOf(
                         ResponseGradingStatus.GRADED_AUTO.id,
                         ResponseGradingStatus.GRADED_MANUAL.id,
                         ResponseGradingStatus.GRADED_AI_APPROVED.id
                     )
             }
-            val correct = relevantResponses.count { (it.awardedPoints ?: 0.0) >= it.maxPoints }
-            val wrong = relevantResponses.size - correct
-            val total = relevantResponses.size
-            val awarded = relevantResponses.sumOf { it.awardedPoints ?: 0.0 }
-            val maximum = relevantResponses.sumOf { it.maxPoints }
+            // Preserve pre-normalization history for questions newly linked to a canonical concept.
+            val legacyMappedAttempts = attempts.filter {
+                it.questionId in mappedIds && it.id !in responseAttemptIds
+            }
+            val correct = relevantResponses.count { (it.awardedPoints ?: 0.0) >= it.maxPoints } +
+                legacyMappedAttempts.count { it.isCorrect }
+            val wrong = relevantResponses.count { (it.awardedPoints ?: 0.0) < it.maxPoints } +
+                legacyMappedAttempts.count { !it.isCorrect }
+            val total = relevantResponses.size + legacyMappedAttempts.size
+            val awarded = relevantResponses.sumOf { it.awardedPoints ?: 0.0 } +
+                legacyMappedAttempts.count { it.isCorrect }.toDouble()
+            val maximum = relevantResponses.sumOf { it.maxPoints } + legacyMappedAttempts.size.toDouble()
             val accuracy = if (total == 0 || maximum <= 0.0) 0 else
                 ((awarded / maximum) * 100.0).toInt().coerceIn(0, 100)
             val status = when {
