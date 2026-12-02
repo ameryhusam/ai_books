@@ -332,7 +332,7 @@ fun QuestionBankScreen(
                                     testTag = "add_manual_question_button"
                                 )
                             }
-                        } else if (hasWorkspace && questions.isNotEmpty()) {
+                        } else if (activeTab == 1 && hasWorkspace && questions.isNotEmpty()) {
                             EduYellowButton(
                                 text = "إنشاء تقييم مؤقت جديد",
                                 onClick = { showCreateAssessmentDialog = true },
@@ -2124,4 +2124,85 @@ private fun TeacherResponseReviewCard(
             }
         }
     }
+}
+
+
+@Composable
+private fun ConceptDraftDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, String) -> Unit
+) {
+    var key by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var evidence by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إضافة مفهوم تعليمي", color = EduInk) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(key, { key = it }, label = { Text("مفتاح المفهوم (بالإنجليزية)") }, singleLine = true)
+                OutlinedTextField(title, { title = it }, label = { Text("اسم المفهوم") }, singleLine = true)
+                OutlinedTextField(description, { description = it }, label = { Text("وصف المفهوم") }, minLines = 2)
+                OutlinedTextField(evidence, { evidence = it }, label = { Text("دليل من نص الدرس أو الصفحة") }, minLines = 3)
+                Text("سيُحفظ المفهوم كمسودة حتى يعتمد المعلم صحته ودليل المصدر.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = key.isNotBlank() && title.isNotBlank() && evidence.isNotBlank(),
+                onClick = { onSave(key.trim(), title.trim(), description.trim(), evidence.trim()) }
+            ) { Text("حفظ المسودة", color = EduGreenDark) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء", color = EduMuted) } },
+        containerColor = EduWhite
+    )
+}
+
+@Composable
+private fun ConceptQuestionMappingDialog(
+    concept: com.example.data.local.ConceptEntity,
+    questions: List<QuestionItem>,
+    onDismiss: () -> Unit,
+    onSave: (List<String>) -> Unit
+) {
+    val selectedIds = remember(concept.id) { mutableStateListOf<String>() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ربط أسئلة بمفهوم: ${concept.title}", color = EduInk) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("اختر الأسئلة التي تقيس هذا المفهوم. يمكن ربط السؤال بأكثر من مفهوم.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                questions.forEach { question ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = question.id in selectedIds,
+                            onCheckedChange = { checked ->
+                                if (checked && question.id !in selectedIds) selectedIds.add(question.id)
+                                else selectedIds.remove(question.id)
+                            }
+                        )
+                        Text(question.prompt, style = MaterialTheme.typography.bodySmall, color = EduInk)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = selectedIds.isNotEmpty(),
+                onClick = { onSave(selectedIds.toList()) }
+            ) { Text("حفظ الربط", color = EduGreenDark) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء", color = EduMuted) } },
+        containerColor = EduWhite
+    )
 }
