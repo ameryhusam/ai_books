@@ -297,7 +297,7 @@ class QuestionGradingService(
         dao.updateAssessmentAttemptGrading(
             attemptId = attemptId, correctCount = fullyCorrect, scorePercent = percent,
             passed = finalized && percent >= attempt.passScorePercent,
-            finalEarnedXp = if (finalized && percent >= attempt.passScorePercent) fullyCorrect * 10 + 15 else 0,
+            finalEarnedXp = if (finalized) fullyCorrect * 10 + if (percent >= attempt.passScorePercent) 15 else 5 else 0,
             gradingStatus = if (finalized) "FINALIZED" else "PENDING_REVIEW",
             pendingReviewCount = pending
         )
