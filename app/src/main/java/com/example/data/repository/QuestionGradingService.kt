@@ -63,6 +63,7 @@ class QuestionGradingService(
                 QuestionResponseReviewRecord(
                     responseId = response.id, userId = response.userId, questionId = response.questionId,
                     questionPrompt = question.prompt, questionType = QuestionType.fromId(question.type),
+                    approvedAnswerKey = question.correctAnswer, approvedRationale = question.rationale,
                     learnerResponse = response.responseText, conceptTag = response.conceptTagSnapshot,
                     maxPoints = response.maxPoints, gradingStatus = ResponseGradingStatus.fromId(response.gradingStatus),
                     aiSuggestedPoints = response.aiSuggestedPoints, aiRequiresManualReview = response.aiRequiresManualReview,
