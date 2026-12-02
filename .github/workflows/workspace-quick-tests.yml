@@ -83,6 +83,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
+      # Keep live Room restore rollback and repeated-import regression tests selected below.
       - name: Run focused workspace and PDF index intake tests (no APK assembly)
         env:
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.id=gcs-maven-central -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2/
