@@ -2,6 +2,8 @@ package com.example.data.local
 
 import android.content.Context
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -74,6 +76,44 @@ class EduMiniDatabaseFreshSchemaTest {
             assertTrue(responseColumns.contains("ai_requires_manual_review"))
             assertTrue(responseColumns.contains("concept_ids_snapshot_json"))
 
+            val dao = database.eduMiniDao()
+            dao.upsertConcept(
+                ConceptEntity(
+                    id = "concept-math-multiply",
+                    workspaceId = "ws-1",
+                    conceptKey = "multiplication-facts",
+                    title = "حقائق الضرب",
+                    description = "فهم نواتج الضرب",
+                    sourceEvidence = "7 × 8 = 56",
+                    createdAt = "2026-12-02T00:00:00Z"
+                )
+            )
+            assertEquals(1, dao.approveConcept("concept-math-multiply", "2026-12-02T00:01:00Z", "teacher-1"))
+            dao.insertQuestionConceptMappings(
+                listOf(QuestionConceptEntity("ws-1", "q-1", "concept-math-multiply", "2026-12-02T00:01:00Z", "teacher-1"))
+            )
+            assertEquals(listOf("concept-math-multiply"), dao.getApprovedConceptIdsForQuestion("q-1"))
+            dao.insertQuestionResponses(
+                listOf(
+                    QuestionResponseEntity(
+                        id = "qr-1",
+                        workspaceId = "ws-1",
+                        userId = "student-1",
+                        questionId = "q-1",
+                        attemptGroupId = "attempt-1",
+                        sourceMode = "timed_assessment",
+                        responseText = "54",
+                        conceptIdsSnapshotJson = """["concept-math-multiply"]""",
+                        conceptTagSnapshot = "حقائق الضرب",
+                        maxPoints = 1.0,
+                        gradingStatus = "PENDING_REVIEW",
+                        submittedAt = "2026-12-02T00:02:00Z",
+                        updatedAt = "2026-12-02T00:02:00Z"
+                    )
+                )
+            )
+            assertNotNull(dao.getQuestionResponse("qr-1"))
+
             val math = database.curriculumCatalogDao().getEntry("SUBJECT", "MATH")
             assertNotNull(math)
             assertEquals("الرياضيات", math?.canonicalName)
@@ -89,4 +129,38 @@ class EduMiniDatabaseFreshSchemaTest {
             database.close()
         }
     }
+    @Test
+    fun migration2627PreservesExistingAssessmentAttemptAndAddsReviewDefaults() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name("migration-26-27-test.db")
+                .callback(object : SupportSQLiteOpenHelper.Callback(26) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE assessment_attempts (id TEXT NOT NULL PRIMARY KEY, score_percent INTEGER NOT NULL)")
+                        db.execSQL("INSERT INTO assessment_attempts (id, score_percent) VALUES ('legacy-attempt', 82)")
+                    }
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val db = helper.writableDatabase
+            EduMiniDatabase.MIGRATION_26_27.migrate(db)
+            db.query("SELECT score_percent, grading_status, pending_review_count, pending_earned_xp, pass_score_percent FROM assessment_attempts WHERE id = 'legacy-attempt'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(82, cursor.getInt(0))
+                assertEquals("FINALIZED", cursor.getString(1))
+                assertEquals(0, cursor.getInt(2))
+                assertEquals(0, cursor.getInt(3))
+                assertEquals(60, cursor.getInt(4))
+            }
+            db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'question_responses'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+            }
+        } finally {
+            helper.close()
+        }
+    }
+
 }
