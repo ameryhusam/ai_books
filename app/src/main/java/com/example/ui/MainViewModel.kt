@@ -370,7 +370,7 @@ class MainViewModel(
             LearningProgressAnalytics.calculate(
                 questions = questions,
                 attempts = questionAttempts,
-                assessments = assessmentAttempts
+                assessments = assessmentAttempts.filter { it.gradingStatus == "FINALIZED" }
             )
         }.stateIn(
             scope = viewModelScope,
@@ -464,7 +464,7 @@ class MainViewModel(
             learningProgressReport,
             conceptMasterySummaries,
             combine(workspaceQuestions, workspaceQuestionAttempts, workspaceAttempts) { qs, qAtts, aAtts ->
-                Triple(qs, qAtts, aAtts)
+                Triple(qs, qAtts, aAtts.filter { it.gradingStatus == "FINALIZED" })
             }
         ) { learner, dashSummary, report, concepts, triples ->
             val (qs, qAtts, aAtts) = triples
@@ -4849,8 +4849,13 @@ class MainViewModel(
             progress.firstTryAccuracyPercent?.let { append("\nدقة المحاولة الأولى: ").append(it).append("%") }
             progress.latestAccuracyPercent?.let { append("\nالدقة الأحدث: ").append(it).append("%") }
             progress.stableConceptsPercent?.let { append("\nنسبة المفاهيم المستقرة: ").append(it).append("%") }
-            append("\nعدد محاولات التقييم: ").append(workspaceAttempts.value.size)
-            workspaceAttempts.value.forEach { attempt ->
+            val finalizedAttempts = workspaceAttempts.value.filter { it.gradingStatus == "FINALIZED" }
+            val pendingAttempts = workspaceAttempts.value.filter { it.gradingStatus == "PENDING_REVIEW" }
+            append("\nعدد محاولات التقييم المعتمدة: ").append(finalizedAttempts.size)
+            if (pendingAttempts.isNotEmpty()) {
+                append("\nمحاولات بانتظار تصحيح المعلم: ").append(pendingAttempts.size)
+            }
+            finalizedAttempts.forEach { attempt ->
                 append("\n- ").append(attempt.assessmentTitle)
                     .append(": ").append(attempt.scorePercent).append("%")
                     .append(if (attempt.passed) " (اجتاز)" else " (لم يجتز)")
