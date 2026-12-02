@@ -3,6 +3,7 @@ package com.example.ui.screens
 import com.example.ui.components.QuestionGenerationOptions
 import com.example.ui.StudioGenerationMode
 import com.example.ui.StudioGenerationOperation
+import com.example.data.workspace.LessonSourcePageRangeResolver
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -541,20 +542,11 @@ private fun StudioWorkbench(
     val selectedLessonBook = remember(selectedLesson, workspaceBooks) {
         selectedLesson?.let { lesson -> workspaceBooks.firstOrNull { it.bookKey == lesson.bookKey } }
     }
-    val usesDirectImageNumbering = selectedLessonBook?.schemaVersion == "edu.book_index.v3"
-    val lessonSourcePageStart = if (usesDirectImageNumbering) selectedLesson?.printedPageStart else selectedLesson?.pdfPageStart
-    val lessonSourcePageEnd = if (usesDirectImageNumbering) selectedLesson?.printedPageEnd else selectedLesson?.pdfPageEnd
-    val lessonSourcePageCount = if (lessonSourcePageStart != null && lessonSourcePageEnd != null) {
-        if (usesDirectImageNumbering) {
-            (lessonSourcePageEnd - lessonSourcePageStart + 1).coerceAtLeast(0)
-        } else {
-            (lessonSourcePageEnd - maxOf(lessonSourcePageStart, 2) + 1).coerceAtLeast(0)
-        }
-    } else 0
-    val hasLessonPageRange = lessonSourcePageStart != null &&
-        lessonSourcePageEnd != null &&
-        lessonSourcePageEnd >= lessonSourcePageStart &&
-        (usesDirectImageNumbering || lessonSourcePageStart >= 2)
+    val lessonSourceRange = selectedLesson?.let { lesson ->
+        LessonSourcePageRangeResolver.resolve(selectedLessonBook?.schemaVersion, lesson)
+    }
+    val lessonSourcePageCount = lessonSourceRange?.pageCount ?: 0
+    val hasLessonPageRange = lessonSourceRange != null
     val templateInstructions = activePromptTemplate?.instructions.orEmpty().trim()
     val effectivePreviewExtra = if (templateInstructions.isNotBlank() && extraInstructions.contains(templateInstructions)) {
         extraInstructions.trim()
