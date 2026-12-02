@@ -716,6 +716,7 @@ private fun StudentLessonQuizTab(
             val displayXp = lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.earnedXp ?: graded.earnedXp
             val pendingReviewCount = lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.pendingReviewCount
                 ?: questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
+            val finalizedAfterTeacherReview = isCompleted && pendingReviewCount > 0
             val passed = isCompleted || (
                 pendingReviewCount == 0 && displayPercent >= EduMiniRepository.LESSON_QUIZ_PASS_PERCENT
             )
@@ -736,7 +737,12 @@ private fun StudentLessonQuizTab(
                         percentage = displayPercent,
                         size = 76.dp,
                         strokeWidth = 7.dp,
-                        label = if (pendingReviewCount > 0 && !isCompleted) "مبدئية" else if (passed) "ناجح" else "تقوية"
+                        label = when {
+                            finalizedAfterTeacherReview -> "مكتمل"
+                            pendingReviewCount > 0 -> "مبدئية"
+                            passed -> "ناجح"
+                            else -> "تقوية"
+                        }
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
@@ -749,9 +755,11 @@ private fun StudentLessonQuizTab(
                             color = if (passed) EduGreenDark else EduInk
                         )
                         Text(
-                            text = if (pendingReviewCount > 0 && !isCompleted) {
-                                "نتيجة مبدئية: $displayCorrect / $displayTotal • +$displayXp XP موضوعي"
-                            } else "النتيجة: $displayCorrect / $displayTotal ($displayPercent%) • +$displayXp XP",
+                            text = when {
+                                finalizedAfterTeacherReview -> "اعتمد المعلم الإجابات التحليلية واكتمل الدرس."
+                                pendingReviewCount > 0 -> "نتيجة مبدئية: $displayCorrect / $displayTotal • +$displayXp XP موضوعي"
+                                else -> "النتيجة: $displayCorrect / $displayTotal ($displayPercent%) • +$displayXp XP"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = EduInk
                         )
@@ -762,6 +770,12 @@ private fun StudentLessonQuizTab(
                         "هناك $pendingReviewCount إجابة تحليلية بانتظار مراجعة المعلم. لن يعتمد النجاح أو إتقان المفهوم قبل التصحيح.",
                         style = MaterialTheme.typography.bodySmall,
                         color = EduOrange
+                    )
+                } else if (finalizedAfterTeacherReview) {
+                    Text(
+                        "تم اعتماد التصحيح. راجع لوحة التقدم للاطلاع على مستوى إتقان المفاهيم المحدث.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduGreenDark
                     )
                 }
 
