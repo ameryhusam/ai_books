@@ -1388,6 +1388,9 @@ class EduMiniCoreTest {
             java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
         )
         File(bookRoot, "2.png").writeBytes(File(bookRoot, "1.png").readBytes())
+        File(bookRoot, "units/unit_01").mkdirs()
+        File(bookRoot, "units/unit_01/lesson_01.pdf").writeText("%PDF-1.4 lesson resource")
+        File(bookRoot, "source.pdf").writeText("%PDF-1.4 original source")
         val ws = ImportedWorkspace(
             workspaceId = "ws-qb-export",
             gradeKey = "G04",
@@ -1473,6 +1476,8 @@ class EduMiniCoreTest {
 
         assertTrue(zipNames.contains("G04/2026/ARAB/BOTH/1.png"))
         assertTrue(zipNames.contains("G04/2026/ARAB/BOTH/2.png"))
+        assertTrue(zipNames.contains("G04/2026/ARAB/BOTH/units/unit_01/lesson_01.pdf"))
+        assertFalse(zipNames.contains("G04/2026/ARAB/BOTH/source.pdf"))
         assertTrue(zipNames.contains("full_backup.json"))
         assertFalse(zipNames.any { it.endsWith("/index.json") || it == "index.json" })
 
@@ -1529,6 +1534,8 @@ class EduMiniCoreTest {
         val backupFile = File(imported.rootPath, "full_backup.json")
         assertTrue(backupFile.isFile)
         assertTrue(File(imported.rootPath, "G04/2026/ARAB/BOTH/1.png").isFile)
+        assertTrue(File(imported.rootPath, "G04/2026/ARAB/BOTH/units/unit_01/lesson_01.pdf").isFile)
+        assertFalse(File(imported.rootPath, "G04/2026/ARAB/BOTH/source.pdf").exists())
         assertFalse(File(imported.rootPath, "G04/2026/ARAB/BOTH/index.json").exists())
         assertEquals(2, repo.observeQuestionsForWorkspace(imported.workspaceId).first().size)
         assertEquals(1, db.eduMiniDao().observeWorkspaceUnits(imported.workspaceId).first().size)
