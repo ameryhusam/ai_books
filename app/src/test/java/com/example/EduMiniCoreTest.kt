@@ -1461,28 +1461,34 @@ class EduMiniCoreTest {
         assertTrue(zipNames.contains("full_backup.json"))
         assertFalse(zipNames.any { it.endsWith("/index.json") || it == "index.json" })
 
-        // Exercise the complete ZIP round-trip: checksum verification, canonical
-        // workspace import, then restore of generated records without ID collisions.
-        val workspaceImporter = WorkspaceImporter(context)
-        val staged = workspaceImporter.inspectZipFromStream(ByteArrayInputStream(baos.toByteArray()))
-        val imported = workspaceImporter.commitStagedGrades(staged, listOf("G04")).first()
-        repo.saveImportedWorkspace(imported)
+        // Exercise the complete Room-only ZIP round trip and the duplicate-grade guard.
+        repo.deleteWorkspace(ws.workspaceId, ws.rootPath)
+        val zipFile = File(context.cacheDir, "room-workspace-roundtrip.zip").apply {
+            writeBytes(baos.toByteArray())
+        }
+        val zipUri = android.net.Uri.fromFile(zipFile)
+        val imported = repo.importWorkspaceZip(zipUri)
         val backupFile = File(imported.rootPath, "full_backup.json")
         assertTrue(backupFile.isFile)
         assertTrue(File(imported.rootPath, "G04/2026/ARAB/BOTH/1.png").isFile)
         assertFalse(File(imported.rootPath, "G04/2026/ARAB/BOTH/index.json").exists())
-        repo.importFullBackupJson(backupFile.readText(Charsets.UTF_8), imported.workspaceId)
         assertEquals(2, repo.observeQuestionsForWorkspace(imported.workspaceId).first().size)
-        assertEquals(2, repo.observeQuestionsForWorkspace(ws.workspaceId).first().size)
 
-        repo.deleteQuestion(manual.id)
-        current = repo.observeQuestionsForWorkspace(ws.workspaceId).first()
+        val duplicateImport = runCatching { repo.importWorkspaceZip(zipUri) }.exceptionOrNull()
+        assertNotNull(duplicateImport)
+        assertTrue(duplicateImport?.message.orEmpty().contains("مسجل مسبقاً"))
+        assertEquals(1, repo.observeAllWorkspaces().first().count { it.gradeKey == "G04" })
+
+        current = repo.observeQuestionsForWorkspace(imported.workspaceId).first()
+        val restoredManual = current.first { it.prompt == "الماء سائل في درجة حرارة الغرفة." }
+        repo.deleteQuestion(restoredManual.id)
+        current = repo.observeQuestionsForWorkspace(imported.workspaceId).first()
         assertEquals(1, current.size)
 
         db.eduMiniDao().insertGenerationRun(
             GenerationRunEntity(
                 id = "run-workspace-delete",
-                workspaceId = ws.workspaceId,
+                workspaceId = imported.workspaceId,
                 lessonKey = lesson.lessonKey,
                 task = TaskType.QUESTIONS.id,
                 providerLabel = "test",
@@ -1492,9 +1498,9 @@ class EduMiniCoreTest {
                 createdAt = java.time.Instant.now().toString()
             )
         )
-        assertTrue(repo.recentRuns.first().any { it.workspaceId == ws.workspaceId })
-        repo.deleteWorkspace(ws.workspaceId, ws.rootPath)
-        assertFalse(repo.recentRuns.first().any { it.workspaceId == ws.workspaceId })
+        assertTrue(repo.recentRuns.first().any { it.workspaceId == imported.workspaceId })
+        repo.deleteWorkspace(imported.workspaceId, imported.rootPath)
+        assertFalse(repo.recentRuns.first().any { it.workspaceId == imported.workspaceId })
     }
 
     @Test
