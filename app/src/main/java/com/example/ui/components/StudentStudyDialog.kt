@@ -62,6 +62,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.repository.EduMiniRepository
 import com.example.data.repository.QuestionBankEngine
+import com.example.data.repository.StudentQuestionFeedbackRecord
 import com.example.data.repository.QuestionGradingEngine
 import com.example.data.repository.InteractiveLessonParser
 import com.example.data.workspace.RoomBookIndexProjection
@@ -101,6 +102,7 @@ fun StudentStudyDialog(
     isCompleted: Boolean,
     hasNextLesson: Boolean = false,
     lastQuizResult: LessonQuizCompletionResult? = null,
+    gradedFeedback: List<StudentQuestionFeedbackRecord> = emptyList(),
     showAdminShortcuts: Boolean = false,
     onOpenGenerateQuestions: (() -> Unit)? = null,
     onSubmitLessonQuiz: (List<QuestionItem>, Map<String, String>) -> Unit,
@@ -563,6 +565,7 @@ fun StudentStudyDialog(
                             questions = lessonQuizQuestions,
                             questionStats = questionStats,
                             lastQuizResult = lastQuizResult,
+                            gradedFeedback = gradedFeedback,
                             isCompleted = isCompleted,
                             hasNextLesson = hasNextLesson,
                             showAdminShortcuts = showAdminShortcuts,
@@ -660,6 +663,7 @@ private fun StudentLessonQuizTab(
     questions: List<QuestionItem>,
     questionStats: Map<String, QuestionMasteryStats>,
     lastQuizResult: LessonQuizCompletionResult?,
+    gradedFeedback: List<StudentQuestionFeedbackRecord>,
     isCompleted: Boolean,
     hasNextLesson: Boolean,
     showAdminShortcuts: Boolean = false,
