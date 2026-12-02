@@ -3551,6 +3551,9 @@ class EduMiniRepository(
     fun observePendingQuestionResponses(workspaceId: String): Flow<List<QuestionResponseReviewRecord>> =
         questionGradingService.observePendingResponses(workspaceId)
 
+    fun observeConceptsForWorkspace(workspaceId: String): Flow<List<com.example.data.local.ConceptEntity>> =
+        if (workspaceId.isBlank()) flowOf(emptyList()) else dao.observeConcepts(workspaceId)
+
     suspend fun finalizeQuestionResponseGrade(
         responseId: String, awardedPoints: Double, feedback: String, teacherId: String,
         overrideReason: String = "", acceptAiSuggestion: Boolean = false
