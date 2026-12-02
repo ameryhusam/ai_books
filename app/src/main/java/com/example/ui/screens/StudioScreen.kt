@@ -538,6 +538,23 @@ private fun StudioWorkbench(
         promptTemplates.firstOrNull { it.id == activePromptTemplateId && it.task == studioTask }
             ?: promptTemplates.firstOrNull { it.task == studioTask }
     }
+    val selectedLessonBook = remember(selectedLesson, workspaceBooks) {
+        selectedLesson?.let { lesson -> workspaceBooks.firstOrNull { it.bookKey == lesson.bookKey } }
+    }
+    val usesDirectImageNumbering = selectedLessonBook?.schemaVersion == "edu.book_index.v3"
+    val lessonSourcePageStart = if (usesDirectImageNumbering) selectedLesson?.printedPageStart else selectedLesson?.pdfPageStart
+    val lessonSourcePageEnd = if (usesDirectImageNumbering) selectedLesson?.printedPageEnd else selectedLesson?.pdfPageEnd
+    val lessonSourcePageCount = if (lessonSourcePageStart != null && lessonSourcePageEnd != null) {
+        if (usesDirectImageNumbering) {
+            (lessonSourcePageEnd - lessonSourcePageStart + 1).coerceAtLeast(0)
+        } else {
+            (lessonSourcePageEnd - maxOf(lessonSourcePageStart, 2) + 1).coerceAtLeast(0)
+        }
+    } else 0
+    val hasLessonPageRange = lessonSourcePageStart != null &&
+        lessonSourcePageEnd != null &&
+        lessonSourcePageEnd >= lessonSourcePageStart &&
+        (usesDirectImageNumbering || lessonSourcePageStart >= 2)
     val templateInstructions = activePromptTemplate?.instructions.orEmpty().trim()
     val effectivePreviewExtra = if (templateInstructions.isNotBlank() && extraInstructions.contains(templateInstructions)) {
         extraInstructions.trim()
@@ -567,10 +584,7 @@ private fun StudioWorkbench(
                 questionCount = questionCount,
                 questionTypeIds = selectedQuestionTypeIds,
                 questionLanguage = questionLanguage,
-                attachedPdfPagesCount = if (attachPdfPages) {
-                    val firstImagePage = maxOf(selectedLesson.pdfPageStart ?: 0, 2)
-                    ((selectedLesson.pdfPageEnd ?: 0) - firstImagePage + 1).coerceAtLeast(0)
-                } else 0,
+                attachedPdfPagesCount = if (attachPdfPages) lessonSourcePageCount else 0,
                 questionStyleHint = questionStyle.takeIf { studioTask == TaskType.QUESTIONS && it != "متنوعة" }.orEmpty(),
                 difficultyHint = if (studioTask == TaskType.QUESTIONS) questionDifficulty.id else "",
                 promptTemplate = promptTemplateContent,
@@ -903,10 +917,7 @@ private fun StudioWorkbench(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    val imagePageCount = selectedLesson?.let { lesson ->
-                                        val firstImagePage = maxOf(lesson.pdfPageStart ?: 0, 2)
-                                        ((lesson.pdfPageEnd ?: 0) - firstImagePage + 1).coerceAtLeast(0)
-                                    } ?: 0
+                                    val imagePageCount = lessonSourcePageCount
                                     if (imagePageCount > 0) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -932,7 +943,7 @@ private fun StudioWorkbench(
                                 }
                             }
 
-                            if (selectedLesson?.pdfPageStart != null && selectedLesson.pdfPageEnd != null) {
+                            if (selectedLesson != null && hasLessonPageRange) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
