@@ -212,7 +212,17 @@ class EduMiniCoreTest {
                 "G04/2026/ARAB/BOTH/index.json" to indexRaw,
                 "G04/2026/ARAB/BOTH/P01/index.json" to partIndexRaw,
                 "G04/2026/ARAB/BOTH/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 sample",
-                "G04/2026/ARAB/BOTH/P01/units/unit_01/lesson_02.pdf" to "%PDF-1.4 sample two"
+                "G04/2026/ARAB/BOTH/P01/units/unit_01/lesson_02.pdf" to "%PDF-1.4 sample two",
+                "G04/2026/ARAB/BOTH/4.png" to "image-4",
+                "G04/2026/ARAB/BOTH/5.png" to "image-5",
+                "G04/2026/ARAB/BOTH/6.png" to "image-6",
+                "G04/2026/ARAB/BOTH/7.png" to "image-7",
+                "G04/2026/ARAB/BOTH/8.png" to "image-8",
+                "G04/2026/ARAB/BOTH/9.png" to "image-9",
+                "G04/2026/ARAB/BOTH/10.png" to "image-10",
+                "G04/2026/ARAB/BOTH/11.png" to "image-11",
+                "G04/2026/ARAB/BOTH/12.png" to "image-12",
+                "G04/2026/ARAB/BOTH/13.png" to "image-13"
             )
         )
 
@@ -387,8 +397,8 @@ class EduMiniCoreTest {
                   "lessonKey": "lesson_01",
                   "lessonNumber": 1,
                   "title": "الدرس الأول",
-                  "pdfPageStart": 1,
-                  "pdfPageEnd": 2,
+                  "pdfPageStart": 2,
+                  "pdfPageEnd": 3,
                   "sliceFile": {"workspaceUri": "workspace/G04/SCI/P01/units/unit_01/lesson_01.pdf"}
                 }]
               }]
@@ -445,8 +455,8 @@ class EduMiniCoreTest {
                 "lessons": [{
                   "lessonNumber": 1,
                   "title": "الدرس الأول",
-                  "pdfPageStart": 1,
-                  "pdfPageEnd": 2,
+                  "pdfPageStart": 2,
+                  "pdfPageEnd": 3,
                   "sliceFile": {"workspaceUri":"workspace/G04/SCI/P01/units/unit_01/lesson_01.pdf"}
                 }]
               }]
@@ -1797,7 +1807,10 @@ class EduMiniCoreTest {
             expectedGrade = "G05",
             expectedSubject = "SCI",
             bookRelativePath = "G05/2026/SCI/BOTH",
-            availableRelativePaths = setOf("G05/2026/SCI/BOTH/1.png"),
+            availableRelativePaths = setOf(
+                "G05/2026/SCI/BOTH/1.png",
+                "G05/2026/SCI/BOTH/P01/units/unit_01/lesson_01.pdf"
+            ),
             expectedEdition = "2026"
         )
         assertTrue(
@@ -1963,6 +1976,9 @@ class EduMiniCoreTest {
                 File(bookDir, "P01/units/unit_01/lesson_01.pdf").apply {
                     parentFile?.mkdirs()
                     writeText("%PDF-1.4 sample lesson content")
+                }
+                (1..3).forEach { imageNumber ->
+                    File(bookDir, "$imageNumber.png").writeText("image-$imageNumber")
                 }
             }
             createBook(firstRoot, "MATH", "الرياضيات - المصدر الأول")
@@ -2862,7 +2878,8 @@ class EduMiniCoreTest {
             correctAnswer = "صحيح",
             rationale = "تفسير 1",
             difficulty = QuestionDifficulty.EASY,
-            conceptTag = "المبتدأ والخبر"
+            conceptTag = "المبتدأ والخبر",
+            reviewed = true
         )
         val q2 = q1.copy(
             id = "qg-2-$wsId",
@@ -3083,8 +3100,8 @@ class EduMiniCoreTest {
 
         // Initially: Unit 1 has questions (lessons are READY, unit NOT_STARTED), Unit 2 is NOT_STARTED
         val initialSummary = repo.observeDashboardSummary(ws).first()
-        val initialUnit1 = initialSummary.unitPaths.first { it.unitKey == "unit_01" }
-        val initialUnit2 = initialSummary.unitPaths.first { it.unitKey == "unit_02" }
+        val initialUnit1 = initialSummary.unitPaths.first { it.unitKey == "G04|2026|ARAB|BASE|BOTH_unit_01" }
+        val initialUnit2 = initialSummary.unitPaths.first { it.unitKey == "G04|2026|ARAB|BASE|BOTH_unit_02" }
         assertEquals(UnitCompletionStatus.NOT_STARTED, initialUnit1.status)
         assertEquals(UnitCompletionStatus.NOT_STARTED, initialUnit2.status)
         assertEquals(LearningNodeStatus.READY, initialUnit1.nodes[0].status)
@@ -3094,7 +3111,7 @@ class EduMiniCoreTest {
         val failRes = repo.recordLessonQuizAttempt(ws.workspaceId, u1Lesson1, listOf(q1), mapOf(q1.id to "خطأ"))
         assertFalse(failRes.passed)
         val afterFailSummary = repo.observeDashboardSummary(ws).first()
-        val afterFailUnit1 = afterFailSummary.unitPaths.first { it.unitKey == "unit_01" }
+        val afterFailUnit1 = afterFailSummary.unitPaths.first { it.unitKey == "G04|2026|ARAB|BASE|BOTH_unit_01" }
         assertEquals(0, afterFailUnit1.completedCount)
         assertFalse(afterFailUnit1.nodes[0].isCompleted)
         assertEquals(1, afterFailUnit1.nodes[0].quizAttemptedCount)
@@ -3104,7 +3121,7 @@ class EduMiniCoreTest {
         val pass1 = repo.recordLessonQuizAttempt(ws.workspaceId, u1Lesson1, listOf(q1), mapOf(q1.id to "صح"))
         assertTrue(pass1.passed)
         val midSummary = repo.observeDashboardSummary(ws).first()
-        val midUnit1 = midSummary.unitPaths.first { it.unitKey == "unit_01" }
+        val midUnit1 = midSummary.unitPaths.first { it.unitKey == "G04|2026|ARAB|BASE|BOTH_unit_01" }
         assertEquals(1, midUnit1.completedCount)
         assertEquals(UnitCompletionStatus.IN_PROGRESS, midUnit1.status)
         assertTrue(midUnit1.nodes[0].quizPassed)
@@ -3114,8 +3131,8 @@ class EduMiniCoreTest {
         val pass2 = repo.recordLessonQuizAttempt(ws.workspaceId, u1Lesson2, listOf(q2), mapOf(q2.id to "صح"))
         assertTrue(pass2.passed)
         val finalSummary = repo.observeDashboardSummary(ws).first()
-        val finalUnit1 = finalSummary.unitPaths.first { it.unitKey == "unit_01" }
-        val finalUnit2 = finalSummary.unitPaths.first { it.unitKey == "unit_02" }
+        val finalUnit1 = finalSummary.unitPaths.first { it.unitKey == "G04|2026|ARAB|BASE|BOTH_unit_01" }
+        val finalUnit2 = finalSummary.unitPaths.first { it.unitKey == "G04|2026|ARAB|BASE|BOTH_unit_02" }
         assertEquals(UnitCompletionStatus.COMPLETED, finalUnit1.status)
         assertEquals(100, finalUnit1.completionPercent)
         assertEquals(UnitCompletionStatus.NOT_STARTED, finalUnit2.status)
@@ -4896,7 +4913,7 @@ class EduMiniCoreTest {
                 selectedModelId = "gpt-test",
                 selectedProfileId = "openai-text-only",
                 questionCount = 5,
-                attachPdfPages = true,
+                attachPdfPages = false,
                 template = template
             )
             assertEquals("شرح نصي من OpenAI بدون PDF", generated.text)
@@ -5197,6 +5214,7 @@ class EduMiniCoreTest {
                 .digest(arabIndexRaw.toByteArray())
                 .joinToString("") { "%02x".format(it) }
             File(arabDir, "index.json").writeText(arabIndexRaw)
+            File(arabDir, "1.png").writeText("page image 1")
             File(arabDir, "book_manifest.json").writeText(
                 """{"manifestVersion":"edu.book_manifest.v1","title":"لغتي العربية","gradeKey":"G04","editionKey":"2026","subjectKey":"ARAB","sourceLayout":"MERGED_PARTS_FILE","sourceReviewStatus":"VERIFIED","sourceSha256":"${"c".repeat(64)}","indexSha256":"$arabIndexSha"}"""
             )
