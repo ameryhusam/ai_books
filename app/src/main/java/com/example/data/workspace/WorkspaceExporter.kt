@@ -320,13 +320,14 @@ object WorkspaceExporter {
     )
 
     /**
-     * Exports only canonical Workspace page images. Room catalog and learning data
-     * belong to the separate full database backup JSON.
+     * Exports canonical page images together with the Room snapshot that owns their catalog.
+     * New archives are self-contained and do not require index.json for catalog discovery.
      */
     fun exportWorkspaceImagesZip(
         outputStream: OutputStream,
         workspace: ImportedWorkspace,
-        context: android.content.Context
+        context: android.content.Context,
+        fullBackupJson: String? = null
     ): ExportReceipt {
         var entriesCount = 0
         var prefixGrade = false
@@ -371,9 +372,15 @@ object WorkspaceExporter {
                     }
                 }
             }
+            if (!fullBackupJson.isNullOrBlank()) {
+                zos.putNextEntry(ZipEntry("full_backup.json"))
+                zos.write(fullBackupJson.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
         }
         require(entriesCount > 0) { "لا توجد صور صفحات في مساحة العمل لتصديرها." }
-        return ExportReceipt(entriesCount = entriesCount, draftsCount = 0, questionsCount = 0)
+        require(!fullBackupJson.isNullOrBlank()) { "تعذر إنشاء النسخة الاحتياطية لبيانات Room داخل الأرشيف." }
+        return ExportReceipt(entriesCount = entriesCount + 1, draftsCount = 0, questionsCount = 0)
     }
 
     private fun isCanonicalPageImagePath(relativePath: String): Boolean {
