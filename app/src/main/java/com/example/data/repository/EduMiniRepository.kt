@@ -4174,6 +4174,18 @@ class EduMiniRepository(
         require(bundle.questionResponses.map { it.attemptGroupId to it.questionId }.distinct().size == bundle.questionResponses.size) {
             "النسخة الاحتياطية تحتوي إجابة مكررة داخل المحاولة."
         }
+        require(bundle.questionConcepts.all {
+            it.questionId in bundle.questions.map { q -> q.id }.toSet() &&
+                it.conceptId in bundle.concepts.map { concept -> concept.id }.toSet()
+        }) {
+            "النسخة الاحتياطية تحتوي ربطاً يشير إلى سؤال أو مفهوم غير موجود."
+        }
+        require(bundle.questionResponses.all {
+            it.questionId in bundle.questions.map { q -> q.id }.toSet() &&
+                (it.assessmentAttemptId == null || it.assessmentAttemptId in bundle.attempts.map { attempt -> attempt.id }.toSet())
+        }) {
+            "النسخة الاحتياطية تحتوي إجابة تشير إلى سؤال أو محاولة امتحان غير موجودة."
+        }
         val wsId = targetWorkspaceId.ifBlank { bundle.workspaceId }
         val remapIds = wsId != bundle.workspaceId
 
