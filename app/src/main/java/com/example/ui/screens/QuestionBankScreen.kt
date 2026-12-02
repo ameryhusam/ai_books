@@ -2043,6 +2043,7 @@ private fun TeacherResponseReviewCard(
                 Text(response.conceptTag, style = MaterialTheme.typography.labelSmall, color = EduMuted)
             }
             Text(response.questionPrompt, style = MaterialTheme.typography.titleSmall, color = EduInk)
+            Text("الطالب: ${response.userId}", style = MaterialTheme.typography.labelSmall, color = EduMuted)
             Text("إجابة الطالب", style = MaterialTheme.typography.labelMedium, color = EduMuted)
             Text(response.learnerResponse.ifBlank { "لم يكتب الطالب إجابة." }, style = MaterialTheme.typography.bodyMedium, color = EduInk)
             if (hasSuggestion) {
