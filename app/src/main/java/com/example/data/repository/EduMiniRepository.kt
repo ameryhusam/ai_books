@@ -4054,6 +4054,16 @@ class EduMiniRepository(
     ): String = withContext(Dispatchers.IO) {
         val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب لاستعادة النسخة الاحتياطية.")
         val bundle = WorkspaceExporter.parseFullBackup(rawJson)
+        fun requireUniqueBackupIds(label: String, ids: List<String>) {
+            require(ids.all { it.isNotBlank() } && ids.distinct().size == ids.size) {
+                "النسخة الاحتياطية تحتوي معرّفات مفقودة أو مكررة في " + label + "."
+            }
+        }
+        requireUniqueBackupIds("المسودات", bundle.drafts.map { it.id })
+        requireUniqueBackupIds("الأسئلة", bundle.questions.map { it.id })
+        requireUniqueBackupIds("التقييمات", bundle.assessments.map { it.id })
+        requireUniqueBackupIds("محاولات التقييم", bundle.attempts.map { it.id })
+        requireUniqueBackupIds("محاولات الأسئلة", bundle.questionAttempts.map { it.id })
         val wsId = targetWorkspaceId.ifBlank { bundle.workspaceId }
         val remapIds = wsId != bundle.workspaceId
 
