@@ -455,6 +455,15 @@ class EduMiniRepository(
 
     suspend fun importWorkspaceZip(uri: Uri): ImportedWorkspace {
         val imported = workspaceImporter.importFromUri(uri)
+        val existingGrade = dao.observeAllWorkspaces().first().firstOrNull {
+            it.gradeKey.equals(imported.gradeKey, ignoreCase = true)
+        }
+        if (existingGrade != null) {
+            File(imported.rootPath).deleteRecursively()
+            throw IllegalStateException(
+                "الصف " + imported.gradeKey + " مسجل مسبقاً؛ أوقفنا الاستيراد لمنع إنشاء نسخة مكررة. استخدم مسار تحديث مساحة العمل الحالية."
+            )
+        }
         saveImportedWorkspace(imported)
         val backupFile = File(imported.rootPath, "full_backup.json")
         if (backupFile.isFile) {
@@ -2122,7 +2131,7 @@ class EduMiniRepository(
 
     suspend fun saveImportedWorkspace(imported: ImportedWorkspace) {
         val graph = toWorkspaceCatalogGraph(imported)
-        if (imported.indexRecords.isNotEmpty()) {
+        if (imported.indexRecords.isNotEmpty() || imported.units.isNotEmpty()) {
             dao.syncDirectWorkspaceCatalog(
                 workspace = graph.workspace,
                 books = graph.books,
