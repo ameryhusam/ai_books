@@ -1036,6 +1036,12 @@ interface EduMiniDao {
     @Query("SELECT * FROM question_responses WHERE workspace_id = :workspaceId AND grading_status IN ('PENDING_REVIEW', 'AI_SUGGESTED', 'RETURNED_FOR_REVIEW') ORDER BY submitted_at ASC")
     fun observePendingQuestionResponses(workspaceId: String): Flow<List<QuestionResponseEntity>>
 
+    @Query("SELECT * FROM question_responses WHERE workspace_id = :workspaceId AND user_id = :userId ORDER BY submitted_at DESC")
+    fun observeQuestionResponsesForUser(workspaceId: String, userId: String): Flow<List<QuestionResponseEntity>>
+
+    @Query("SELECT * FROM question_concepts WHERE workspace_id = :workspaceId")
+    fun observeQuestionConceptMappingsForWorkspace(workspaceId: String): Flow<List<QuestionConceptEntity>>
+
     @Query("SELECT * FROM question_responses WHERE attempt_group_id = :attemptGroupId ORDER BY question_id")
     suspend fun getQuestionResponsesForAttempt(attemptGroupId: String): List<QuestionResponseEntity>
 
