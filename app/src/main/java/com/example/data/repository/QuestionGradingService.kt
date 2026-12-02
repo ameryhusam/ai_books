@@ -123,7 +123,6 @@ class QuestionGradingService(
                 submittedAt = now, updatedAt = now
             )
         }
-        if (responses.isNotEmpty()) dao.insertQuestionResponses(responses)
         val autoAttempts = responses.filter { it.gradingStatus == ResponseGradingStatus.GRADED_AUTO.id }.map { response ->
             QuestionAttemptEntity(
                 id = "qa-" + response.id, workspaceId = response.workspaceId, userId = response.userId,
@@ -133,7 +132,7 @@ class QuestionGradingService(
                 sourceMode = response.sourceMode, answeredAt = now
             )
         }
-        if (autoAttempts.isNotEmpty()) dao.insertQuestionAttempts(autoAttempts)
+        dao.insertQuestionResponsesAndAttempts(responses, autoAttempts)
         return ResponseRecordingSummary(
             pendingReviewCount = responses.count { it.gradingStatus == ResponseGradingStatus.PENDING_REVIEW.id },
             awardedPoints = responses.sumOf { it.awardedPoints ?: 0.0 },
@@ -210,19 +209,24 @@ class QuestionGradingService(
             response.aiSuggestedPoints
         )
         QuestionGradingEngine.validateFinalGrade(decision)
+        if (acceptAiSuggestion) {
+            require(response.aiSuggestedPoints != null && !response.aiRequiresManualReview) {
+                "اقتراح AI يحتاج مراجعة بشرية ولا يمكن اعتماده مباشرة."
+            }
+        }
         val status = if (acceptAiSuggestion) ResponseGradingStatus.GRADED_AI_APPROVED else ResponseGradingStatus.GRADED_MANUAL
         val now = Instant.now().toString()
-        check(dao.finalizeQuestionResponse(
+        check(dao.finalizeQuestionResponseAndAttempt(
             responseId = response.id, status = status.id, gradingMode = mode.id,
             awardedPoints = awardedPoints, feedback = feedback.trim(), gradedBy = teacherId,
-            gradedAt = now, overrideReason = overrideReason.trim()
+            gradedAt = now, overrideReason = overrideReason.trim(),
+            attempt = QuestionAttemptEntity(
+                id = "qa-" + response.id, workspaceId = response.workspaceId, userId = response.userId,
+                questionId = response.questionId, conceptTag = response.conceptTagSnapshot,
+                selectedAnswer = response.responseText, isCorrect = awardedPoints >= response.maxPoints,
+                sourceMode = response.sourceMode, answeredAt = now
+            )
         ) == 1) { "تم اعتماد الإجابة مسبقاً أو تغيرت حالتها." }
-        dao.insertQuestionAttempts(listOf(QuestionAttemptEntity(
-            id = "qa-" + response.id, workspaceId = response.workspaceId, userId = response.userId,
-            questionId = response.questionId, conceptTag = response.conceptTagSnapshot,
-            selectedAnswer = response.responseText, isCorrect = awardedPoints >= response.maxPoints,
-            sourceMode = response.sourceMode, answeredAt = now
-        )))
         response.assessmentAttemptId?.let { recalculateAssessmentAttempt(it) }
         recalculateLessonQuizGroup(response.attemptGroupId)
     }
