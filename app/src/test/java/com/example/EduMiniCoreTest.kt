@@ -1850,7 +1850,8 @@ class EduMiniCoreTest {
             workspaceImporter = importer,
             aiGenerationService = AiGenerationService(context),
             interactivePackageImporter = InteractivePackageImporter(context),
-            appContext = context
+            appContext = context,
+            roomDatabase = db
         )
         try {
             val existing = repo.createClassroom("G05", "الصف الخامس")
