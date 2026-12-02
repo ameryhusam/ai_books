@@ -13,6 +13,7 @@ import okhttp3.OkHttpClient
 import kotlinx.serialization.json.JsonPrimitive
 import com.example.model.ProviderType
 import com.example.model.PdfBookInfo
+import com.example.model.LessonRef
 import com.example.model.ProviderConfig
 import com.example.data.workspace.BookIndexDraftEditor
 import com.example.data.workspace.BookIndexAiResponseParser
@@ -39,6 +40,7 @@ import com.example.data.workspace.IndexSourceLayout
 import com.example.data.workspace.PdfImageRenderProfile
 import com.example.data.workspace.PdfBookSplitter
 import com.example.data.workspace.RoomBookIndexProjection
+import com.example.data.workspace.LessonSourcePageRangeResolver
 import com.example.data.workspace.WorkspaceContractValidator
 import com.example.data.workspace.WorkspaceImporter
 import com.example.model.UserRole
@@ -2054,6 +2056,51 @@ editionKey = "2026",
         assertEquals(
             "$bookPath/1.png",
             RoomBookIndexProjection.pageImageRelativePath(bookPath, 1, directImageNumbering = true)
+        )
+    }
+
+    @Test
+    fun approvedLessonSourceRangeUsesV3ImageCoordinatesAndLegacyPdfCoordinates() {
+        val lesson = LessonRef(
+            grade = "G07",
+            rootPath = "/workspace",
+            bookKey = "SCI_2026",
+            bookTitle = "العلوم",
+            subjectKey = "SCI",
+            unitKey = "unit_01",
+            unitTitle = "الوحدة الأولى",
+            lessonKey = "lesson_01",
+            title = "الدرس الأول",
+            printedPageStart = 1,
+            printedPageEnd = 3
+        )
+
+        val directRange = LessonSourcePageRangeResolver.resolve("edu.book_index.v3", lesson)
+        assertNotNull(directRange)
+        assertEquals(1, directRange!!.start)
+        assertEquals(3, directRange.end)
+        assertEquals(3, directRange.pageCount)
+        assertTrue(directRange.directImageNumbering)
+
+        val legacyLesson = lesson.copy(
+            printedPageStart = null,
+            printedPageEnd = null,
+            pdfPageStart = 2,
+            pdfPageEnd = 4
+        )
+        val legacyRange = LessonSourcePageRangeResolver.resolve("edu.book_index.v2", legacyLesson)
+        assertNotNull(legacyRange)
+        assertEquals(2, legacyRange!!.start)
+        assertEquals(4, legacyRange.end)
+        assertEquals(3, legacyRange.pageCount)
+        assertFalse(legacyRange.directImageNumbering)
+
+        assertEquals(
+            null,
+            LessonSourcePageRangeResolver.resolve(
+                "edu.book_index.v2",
+                legacyLesson.copy(pdfPageStart = 1)
+            )
         )
     }
 
