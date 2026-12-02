@@ -1,5 +1,11 @@
 package com.example.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.Rule
+import org.robolectric.annotation.Config
 import androidx.compose.ui.test.assertTextContains
 
 
