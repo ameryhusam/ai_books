@@ -14,6 +14,9 @@ import com.example.data.ai.TemplateResponseAdapter
 import com.example.data.ai.QuestionResponseContract
 import com.example.data.ai.TemplateOutputValidator
 import com.example.data.local.AssessmentAttemptEntity
+import com.example.data.local.QuestionResponseEntity
+import com.example.data.local.QuestionConceptEntity
+import com.example.data.local.ConceptEntity
 import com.example.data.local.AssessmentEntity
 import com.example.data.local.BookEntity
 import com.example.data.local.DraftEntity
@@ -4098,6 +4101,9 @@ class EduMiniRepository(
         val assessments = dao.observeAssessmentsForWorkspace(workspace.workspaceId).first()
         val attempts = dao.observeAllAssessmentAttempts(workspace.workspaceId).first()
         val qAttempts = dao.observeQuestionAttemptsForWorkspace(workspace.workspaceId).first()
+        val concepts = dao.observeConcepts(workspace.workspaceId).first()
+        val questionConcepts = dao.observeQuestionConceptMappingsForWorkspace(workspace.workspaceId).first()
+        val questionResponses = dao.getQuestionResponsesForWorkspace(workspace.workspaceId)
         val progress = dao.observeAllProgressForWorkspace(workspace.workspaceId).first()
         val notes = dao.observeTeacherNotesForWorkspace(workspace.workspaceId).first()
         val studyDays = if (includeDeviceScopedState) dao.observeAllStudyDays().first() else emptyList()
@@ -4118,6 +4124,9 @@ class EduMiniRepository(
             studyDays = studyDays,
             templates = templates,
             questionAttempts = qAttempts,
+            concepts = concepts,
+            questionConcepts = questionConcepts,
+            questionResponses = questionResponses,
             learnerProfiles = learnerProfiles,
             activeLearnerId = activeLearnerId,
             lessonTexts = lessonTexts,
@@ -4130,7 +4139,7 @@ class EduMiniRepository(
         outputStream.writer(Charsets.UTF_8).use { writer ->
             writer.write(payload)
         }
-        drafts.size + questions.size + assessments.size + notes.size + qAttempts.size + lessonTexts.size + catalogBooks.size + catalogUnits.size + catalogLessons.size
+        drafts.size + questions.size + assessments.size + notes.size + qAttempts.size + concepts.size + questionConcepts.size + questionResponses.size + lessonTexts.size + catalogBooks.size + catalogUnits.size + catalogLessons.size
     }
 
     suspend fun importFullBackupJson(
@@ -4157,6 +4166,14 @@ class EduMiniRepository(
         requireUniqueBackupIds("التقييمات", bundle.assessments.map { it.id })
         requireUniqueBackupIds("محاولات التقييم", bundle.attempts.map { it.id })
         requireUniqueBackupIds("محاولات الأسئلة", bundle.questionAttempts.map { it.id })
+        requireUniqueBackupIds("المفاهيم", bundle.concepts.map { it.id })
+        requireUniqueBackupIds("الإجابات", bundle.questionResponses.map { it.id })
+        require(bundle.questionConcepts.map { it.questionId to it.conceptId }.distinct().size == bundle.questionConcepts.size) {
+            "النسخة الاحتياطية تحتوي ربطاً مكرراً بين الأسئلة والمفاهيم."
+        }
+        require(bundle.questionResponses.map { it.attemptGroupId to it.questionId }.distinct().size == bundle.questionResponses.size) {
+            "النسخة الاحتياطية تحتوي إجابة مكررة داخل المحاولة."
+        }
         val wsId = targetWorkspaceId.ifBlank { bundle.workspaceId }
         val remapIds = wsId != bundle.workspaceId
 
@@ -4267,6 +4284,13 @@ class EduMiniRepository(
         val questionIdMap = bundle.questions.associate { it.id to if (remapIds) stableImportedId("question", it.id) else it.id }
         val assessmentIdMap = bundle.assessments.associate { it.id to if (remapIds) stableImportedId("assessment", it.id) else it.id }
         val attemptIdMap = bundle.attempts.associate { it.id to if (remapIds) stableImportedId("attempt", it.id) else it.id }
+        val conceptIdMap = bundle.concepts.associate { it.id to if (remapIds) stableImportedId("concept", it.id) else it.id }
+        val responseIdMap = bundle.questionResponses.associate {
+            it.id to if (remapIds) stableImportedId("question-response", it.id) else it.id
+        }
+        val attemptGroupIdMap = bundle.questionResponses.map { it.attemptGroupId }.distinct().associateWith {
+            if (remapIds) stableImportedId("question-response-group", it) else it
+        }
         bundle.drafts.forEach { d ->
             dao.insertDraft(
                 DraftEntity(
@@ -4347,6 +4371,35 @@ class EduMiniRepository(
                 }
             )
         }
+        bundle.concepts.forEach { concept ->
+            dao.upsertConcept(
+                ConceptEntity(
+                    id = conceptIdMap[concept.id] ?: concept.id,
+                    workspaceId = wsId.ifBlank { concept.workspaceId },
+                    conceptKey = concept.conceptKey,
+                    title = concept.title,
+                    description = concept.description,
+                    sourceEvidence = concept.sourceEvidence,
+                    reviewStatus = concept.reviewStatus,
+                    createdAt = concept.createdAt,
+                    approvedAt = concept.approvedAt,
+                    approvedBy = concept.approvedBy
+                )
+            )
+        }
+        if (bundle.questionConcepts.isNotEmpty()) {
+            dao.insertQuestionConceptMappings(
+                bundle.questionConcepts.map { mapping ->
+                    QuestionConceptEntity(
+                        workspaceId = wsId.ifBlank { mapping.workspaceId },
+                        questionId = questionIdMap[mapping.questionId] ?: mapping.questionId,
+                        conceptId = conceptIdMap[mapping.conceptId] ?: mapping.conceptId,
+                        approvedAt = mapping.approvedAt,
+                        approvedBy = mapping.approvedBy
+                    )
+                }
+            )
+        }
         bundle.assessments.forEach { a ->
             dao.insertAssessment(
                 AssessmentEntity(
@@ -4386,8 +4439,50 @@ class EduMiniRepository(
                     proctored = at.proctored,
                     focusLossCount = at.focusLossCount,
                     proctoringStatus = at.proctoringStatus,
-                    proctoringNotes = at.proctoringNotes
+                    proctoringNotes = at.proctoringNotes,
+                    gradingStatus = at.gradingStatus,
+                    pendingReviewCount = at.pendingReviewCount,
+                    pendingEarnedXp = at.pendingEarnedXp,
+                    passScorePercent = at.passScorePercent
                 )
+            )
+        }
+        if (bundle.questionResponses.isNotEmpty()) {
+            dao.insertQuestionResponses(
+                bundle.questionResponses.map { response ->
+                    val conceptSnapshot = json.decodeFromString<List<String>>(response.conceptIdsSnapshotJson)
+                    require(conceptSnapshot.all { it in conceptIdMap }) {
+                        "إجابة محفوظة تشير إلى مفهوم غير موجود في النسخة الاحتياطية."
+                    }
+                    QuestionResponseEntity(
+                        id = responseIdMap[response.id] ?: response.id,
+                        workspaceId = wsId.ifBlank { response.workspaceId },
+                        userId = response.userId.ifBlank { LearnerProfile.DEFAULT_USER_ID },
+                        questionId = questionIdMap[response.questionId] ?: response.questionId,
+                        attemptGroupId = attemptGroupIdMap[response.attemptGroupId] ?: response.attemptGroupId,
+                        assessmentAttemptId = response.assessmentAttemptId?.let { attemptIdMap[it] ?: it },
+                        sourceMode = response.sourceMode,
+                        responseText = response.responseText,
+                        conceptIdsSnapshotJson = json.encodeToString(conceptSnapshot.map { conceptIdMap[it] ?: it }),
+                        conceptTagSnapshot = response.conceptTagSnapshot,
+                        maxPoints = response.maxPoints,
+                        gradingStatus = response.gradingStatus,
+                        gradingMode = response.gradingMode,
+                        aiSuggestionJson = response.aiSuggestionJson,
+                        aiSuggestedPoints = response.aiSuggestedPoints,
+                        aiRequiresManualReview = response.aiRequiresManualReview,
+                        awardedPoints = response.awardedPoints,
+                        feedback = response.feedback,
+                        gradedBy = response.gradedBy,
+                        gradedAt = response.gradedAt,
+                        overrideReason = response.overrideReason,
+                        aiProvider = response.aiProvider,
+                        aiModel = response.aiModel,
+                        aiTemplateVersion = response.aiTemplateVersion,
+                        submittedAt = response.submittedAt,
+                        updatedAt = response.updatedAt
+                    )
+                }
             )
         }
         bundle.progress.forEach { p ->
