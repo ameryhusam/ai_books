@@ -2103,7 +2103,12 @@ class EduMiniCoreTest {
         )
 
         val backupStream = ByteArrayOutputStream()
-        val exportedCount = repo.exportFullBackupJson(backupStream, ws)
+        val exportedCount = repo.exportFullBackupJson(
+            backupStream,
+            ws,
+            learnerProfiles = listOf(LearnerProfile(userId = "backup-learner", displayName = "متعلم النسخة")),
+            activeLearnerId = "backup-learner"
+        )
         assertTrue(exportedCount >= 3)
         val backupJson = backupStream.toString(Charsets.UTF_8.name())
         assertFalse(backupJson.contains("apiKey"))
@@ -2141,6 +2146,22 @@ class EduMiniCoreTest {
         assertTrue(restoredTemplate.responseSchemaJson.contains("concepts"))
         assertTrue(restoredTemplate.responseMappingJson.contains("targetArray"))
         assertEquals(1, restoredTemplate.version)
+
+        val learnerPrefs = context.getSharedPreferences("edumini_learner_profiles", android.content.Context.MODE_PRIVATE)
+        val localProfilesJson = """[{"userId":"device-local","displayName":"ملف محلي"}]"""
+        learnerPrefs.edit()
+            .putString("profiles_json", localProfilesJson)
+            .putString("active_learner_id", "device-local")
+            .commit()
+        db.eduMiniDao().deletePromptTemplateById(restoredTemplate.id)
+        repo.importFullBackupJson(
+            rawJson = backupJson,
+            targetWorkspaceId = ws.workspaceId,
+            restoreDeviceScopedState = false
+        )
+        assertTrue(repo.observePromptTemplates().first().none { it.id == restoredTemplate.id })
+        assertEquals(localProfilesJson, learnerPrefs.getString("profiles_json", null))
+        assertEquals("device-local", learnerPrefs.getString("active_learner_id", null))
         db.close()
     }
 
