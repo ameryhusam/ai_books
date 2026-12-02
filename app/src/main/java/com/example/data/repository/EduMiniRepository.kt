@@ -4053,6 +4053,8 @@ class EduMiniRepository(
                     sourceReviewStatus = book.sourceReviewStatus
                 )
             }
+            val existingUnitsByIdentity = dao.observeWorkspaceUnits(wsId).first()
+                .associateBy { it.bookKey to it.unitKey }
             val restoredUnits = bundle.units.map { unit ->
                 WorkspaceUnitEntity(
                     workspaceId = wsId,
@@ -4061,7 +4063,7 @@ class EduMiniRepository(
                     title = unit.title,
                     partKey = unit.partKey,
                     sortOrder = unit.sortOrder,
-                    sourceIndexPath = "",
+                    sourceIndexPath = existingUnitsByIdentity[unit.bookKey to unit.unitKey]?.sourceIndexPath.orEmpty(),
                     proposedPartKey = unit.proposedPartKey,
                     assignmentStatus = unit.assignmentStatus,
                     assignmentSource = unit.assignmentSource,
@@ -4096,7 +4098,7 @@ class EduMiniRepository(
                 workspace = restoredWorkspace,
                 books = restoredBooks,
                 lessons = restoredLessons,
-                indexes = emptyList(),
+                indexes = dao.observeWorkspaceIndexes(wsId).first(),
                 units = restoredUnits
             )
         }
