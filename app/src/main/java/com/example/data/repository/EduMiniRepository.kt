@@ -3589,72 +3589,53 @@ class EduMiniRepository(
     ): LessonQuizCompletionResult {
         val canonicalWs = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
         val safeUserId = userId.ifBlank { LearnerProfile.DEFAULT_USER_ID }
-        val summary = QuestionBankEngine.gradeQuiz(questions, selectedAnswers)
-        val passed = summary.totalQuestions > 0 && summary.scorePercent >= LESSON_QUIZ_PASS_PERCENT
-        val now = Instant.now().toString()
-
-        val recorded = questionBankService.recordBatchAttemptsForUser(
+        val recorded = questionGradingService.recordResponses(
             workspaceId = canonicalWs,
             userId = safeUserId,
             questions = questions,
-            selectedAnswers = selectedAnswers,
-            sourceMode = sourceMode
+            answers = selectedAnswers,
+            sourceMode = "lesson_quiz"
         )
-
+        val scorePercent = if (recorded.maxPoints > 0.0) {
+            QuestionGradingEngine.scorePercent(recorded.awardedPoints, recorded.maxPoints)
+        } else 0
+        val passed = recorded.pendingReviewCount == 0 &&
+            questions.isNotEmpty() && scorePercent >= LESSON_QUIZ_PASS_PERCENT
+        val now = Instant.now().toString()
         val existingProgress = dao.observeProgressForWorkspace(canonicalWs, safeUserId).first()
             .firstOrNull {
-                it.bookKey == lesson.bookKey &&
-                    it.unitKey == lesson.unitKey &&
-                    it.lessonKey == lesson.lessonKey
+                it.bookKey == lesson.bookKey && it.unitKey == lesson.unitKey && it.lessonKey == lesson.lessonKey
             }
-
-        val bonusXp = if (passed) summary.earnedXp else (summary.correctCount * 5)
-        if (passed && existingProgress?.completed != true) {
-            dao.upsertLessonProgress(
-                LessonProgressEntity(
-                    workspaceId = canonicalWs,
-                    bookKey = lesson.bookKey,
-                    unitKey = lesson.unitKey,
-                    lessonKey = lesson.lessonKey,
-                    completed = true,
-                    pointsEarned = POINTS_LESSON_COMPLETED + bonusXp,
-                    completedAt = now,
-                    userId = safeUserId
+        val bonusXp = if (recorded.pendingReviewCount > 0) 0 else recorded.fullyCorrectCount * 5
+        if (recorded.pendingReviewCount == 0) {
+            if (passed && existingProgress?.completed != true) {
+                dao.upsertLessonProgress(
+                    LessonProgressEntity(
+                        workspaceId = canonicalWs, bookKey = lesson.bookKey, unitKey = lesson.unitKey,
+                        lessonKey = lesson.lessonKey, completed = true,
+                        pointsEarned = POINTS_LESSON_COMPLETED + bonusXp,
+                        completedAt = now, userId = safeUserId
+                    )
                 )
-            )
-        } else if (existingProgress != null) {
-            dao.upsertLessonProgress(
-                existingProgress.copy(pointsEarned = existingProgress.pointsEarned + bonusXp)
-            )
-        } else if (bonusXp > 0) {
-            dao.upsertLessonProgress(
-                LessonProgressEntity(
-                    workspaceId = canonicalWs,
-                    bookKey = lesson.bookKey,
-                    unitKey = lesson.unitKey,
-                    lessonKey = lesson.lessonKey,
-                    completed = false,
-                    pointsEarned = bonusXp,
-                    completedAt = null,
-                    userId = safeUserId
+            } else if (existingProgress != null) {
+                dao.upsertLessonProgress(existingProgress.copy(pointsEarned = existingProgress.pointsEarned + bonusXp))
+            } else if (bonusXp > 0) {
+                dao.upsertLessonProgress(
+                    LessonProgressEntity(
+                        workspaceId = canonicalWs, bookKey = lesson.bookKey, unitKey = lesson.unitKey,
+                        lessonKey = lesson.lessonKey, completed = false, pointsEarned = bonusXp,
+                        completedAt = null, userId = safeUserId
+                    )
                 )
-            )
+            }
         }
-
-        if (recorded.isNotEmpty()) {
-            recordStudyActivity(userId = safeUserId)
-        }
-
+        if (questions.isNotEmpty()) recordStudyActivity(userId = safeUserId)
         val allAttempts = questionBankService.observeUserAttempts(canonicalWs, safeUserId).first()
         val conceptSummaries = ConceptMasteryEngine.computeConceptSummaries(questions, allAttempts)
         return LessonQuizCompletionResult(
-            lessonKey = lesson.lessonKey,
-            bookKey = lesson.bookKey,
-            unitKey = lesson.unitKey,
-            correctCount = summary.correctCount,
-            totalQuestions = summary.totalQuestions,
-            scorePercent = summary.scorePercent,
-            passed = passed,
+            lessonKey = lesson.lessonKey, bookKey = lesson.bookKey, unitKey = lesson.unitKey,
+            correctCount = recorded.fullyCorrectCount, totalQuestions = questions.size,
+            scorePercent = scorePercent, passed = passed,
             lessonMarkedCompleted = existingProgress?.completed == true || passed,
             earnedXp = bonusXp + if (passed && existingProgress?.completed != true) POINTS_LESSON_COMPLETED else 0,
             weakConcepts = conceptSummaries.filter { it.status == MasteryStatus.NEEDS_REINFORCEMENT },
