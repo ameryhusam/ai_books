@@ -510,28 +510,30 @@ class EduMiniRepository(
                 "الصف " + imported.gradeKey + " مسجل مسبقاً؛ أوقفنا الاستيراد لمنع إنشاء نسخة مكررة. استخدم مسار تحديث مساحة العمل الحالية."
             )
         }
-        var workspaceSaved = false
+        val database = roomDatabase
+            ?: throw IllegalStateException("يجب تهيئة EduMiniDatabase لاستيراد مساحة العمل ذرياً.")
         try {
-            val backupFile = File(imported.rootPath, "full_backup.json")
-            val rawBackup = backupFile.takeIf { it.isFile }?.readText(Charsets.UTF_8)
-            if (rawBackup != null) {
-                val backupGrade = WorkspaceExporter.parseFullBackup(rawBackup).workspaceCatalog?.gradeKey
-                require(backupGrade == null || backupGrade.equals(imported.gradeKey, ignoreCase = true)) {
-                    "بيانات full_backup.json لا تخص الصف " + imported.gradeKey + "؛ أوقفنا الاستعادة لمنع ربط بيانات صف آخر."
+            database.withTransaction {
+                val backupFile = File(imported.rootPath, "full_backup.json")
+                val rawBackup = backupFile.takeIf { it.isFile }?.readText(Charsets.UTF_8)
+                if (rawBackup != null) {
+                    val backupGrade = WorkspaceExporter.parseFullBackup(rawBackup).workspaceCatalog?.gradeKey
+                    require(backupGrade == null || backupGrade.equals(imported.gradeKey, ignoreCase = true)) {
+                        "بيانات full_backup.json لا تخص الصف " + imported.gradeKey + "؛ أوقفنا الاستعادة لمنع ربط بيانات صف آخر."
+                    }
                 }
-            }
-            saveImportedWorkspace(imported)
-            workspaceSaved = true
-            if (rawBackup != null) {
-                importFullBackupJson(
-                    rawJson = rawBackup,
-                    targetWorkspaceId = imported.workspaceId,
-                    restoreDeviceScopedState = false
-                )
+                saveImportedWorkspace(imported)
+                if (rawBackup != null) {
+                    importFullBackupJson(
+                        rawJson = rawBackup,
+                        targetWorkspaceId = imported.workspaceId,
+                        restoreDeviceScopedState = false
+                    )
+                }
             }
             return imported
         } catch (error: Exception) {
-            if (!workspaceSaved) File(imported.rootPath).deleteRecursively()
+            File(imported.rootPath).deleteRecursively()
             throw error
         }
     }
