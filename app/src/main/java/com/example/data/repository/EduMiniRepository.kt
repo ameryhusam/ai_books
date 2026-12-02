@@ -501,17 +501,24 @@ class EduMiniRepository(
                 "الصف " + imported.gradeKey + " مسجل مسبقاً؛ أوقفنا الاستيراد لمنع إنشاء نسخة مكررة. استخدم مسار تحديث مساحة العمل الحالية."
             )
         }
-        val backupFile = File(imported.rootPath, "full_backup.json")
-        val rawBackup = backupFile.takeIf { it.isFile }?.readText(Charsets.UTF_8)
-        if (rawBackup != null) {
-            val backupGrade = WorkspaceExporter.parseFullBackup(rawBackup).workspaceCatalog?.gradeKey
-            require(backupGrade == null || backupGrade.equals(imported.gradeKey, ignoreCase = true)) {
-                "بيانات full_backup.json لا تخص الصف " + imported.gradeKey + "؛ أوقفنا الاستعادة لمنع ربط بيانات صف آخر."
+        var workspaceSaved = false
+        try {
+            val backupFile = File(imported.rootPath, "full_backup.json")
+            val rawBackup = backupFile.takeIf { it.isFile }?.readText(Charsets.UTF_8)
+            if (rawBackup != null) {
+                val backupGrade = WorkspaceExporter.parseFullBackup(rawBackup).workspaceCatalog?.gradeKey
+                require(backupGrade == null || backupGrade.equals(imported.gradeKey, ignoreCase = true)) {
+                    "بيانات full_backup.json لا تخص الصف " + imported.gradeKey + "؛ أوقفنا الاستعادة لمنع ربط بيانات صف آخر."
+                }
             }
+            saveImportedWorkspace(imported)
+            workspaceSaved = true
+            if (rawBackup != null) importFullBackupJson(rawBackup, imported.workspaceId)
+            return imported
+        } catch (error: Exception) {
+            if (!workspaceSaved) File(imported.rootPath).deleteRecursively()
+            throw error
         }
-        saveImportedWorkspace(imported)
-        if (rawBackup != null) importFullBackupJson(rawBackup, imported.workspaceId)
-        return imported
     }
 
     suspend fun inspectDirectTreeUri(
