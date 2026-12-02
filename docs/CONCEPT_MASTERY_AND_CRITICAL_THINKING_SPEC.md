@@ -60,29 +60,32 @@ Status: implementation specification for `feat/lesson-concepts-critical-thinking
 
 The assessment-to-concept relationship should normally be derived through its included approved questions. Add a direct `assessment_concepts` table only if the product later needs explicit blueprint weights or required concept coverage independent of questions.
 
-### 3.3 Fuben-eki-style challenge lifecycle
+### 3.3 Critical-thinking question types (simplified)
 
-`critical_thinking_challenges`
-- challenge ID, workspace/book/unit/lesson, title/instructions, source pages, concept IDs
-- difficulty level, estimated duration (default 20 minutes), scheduled week/date or assignment window
-- AI provider/model/template provenance and source text hash
-- `flawed_analysis` (student-visible), `intended_error` (teacher-only), `corrected_analysis` (teacher-only until reveal), `error_explanation`, evidence/ground-truth references
-- staged hints JSON (ordered, progressively more explicit), scoring rubric JSON (analysis, verification, reasoning, correction)
-- status DRAFT / NEEDS_REVIEW / APPROVED / PUBLISHED / ARCHIVED
-- reviewed_by/reviewed_at and published_at.
-- The intended error and correction must never be sent to the learner UI before an attempt/reveal policy permits it.
+Do not create a separate challenge/session/scheduling subsystem. Critical thinking is assessed through ordinary question-bank items and participates in the existing quiz, assessment, exam, attempt-history, mastery, and recommendation flows.
 
-`critical_thinking_attempts`
-- challenge ID, workspace ID, learner ID, started/completed timestamps, elapsed seconds
-- learner's identified error, explanation, proposed correction
-- separate rubric scores for detecting, explaining, verifying, and correcting
-- hint count/level, reveal state, difficulty, result, feedback, attempt number.
-- Link each attempt to concept IDs through a child table or immutable concept snapshot.
+Extend the existing `QuestionType` with two types:
 
-`critical_thinking_hint_events`
-- attempt ID, hint index, timestamp, hint shown; append-only audit of staged help.
+- `FIND_ERROR` (Arabic label: "اكتشف الخطأ"): show a short statement, worked solution, explanation, or reasoning that contains one intentional error. Ask the learner to identify the exact incorrect part and explain why it is wrong.
+- `CORRECT_ERROR` (Arabic label: "صحّح الخطأ"): show an incorrect statement, calculation, or explanation and ask the learner to provide the corrected version. The prompt may optionally ask for a brief reason.
 
-Weekly delivery should use a configurable assignment/window, not hard-code Friday. The existing school calendar may default the activity to the weekly assessment day, but the teacher/admin must be able to change the day and cohort. A 20-minute duration is a default target and not a forced timeout. Difficulty advances based on demonstrated performance, not merely the number of completed weeks.
+Keep the distinction useful but lightweight. Both types may share a data contract and UI renderer where appropriate; do not introduce a new activity engine.
+
+Question payload requirements:
+- `prompt`: student-facing task and flawed content.
+- `correctAnswer`: expected correction / identified error, teacher-only answer key.
+- `rationale`: explanation of why the content is wrong and why the correction is valid; teacher/review use and post-submission feedback.
+- Optional structured metadata in a backward-compatible field (e.g. `errorMetadataJson`) may specify `errorText` or `errorLocation`, `expectedCorrection`, and `sourceEvidence`. Add this only if the current question model cannot reliably represent the expected answer; avoid duplicating existing fields.
+- `conceptTag` initially remains supported; new concept IDs are linked through `question_concepts` once canonical concepts are approved.
+- Difficulty uses the existing `QuestionDifficulty` (EASY / MEDIUM / HARD`).
+
+Answer and scoring:
+- For `FIND_ERROR`, assess whether the learner identifies the erroneous part and explains the reason. A correct location without reasoning should receive partial credit where the rubric supports it.
+- For `CORRECT_ERROR`, assess the semantic correctness of the correction; do not rely only on exact string equality. For mathematical answers, normalize equivalent expressions where existing validation permits; otherwise route to teacher review/manual rubric.
+- A small rubric may allocate points for detection, explanation, and correction. Keep the existing total question score contract and persist rubric breakdown only if required by the current attempt model.
+- AI may generate candidate items from approved lesson text, but generated items remain drafts until teacher review. The teacher verifies that there is one clear error, that the answer key is correct, and that source evidence supports the correction.
+- Do not expose `correctAnswer`, `rationale`, or private error metadata to the learner before submission. Reuse the existing question delivery/answer checking boundary.
+- No weekly schedule, fixed 20-minute session, staged hint engine, adaptive challenge sequence, or separate challenge attempt table is required in this phase.
 
 ### 3.4 Recommendations and interventions
 
@@ -120,17 +123,16 @@ Weekly delivery should use a configurable assignment/window, not hard-code Frida
 5. Track assignment, opening, reading, completion, and a follow-up assessment. Only then evaluate intervention effectiveness.
 6. Parent/admin dashboards can show detailed concept evidence; student UI should show concise, actionable next steps.
 
-### 4.4 Critical-thinking challenge authoring and delivery
-1. AI receives approved lesson content and generates exactly one intentional, explainable factual/logical error in an otherwise sound analysis.
-2. The AI response must include the visible flawed analysis, private intended error, corrected version, explanation, supporting source evidence, progressive hints, difficulty, concept IDs, and rubric.
-3. Automated validation checks structure, exactly-one-error claims, and evidence coverage; these checks are not a substitute for teacher review.
-4. Teacher verifies the error is real, singular, age-appropriate, and supported by the source, then approves/publishes.
-5. Learner sees only the challenge and first instruction. The answer and intended error remain hidden.
-6. Hints unlock progressively on learner request or configured inactivity/teacher policy. Do not expose all hints at once.
-7. Student submits detection, reasoning, verification, and correction. Record hint use and time.
-8. Reveal the correction only after submission or explicit teacher reveal. Give feedback across the rubric.
-9. Adapt the next challenge difficulty using rubric evidence and hint dependence. A single score should not determine advancement.
-10. Feed the resulting concept evidence into mastery and recommendation logic, but retain its distinct assessment modality.
+### 4.4 Critical-thinking question authoring and delivery
+
+1. AI generates candidate `FIND_ERROR` or `CORRECT_ERROR` items from approved lesson text using the existing shared AI service and question-generation/review pipeline.
+2. Each item contains one deliberate, source-grounded error and a clear correction/answer key.
+3. The teacher reviews the error, correction, explanation, age appropriateness, concept mapping, and difficulty before approval.
+4. Approved items enter the existing question bank and can be selected for quizzes, formative assessments, and exams.
+5. Learner answers are stored through the existing question-attempt and assessment-attempt paths. For exams, retain per-question answer detail as a separate prerequisite for reliable concept-level exam analytics.
+6. Mastery analysis distinguishes detection, explanation, and correction evidence when available; do not equate a guess with demonstrated understanding.
+7. Repeated failure on the same approved concept can contribute to an evidence-backed recommendation and remedial practice.
+8. Use the existing question UI and feedback patterns; only add the minimum type-specific input needed (e.g. identify + explain, or corrected answer).
 
 ## 5. Safety and quality gates
 
@@ -184,11 +186,11 @@ Weekly delivery should use a configurable assignment/window, not hard-code Frida
 4. Add teacher review/mapping workflows for concepts and challenges.
 5. Add exam answer-detail persistence and update exam completion transaction.
 6. Connect concept-aware analytics, recommendation history, and parent/admin reports.
-7. Add learner challenge session, hint progression, feedback, and weekly assignment delivery.
+7. Add the minimal learner answer UI and feedback for the two question types using existing quiz/exam flows.
 8. Run focused unit tests, Room migration tests, backup/restore tests, then full unit tests and Android build.
 
 ## 8. Reference: Fuben-eki / NUS
 
-The NUS article describes students spending 20 minutes each week reviewing an analysis containing one mistake, explaining why it is misleading, correcting it, and reviewing other analyses; the mistakes become subtler over time. It reports that 55% of project teams documented their AI-output checking process, compared with 18% the previous year. This product should adapt the pedagogy, not claim to reproduce the study or its measured outcome.
+The NUS article describes students spending 20 minutes each week reviewing an analysis containing one mistake, explaining why it is misleading, correcting it, and reviewing other analyses; the mistakes become subtler over time. It reports that 55% of project teams documented their AI-output checking process, compared with 18% the previous year. For this project, adopt only the core question pattern (identify/correct a deliberate error). Do not reproduce the weekly challenge session or claim to reproduce the study or its measured outcome.
 
 Source: https://news.nus.edu.sg/the-joy-of-learning-nus-educators-reimagine-teaching-with-ai/
