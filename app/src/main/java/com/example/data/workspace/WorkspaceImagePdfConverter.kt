@@ -1,6 +1,7 @@
 package com.example.data.workspace
 
 import android.content.Context
+import android.util.Base64
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -10,6 +11,8 @@ import android.graphics.pdf.PdfDocument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
+import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
 import java.io.File
 
 /**
@@ -17,7 +20,44 @@ import java.io.File
  * The generated PDF is not written back into Workspace and is never used as the
  * canonical lesson source.
  */
+data class WorkspaceLessonPdfPayload(
+    val base64: String,
+    val sha256: String,
+    val byteCount: Int
+)
+
 object WorkspaceImagePdfConverter {
+
+    /**
+     * Builds one temporary PDF from exactly the supplied Workspace images, in order.
+     * The result remains an in-memory request artifact and is never written to Workspace.
+     */
+    suspend fun createRequestPayload(
+        context: Context,
+        workspaceRoot: String,
+        imageRelativePaths: List<String>,
+        maxBytes: Int = 18 * 1024 * 1024
+    ): WorkspaceLessonPdfPayload {
+        require(maxBytes > 0) { "حد حجم PDF غير صالح." }
+        val bytes = ByteArrayOutputStream().use { output ->
+            writePdf(context, workspaceRoot, imageRelativePaths, output)
+            output.toByteArray()
+        }
+        require(bytes.isNotEmpty()) { "تعذر إنشاء PDF من صور الدرس المحددة." }
+        require(bytes.size <= maxBytes) {
+            "حجم PDF الناتج (${bytes.size / (1024 * 1024)} MB) يتجاوز الحد المحلي ${maxBytes / (1024 * 1024)} MB؛ قلّص نطاق الدرس أو استخدم إرفاق الصور."
+        }
+        val signature = bytes.copyOfRange(0, minOf(bytes.size, 5)).toString(Charsets.US_ASCII)
+        require(signature == "%PDF-") { "الملف الناتج ليس PDF صالحاً." }
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        return WorkspaceLessonPdfPayload(
+            base64 = Base64.encodeToString(bytes, Base64.NO_WRAP),
+            sha256 = hash,
+            byteCount = bytes.size
+        )
+    }
+
 
     suspend fun writePdf(
         context: Context,
