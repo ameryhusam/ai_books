@@ -1361,7 +1361,7 @@ class EduMiniCoreTest {
     }
 
     @Test
-    fun repositoryQuestionBankCrudAndLegacyWorkspaceZip() = runBlocking {
+    fun repositoryQuestionBankCrudAndRoomWorkspaceZip() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db = EduMiniDatabase.getInstance(context)
         val repo = EduMiniRepository(
