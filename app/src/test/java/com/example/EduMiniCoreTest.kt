@@ -1404,7 +1404,19 @@ class EduMiniCoreTest {
             ),
             lessons = listOf(lesson),
             filesCount = 2,
-            warnings = emptyList()
+            warnings = emptyList(),
+            units = listOf(
+                com.example.model.WorkspaceUnitRef(
+                    bookKey = "G04|2026|ARAB|BASE|BOTH",
+                    unitKey = "unit_01",
+                    title = "الوحدة الأولى",
+                    partKey = "BOTH",
+                    sortOrder = 0,
+                    sourceIndexPath = "",
+                    assignmentStatus = "assigned",
+                    assignmentSource = "ROOM_BACKUP"
+                )
+            )
         )
         repo.saveImportedWorkspace(ws)
 
@@ -1493,6 +1505,7 @@ class EduMiniCoreTest {
         assertTrue(File(imported.rootPath, "G04/2026/ARAB/BOTH/1.png").isFile)
         assertFalse(File(imported.rootPath, "G04/2026/ARAB/BOTH/index.json").exists())
         assertEquals(2, repo.observeQuestionsForWorkspace(imported.workspaceId).first().size)
+        assertEquals(1, db.eduMiniDao().observeWorkspaceUnits(imported.workspaceId).first().size)
 
         val duplicateImport = runCatching { repo.importWorkspaceZip(zipUri) }.exceptionOrNull()
         assertNotNull(duplicateImport)
