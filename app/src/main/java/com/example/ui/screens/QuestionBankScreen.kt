@@ -2046,6 +2046,18 @@ private fun TeacherResponseReviewCard(
                 Text(response.conceptTag, style = MaterialTheme.typography.labelSmall, color = EduMuted)
             }
             Text(response.questionPrompt, style = MaterialTheme.typography.titleSmall, color = EduInk)
+            Surface(shape = RoundedCornerShape(10.dp), color = EduMint.copy(alpha = 0.35f)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("الإجابة النموذجية المعتمدة", style = MaterialTheme.typography.labelMedium, color = EduGreenDark)
+                    Text(response.approvedAnswerKey, style = MaterialTheme.typography.bodyMedium, color = EduInk)
+                    if (response.approvedRationale.isNotBlank()) {
+                        Text("التعليل: ${response.approvedRationale}", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                    }
+                }
+            }
             Text("الطالب: ${response.userId}", style = MaterialTheme.typography.labelSmall, color = EduMuted)
             Text("إجابة الطالب", style = MaterialTheme.typography.labelMedium, color = EduMuted)
             Text(response.learnerResponse.ifBlank { "لم يكتب الطالب إجابة." }, style = MaterialTheme.typography.bodyMedium, color = EduInk)
