@@ -3564,6 +3564,9 @@ class EduMiniRepository(
         responseId, awardedPoints, feedback, teacherId, overrideReason, acceptAiSuggestion
     )
 
+    suspend fun rejectAiQuestionGradeSuggestion(responseId: String) =
+        questionGradingService.rejectAiSuggestion(responseId)
+
     suspend fun requestAiQuestionGrade(
         responseId: String, providers: List<ProviderConfig>, selectedProvider: ProviderType,
         modelId: String, profileId: String
