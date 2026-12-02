@@ -962,7 +962,7 @@ private fun StudioWorkbench(
                                         modifier = Modifier.testTag("attach_lesson_images_checkbox")
                                     )
                                     Text(
-                                        text = "إرفاق صور صفحات الدرس",
+                                        text = "إرفاق صفحات الدرس",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = EduInk
                                     )
