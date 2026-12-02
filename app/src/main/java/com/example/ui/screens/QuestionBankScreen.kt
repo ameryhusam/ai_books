@@ -1012,6 +1012,8 @@ private fun QuestionEditorDialog(
             val ready = prompt.isNotBlank() && when (type) {
                 QuestionType.ORDERING -> rawLines.size >= 2
                 QuestionType.MATCHING -> rawLines.count { it.contains("=") } >= 2
+                QuestionType.FIND_ERROR, QuestionType.CORRECT_ERROR ->
+                    correctAnswer.isNotBlank() && rationale.isNotBlank()
                 else -> correctAnswer.isNotBlank()
             }
             TextButton(
@@ -1020,7 +1022,8 @@ private fun QuestionEditorDialog(
                     val opts = if (preserveSourceText) initialOptions else when (type) {
                         QuestionType.TRUE_FALSE -> listOf("صح", "خطأ")
                         QuestionType.MCQ, QuestionType.ORDERING, QuestionType.MATCHING -> rawLines
-                        QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER -> emptyList()
+                        QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER,
+                        QuestionType.FIND_ERROR, QuestionType.CORRECT_ERROR -> emptyList()
                     }
                     val finalAnswer = when (type) {
                         QuestionType.ORDERING -> rawLines.joinToString(" | ")
