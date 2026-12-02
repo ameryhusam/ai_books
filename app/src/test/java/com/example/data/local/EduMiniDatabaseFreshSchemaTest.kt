@@ -29,7 +29,7 @@ class EduMiniDatabaseFreshSchemaTest {
 
         try {
             val sqlite = database.openHelper.writableDatabase
-            assertEquals(26, sqlite.version)
+            assertEquals(27, sqlite.version)
 
             val tables = buildSet {
                 sqlite.query(
@@ -53,6 +53,26 @@ class EduMiniDatabaseFreshSchemaTest {
             assertTrue(tables.contains("curriculum_catalog_entries"))
             assertTrue(tables.contains("curriculum_catalog_aliases"))
             assertTrue(tables.contains("curriculum_subject_components"))
+            assertTrue(tables.contains("concepts"))
+            assertTrue(tables.contains("question_concepts"))
+            assertTrue(tables.contains("question_responses"))
+            val attemptColumns = buildSet {
+                sqlite.query("PRAGMA table_info(assessment_attempts)").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(1))
+                }
+            }
+            assertTrue(attemptColumns.contains("grading_status"))
+            assertTrue(attemptColumns.contains("pending_review_count"))
+            assertTrue(attemptColumns.contains("pending_earned_xp"))
+            assertTrue(attemptColumns.contains("pass_score_percent"))
+            val responseColumns = buildSet {
+                sqlite.query("PRAGMA table_info(question_responses)").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(1))
+                }
+            }
+            assertTrue(responseColumns.contains("ai_suggestion_json"))
+            assertTrue(responseColumns.contains("ai_requires_manual_review"))
+            assertTrue(responseColumns.contains("concept_ids_snapshot_json"))
 
             val math = database.curriculumCatalogDao().getEntry("SUBJECT", "MATH")
             assertNotNull(math)
