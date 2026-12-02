@@ -499,10 +499,12 @@ class EduMiniRepository(
         saveImportedWorkspace(imported)
         val backupFile = File(imported.rootPath, "full_backup.json")
         if (backupFile.isFile) {
-            importFullBackupJson(
-                rawJson = backupFile.readText(Charsets.UTF_8),
-                targetWorkspaceId = imported.workspaceId
-            )
+            val rawBackup = backupFile.readText(Charsets.UTF_8)
+            val backupGrade = WorkspaceExporter.parseFullBackup(rawBackup).workspaceCatalog?.gradeKey
+            require(backupGrade == null || backupGrade.equals(imported.gradeKey, ignoreCase = true)) {
+                "بيانات full_backup.json لا تخص الصف " + imported.gradeKey + "؛ أوقفنا الاستعادة لمنع ربط بيانات صف آخر."
+            }
+            importFullBackupJson(rawBackup, imported.workspaceId)
         }
         return imported
     }
