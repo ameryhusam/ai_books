@@ -2067,6 +2067,13 @@ private fun TeacherResponseReviewCard(
                         if (response.aiSuggestedFeedback.isNotBlank()) {
                             Text("ملاحظة مقترحة: ${response.aiSuggestedFeedback}", style = MaterialTheme.typography.bodySmall, color = EduMuted)
                         }
+                        response.aiCriteria.forEach { criterion ->
+                            Text(
+                                "• ${criterion.title}: ${criterion.awardedPoints}/${criterion.maxPoints} — ${criterion.rationale}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduInk
+                            )
+                        }
                         if (response.aiRequiresManualReview) {
                             Text("طلب AI مراجعة بشرية؛ لا يمكن اعتماد اقتراحه مباشرة.", style = MaterialTheme.typography.labelSmall, color = EduOrange)
                         }
