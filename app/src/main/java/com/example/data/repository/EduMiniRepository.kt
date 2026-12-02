@@ -3991,7 +3991,7 @@ class EduMiniRepository(
             learnerProfiles = learnerProfiles,
             activeLearnerId = activeLearnerId
         )
-        val receipt = WorkspaceExporter.exportWorkspaceImagesZip(
+        val receipt = WorkspaceExporter.exportRoomWorkspaceZip(
             outputStream = outputStream,
             workspace = workspace,
             context = context,
