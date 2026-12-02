@@ -539,8 +539,11 @@ private fun StudioWorkbench(
         promptTemplates.firstOrNull { it.id == activePromptTemplateId && it.task == studioTask }
             ?: promptTemplates.firstOrNull { it.task == studioTask }
     }
-    val selectedLessonBook = remember(selectedLesson, workspaceBooks) {
-        selectedLesson?.let { lesson -> workspaceBooks.firstOrNull { it.bookKey == lesson.bookKey } }
+    val selectedLessonBook = remember(selectedLesson, workspaceBooks, activeBook) {
+        selectedLesson?.let { lesson ->
+            workspaceBooks.firstOrNull { it.bookKey == lesson.bookKey }
+                ?: activeBook?.takeIf { it.bookKey == lesson.bookKey }
+        }
     }
     val lessonSourceRange = selectedLesson?.let { lesson ->
         LessonSourcePageRangeResolver.resolve(selectedLessonBook?.schemaVersion, lesson)
