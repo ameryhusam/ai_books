@@ -381,7 +381,10 @@ data class AssessmentAttemptEntity(
     @ColumnInfo(name = "proctored", defaultValue = "0") val proctored: Boolean = false,
     @ColumnInfo(name = "focus_loss_count", defaultValue = "0") val focusLossCount: Int = 0,
     @ColumnInfo(name = "proctoring_status", defaultValue = "'UNPROCTORED'") val proctoringStatus: String = "UNPROCTORED",
-    @ColumnInfo(name = "proctoring_notes", defaultValue = "''") val proctoringNotes: String = ""
+    @ColumnInfo(name = "proctoring_notes", defaultValue = "''") val proctoringNotes: String = "",
+    @ColumnInfo(name = "grading_status", defaultValue = "'FINALIZED'") val gradingStatus: String = "FINALIZED",
+    @ColumnInfo(name = "pending_review_count", defaultValue = "0") val pendingReviewCount: Int = 0,
+    @ColumnInfo(name = "pending_earned_xp", defaultValue = "0") val pendingEarnedXp: Int = 0
 )
 
 @Entity(
@@ -1043,8 +1046,8 @@ interface EduMiniDao {
     @Query("SELECT * FROM question_responses WHERE assessment_attempt_id = :assessmentAttemptId ORDER BY submitted_at")
     suspend fun getResponsesForAssessmentAttempt(assessmentAttemptId: String): List<QuestionResponseEntity>
 
-    @Query("UPDATE assessment_attempts SET correct_count = :correctCount, score_percent = :scorePercent, passed = :passed, earned_xp = :earnedXp, grading_status = :gradingStatus, pending_review_count = :pendingReviewCount WHERE id = :attemptId")
-    suspend fun updateAssessmentAttemptGrading(attemptId: String, correctCount: Int, scorePercent: Int, passed: Boolean, earnedXp: Int, gradingStatus: String, pendingReviewCount: Int): Int
+    @Query("UPDATE assessment_attempts SET correct_count = :correctCount, score_percent = :scorePercent, passed = :passed, earned_xp = CASE WHEN :gradingStatus = 'FINALIZED' AND :passed = 1 THEN pending_earned_xp ELSE 0 END, pending_earned_xp = 0, grading_status = :gradingStatus, pending_review_count = :pendingReviewCount WHERE id = :attemptId")
+    suspend fun updateAssessmentAttemptGrading(attemptId: String, correctCount: Int, scorePercent: Int, passed: Boolean, gradingStatus: String, pendingReviewCount: Int): Int
 
     @Query("DELETE FROM question_attempts WHERE workspace_id = :workspaceId")
     suspend fun deleteQuestionAttemptsByWorkspace(workspaceId: String)
@@ -1383,6 +1386,7 @@ abstract class EduMiniDatabase : RoomDatabase() {
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_question_responses_attempt_question ON question_responses(attempt_group_id, question_id)")
                 db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN grading_status TEXT NOT NULL DEFAULT 'FINALIZED'")
                 db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN pending_review_count INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN pending_earned_xp INTEGER NOT NULL DEFAULT 0")
             }
         }
 
