@@ -17,7 +17,7 @@ Offline-first Android educational content preparation app built natively with Ko
 
 - The Room snapshot in `full_backup.json` is the canonical catalog source for new ZIP archives; page images remain files in the workspace and are never stored as Room image rows or BLOBs.
 - A new archive contains the selected grade's canonical page images plus one `full_backup.json`. The importer validates the grade, canonical book path/key relationship, unique book/unit/lesson identities, page-image presence, and image decodability before accepting the catalog.
-- The importer restores the catalog from the Room snapshot and then restores learning records. It rejects importing a grade that is already registered instead of silently creating a second workspace for the same grade.
+- The importer restores the catalog from the Room snapshot and then restores learning records. The staged preview flow updates the existing workspace for the same grade and uses stable imported record IDs so repeating the same import replaces matching rows instead of duplicating them. The quick-import path rejects an already registered grade rather than creating a second workspace.
 - `index.json` and `book_manifest.json` are not emitted by the new Room-backed export path. Their parser remains available only for legacy ZIP compatibility.
 - Export and import are staged through the filesystem before Room catalog persistence. Filesystem extraction and Room writes are not one cross-resource atomic transaction; failed staging is cleaned up, while recovery of interrupted operations remains a separate concern.
 
