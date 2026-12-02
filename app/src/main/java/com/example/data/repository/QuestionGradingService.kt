@@ -70,6 +70,7 @@ class QuestionGradingService(
                     aiSuggestedRationale = runCatching { json.parseToJsonElement(response.aiSuggestionJson).jsonObject["rationale"]?.jsonPrimitive?.content.orEmpty() }.getOrDefault(""),
                     aiSuggestedFeedback = runCatching { json.parseToJsonElement(response.aiSuggestionJson).jsonObject["feedback"]?.jsonPrimitive?.content.orEmpty() }.getOrDefault(""),
                     aiSuggestionConfidence = runCatching { json.parseToJsonElement(response.aiSuggestionJson).jsonObject["confidence"]?.jsonPrimitive?.doubleOrNull }.getOrNull(),
+                    aiCriteria = runCatching { AiGradeSuggestion.parse(response.aiSuggestionJson, response.maxPoints).criteria }.getOrDefault(emptyList()),
                     awardedPoints = response.awardedPoints, feedback = response.feedback, submittedAt = response.submittedAt
                 )
             }
