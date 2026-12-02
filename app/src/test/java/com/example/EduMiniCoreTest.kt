@@ -1383,6 +1383,9 @@ class EduMiniCoreTest {
             """{"schemaVersion":"edu.book_index.v2","gradeKey":"G04","editionKey":"2026","subjectKey":"ARAB","units":[{"unitKey":"unit_01","title":"الوحدة الأولى","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonKey":"lesson_01","title":"الدرس الأول","pdfPageStart":2,"pdfPageEnd":2}]}]}"""
         )
         File(bookRoot, "book_manifest.json").writeText("""{"title":"لغتي العربية","sourceSha256":"test"}""")
+        File(bookRoot, "1.png").writeBytes(
+            java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        )
         val ws = ImportedWorkspace(
             workspaceId = "ws-qb-export",
             gradeKey = "G04",
@@ -1440,31 +1443,23 @@ class EduMiniCoreTest {
 
         val baos = ByteArrayOutputStream()
         val receipt = repo.exportLegacyWorkspaceZip(baos, ws)
-        assertTrue(receipt.entriesCount >= 4)
+        assertTrue(receipt.entriesCount >= 2)
         assertEquals(1, receipt.draftsCount)
         assertEquals(2, receipt.questionsCount)
 
         val zipNames = mutableListOf<String>()
-        var manifestContent = ""
         java.util.zip.ZipInputStream(ByteArrayInputStream(baos.toByteArray())).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
                 zipNames.add(entry.name)
-                if (entry.name == "manifest.json") {
-                    manifestContent = zis.readBytes().toString(Charsets.UTF_8)
-                }
                 zis.closeEntry()
                 entry = zis.nextEntry
             }
         }
 
-        assertTrue(zipNames.contains("manifest.json"))
-        assertTrue(zipNames.contains("questions/ARAB/unit_01/lesson_01/ai_generated.json"))
-        assertTrue(zipNames.any { it.startsWith("edu_mini_generated/ARAB/unit_01/lesson_01/") })
-        assertTrue(manifestContent.contains("sha256"))
-        assertTrue(manifestContent.contains("edu-mini-indexer2-1.0"))
-        assertTrue(zipNames.contains("G04/2026/ARAB/BOTH/index.json"))
+        assertTrue(zipNames.contains("G04/2026/ARAB/BOTH/1.png"))
         assertTrue(zipNames.contains("full_backup.json"))
+        assertFalse(zipNames.any { it.endsWith("/index.json") || it == "index.json" })
 
         // Exercise the complete ZIP round-trip: checksum verification, canonical
         // workspace import, then restore of generated records without ID collisions.
@@ -1474,6 +1469,8 @@ class EduMiniCoreTest {
         repo.saveImportedWorkspace(imported)
         val backupFile = File(imported.rootPath, "full_backup.json")
         assertTrue(backupFile.isFile)
+        assertTrue(File(imported.rootPath, "G04/2026/ARAB/BOTH/1.png").isFile)
+        assertFalse(File(imported.rootPath, "G04/2026/ARAB/BOTH/index.json").exists())
         repo.importFullBackupJson(backupFile.readText(Charsets.UTF_8), imported.workspaceId)
         assertEquals(2, repo.observeQuestionsForWorkspace(imported.workspaceId).first().size)
         assertEquals(2, repo.observeQuestionsForWorkspace(ws.workspaceId).first().size)
