@@ -470,7 +470,8 @@ class EduMiniRepository(
                 val backupFile = File(incoming.rootPath, "full_backup.json")
                 importFullBackupJson(
                     rawJson = backupFile.readText(Charsets.UTF_8),
-                    targetWorkspaceId = incoming.workspaceId
+                    targetWorkspaceId = incoming.workspaceId,
+                    restoreDeviceScopedState = false
                 )
             }
         } catch (error: Exception) {
@@ -513,7 +514,13 @@ class EduMiniRepository(
             }
             saveImportedWorkspace(imported)
             workspaceSaved = true
-            if (rawBackup != null) importFullBackupJson(rawBackup, imported.workspaceId)
+            if (rawBackup != null) {
+                importFullBackupJson(
+                    rawJson = rawBackup,
+                    targetWorkspaceId = imported.workspaceId,
+                    restoreDeviceScopedState = false
+                )
+            }
             return imported
         } catch (error: Exception) {
             if (!workspaceSaved) File(imported.rootPath).deleteRecursively()
@@ -4057,10 +4064,15 @@ class EduMiniRepository(
 
     suspend fun importFullBackupJson(
         rawJson: String,
-        targetWorkspaceId: String
+        targetWorkspaceId: String,
+        restoreDeviceScopedState: Boolean = true
     ): String = withContext(Dispatchers.IO) {
         val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب لاستعادة النسخة الاحتياطية.")
         val bundle = WorkspaceExporter.parseFullBackup(rawJson)
+        require(bundle.backupScope in setOf("LOCAL_FULL", "WORKSPACE")) {
+            "نطاق النسخة الاحتياطية غير معروف: " + bundle.backupScope
+        }
+        val shouldRestoreDeviceScopedState = restoreDeviceScopedState && bundle.backupScope == "LOCAL_FULL"
         fun requireUniqueBackupIds(label: String, ids: List<String>) {
             require(ids.all { it.isNotBlank() } && ids.distinct().size == ids.size) {
                 "النسخة الاحتياطية تحتوي معرّفات مفقودة أو مكررة في " + label + "."
@@ -4331,7 +4343,7 @@ class EduMiniRepository(
                 )
             )
         }
-        if (bundle.backupScope != "WORKSPACE" && bundle.studyDayRecords.isNotEmpty()) {
+        if (shouldRestoreDeviceScopedState && bundle.studyDayRecords.isNotEmpty()) {
             bundle.studyDayRecords.forEach { day ->
                 if (day.activityDate.isNotBlank() && dao.getStudyDay(day.activityDate, day.userId) == null) {
                     dao.upsertStudyDay(
@@ -4344,7 +4356,7 @@ class EduMiniRepository(
                     )
                 }
             }
-        } else if (bundle.backupScope != "WORKSPACE") {
+        } else if (shouldRestoreDeviceScopedState) {
             // Backward compatibility with edu-mini-backup-1.1 files that stored dates only.
             bundle.studyDays.forEach { dateIso ->
                 if (dateIso.isNotBlank() && dao.getStudyDay(dateIso) == null) {
@@ -4358,7 +4370,7 @@ class EduMiniRepository(
                 }
             }
         }
-        if (bundle.backupScope != "WORKSPACE") bundle.promptTemplates.forEach { t ->
+        if (shouldRestoreDeviceScopedState) bundle.promptTemplates.forEach { t ->
             dao.insertPromptTemplate(
                 PromptTemplateEntity(
                     id = t.id,
@@ -4397,7 +4409,7 @@ class EduMiniRepository(
                 )
             )
         }
-        if (bundle.backupScope != "WORKSPACE" && bundle.learnerProfiles.isNotEmpty()) {
+        if (shouldRestoreDeviceScopedState && bundle.learnerProfiles.isNotEmpty()) {
             val restoredProfiles = bundle.learnerProfiles
                 .map {
                     LearnerProfile(
