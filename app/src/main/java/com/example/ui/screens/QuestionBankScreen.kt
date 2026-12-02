@@ -2079,8 +2079,12 @@ private fun TeacherResponseReviewCard(
                         }
                     }
                 }
-                OutlinedButton(onClick = onRejectAi, modifier = Modifier.fillMaxWidth()) {
-                    Text("رفض اقتراح AI والانتقال للتصحيح اليدوي")
+                if (response.gradingStatus == com.example.data.repository.ResponseGradingStatus.AI_SUGGESTED) {
+                    OutlinedButton(onClick = onRejectAi, modifier = Modifier.fillMaxWidth()) {
+                        Text("رفض اقتراح AI والانتقال للتصحيح اليدوي")
+                    }
+                } else if (response.gradingStatus == com.example.data.repository.ResponseGradingStatus.RETURNED_FOR_REVIEW) {
+                    Text("تم رفض الاقتراح؛ التصحيح اليدوي مطلوب.", style = MaterialTheme.typography.labelSmall, color = EduOrange)
                 }
             }
             OutlinedTextField(
