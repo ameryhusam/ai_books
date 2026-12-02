@@ -36,6 +36,24 @@ class QuestionGradingService(
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val executeAiTask: suspend (workspaceId: String, lessonKey: String, request: AiExecutionRequest) -> com.example.model.GeneratedResult
 ) {
+    fun observeConceptEvidence(workspaceId: String, userId: String): Flow<CanonicalConceptMasteryEvidence> {
+        if (workspaceId.isBlank() || userId.isBlank()) return flowOf(
+            CanonicalConceptMasteryEvidence(emptyList(), emptyList(), emptyList(), emptyMap())
+        )
+        return combine(
+            dao.observeQuestionResponsesForUser(workspaceId, userId),
+            dao.observeConcepts(workspaceId),
+            dao.observeQuestionConceptMappingsForWorkspace(workspaceId)
+        ) { responses, concepts, mappings ->
+            val snapshots = responses.associate { response ->
+                response.id to runCatching {
+                    json.decodeFromString<List<String>>(response.conceptIdsSnapshotJson)
+                }.getOrDefault(emptyList())
+            }
+            CanonicalConceptMasteryEvidence(responses, concepts, mappings, snapshots)
+        }
+    }
+
     fun observePendingResponses(workspaceId: String): Flow<List<QuestionResponseReviewRecord>> {
         if (workspaceId.isBlank()) return flowOf(emptyList())
         return combine(dao.observePendingQuestionResponses(workspaceId), dao.observeQuestionsForWorkspace(workspaceId)) { responses, questions ->
