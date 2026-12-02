@@ -366,7 +366,7 @@ class LibraryStudioIntegrationUiTest {
         assertEquals(StudioGenerationMode.BULK_QUESTIONS, openedMode)
 
         // Filter NEEDS_REVIEW keeps MATH_P01 and hides SCI_P01
-        composeRule.onNodeWithTag("library_filter_NEEDS_REVIEW").performClick()
+        composeRule.onNodeWithTag("library_filter_needs_review").performScrollTo().performClick()
         composeRule.onAllNodesWithTag("tree_book_node_SCI_P01").assertCountEquals(0)
         composeRule.onNodeWithTag("tree_book_node_MATH_P01").assertIsDisplayed()
 
