@@ -28,8 +28,15 @@
 
 - Phase 4A OCR over registered image archives remains deferred by the approved project decision. It is not described as completed and is not used as an implicit fallback.
 - Legacy index/manifest/lesson-PDF parsing remains a compatibility path. It must not override the new Room-backed image-first contract.
-- The Room-backed ZIP and image import are staged filesystem operations plus Room persistence; they are not described as a single cross-resource atomic transaction.
+- Room database restore is atomic: `commitStagedWorkspaces()` wraps catalog writes and every selected grade's `full_backup.json` restore in one `RoomDatabase.withTransaction` boundary. `importFullBackupJson()` is transactional on its own, and `importWorkspaceZip()` wraps workspace save plus optional backup restore in the same Room transaction.
+- Workspace ZIP restore always suppresses device-global learner state. A SQLite trigger test injects a failure after catalog writes and proves the Room transaction rolls back to the original workspace state. Repeated backup restore is checked for stable, non-duplicated assessment, attempt, progress and lesson-text records.
+- Filesystem staging and SQLite cannot form a single OS-level transaction. On handled import failures, staged/promoted workspace directories are removed; crash recovery across the filesystem/Room boundary remains distinct from Room transaction atomicity.
 
 ## Final acceptance evidence
 
-The focused CI workflow includes the registered-image pipeline, ZIP/SAF image import, TOC selector, approved Room index, lesson image attachment, temporary PDF conversion, Room-backed ZIP export, and full Room image archive export/import round-trip tests. A successful workflow run on the final code commit is required before Issue #13 can be closed.
+- PR #15 current head passed all four applicable workflows; its focused workspace suite reported 123 tests, 0 failures.
+- PR #16 exact code head passed the focused workspace suite with 133 tests, 0 failures, 0 skipped.
+- PR #17 current implementation passed the focused workspace suite with 145 tests, 0 failures, 0 skipped. The report includes the live Room rollback test `stagedWorkspaceRestoreRollsBackCatalogWhenBackupWriteFails` and repeated-import idempotency assertions.
+- The focused CI coverage includes registered-image pipeline, ZIP/SAF image import, TOC selector, approved Room index, lesson image attachment, temporary PDF conversion, Room-backed ZIP export, image archive round-trip, and live Room restore/rollback.
+
+Issue #13 is administratively closed; these results document the technical acceptance evidence without reopening it.
