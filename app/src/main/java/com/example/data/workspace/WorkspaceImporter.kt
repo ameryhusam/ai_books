@@ -1,7 +1,6 @@
 package com.example.data.workspace
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import com.example.data.local.CurriculumCatalogDao
 import com.example.data.local.CurriculumCatalogPathResolver
 import android.graphics.pdf.PdfRenderer
@@ -482,11 +481,16 @@ class WorkspaceImporter(
                         "صورة مطلوبة غير موجودة في ZIP: " + normalizedImagePath
                     }
                     val imageFile = File(baseDir, normalizedImagePath)
-                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeFile(imageFile.absolutePath, options)
-                    require(imageFile.isFile && options.outWidth > 0 && options.outHeight > 0) {
+                    require(imageFile.isFile) {
                         "ملف صورة مفقود أو غير قابل للقراءة: " + normalizedImagePath
                     }
+                    runCatching { PdfBoxBookImageRenderer.validatePngFile(imageFile) }
+                        .getOrElse {
+                            throw IllegalArgumentException(
+                                "ملف صورة مفقود أو غير قابل للقراءة: " + normalizedImagePath,
+                                it
+                            )
+                        }
                 }
             }
             val coverCandidates = listOf(relativePath + "/cover.png")
