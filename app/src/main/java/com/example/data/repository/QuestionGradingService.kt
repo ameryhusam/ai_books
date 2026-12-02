@@ -358,10 +358,20 @@ class QuestionGradingService(
         val percent = if (maximum <= 0.0) 0 else QuestionGradingEngine.scorePercent(awarded, maximum)
         val fullyCorrect = responses.count { (it.awardedPoints ?: 0.0) >= it.maxPoints }
         val finalized = pending == 0 && responses.size == attempt.totalQuestions
+        val passed = finalized && percent >= attempt.passScorePercent
+        val teacherGradedCorrect = responses.count {
+            it.gradingStatus in setOf(
+                ResponseGradingStatus.GRADED_MANUAL.id,
+                ResponseGradingStatus.GRADED_AI_APPROVED.id
+            ) && (it.awardedPoints ?: 0.0) >= it.maxPoints
+        }
+        // pendingEarnedXp contains objective-question XP only; add analytical XP and the final outcome bonus once.
+        val finalXp = if (finalized) {
+            attempt.pendingEarnedXp + teacherGradedCorrect * 10 + if (passed) 15 else 5
+        } else 0
         dao.updateAssessmentAttemptGrading(
             attemptId = attemptId, correctCount = fullyCorrect, scorePercent = percent,
-            passed = finalized && percent >= attempt.passScorePercent,
-            finalEarnedXp = if (finalized) attempt.pendingEarnedXp else 0,
+            passed = passed, finalEarnedXp = finalXp,
             gradingStatus = if (finalized) "FINALIZED" else "PENDING_REVIEW",
             pendingReviewCount = pending
         )
