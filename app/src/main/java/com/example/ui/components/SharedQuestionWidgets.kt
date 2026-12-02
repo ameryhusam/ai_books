@@ -396,18 +396,42 @@ fun QuestionAnswerInputArea(
         }
 
         else -> {
-            OutlinedTextField(
-                value = currentAnswer,
-                onValueChange = { if (!locked) onAnswerChange(it) },
-                label = { Text(if (question.type == QuestionType.FILL_BLANK) "أكمل الفراغ" else "اكتب إجابتك") },
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                when (question.type) {
+                    QuestionType.FIND_ERROR -> Text(
+                        "حدّد الجزء الذي يحتوي على الخطأ، ثم اشرح لماذا هو خطأ.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EduMuted
+                    )
+                    QuestionType.CORRECT_ERROR -> Text(
+                        "اكتب التصحيح الصحيح، ويمكنك توضيح سبب التصحيح.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EduMuted
+                    )
+                    else -> Unit
+                }
+                OutlinedTextField(
+                    value = currentAnswer,
+                    onValueChange = { if (!locked) onAnswerChange(it) },
+                    label = {
+                        Text(
+                            when (question.type) {
+                                QuestionType.FILL_BLANK -> "أكمل الفراغ"
+                                QuestionType.FIND_ERROR -> "موضع الخطأ وسبب اكتشافه"
+                                QuestionType.CORRECT_ERROR -> "التصحيح الصحيح"
+                                else -> "اكتب إجابتك"
+                            }
+                        )
+                    },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = EduFieldBg,
                     unfocusedContainerColor = EduFieldBg,
                     focusedBorderColor = EduGreen,
                     unfocusedBorderColor = EduLine
                 ),
-                modifier = Modifier.fillMaxWidth()
-            )
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }
