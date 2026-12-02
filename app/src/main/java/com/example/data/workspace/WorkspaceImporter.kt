@@ -448,6 +448,9 @@ class WorkspaceImporter(
             val pathEdition = WorkspacePathContract.normalizeEditionYear(pathSegments[1])
             val pathSubject = BookMetadataMapper.normalizeSubjectKey(pathSegments[2])
             val pathComponent = if (pathSegments.size == 5) BookMetadataMapper.normalizeComponentKey(pathSegments[3]) else null
+            require(pathSegments.size == 4 || pathComponent != null) {
+                "مفتاح المكوّن غير صالح في مسار الكتاب: " + relativePath
+            }
             val pathPart = pathSegments.last().uppercase(java.util.Locale.ROOT)
             require(pathPart in setOf("P01", "P02", "BOTH")) {
                 "مفتاح الجزء غير صالح في مسار الكتاب: " + relativePath
