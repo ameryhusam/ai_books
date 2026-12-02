@@ -1891,7 +1891,8 @@ private fun TimedExamRunnerDialog(
             ) {
                 if (finished) {
                     val summary = QuestionBankEngine.gradeQuiz(questions, answers)
-                    val passed = summary.scorePercent >= assessment.passScorePercent
+                    val pendingReviewCount = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
+                    val passed = pendingReviewCount == 0 && summary.scorePercent >= assessment.passScorePercent
                     val proctorReport = finalProctorReport
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -1902,15 +1903,23 @@ private fun TimedExamRunnerDialog(
                             percentage = summary.scorePercent,
                             size = 96.dp,
                             strokeWidth = 9.dp,
-                            label = if (passed) "ناجح" else "لم يجتز"
+                            label = when {
+                                pendingReviewCount > 0 -> "بانتظار التصحيح"
+                                passed -> "ناجح"
+                                else -> "لم يجتز"
+                            }
                         )
                         Text(
-                            text = "${summary.correctCount}/${summary.totalQuestions} • الزمن: ${elapsedSeconds}ث",
+                            text = "${summary.correctCount}/${summary.totalQuestions} إجابة موضوعية صحيحة • الزمن: ${elapsedSeconds}ث",
                             style = MaterialTheme.typography.bodyMedium,
                             color = EduInk
                         )
                         Text(
-                            text = "نسبة النجاح المطلوبة: ${assessment.passScorePercent}% • +${summary.earnedXp} XP",
+                            text = if (pendingReviewCount > 0) {
+                                "نتيجة مبدئية • بانتظار مراجعة $pendingReviewCount إجابة تحليلية"
+                            } else {
+                                "نسبة النجاح المطلوبة: ${assessment.passScorePercent}% • +${summary.earnedXp} XP"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = if (passed) EduGreenDark else EduOrange
                         )
