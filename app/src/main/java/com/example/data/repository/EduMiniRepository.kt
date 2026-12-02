@@ -3554,6 +3554,9 @@ class EduMiniRepository(
     fun observeConceptsForWorkspace(workspaceId: String): Flow<List<com.example.data.local.ConceptEntity>> =
         if (workspaceId.isBlank()) flowOf(emptyList()) else dao.observeConcepts(workspaceId)
 
+    fun observeConceptEvidence(workspaceId: String, userId: String): Flow<CanonicalConceptMasteryEvidence> =
+        questionGradingService.observeConceptEvidence(workspaceId, userId)
+
     suspend fun finalizeQuestionResponseGrade(
         responseId: String, awardedPoints: Double, feedback: String, teacherId: String,
         overrideReason: String = "", acceptAiSuggestion: Boolean = false
