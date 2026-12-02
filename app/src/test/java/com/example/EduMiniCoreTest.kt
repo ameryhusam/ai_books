@@ -2008,7 +2008,8 @@ class EduMiniCoreTest {
             aiGenerationService = AiGenerationService(),
             pdfBookSplitter = PdfBookSplitter(context),
             interactivePackageImporter = InteractivePackageImporter(context),
-            appContext = context
+            appContext = context,
+            roomDatabase = db
         )
 
         val lesson = sampleLesson().copy(workspaceId = "ws-v6-test")
@@ -2136,6 +2137,14 @@ class EduMiniCoreTest {
         assertEquals(25, restoredProgress.single().pointsEarned)
         val restoredLessonText = db.eduMiniDao().observeLessonTextsForWorkspace(ws.workspaceId).first().single()
         assertEquals("نص الدرس المستعاد", restoredLessonText.content)
+
+        // Re-importing the same backup must replace stable identities, not duplicate records.
+        repo.importFullBackupJson(backupJson, ws.workspaceId)
+        assertEquals(1, repo.observeAssessmentsForWorkspace(ws.workspaceId).first().size)
+        assertEquals(1, db.eduMiniDao().observeAllAssessmentAttempts(ws.workspaceId).first().size)
+        assertEquals(1, db.eduMiniDao().observeQuestionAttemptsForWorkspace(ws.workspaceId).first().size)
+        assertEquals(1, db.eduMiniDao().observeAllProgressForWorkspace(ws.workspaceId).first().size)
+        assertEquals(1, db.eduMiniDao().observeLessonTextsForWorkspace(ws.workspaceId).first().size)
 
         val restoredNote = repo.observeTeacherNote(ws.workspaceId, lesson).first()
         assertNotNull(restoredNote)
