@@ -170,6 +170,8 @@ data class QuestionResponseReviewRecord(
     val questionId: String,
     val questionPrompt: String,
     val questionType: QuestionType,
+    val approvedAnswerKey: String,
+    val approvedRationale: String,
     val learnerResponse: String,
     val conceptTag: String,
     val maxPoints: Double,
