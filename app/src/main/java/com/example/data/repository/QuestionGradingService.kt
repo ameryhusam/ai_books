@@ -18,6 +18,13 @@ import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.util.UUID
 
+data class ResponseRecordingSummary(
+    val pendingReviewCount: Int,
+    val awardedPoints: Double,
+    val maxPoints: Double,
+    val fullyCorrectCount: Int
+)
+
 class QuestionGradingService(
     private val dao: EduMiniDao,
     private val json: Json = Json { ignoreUnknownKeys = true },
@@ -84,7 +91,7 @@ class QuestionGradingService(
         workspaceId: String, userId: String, questions: List<QuestionItem>, answers: Map<String, String>,
         sourceMode: String, attemptGroupId: String = "qrg-" + UUID.randomUUID().toString(),
         assessmentAttemptId: String? = null
-    ): Int {
+    ): ResponseRecordingSummary {
         require(workspaceId.isNotBlank() && userId.isNotBlank() && attemptGroupId.isNotBlank())
         val now = Instant.now().toString()
         val responses = questions.map { question ->
@@ -117,7 +124,12 @@ class QuestionGradingService(
             )
         }
         if (autoAttempts.isNotEmpty()) dao.insertQuestionAttempts(autoAttempts)
-        return responses.count { it.gradingStatus == ResponseGradingStatus.PENDING_REVIEW.id }
+        return ResponseRecordingSummary(
+            pendingReviewCount = responses.count { it.gradingStatus == ResponseGradingStatus.PENDING_REVIEW.id },
+            awardedPoints = responses.sumOf { it.awardedPoints ?: 0.0 },
+            maxPoints = responses.sumOf { it.maxPoints },
+            fullyCorrectCount = responses.count { (it.awardedPoints ?: 0.0) >= it.maxPoints }
+        )
     }
 
     suspend fun requestAiSuggestion(
