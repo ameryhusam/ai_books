@@ -585,7 +585,8 @@ object QuestionBankEngine {
         }
         val percent = LearningProgressCalculator.calculateCompletionPercent(correct, questions.size)
         val pendingReviewCount = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
-        val earnedXp = (correct * 10) + if (pendingReviewCount == 0 && percent >= 60) 15 else 0
+        val earnedXp = if (pendingReviewCount > 0) correct * 10
+            else (correct * 10) + if (percent >= 60) 15 else 5
         return QuizResultSummary(
             totalQuestions = questions.size,
             correctCount = correct,
