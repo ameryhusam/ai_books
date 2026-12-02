@@ -1,4 +1,4 @@
-# Concept Mastery and Critical-Thinking Challenge — Implementation Contract
+# Concept Mastery and Error-Analysis Questions — Implementation Contract
 
 Status: implementation specification for `feat/lesson-concepts-critical-thinking-cycle`. This document is an implementation contract; code delivery is tracked separately and any implemented subset must be stated explicitly.
 
@@ -10,11 +10,11 @@ Status: implementation specification for `feat/lesson-concepts-critical-thinking
 - `ConceptMasteryEngine` currently derives summaries from question tags and question attempts.
 - `AssessmentAttemptEntity` stores aggregate score/count/pass/duration data. It does not persist a normalized per-question answer record, so aggregate attempts cannot support reliable concept-level exam analysis by themselves.
 - README explicitly states that concepts are not normalized into stable relational IDs.
-- Existing question review and approval must remain in force. AI output must not be inserted into official questions or published challenge content before human approval.
+- Existing question review and approval must remain in force. AI output must not be inserted into official questions or published question content before human approval.
 
 ## 2. Design principles
 
-1. Room remains the source of truth for structured concepts, mappings, review state, assessment answers, challenge attempts, and recommendation history.
+1. Room remains the source of truth for structured concepts, mappings, review state, assessment answers, question attempts, and recommendation history.
 2. Lesson text already stored in `lesson_texts` is the source for extraction. Do not duplicate full lesson text into concept rows.
 3. A concept is scoped to a workspace, book, unit, and lesson and has an immutable stable ID. Display names are not IDs.
 4. AI extraction creates drafts only. A teacher reviews, edits, merges duplicates, and approves. Only approved concepts can be mapped into official assessment content or used as canonical mastery dimensions.
@@ -136,10 +136,10 @@ Answer and scoring:
 ## 5. Safety and quality gates
 
 - Never ask the model to invent a misleading statement without requiring a source-grounded error specification and teacher review.
-- Reject a challenge if no single intended error can be pointed to, if the correction is not supported by lesson evidence, or if the generated analysis contains additional unacknowledged errors.
+- Reject an error-analysis question if no single intended error can be pointed to, if the correction is not supported by lesson evidence, or if the generated analysis contains additional unacknowledged errors.
 - Keep teacher-only answer fields out of learner DTOs, student queries, exports intended for students, and logs.
 - Use stable IDs and workspace/learner scoping in all DAO queries. Do not rely on display names or `learner_default` for real learner identity.
-- Ensure exports/backups include all workspace-owned concepts, mappings, challenge content, and learning records with dependency-safe restore ordering. Do not report success if Room records restore but referenced resources or links do not.
+- Ensure exports/backups include all workspace-owned concepts, mappings, question content, and learning records with dependency-safe restore ordering. Do not report success if Room records restore but referenced resources or links do not.
 - All state changes and attempt writes must be idempotent; repeated import/restore must not duplicate stable IDs or attempts.
 - Store timestamps in a consistent UTC/ISO representation and calculate weekly windows using the configured school timezone/calendar.
 
@@ -148,7 +148,7 @@ Answer and scoring:
 ### Migration and backup
 - 26→next migration preserves all existing rows and indexes.
 - Fresh database schema matches exported Room schema.
-- Full backup export/restore round-trip preserves concepts, links, challenge assignments, attempts, answer details, recommendations, and events.
+- Full backup export/restore round-trip preserves concepts, links, question approvals, mappings, attempts, and answer details, recommendations, and events.
 - Re-import is idempotent and does not duplicate canonical IDs or append duplicate events.
 - Workspace ZIP restore excludes device-global data and preserves workspace-owned links without dangling foreign keys.
 
@@ -165,7 +165,7 @@ Answer and scoring:
 - Partial/incomplete attempts do not count as completed mastery evidence.
 - Historical aggregate-only attempts remain visible but are marked as lacking item-level evidence.
 - Question mapping edits do not rewrite historical concept snapshots.
-- Recommendation thresholds are tested against mixed lesson, exam, and challenge evidence.
+- Recommendation thresholds are tested against mixed lesson, exam, and error-analysis evidence.
 
 ### Error-analysis questions
 - Generated `FIND_ERROR` and `CORRECT_ERROR` items contain one intended error and a source-backed correction.
