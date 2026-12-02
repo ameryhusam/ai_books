@@ -95,14 +95,36 @@ Question payload requirements:
 - Difficulty uses the existing `QuestionDifficulty` (EASY / MEDIUM / HARD`).
 
 Answer and scoring:
-- For `FIND_ERROR`, assess whether the learner identifies the erroneous part and explains the reason. A correct location without reasoning should receive partial credit where the rubric supports it.
-- For `CORRECT_ERROR`, assess the semantic correctness of the correction; do not rely only on exact string equality. For mathematical answers, normalize equivalent expressions where existing validation permits; otherwise route to teacher review/manual rubric.
-- A small rubric may allocate points for detection, explanation, and correction. Keep the existing total question score contract and persist rubric breakdown only if required by the current attempt model.
+- Open-text answers for `FIND_ERROR` and `CORRECT_ERROR` use a teacher-review workflow by default; they are not automatically marked wrong merely because they differ textually from `correctAnswer`.
+- Manual grading must be available offline. The teacher can inspect the question, learner response, answer key, rationale, source evidence, and rubric, then set awarded marks and feedback.
+- AI-assisted grading is an optional action available only in the authorized admin/teacher workspace. It must not run in the learner app or expose provider credentials to learner devices.
+- AI grading returns a *suggested* score, rubric breakdown, explanation, and confidence/needs-review flag. It must never publish a final score, change mastery, or trigger recommendations until an authorized teacher explicitly accepts or edits the suggestion.
+- The AI request uses the existing shared AI service and includes the question, learner response, approved answer key/rationale, source evidence, rubric, and maximum score. It returns a structured result; the caller validates and stores it. Provider errors remain distinct from invalid grading output.
+- The teacher may accept the suggestion, edit the score/feedback, reject it, or grade manually instead. Low-confidence, ambiguous, unsupported, or contradictory responses must be routed to manual review rather than guessed.
+- Keep an audit trail for grading mode (MANUAL / AI_ASSISTED), proposed score, final score, rubric breakdown, feedback, grader identity, provider/model/template provenance when AI was used, timestamps, and any teacher override. Do not overwrite the original AI suggestion when a teacher edits it.
+- A simple rubric may allocate marks for identifying the error, explaining why it is wrong, and/or supplying the correction. Rubric criteria and weights are defined per question or assessment, and their maximum must equal the question's maximum score.
+- Existing automatic exact/normalized scoring remains available for objective/simple answer types. It must not be silently used as final grading for analytical free-text responses.
 - AI may generate candidate items from approved lesson text, but generated items remain drafts until teacher review. The teacher verifies that there is one clear error, that the answer key is correct, and that source evidence supports the correction.
 - Do not expose `correctAnswer`, `rationale`, or private error metadata to the learner before submission. Reuse the existing question delivery/answer checking boundary.
 - No weekly schedule, fixed 20-minute session, staged hint engine, adaptive challenge sequence, or separate challenge attempt table is required in this phase.
 
-### 3.4 Recommendations and interventions
+### 3.4 Manual and AI-assisted grading
+
+The default authority for open-ended analytical answers is the teacher, not the AI model.
+
+1. New written responses are persisted as `PENDING_REVIEW` when the question is configured for manual/AI-assisted grading. The learner sees a submission confirmation, not a provisional correctness judgment.
+2. An authorized teacher/admin opens the response in the workspace and can grade it manually, or request an AI suggestion.
+3. AI-assisted grading is performed through the existing shared AI service from the teacher/admin side. It receives only the minimum necessary context: question prompt/type, learner response, approved answer key, rationale, source evidence, rubric, and maximum score.
+4. The AI returns a structured proposal, not a final grade. The proposal includes criterion-level marks, total suggested score, concise rationale, feedback draft, confidence/ambiguity indicator, and any unsupported-evidence warning.
+5. The teacher can accept, edit, or reject the proposal. Only explicit teacher approval finalizes the grade.
+6. If AI is unavailable, the teacher can grade manually. If the answer is ambiguous or the model cannot justify its score from the rubric/source, it must abstain and request manual review.
+7. Before finalization, the response must not affect mastery calculations, exam pass/fail decisions, points/badges, or recommendations. After finalization, the approved score and concept snapshot become eligible evidence.
+8. Store the original AI proposal separately from the teacher-approved result, including actor, timestamps, model/provider/template provenance, rubric breakdown, override reason when edited, and final feedback.
+9. Learners see the final score and teacher-approved feedback only after publication. Never send API keys or privileged provider configuration to student devices.
+
+Suggested grading states: `PENDING_REVIEW`, `AI_SUGGESTED`, `GRADED_MANUAL`, `GRADED_AI_APPROVED`, `RETURNED_FOR_REVIEW`. The persisted state model should be minimal and should not duplicate the existing assessment-attempt lifecycle.
+
+### 3.5 Recommendations and interventions
 
 `learning_recommendations`
 - recommendation ID, workspace/learner, concept ID(s), priority, reason/evidence snapshot, suggested strategy, linked remedial resource/activity, generated_at, status.
@@ -138,7 +160,7 @@ Answer and scoring:
 5. Track assignment, opening, reading, completion, and a follow-up assessment. Only then evaluate intervention effectiveness.
 6. Parent/admin dashboards can show detailed concept evidence; student UI should show concise, actionable next steps.
 
-### 4.4 Critical-thinking question authoring and delivery
+### 4.5 Critical-thinking question authoring and delivery
 
 1. AI generates candidate `FIND_ERROR` or `CORRECT_ERROR` items from approved lesson text using the existing shared AI service and question-generation/review pipeline.
 2. Each item contains one deliberate, source-grounded error and a clear correction/answer key.
