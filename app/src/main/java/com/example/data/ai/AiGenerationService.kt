@@ -308,13 +308,15 @@ class AiGenerationService(
         bookRelativePath: String,
         pdfPageStart: Int?,
         pdfPageEnd: Int?,
-        maxPages: Int = 4
+        maxPages: Int = 4,
+        directImageNumbering: Boolean = false
     ): List<String> = withContext(Dispatchers.IO) {
         require(maxPages > 0) { "عدد صفحات الصور المطلوب يجب أن يكون أكبر من صفر" }
         val paths = RoomBookIndexProjection.lessonPageImageRelativePaths(
             bookRelativePath = bookRelativePath,
             pdfPageStart = pdfPageStart,
-            pdfPageEnd = pdfPageEnd
+            pdfPageEnd = pdfPageEnd,
+            directImageNumbering = directImageNumbering
         )
         require(paths.isNotEmpty()) { "لا توجد صور صفحات صالحة مرتبطة بنطاق هذا الدرس." }
         val selectedIndexes = if (paths.size <= maxPages) {

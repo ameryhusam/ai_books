@@ -301,11 +301,13 @@ class DirectWorkspaceBinder(
                 continue
             }
 
+            val directImageNumbering = indexObj.str("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)
             val missingLessonImages = parsedLessons.filter { lesson ->
                 val imagePaths = RoomBookIndexProjection.lessonPageImageRelativePaths(
                     bookRelativePath = slot.bookRelPath,
-                    pdfPageStart = lesson.pdfPageStart,
-                    pdfPageEnd = lesson.pdfPageEnd
+                    pdfPageStart = if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
+                    pdfPageEnd = if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
+                    directImageNumbering = directImageNumbering
                 )
                 imagePaths.isEmpty() || imagePaths.any { relative ->
                     firstExisting(entryMap, relative) == null
@@ -395,7 +397,8 @@ class DirectWorkspaceBinder(
                     sourceLayout = if (slot.partKey == "BOTH") "MERGED_PARTS_FILE" else "SINGLE_PART_FILE",
                     sourceLayoutEvidence = firstNonBlank(indexObj.str("sourceLayoutEvidence"), manifestObj?.str("sourceLayoutEvidence")),
                     partKey = slot.partKey,
-                    offset = firstNonBlank(indexObj.str("offset"), manifestObj?.str("offset")).toIntOrNull() ?: 1,
+                    offset = if (indexObj.str("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)) 0
+                    else firstNonBlank(indexObj.str("offset"), manifestObj?.str("offset")).toIntOrNull() ?: 1,
                     totalPdfPages = firstNonBlank(indexObj.str("totalPdfPages"), manifestObj?.str("totalPdfPages")).toIntOrNull() ?: 0,
                     sourceFileName = firstNonBlank(manifestObj?.str("sourceFileName"), indexObj.str("sourceFileName")).ifBlank { null },
                     sourceSha256 = firstNonBlank(manifestObj?.str("sourceSha256"), indexObj.str("sourceSha256")).ifBlank { null }
@@ -950,10 +953,15 @@ class DirectWorkspaceBinder(
                     l.str("name"),
                     lk
                 )
-                val startPage = firstNonBlank(l.str("pdfPageStart"), l.str("pdfPage"), l.str("pageStart"), l.str("startPage"))
-                val endPage = firstNonBlank(l.str("pdfPageEnd"), l.str("pdfPage"), l.str("pageEnd"), l.str("endPage"))
+                val directImageNumbering = index.str("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)
                 val printedStartPage = l.str("printedPageStart")
                 val printedEndPage = l.str("printedPageEnd")
+                val startPage = if (directImageNumbering) printedStartPage else {
+                    firstNonBlank(l.str("pdfPageStart"), l.str("pdfPage"), l.str("pageStart"), l.str("startPage"))
+                }
+                val endPage = if (directImageNumbering) printedEndPage else {
+                    firstNonBlank(l.str("pdfPageEnd"), l.str("pdfPage"), l.str("pageEnd"), l.str("endPage"))
+                }
                 val printedPageRange = if (printedStartPage.isNotBlank() && printedEndPage.isNotBlank()) {
                     "$printedStartPage–$printedEndPage"
                 } else null
@@ -1025,8 +1033,8 @@ class DirectWorkspaceBinder(
                         printedPageRange = printedPageRange,
                         printedPageStart = printedStartPage.toIntOrNull(),
                         printedPageEnd = printedEndPage.toIntOrNull(),
-                        pdfPageStart = startPage.toIntOrNull(),
-                        pdfPageEnd = endPage.toIntOrNull(),
+                        pdfPageStart = startPage.toIntOrNull().takeUnless { directImageNumbering },
+                        pdfPageEnd = endPage.toIntOrNull().takeUnless { directImageNumbering },
                         sortOrder = l.str("sortOrder").toIntOrNull() ?: li
                     )
                 )

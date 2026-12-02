@@ -285,6 +285,7 @@ data class BackupLessonCatalogDto(
 @Serializable
 data class EduMiniBackupBundle(
     val formatVersion: String = "edu-mini-backup-1.4",
+    val backupScope: String = "LOCAL_FULL",
     val exportedAt: String = "",
     val workspaceId: String = "",
     val learnerProfiles: List<BackupLearnerProfileDto> = emptyList(),
@@ -320,8 +321,13 @@ object WorkspaceExporter {
     )
 
     /**
-     * Exports only canonical Workspace page images. Room catalog and learning data
-     * belong to the separate full database backup JSON.
+     * Exports canonical book assets (page images, lesson PDFs and lesson resources)
+     * with the Room snapshot. Index/manifest files and duplicate generated records
+     * are deliberately omitted; Room owns the catalog and learning records.
+     */
+    /**
+     * Backward-compatible image-only archive used by the legacy image archive flow.
+     * New workspace backups must use exportRoomWorkspaceZip so Room remains canonical.
      */
     fun exportWorkspaceImagesZip(
         outputStream: OutputStream,
@@ -329,15 +335,20 @@ object WorkspaceExporter {
         context: android.content.Context
     ): ExportReceipt {
         var entriesCount = 0
+        val writtenPaths = HashSet<String>()
         var prefixGrade = false
         ZipOutputStream(outputStream).use { zos ->
             fun writeImage(relativePath: String, input: java.io.InputStream) {
                 val normalized = relativePath.replace('\\', '/').trimStart('/')
-                if (!isCanonicalPageImagePath(normalized)) {
+                val archivePath = prefixGradePath(normalized, workspace.gradeKey, prefixGrade)
+                val safePath = WorkspacePathContract.normalizeRelativePath(archivePath)
+                if (safePath == null || !isCanonicalPageImagePath(safePath) ||
+                    !writtenPaths.add(safePath.lowercase(java.util.Locale.ROOT))
+                ) {
                     input.close()
                     return
                 }
-                zos.putNextEntry(ZipEntry(prefixGradePath(normalized, workspace.gradeKey, prefixGrade)))
+                zos.putNextEntry(ZipEntry(safePath))
                 input.use { it.copyTo(zos, 32 * 1024) }
                 zos.closeEntry()
                 entriesCount++
@@ -348,32 +359,110 @@ object WorkspaceExporter {
                 val rootDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
                 prefixGrade = shouldPrefixSelectedGradeSafRoot(context, treeUri, rootDocId, workspace.gradeKey)
                 streamSafTreeIntoZip(context, treeUri, rootDocId, "") { relative, documentUri ->
-                    if (isCanonicalPageImagePath(relative)) {
-                        context.contentResolver.openInputStream(documentUri)?.let {
-                            writeImage(relative, it)
-                        }
-                    }
+                    context.contentResolver.openInputStream(documentUri)?.let { writeImage(relative, it) }
                 }
             } else {
                 val root = File(workspace.rootPath)
-                require(root.isDirectory) { "Workspace image root is missing: ${workspace.rootPath}" }
+                require(root.isDirectory) { "Workspace image root is missing: " + workspace.rootPath }
                 val canonicalRoot = root.canonicalPath + File.separator
                 val rootPath = root.toPath()
                 prefixGrade = shouldPrefixSelectedGradeFileRoot(root, workspace.gradeKey)
                 root.walkTopDown().filter { it.isFile }.forEach { file ->
-                    val canonical = file.canonicalPath
-                    require(canonical.startsWith(canonicalRoot)) {
-                        "Workspace contains a file outside its root: ${file.path}"
+                    require(file.canonicalPath.startsWith(canonicalRoot)) {
+                        "Workspace contains a file outside its root: " + file.path
                     }
                     val relative = rootPath.relativize(file.toPath()).toString().replace('\\', '/')
-                    if (isCanonicalPageImagePath(relative)) {
-                        writeImage(relative, file.inputStream().buffered())
-                    }
+                    writeImage(relative, file.inputStream().buffered())
                 }
             }
         }
         require(entriesCount > 0) { "لا توجد صور صفحات في مساحة العمل لتصديرها." }
         return ExportReceipt(entriesCount = entriesCount, draftsCount = 0, questionsCount = 0)
+    }
+
+    fun exportRoomWorkspaceZip(
+        outputStream: OutputStream,
+        workspace: ImportedWorkspace,
+        context: android.content.Context,
+        fullBackupJson: String
+    ): ExportReceipt {
+        require(fullBackupJson.isNotBlank()) { "تعذر إنشاء النسخة الاحتياطية لبيانات Room." }
+        var entriesCount = 0
+        var pageImageCount = 0
+        var prefixGrade = false
+        val writtenPaths = HashSet<String>()
+        ZipOutputStream(outputStream).use { zos ->
+            fun writeAsset(relativePath: String, input: java.io.InputStream) {
+                val normalized = relativePath.replace('\\', '/').trimStart('/')
+                val archivePath = prefixGradePath(normalized, workspace.gradeKey, prefixGrade)
+                val fileName = archivePath.substringAfterLast('/').lowercase(java.util.Locale.ROOT)
+                val isLessonPdf = archivePath.split('/').any {
+                    it.equals("units", ignoreCase = true) || it.equals("lessons", ignoreCase = true)
+                }
+                val isUnlinkedSourcePdf = fileName.endsWith(".pdf") && !isLessonPdf
+                if (!isWorkspaceBookAssetPath(archivePath) || isUnlinkedSourcePdf ||
+                    fileName in setOf("index.json", "book_manifest.json", "full_backup.json")
+                ) {
+                    input.close()
+                    return
+                }
+                val safeArchivePath = requireNotNull(WorkspacePathContract.normalizeRelativePath(archivePath)) {
+                    "مسار أصل غير صالح داخل مساحة العمل: " + archivePath
+                }
+                if (!writtenPaths.add(safeArchivePath.lowercase(java.util.Locale.ROOT))) {
+                    input.close()
+                    return
+                }
+                zos.putNextEntry(ZipEntry(safeArchivePath))
+                input.use { it.copyTo(zos, 32 * 1024) }
+                zos.closeEntry()
+                entriesCount++
+                if (isCanonicalPageImagePath(safeArchivePath)) pageImageCount++
+            }
+
+            if (UriIO.isContentUri(workspace.rootPath)) {
+                val treeUri = android.net.Uri.parse(workspace.rootPath)
+                val rootDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                prefixGrade = shouldPrefixSelectedGradeSafRoot(context, treeUri, rootDocId, workspace.gradeKey)
+                streamSafTreeIntoZip(context, treeUri, rootDocId, "") { relative, documentUri ->
+                    context.contentResolver.openInputStream(documentUri)?.let {
+                        writeAsset(relative, it)
+                    }
+                }
+            } else {
+                val root = File(workspace.rootPath)
+                require(root.isDirectory) { "Workspace asset root is missing: " + workspace.rootPath }
+                val canonicalRoot = root.canonicalPath + File.separator
+                val rootPath = root.toPath()
+                prefixGrade = shouldPrefixSelectedGradeFileRoot(root, workspace.gradeKey)
+                root.walkTopDown().filter { it.isFile }.forEach { file ->
+                    require(file.canonicalPath.startsWith(canonicalRoot)) {
+                        "Workspace contains a file outside its root: " + file.path
+                    }
+                    val relative = rootPath.relativize(file.toPath()).toString().replace('\\', '/')
+                    writeAsset(relative, file.inputStream().buffered())
+                }
+            }
+            zos.putNextEntry(ZipEntry("full_backup.json"))
+            zos.write(fullBackupJson.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+            entriesCount++
+        }
+        require(pageImageCount > 0) { "لا توجد صور صفحات في مساحة العمل لتصديرها." }
+        return ExportReceipt(entriesCount = entriesCount, draftsCount = 0, questionsCount = 0)
+    }
+
+    private fun isWorkspaceBookAssetPath(relativePath: String): Boolean {
+        val segments = relativePath.replace('\\', '/').trim('/').split('/')
+        if (segments.size < 5) return false
+        if (BookMetadataMapper.normalizeGradeKey(segments[0]) == null) return false
+        if (WorkspacePathContract.normalizeEditionYear(segments[1]) == null) return false
+        val partIndex = when {
+            segments.getOrNull(3)?.let { it in setOf("P01", "P02", "BOTH") } == true -> 3
+            segments.getOrNull(4)?.let { it in setOf("P01", "P02", "BOTH") } == true -> 4
+            else -> return false
+        }
+        return segments.size > partIndex + 1
     }
 
     private fun isCanonicalPageImagePath(relativePath: String): Boolean {
@@ -760,19 +849,25 @@ object WorkspaceExporter {
         workspace: WorkspaceEntity? = null,
         books: List<BookEntity> = emptyList(),
         units: List<WorkspaceUnitEntity> = emptyList(),
-        lessons: List<LessonEntity> = emptyList()
+        lessons: List<LessonEntity> = emptyList(),
+        backupScope: String = "LOCAL_FULL"
     ): String {
+        require(backupScope in setOf("LOCAL_FULL", "WORKSPACE")) {
+            "نطاق النسخة الاحتياطية غير معروف: " + backupScope
+        }
+        val includeDeviceScopedState = backupScope == "LOCAL_FULL"
         val bundle = EduMiniBackupBundle(
+            backupScope = backupScope,
             exportedAt = Instant.now().toString(),
             workspaceId = workspaceId,
-            learnerProfiles = learnerProfiles.distinctBy { it.userId }.map {
+            learnerProfiles = if (includeDeviceScopedState) learnerProfiles.distinctBy { it.userId }.map {
                 BackupLearnerProfileDto(
                     userId = it.userId,
                     displayName = it.displayName,
                     enrolledGradeKey = it.enrolledGradeKey
                 )
-            },
-            activeLearnerId = activeLearnerId,
+            } else emptyList(),
+            activeLearnerId = if (includeDeviceScopedState) activeLearnerId else LearnerProfile.DEFAULT_USER_ID,
             drafts = drafts.map {
                 BackupDraftDto(
                     id = it.id,
@@ -900,8 +995,8 @@ object WorkspaceExporter {
                     updatedAt = it.updatedAt
                 )
             },
-            studyDays = studyDays.map { it.activityDate }.distinct(),
-            promptTemplates = templates.map {
+            studyDays = if (includeDeviceScopedState) studyDays.map { it.activityDate }.distinct() else emptyList(),
+            promptTemplates = if (includeDeviceScopedState) templates.map {
                 BackupPromptTemplateDto(
                     id = it.id,
                     title = it.title,
@@ -914,15 +1009,15 @@ object WorkspaceExporter {
                     sourceAttachmentMode = it.sourceAttachmentMode,
                     version = it.version
                 )
-            },
-            studyDayRecords = studyDays.map {
+            } else emptyList(),
+            studyDayRecords = if (includeDeviceScopedState) studyDays.map {
                 BackupStudyDayDto(
                     activityDate = it.activityDate,
                     actionsCount = it.actionsCount,
                     lastUpdatedAt = it.lastUpdatedAt,
                     userId = it.userId
                 )
-            },
+            } else emptyList(),
             lessonTexts = lessonTexts.map {
                 BackupLessonTextDto(
                     workspaceId = it.workspaceId,

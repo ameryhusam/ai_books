@@ -2,11 +2,14 @@ package com.example.data.workspace
 
 import com.example.data.local.BookEntity
 import com.example.data.local.LessonEntity
+import com.example.data.local.PromptTemplateEntity
+import com.example.data.local.StudyDayEntity
 import com.example.data.local.WorkspaceEntity
 import com.example.data.local.WorkspaceUnitEntity
 import com.example.model.LearnerProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WorkspaceCatalogBackupTest {
@@ -106,4 +109,47 @@ class WorkspaceCatalogBackupTest {
         assertFalse(raw.contains("lesson.txt"))
         assertFalse(raw.contains("index.json"))
     }
+    @Test
+    fun workspaceScopeExcludesDeviceGlobalLearnersTemplatesAndStudyDays() {
+        val raw = WorkspaceExporter.serializeFullBackup(
+            workspaceId = "ws-grade-only",
+            drafts = emptyList(),
+            questions = emptyList(),
+            assessments = emptyList(),
+            attempts = emptyList(),
+            progress = emptyList(),
+            notes = emptyList(),
+            studyDays = listOf(
+                StudyDayEntity(
+                    activityDate = "2026-12-01",
+                    actionsCount = 4,
+                    lastUpdatedAt = "2026-12-01T18:00:00Z",
+                    userId = "learner-local"
+                )
+            ),
+            templates = listOf(
+                PromptTemplateEntity(
+                    id = "global-template",
+                    title = "قالب عام",
+                    task = "LESSON_REVIEW",
+                    instructions = "تعليمات عامة",
+                    createdAt = "2026-12-01T10:00:00Z"
+                )
+            ),
+            learnerProfiles = listOf(
+                LearnerProfile(userId = "learner-local", displayName = "متعلم محلي")
+            ),
+            activeLearnerId = "learner-local",
+            backupScope = "WORKSPACE"
+        )
+
+        val restored = WorkspaceExporter.parseFullBackup(raw)
+        assertEquals("WORKSPACE", restored.backupScope)
+        assertTrue(restored.learnerProfiles.isEmpty())
+        assertEquals(LearnerProfile.DEFAULT_USER_ID, restored.activeLearnerId)
+        assertTrue(restored.studyDays.isEmpty())
+        assertTrue(restored.studyDayRecords.isEmpty())
+        assertTrue(restored.promptTemplates.isEmpty())
+    }
+
 }

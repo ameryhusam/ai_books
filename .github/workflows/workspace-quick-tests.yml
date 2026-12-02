@@ -89,6 +89,7 @@ jobs:
           --tests com.example.data.workspace.WorkspacePathContractTest
           --tests com.example.data.workspace.PdfBoxBookImageRendererTest
           --tests com.example.data.workspace.WorkspaceImageArchiveTest
+          --tests com.example.data.workspace.WorkspaceCatalogBackupTest
           --tests com.example.data.local.CurriculumCatalogRoomTest
           --tests 'com.example.ui.LibraryStudioIntegrationUiTest.subjectComponentManagerShowsRoomScopedOptionsAndRegistersUnderSelectedSubject'
           --tests 'com.example.ui.LibraryStudioIntegrationUiTest.registeredBookWithSavedTocRangeExposesAiIndexDiscoveryAction'
@@ -122,6 +123,9 @@ jobs:
           --tests 'com.example.EduMiniCoreTest.generatedQuestionPreviewUsesReadableQuestionCardsInsteadOfRawJson'
           --tests 'com.example.EduMiniCoreTest.tocPageRangePersistsAndSurvivesWorkspaceCatalogAndApprovalUpdates'
           --tests 'com.example.EduMiniCoreTest.tocPageRangeMigrationAddsNullableColumnsWithoutChangingExistingBookRows'
+          --tests 'com.example.EduMiniCoreTest.repositoryQuestionBankCrudAndRoomWorkspaceZip'
+          --tests 'com.example.EduMiniCoreTest.repositoryAssessmentsNotesTemplatesAndFullBackupRoundtrip'
+          --tests 'com.example.EduMiniCoreTest.bindWorkspacePersistsSubjectIndexesAndPreservesLinkedGeneratedContentOnRebind'
           -PallowMissingGoogleServices=true
 
       - name: Upload focused test reports

@@ -330,14 +330,16 @@ class EduMiniRepository(
         books: List<BookEntity>,
         lessons: List<LessonEntity>
     ): Set<String> {
-        val bookPathsByKey = books.associate { it.bookKey to it.relativePath }
+        val booksByKey = books.associateBy { it.bookKey }
         return lessons.flatMap { lesson ->
-            val bookPath = bookPathsByKey[lesson.bookKey]
+            val book = booksByKey[lesson.bookKey]
                 ?: throw IllegalStateException("الدرس ${lesson.title} لا يرتبط بكتاب موجود في Room.")
+            val directImageNumbering = book.schemaVersion == "edu.book_index.v3"
             com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
-                bookPath,
-                lesson.pdfPageStart,
-                lesson.pdfPageEnd
+                book.relativePath,
+                if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
+                if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
+                directImageNumbering = directImageNumbering
             )
         }.toSet()
     }
@@ -430,21 +432,59 @@ class EduMiniRepository(
                 lessons = incoming.lessons.map { lesson -> lesson.copy(workspaceId = targetWorkspaceId) }
             )
         }
+        val backupRestoreTargets = mutableSetOf<String>()
+        val preparedReplacements = try {
+            replacements.map { incoming ->
+                val backupFile = File(incoming.rootPath, "full_backup.json")
+                if (!backupFile.isFile) return@map incoming
+                val rawBackup = backupFile.readText(Charsets.UTF_8)
+                val backupBundle = WorkspaceExporter.parseFullBackup(rawBackup)
+                val backupGrade = backupBundle.workspaceCatalog?.gradeKey
+                when {
+                    backupGrade != null && !backupGrade.equals(incoming.gradeKey, ignoreCase = true) -> incoming.copy(
+                        warnings = (incoming.warnings + "تم تخطي بيانات التعلم في full_backup.json لأن الصف المسجل فيها لا يطابق " + incoming.gradeKey + ".").distinct()
+                    )
+                    backupGrade == null && replacements.size > 1 -> incoming.copy(
+                        warnings = (incoming.warnings + "تم تخطي full_backup.json لعدم وجود هوية صف موثوقة في أرشيف متعدد الصفوف.").distinct()
+                    )
+                    else -> {
+                        backupRestoreTargets.add(incoming.workspaceId)
+                        incoming
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            staged.forEach { deleteManagedWorkspaceDirectory(it.rootPath) }
+            throw error
+        }
 
+        var catalogCommitted = false
         try {
             onProgress("حفظ الصفوف والمواد في قاعدة البيانات", 92)
             val graphs = mutableListOf<WorkspaceCatalogGraph>()
-            for (incoming in replacements) graphs.add(toWorkspaceCatalogGraph(incoming))
+            for (incoming in preparedReplacements) graphs.add(toWorkspaceCatalogGraph(incoming))
             dao.syncDirectWorkspaceCatalogBatch(graphs)
+            catalogCommitted = true
+            for (incoming in preparedReplacements.filter { it.workspaceId in backupRestoreTargets }) {
+                onProgress("استعادة بيانات Room للصف " + incoming.gradeKey, 96)
+                val backupFile = File(incoming.rootPath, "full_backup.json")
+                importFullBackupJson(
+                    rawJson = backupFile.readText(Charsets.UTF_8),
+                    targetWorkspaceId = incoming.workspaceId,
+                    restoreDeviceScopedState = false
+                )
+            }
         } catch (error: Exception) {
-            staged.forEach { deleteManagedWorkspaceDirectory(it.rootPath) }
+            if (!catalogCommitted) {
+                staged.forEach { deleteManagedWorkspaceDirectory(it.rootPath) }
+            }
             throw error
         }
 
         onProgress("اكتمل تحديث الصفوف والمواد", 100)
         // Keep replaced managed folders: other Room records may still reference their files.
         // Cleanup requires a separate reference audit and explicit migration/retention policy.
-        return replacements
+        return preparedReplacements
     }
 
     fun discardStagedPreview(preview: StagedWorkspacePreview) {
@@ -453,15 +493,39 @@ class EduMiniRepository(
 
     suspend fun importWorkspaceZip(uri: Uri): ImportedWorkspace {
         val imported = workspaceImporter.importFromUri(uri)
-        saveImportedWorkspace(imported)
-        val backupFile = File(imported.rootPath, "full_backup.json")
-        if (backupFile.isFile) {
-            importFullBackupJson(
-                rawJson = backupFile.readText(Charsets.UTF_8),
-                targetWorkspaceId = imported.workspaceId
+        val existingGrade = dao.observeAllWorkspaces().first().firstOrNull {
+            it.gradeKey.equals(imported.gradeKey, ignoreCase = true)
+        }
+        if (existingGrade != null) {
+            File(imported.rootPath).deleteRecursively()
+            throw IllegalStateException(
+                "الصف " + imported.gradeKey + " مسجل مسبقاً؛ أوقفنا الاستيراد لمنع إنشاء نسخة مكررة. استخدم مسار تحديث مساحة العمل الحالية."
             )
         }
-        return imported
+        var workspaceSaved = false
+        try {
+            val backupFile = File(imported.rootPath, "full_backup.json")
+            val rawBackup = backupFile.takeIf { it.isFile }?.readText(Charsets.UTF_8)
+            if (rawBackup != null) {
+                val backupGrade = WorkspaceExporter.parseFullBackup(rawBackup).workspaceCatalog?.gradeKey
+                require(backupGrade == null || backupGrade.equals(imported.gradeKey, ignoreCase = true)) {
+                    "بيانات full_backup.json لا تخص الصف " + imported.gradeKey + "؛ أوقفنا الاستعادة لمنع ربط بيانات صف آخر."
+                }
+            }
+            saveImportedWorkspace(imported)
+            workspaceSaved = true
+            if (rawBackup != null) {
+                importFullBackupJson(
+                    rawJson = rawBackup,
+                    targetWorkspaceId = imported.workspaceId,
+                    restoreDeviceScopedState = false
+                )
+            }
+            return imported
+        } catch (error: Exception) {
+            if (!workspaceSaved) File(imported.rootPath).deleteRecursively()
+            throw error
+        }
     }
 
     suspend fun inspectDirectTreeUri(
@@ -1045,11 +1109,10 @@ class EduMiniRepository(
             append("Source PDF SHA-256 from Room: ").append(sourcePdfSha256).append("\n")
             append("Selected TOC physical PDF pages: ").append(tocPageRange.first).append("..")
                 .append(tocPageRange.last).append("\n")
-            append("The attached images are in ascending physical PDF page order. Mapping: ")
+            append("The attached TOC images are ordered by their physical PDF source pages. Mapping: ")
             append(attachments.joinToString { "PDF ${it.pdfPageNumber} -> ${it.relativePath} (SHA-256 ${it.sha256})" })
-            append("\nPDF page 1 is the cover and is not attached.\n")
-            append("Default printed-to-physical page offset: 1. The reviewer may edit it.\n")
-            append("If a physical PDF page is not directly verified, set pdfPageStart/pdfPageEnd to 0 and preserve printed page values separately.\n")
+            append("\nFor lesson ranges, return printed page numbers only. The printed page number maps directly to the numbered workspace image: page 1 -> 1.png, pages 9-12 -> 9.png..12.png.\n")
+            append("Never calculate or return a PDF page offset, pdfPageStart, or pdfPageEnd. The cover is separate and must not shift lesson image numbers.\n")
             append("Never mark the result approved. Keep uncertain source layout and unit part assignments in review.\n")
             if (extraInstructions.isNotBlank()) {
                 append("\n## Reviewer Discovery Hint\n").append(extraInstructions.trim()).append("\n")
@@ -1200,8 +1263,7 @@ class EduMiniRepository(
             append("File name: ").append(pdfInfo.fileName).append("\n")
             append("Physical PDF page count: ").append(pdfInfo.totalPages).append("\n")
             append("Source SHA-256: ").append(pdfInfo.sha256).append("\n")
-            append("Default printed-to-physical page offset: 1. The user may edit it.\n")
-            append("If a physical PDF page is not directly verified, set pdfPageStart/pdfPageEnd to 0 and preserve printed page values separately.\n")
+            append("Return printed lesson page ranges only. Printed page 1 maps directly to 1.png; do not apply a PDF offset or return pdfPageStart/pdfPageEnd.\n")
             append("Never mark the result approved. Keep uncertain source layout and unit part assignments in review.\n")
             if (clampedTocRange != null) {
                 append("\n## Target Table of Contents PDF Page Range\n")
@@ -1395,10 +1457,12 @@ class EduMiniRepository(
             "مجلد أرشيف صور الكتاب غير موجود أو خارج مساحة العمل."
         }
         val requiredImagePaths = bundle.lessons.flatMap { lesson ->
+            val directImageNumbering = bundle.book.schemaVersion == "edu.book_index.v3"
             com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
                 expectedBookRelativePath,
-                lesson.pdfPageStart,
-                lesson.pdfPageEnd
+                if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
+                if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
+                directImageNumbering = directImageNumbering
             )
         }.distinct()
         require(requiredImagePaths.isNotEmpty()) {
@@ -1965,8 +2029,8 @@ class EduMiniRepository(
         append(book.bookKey).append('|').append(book.editionKey).append('|')
             .append(book.title).append('|').append(book.subjectKey).append('|')
             .append(book.componentKey.orEmpty()).append('|').append(book.relativePath).append('|')
-            .append(book.partKey.orEmpty()).append('|').append(book.offset).append('|')
-            .append(book.approvalStatus).append('|').append(book.requiresReview).append('|')
+            .append(book.partKey.orEmpty()).append('|').append(book.schemaVersion).append('|')
+            .append(book.offset).append('|').append(book.approvalStatus).append('|').append(book.requiresReview).append('|')
             .append(book.sourceSha256.orEmpty()).append('\n')
         units.sortedWith(compareBy<WorkspaceUnitEntity> { it.sortOrder }.thenBy { it.unitKey }).forEach { unit ->
             append(unit.unitKey).append('|').append(unit.title).append('|')
@@ -2120,7 +2184,7 @@ class EduMiniRepository(
 
     suspend fun saveImportedWorkspace(imported: ImportedWorkspace) {
         val graph = toWorkspaceCatalogGraph(imported)
-        if (imported.indexRecords.isNotEmpty()) {
+        if (imported.indexRecords.isNotEmpty() || imported.units.isNotEmpty()) {
             dao.syncDirectWorkspaceCatalog(
                 workspace = graph.workspace,
                 books = graph.books,
@@ -2417,11 +2481,13 @@ class EduMiniRepository(
         // Lesson source attachments are read from the canonical image workspace for every provider.
         // The original intake PDF is not a persisted lesson dependency.
         val pageImages = if (shouldAttachSource && book != null) {
+            val directImageNumbering = book.schemaVersion == "edu.book_index.v3"
             aiGenerationService.extractWorkspaceLessonPageImagesBase64(
                 workspaceRoot = lesson.rootPath,
                 bookRelativePath = book.relativePath,
-                pdfPageStart = lesson.pdfPageStart,
-                pdfPageEnd = lesson.pdfPageEnd
+                pdfPageStart = if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
+                pdfPageEnd = if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
+                directImageNumbering = directImageNumbering
             )
         } else emptyList()
         onProgress(32, "تجهيز مرفقات الصور ومخطط الاستجابة")
@@ -3925,12 +3991,23 @@ class EduMiniRepository(
         activeLearnerId: String = LearnerProfile.DEFAULT_USER_ID
     ): ExportReceipt = withContext(Dispatchers.IO) {
         val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب لتصدير صور مساحة العمل.")
-        // Workspace archive is intentionally image-only. Room catalog and learning
-        // records are exported separately through exportFullBackupJson().
-        WorkspaceExporter.exportWorkspaceImagesZip(
+        val backupBuffer = java.io.ByteArrayOutputStream()
+        exportFullBackupJson(
+            outputStream = backupBuffer,
+            workspace = workspace,
+            learnerProfiles = learnerProfiles,
+            activeLearnerId = activeLearnerId,
+            backupScope = "WORKSPACE"
+        )
+        val receipt = WorkspaceExporter.exportRoomWorkspaceZip(
             outputStream = outputStream,
             workspace = workspace,
-            context = context
+            context = context,
+            fullBackupJson = backupBuffer.toString(Charsets.UTF_8.name())
+        )
+        receipt.copy(
+            draftsCount = dao.observeDraftsForWorkspace(workspace.workspaceId, workspace.rootPath).first().size,
+            questionsCount = dao.observeQuestionsForWorkspace(workspace.workspaceId).first().size
         )
     }
 
@@ -3938,8 +4015,13 @@ class EduMiniRepository(
         outputStream: OutputStream,
         workspace: ImportedWorkspace,
         learnerProfiles: List<LearnerProfile> = emptyList(),
-        activeLearnerId: String = LearnerProfile.DEFAULT_USER_ID
+        activeLearnerId: String = LearnerProfile.DEFAULT_USER_ID,
+        backupScope: String = "LOCAL_FULL"
     ): Int = withContext(Dispatchers.IO) {
+        require(backupScope in setOf("LOCAL_FULL", "WORKSPACE")) {
+            "نطاق النسخة الاحتياطية غير معروف: " + backupScope
+        }
+        val includeDeviceScopedState = backupScope == "LOCAL_FULL"
         val drafts = dao.observeDraftsForWorkspace(workspace.workspaceId, workspace.rootPath).first()
         val questions = dao.observeQuestionsForWorkspace(workspace.workspaceId).first()
         val assessments = dao.observeAssessmentsForWorkspace(workspace.workspaceId).first()
@@ -3947,8 +4029,8 @@ class EduMiniRepository(
         val qAttempts = dao.observeQuestionAttemptsForWorkspace(workspace.workspaceId).first()
         val progress = dao.observeAllProgressForWorkspace(workspace.workspaceId).first()
         val notes = dao.observeTeacherNotesForWorkspace(workspace.workspaceId).first()
-        val studyDays = dao.observeAllStudyDays().first()
-        val templates = dao.observePromptTemplates().first()
+        val studyDays = if (includeDeviceScopedState) dao.observeAllStudyDays().first() else emptyList()
+        val templates = if (includeDeviceScopedState) dao.observePromptTemplates().first() else emptyList()
         val lessonTexts = dao.observeLessonTextsForWorkspace(workspace.workspaceId, workspace.rootPath).first()
         val workspaceCatalog = dao.getWorkspaceByIdSnapshot(workspace.workspaceId)
         val catalogBooks = dao.getBooksForWorkspaceSnapshot(workspace.workspaceId)
@@ -3971,7 +4053,8 @@ class EduMiniRepository(
             workspace = workspaceCatalog,
             books = catalogBooks,
             units = catalogUnits,
-            lessons = catalogLessons
+            lessons = catalogLessons,
+            backupScope = backupScope
         )
         outputStream.writer(Charsets.UTF_8).use { writer ->
             writer.write(payload)
@@ -3981,10 +4064,25 @@ class EduMiniRepository(
 
     suspend fun importFullBackupJson(
         rawJson: String,
-        targetWorkspaceId: String
+        targetWorkspaceId: String,
+        restoreDeviceScopedState: Boolean = true
     ): String = withContext(Dispatchers.IO) {
         val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب لاستعادة النسخة الاحتياطية.")
         val bundle = WorkspaceExporter.parseFullBackup(rawJson)
+        require(bundle.backupScope in setOf("LOCAL_FULL", "WORKSPACE")) {
+            "نطاق النسخة الاحتياطية غير معروف: " + bundle.backupScope
+        }
+        val shouldRestoreDeviceScopedState = restoreDeviceScopedState && bundle.backupScope == "LOCAL_FULL"
+        fun requireUniqueBackupIds(label: String, ids: List<String>) {
+            require(ids.all { it.isNotBlank() } && ids.distinct().size == ids.size) {
+                "النسخة الاحتياطية تحتوي معرّفات مفقودة أو مكررة في " + label + "."
+            }
+        }
+        requireUniqueBackupIds("المسودات", bundle.drafts.map { it.id })
+        requireUniqueBackupIds("الأسئلة", bundle.questions.map { it.id })
+        requireUniqueBackupIds("التقييمات", bundle.assessments.map { it.id })
+        requireUniqueBackupIds("محاولات التقييم", bundle.attempts.map { it.id })
+        requireUniqueBackupIds("محاولات الأسئلة", bundle.questionAttempts.map { it.id })
         val wsId = targetWorkspaceId.ifBlank { bundle.workspaceId }
         val remapIds = wsId != bundle.workspaceId
 
@@ -3992,16 +4090,24 @@ class EduMiniRepository(
             val existingWorkspace = dao.getWorkspaceByIdSnapshot(wsId)
             val localRoot = existingWorkspace?.rootPath
                 ?: java.io.File(context.filesDir, "edumini/workspaces/$wsId").absolutePath
+            val existingWarnings = existingWorkspace?.warningsJson?.let { raw ->
+                runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+            }.orEmpty()
+            val backupWarnings = runCatching {
+                json.decodeFromString<List<String>>(catalog.warningsJson)
+            }.getOrDefault(emptyList())
             val restoredWorkspace = WorkspaceEntity(
                 workspaceId = wsId,
                 gradeKey = catalog.gradeKey,
                 rootPath = localRoot,
                 title = catalog.title,
-                filesCount = catalog.filesCount,
-                warningsJson = catalog.warningsJson,
+                filesCount = existingWorkspace?.filesCount ?: catalog.filesCount,
+                warningsJson = json.encodeToString((existingWarnings + backupWarnings).distinct()),
                 importedAt = System.currentTimeMillis()
             )
+            val existingBooksByKey = dao.getBooksForWorkspaceSnapshot(wsId).associateBy { it.bookKey }
             val restoredBooks = bundle.books.map { book ->
+                val existingBook = existingBooksByKey[book.bookKey]
                 BookEntity(
                     workspaceId = wsId,
                     bookKey = book.bookKey,
@@ -4011,8 +4117,8 @@ class EduMiniRepository(
                     componentKey = book.componentKey,
                     relativePath = book.relativePath,
                     lessonsCount = book.lessonsCount,
-                    coverPath = null,
-                    sourcePdfPath = null,
+                    coverPath = existingBook?.coverPath,
+                    sourcePdfPath = existingBook?.sourcePdfPath,
                     subjectName = book.subjectName,
                     schemaVersion = book.schemaVersion,
                     gradeName = book.gradeName,
@@ -4030,6 +4136,8 @@ class EduMiniRepository(
                     sourceReviewStatus = book.sourceReviewStatus
                 )
             }
+            val existingUnitsByIdentity = dao.observeWorkspaceUnits(wsId).first()
+                .associateBy { it.bookKey to it.unitKey }
             val restoredUnits = bundle.units.map { unit ->
                 WorkspaceUnitEntity(
                     workspaceId = wsId,
@@ -4038,7 +4146,7 @@ class EduMiniRepository(
                     title = unit.title,
                     partKey = unit.partKey,
                     sortOrder = unit.sortOrder,
-                    sourceIndexPath = "",
+                    sourceIndexPath = existingUnitsByIdentity[unit.bookKey to unit.unitKey]?.sourceIndexPath.orEmpty(),
                     proposedPartKey = unit.proposedPartKey,
                     assignmentStatus = unit.assignmentStatus,
                     assignmentSource = unit.assignmentSource,
@@ -4073,14 +4181,18 @@ class EduMiniRepository(
                 workspace = restoredWorkspace,
                 books = restoredBooks,
                 lessons = restoredLessons,
-                indexes = emptyList(),
+                indexes = dao.observeWorkspaceIndexes(wsId).first(),
                 units = restoredUnits
             )
         }
-        val draftIdMap = bundle.drafts.associate { it.id to if (remapIds) "draft-import-${UUID.randomUUID()}" else it.id }
-        val questionIdMap = bundle.questions.associate { it.id to if (remapIds) "q-import-${UUID.randomUUID()}" else it.id }
-        val assessmentIdMap = bundle.assessments.associate { it.id to if (remapIds) "assessment-import-${UUID.randomUUID()}" else it.id }
-        val attemptIdMap = bundle.attempts.associate { it.id to if (remapIds) "attempt-import-${UUID.randomUUID()}" else it.id }
+        fun stableImportedId(kind: String, sourceId: String): String {
+            val identity = wsId + "|" + kind + "|" + sourceId
+            return kind + "-import-" + UUID.nameUUIDFromBytes(identity.toByteArray(Charsets.UTF_8)).toString()
+        }
+        val draftIdMap = bundle.drafts.associate { it.id to if (remapIds) stableImportedId("draft", it.id) else it.id }
+        val questionIdMap = bundle.questions.associate { it.id to if (remapIds) stableImportedId("question", it.id) else it.id }
+        val assessmentIdMap = bundle.assessments.associate { it.id to if (remapIds) stableImportedId("assessment", it.id) else it.id }
+        val attemptIdMap = bundle.attempts.associate { it.id to if (remapIds) stableImportedId("attempt", it.id) else it.id }
         bundle.drafts.forEach { d ->
             dao.insertDraft(
                 DraftEntity(
@@ -4148,7 +4260,7 @@ class EduMiniRepository(
             dao.insertQuestionAttempts(
                 bundle.questionAttempts.map { qa ->
                     QuestionAttemptEntity(
-                        id = if (remapIds) "qa-import-${UUID.randomUUID()}" else qa.id,
+                        id = if (remapIds) stableImportedId("question-attempt", qa.id) else qa.id,
                         workspaceId = wsId.ifBlank { qa.workspaceId },
                         userId = qa.userId.ifBlank { LearnerProfile.DEFAULT_USER_ID },
                         questionId = questionIdMap[qa.questionId] ?: qa.questionId,
@@ -4231,7 +4343,7 @@ class EduMiniRepository(
                 )
             )
         }
-        if (bundle.studyDayRecords.isNotEmpty()) {
+        if (shouldRestoreDeviceScopedState && bundle.studyDayRecords.isNotEmpty()) {
             bundle.studyDayRecords.forEach { day ->
                 if (day.activityDate.isNotBlank() && dao.getStudyDay(day.activityDate, day.userId) == null) {
                     dao.upsertStudyDay(
@@ -4244,7 +4356,7 @@ class EduMiniRepository(
                     )
                 }
             }
-        } else {
+        } else if (shouldRestoreDeviceScopedState) {
             // Backward compatibility with edu-mini-backup-1.1 files that stored dates only.
             bundle.studyDays.forEach { dateIso ->
                 if (dateIso.isNotBlank() && dao.getStudyDay(dateIso) == null) {
@@ -4258,7 +4370,7 @@ class EduMiniRepository(
                 }
             }
         }
-        bundle.promptTemplates.forEach { t ->
+        if (shouldRestoreDeviceScopedState) bundle.promptTemplates.forEach { t ->
             dao.insertPromptTemplate(
                 PromptTemplateEntity(
                     id = t.id,
@@ -4297,7 +4409,7 @@ class EduMiniRepository(
                 )
             )
         }
-        if (bundle.learnerProfiles.isNotEmpty()) {
+        if (shouldRestoreDeviceScopedState && bundle.learnerProfiles.isNotEmpty()) {
             val restoredProfiles = bundle.learnerProfiles
                 .map {
                     LearnerProfile(

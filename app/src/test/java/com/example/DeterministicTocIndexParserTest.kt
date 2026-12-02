@@ -54,6 +54,7 @@ class DeterministicTocIndexParserTest {
         assertEquals(IndexSourceLayout.MERGED_PARTS_FILE, draft.sourceLayout)
         assertEquals("BOTH", draft.partKey)
         assertEquals(1, draft.offset)
+        assertFalse(draft.directImageNumbering)
         assertEquals("table_of_contents", draft.selectedTemplateId)
         assertEquals(IndexDiscoveryMethod.BUILT_IN_TEMPLATE, draft.discoveryMethod)
         assertFalse(draft.reviewerConfirmed)

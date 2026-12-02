@@ -142,7 +142,6 @@ class BookIndexPipelineEndToEndTest {
             "sourceLayout",
             "sourceLayoutEvidence",
             "partKey",
-            "offset",
             "units",
             "discoveryNotes"
         )))
@@ -165,8 +164,8 @@ class BookIndexPipelineEndToEndTest {
         assertTrue(lessonProps.containsKey("lessonKey"))
         assertTrue(lessonProps.containsKey("printedPageStart"))
         assertTrue(lessonProps.containsKey("printedPageEnd"))
-        assertTrue(lessonProps.containsKey("pdfPageStart"))
-        assertTrue(lessonProps.containsKey("pdfPageEnd"))
+        assertFalse(lessonProps.containsKey("pdfPageStart"))
+        assertFalse(lessonProps.containsKey("pdfPageEnd"))
     }
 
     @Test
@@ -1992,7 +1991,8 @@ editionKey = "2026",
                 sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
                 sourceLayoutEvidence = "تم التحقق من غلاف الجزء الأول",
                 partKey = "P01",
-                offset = 1,
+                offset = 0,
+                directImageNumbering = true,
                 editionKey = "2026",
                 units = listOf(BookIndexUnitDraft(
                     unitKey = "unit_01",
@@ -2004,8 +2004,8 @@ editionKey = "2026",
                     lessons = listOf(BookIndexLessonDraft(
                         lessonKey = "lesson_01",
                         title = "الدرس الأول",
-                        pdfPageStart = 2,
-                        pdfPageEnd = 3,
+                        printedPageStart = 2,
+                        printedPageEnd = 2,
                         assignmentStatus = IndexAssignmentStatus.ASSIGNED,
                         assignmentSource = IndexAssignmentSource.REVIEWER,
                         assignmentEvidence = "نطاق معتمد"
@@ -2028,6 +2028,63 @@ editionKey = "2026",
         } finally {
             root.deleteRecursively()
             db.close()
+        }
+    }
+
+    @Test
+    fun directImageRangesMapToSameNumberedFilesWhileLegacyPdfMappingRemainsUnchanged() {
+        val bookPath = "G07/2026/SCI/P01"
+        assertEquals(
+            listOf("$bookPath/1.png"),
+            RoomBookIndexProjection.lessonPageImageRelativePaths(
+                bookPath, 1, 1, directImageNumbering = true
+            )
+        )
+        assertEquals(
+            (9..12).map { "$bookPath/$it.png" },
+            RoomBookIndexProjection.lessonPageImageRelativePaths(
+                bookPath, 9, 12, directImageNumbering = true
+            )
+        )
+        assertEquals(
+            listOf("$bookPath/1.png"),
+            RoomBookIndexProjection.lessonPageImageRelativePaths(bookPath, 2, 2)
+        )
+        assertEquals(null, RoomBookIndexProjection.pageImageRelativePath(bookPath, 1))
+        assertEquals(
+            "$bookPath/1.png",
+            RoomBookIndexProjection.pageImageRelativePath(bookPath, 1, directImageNumbering = true)
+        )
+    }
+
+    @Test
+    fun existingLessonGenerationAttachmentFlowReadsDirectImageNumberedPages() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val workspaceRoot = File(context.cacheDir, "direct_lesson_images_${System.currentTimeMillis()}")
+        val bookPath = "G07/2026/SCI/P01"
+        val bookDir = File(workspaceRoot, bookPath).apply { mkdirs() }
+        try {
+            listOf("1.png", "2.png").forEach { name ->
+                val bitmap = Bitmap.createBitmap(24, 36, Bitmap.Config.ARGB_8888)
+                try {
+                    File(bookDir, name).outputStream().use { output ->
+                        assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            val images = AiGenerationService(context).extractWorkspaceLessonPageImagesBase64(
+                workspaceRoot = workspaceRoot.absolutePath,
+                bookRelativePath = bookPath,
+                pdfPageStart = 1,
+                pdfPageEnd = 2,
+                directImageNumbering = true
+            )
+            assertEquals(2, images.size)
+            assertTrue(images.all { it.isNotBlank() })
+        } finally {
+            workspaceRoot.deleteRecursively()
         }
     }
 
@@ -2067,7 +2124,6 @@ editionKey = "2026",
               "sourceLayout": "SINGLE_PART_FILE",
               "sourceLayoutEvidence": "عنوان الغلاف يشير إلى الجزء الأول",
               "partKey": "P01",
-              "offset": 1,
               "units": [{
                 "unitKey": "unit_01",
                 "title": "الوحدة الأولى",
@@ -2081,8 +2137,6 @@ editionKey = "2026",
                   "title": "الدرس الأول",
                   "printedPageStart": 1,
                   "printedPageEnd": 2,
-                  "pdfPageStart": 4,
-                  "pdfPageEnd": 4,
                   "assignmentStatus": "assigned",
                   "assignmentEvidence": "مدخل الفهرس يحدد بداية الدرس ونهايته"
                 }]
@@ -2210,11 +2264,16 @@ editionKey = "2026",
             )
             val persistedBook = dao.getBookSnapshot(workspaceId, identity.bookKey)!!
             assertEquals("APPROVED", persistedBook.approvalStatus)
+            assertEquals("edu.book_index.v3", persistedBook.schemaVersion)
+            assertEquals(0, persistedBook.offset)
             assertEquals(2, persistedBook.tocPdfPageStart)
             assertEquals(3, persistedBook.tocPdfPageEnd)
             assertEquals(1, dao.getWorkspaceUnitsForBookSnapshot(workspaceId, identity.bookKey).size)
-            assertEquals(4, dao.getLessonsForBookSnapshot(workspaceId, identity.bookKey).single().pdfPageStart)
-            assertEquals(4, dao.getLessonsForBookSnapshot(workspaceId, identity.bookKey).single().pdfPageEnd)
+            val persistedLesson = dao.getLessonsForBookSnapshot(workspaceId, identity.bookKey).single()
+            assertEquals(1, persistedLesson.printedPageStart)
+            assertEquals(2, persistedLesson.printedPageEnd)
+            assertEquals(null, persistedLesson.pdfPageStart)
+            assertEquals(null, persistedLesson.pdfPageEnd)
             assertEquals(1, approved.lessons.count { it.bookKey == identity.bookKey })
             assertTrue(dao.getWorkspaceIndexForBook(workspaceId, identity.bookKey)?.indexSha256.orEmpty().isNotBlank())
             assertEquals(1, dao.observeRecentRuns().first().count { it.workspaceId == workspaceId && it.task == "BOOK_INDEX_DISCOVERY" })

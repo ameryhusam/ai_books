@@ -25,6 +25,8 @@ import com.example.data.local.EduMiniDatabase
 import com.example.data.local.CurriculumCatalogSeedCallback
 import com.example.data.local.InteractivePackageEntity
 import com.example.data.local.LessonProgressEntity
+import com.example.data.local.LessonTextEntity
+import com.example.data.local.QuestionAttemptEntity
 import com.example.data.local.StudyDayEntity
 import com.example.data.packageimport.InteractivePackageImporter
 import com.example.data.repository.ConceptMasteryEngine
@@ -1361,19 +1363,22 @@ class EduMiniCoreTest {
     }
 
     @Test
-    fun repositoryQuestionBankCrudAndLegacyWorkspaceZip() = runBlocking {
+    fun repositoryQuestionBankCrudAndRoomWorkspaceZip() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val db = EduMiniDatabase.getInstance(context)
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
         val repo = EduMiniRepository(
             dao = db.eduMiniDao(),
             providerStorage = ProviderStorage(context),
             workspaceImporter = WorkspaceImporter(context),
             aiGenerationService = AiGenerationService(),
             pdfBookSplitter = PdfBookSplitter(context),
-            interactivePackageImporter = InteractivePackageImporter(context)
+            interactivePackageImporter = InteractivePackageImporter(context),
+            appContext = context
         )
 
-        val lesson = sampleLesson()
+        val lesson = sampleLesson().copy(pdfPageStart = 2, pdfPageEnd = 3)
         val workspaceRoot = File(context.cacheDir, "ws-qb-export").apply {
             deleteRecursively()
             mkdirs()
@@ -1383,6 +1388,13 @@ class EduMiniCoreTest {
             """{"schemaVersion":"edu.book_index.v2","gradeKey":"G04","editionKey":"2026","subjectKey":"ARAB","units":[{"unitKey":"unit_01","title":"الوحدة الأولى","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonKey":"lesson_01","title":"الدرس الأول","pdfPageStart":2,"pdfPageEnd":2}]}]}"""
         )
         File(bookRoot, "book_manifest.json").writeText("""{"title":"لغتي العربية","sourceSha256":"test"}""")
+        File(bookRoot, "1.png").writeBytes(
+            java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        )
+        File(bookRoot, "2.png").writeBytes(File(bookRoot, "1.png").readBytes())
+        File(bookRoot, "units/unit_01").mkdirs()
+        File(bookRoot, "units/unit_01/lesson_01.pdf").writeText("%PDF-1.4 lesson resource")
+        File(bookRoot, "source.pdf").writeText("%PDF-1.4 original source")
         val ws = ImportedWorkspace(
             workspaceId = "ws-qb-export",
             gradeKey = "G04",
@@ -1401,7 +1413,19 @@ class EduMiniCoreTest {
             ),
             lessons = listOf(lesson),
             filesCount = 2,
-            warnings = emptyList()
+            warnings = emptyList(),
+            units = listOf(
+                com.example.model.WorkspaceUnitRef(
+                    bookKey = "G04|2026|ARAB|BASE|BOTH",
+                    unitKey = "unit_01",
+                    title = "الوحدة الأولى",
+                    partKey = "BOTH",
+                    sortOrder = 0,
+                    sourceIndexPath = "",
+                    assignmentStatus = "assigned",
+                    assignmentSource = "ROOM_BACKUP"
+                )
+            )
         )
         repo.saveImportedWorkspace(ws)
 
@@ -1439,53 +1463,128 @@ class EduMiniCoreTest {
         assertTrue(current.first { it.id == savedFromDraft.first().id }.reviewed)
 
         val baos = ByteArrayOutputStream()
-        val receipt = repo.exportLegacyWorkspaceZip(baos, ws)
-        assertTrue(receipt.entriesCount >= 4)
+        val receipt = repo.exportLegacyWorkspaceZip(
+            baos,
+            ws,
+            learnerProfiles = listOf(LearnerProfile(userId = "device-only-learner", displayName = "متعلم الجهاز")),
+            activeLearnerId = "device-only-learner"
+        )
+        assertTrue(receipt.entriesCount >= 2)
         assertEquals(1, receipt.draftsCount)
         assertEquals(2, receipt.questionsCount)
 
         val zipNames = mutableListOf<String>()
-        var manifestContent = ""
+        var embeddedBackupJson = ""
         java.util.zip.ZipInputStream(ByteArrayInputStream(baos.toByteArray())).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
                 zipNames.add(entry.name)
-                if (entry.name == "manifest.json") {
-                    manifestContent = zis.readBytes().toString(Charsets.UTF_8)
+                val bytes = zis.readBytes()
+                if (entry.name == "full_backup.json") {
+                    embeddedBackupJson = bytes.toString(Charsets.UTF_8)
                 }
                 zis.closeEntry()
                 entry = zis.nextEntry
             }
         }
+        val embeddedBackup = WorkspaceExporter.parseFullBackup(embeddedBackupJson)
+        assertEquals("WORKSPACE", embeddedBackup.backupScope)
+        assertTrue(embeddedBackup.learnerProfiles.isEmpty())
+        assertEquals(LearnerProfile.DEFAULT_USER_ID, embeddedBackup.activeLearnerId)
+        assertTrue(embeddedBackup.studyDayRecords.isEmpty())
+        assertTrue(embeddedBackup.promptTemplates.isEmpty())
 
-        assertTrue(zipNames.contains("manifest.json"))
-        assertTrue(zipNames.contains("questions/ARAB/unit_01/lesson_01/ai_generated.json"))
-        assertTrue(zipNames.any { it.startsWith("edu_mini_generated/ARAB/unit_01/lesson_01/") })
-        assertTrue(manifestContent.contains("sha256"))
-        assertTrue(manifestContent.contains("edu-mini-indexer2-1.0"))
-        assertTrue(zipNames.contains("G04/2026/ARAB/BOTH/index.json"))
+        assertTrue(zipNames.contains("G04/2026/ARAB/BOTH/1.png"))
+        assertTrue(zipNames.contains("G04/2026/ARAB/BOTH/2.png"))
+        assertTrue(zipNames.contains("G04/2026/ARAB/BOTH/units/unit_01/lesson_01.pdf"))
+        assertFalse(zipNames.contains("G04/2026/ARAB/BOTH/source.pdf"))
         assertTrue(zipNames.contains("full_backup.json"))
+        assertFalse(zipNames.any { it.endsWith("/index.json") || it == "index.json" })
+        assertFalse(zipNames.any { it.endsWith("/book_manifest.json") })
 
-        // Exercise the complete ZIP round-trip: checksum verification, canonical
-        // workspace import, then restore of generated records without ID collisions.
-        val workspaceImporter = WorkspaceImporter(context)
-        val staged = workspaceImporter.inspectZipFromStream(ByteArrayInputStream(baos.toByteArray()))
-        val imported = workspaceImporter.commitStagedGrades(staged, listOf("G04")).first()
-        repo.saveImportedWorkspace(imported)
+        val corruptedArchive = ByteArrayOutputStream()
+        java.util.zip.ZipInputStream(ByteArrayInputStream(baos.toByteArray())).use { source ->
+            ZipOutputStream(corruptedArchive).use { target ->
+                var entry = source.nextEntry
+                while (entry != null) {
+                    val bytes = source.readBytes()
+                    target.putNextEntry(ZipEntry(entry.name))
+                    target.write(if (entry.name.endsWith("/1.png")) byteArrayOf(1, 2, 3) else bytes)
+                    target.closeEntry()
+                    source.closeEntry()
+                    entry = source.nextEntry
+                }
+            }
+        }
+        val corruptImageError = runCatching {
+            WorkspaceImporter(context).inspectZipFromStream(ByteArrayInputStream(corruptedArchive.toByteArray()))
+        }.exceptionOrNull()
+        assertNotNull(corruptImageError)
+        assertTrue(corruptImageError?.message.orEmpty().contains("غير قابل للقراءة"))
+
+        val missingImageArchive = ByteArrayOutputStream()
+        java.util.zip.ZipInputStream(ByteArrayInputStream(baos.toByteArray())).use { source ->
+            ZipOutputStream(missingImageArchive).use { target ->
+                var entry = source.nextEntry
+                while (entry != null) {
+                    val bytes = source.readBytes()
+                    if (!entry.name.endsWith("/2.png")) {
+                        target.putNextEntry(ZipEntry(entry.name))
+                        target.write(bytes)
+                        target.closeEntry()
+                    }
+                    source.closeEntry()
+                    entry = source.nextEntry
+                }
+            }
+        }
+        val missingImageError = runCatching {
+            WorkspaceImporter(context).inspectZipFromStream(ByteArrayInputStream(missingImageArchive.toByteArray()))
+        }.exceptionOrNull()
+        assertNotNull(missingImageError)
+        assertTrue(missingImageError?.message.orEmpty().contains("صورة مطلوبة غير موجودة"))
+
+        // Exercise the complete Room-only ZIP round trip and the duplicate-grade guard.
+        repo.deleteWorkspace(ws.workspaceId, ws.rootPath)
+        val zipFile = File(context.cacheDir, "room-workspace-roundtrip.zip").apply {
+            writeBytes(baos.toByteArray())
+        }
+        val zipUri = android.net.Uri.fromFile(zipFile)
+        val firstPreview = repo.inspectWorkspaceZip(zipUri)
+        val imported = repo.commitStagedWorkspaces(firstPreview, listOf("G04")).single()
         val backupFile = File(imported.rootPath, "full_backup.json")
         assertTrue(backupFile.isFile)
-        repo.importFullBackupJson(backupFile.readText(Charsets.UTF_8), imported.workspaceId)
+        assertTrue(File(imported.rootPath, "G04/2026/ARAB/BOTH/1.png").isFile)
+        assertTrue(File(imported.rootPath, "G04/2026/ARAB/BOTH/units/unit_01/lesson_01.pdf").isFile)
+        assertFalse(File(imported.rootPath, "G04/2026/ARAB/BOTH/source.pdf").exists())
+        assertFalse(File(imported.rootPath, "G04/2026/ARAB/BOTH/index.json").exists())
         assertEquals(2, repo.observeQuestionsForWorkspace(imported.workspaceId).first().size)
-        assertEquals(2, repo.observeQuestionsForWorkspace(ws.workspaceId).first().size)
+        assertEquals(1, db.eduMiniDao().observeWorkspaceUnits(imported.workspaceId).first().size)
 
-        repo.deleteQuestion(manual.id)
-        current = repo.observeQuestionsForWorkspace(ws.workspaceId).first()
+        val secondPreview = repo.inspectWorkspaceZip(zipUri)
+        val reimported = repo.commitStagedWorkspaces(secondPreview, listOf("G04")).single()
+        assertEquals(imported.workspaceId, reimported.workspaceId)
+        assertEquals(2, repo.observeQuestionsForWorkspace(reimported.workspaceId).first().size)
+        assertEquals(1, repo.observeDraftsForWorkspace(reimported.workspaceId, reimported.rootPath).first().size)
+        assertEquals(1, db.eduMiniDao().observeBooksForWorkspace(reimported.workspaceId).first().size)
+        assertEquals(1, db.eduMiniDao().observeLessonsForWorkspace(reimported.workspaceId).first().size)
+        assertEquals(1, db.eduMiniDao().observeWorkspaceUnits(reimported.workspaceId).first().size)
+
+        val duplicateImport = runCatching { repo.importWorkspaceZip(zipUri) }.exceptionOrNull()
+        assertNotNull(duplicateImport)
+        assertTrue(duplicateImport?.message.orEmpty().contains("مسجل مسبقاً"))
+        assertEquals(1, repo.allWorkspaces.first().count { it.gradeKey == "G04" })
+
+        current = repo.observeQuestionsForWorkspace(imported.workspaceId).first()
+        val restoredManual = current.first { it.prompt == "الماء سائل في درجة حرارة الغرفة." }
+        repo.deleteQuestion(restoredManual.id)
+        current = repo.observeQuestionsForWorkspace(imported.workspaceId).first()
         assertEquals(1, current.size)
 
         db.eduMiniDao().insertGenerationRun(
             GenerationRunEntity(
                 id = "run-workspace-delete",
-                workspaceId = ws.workspaceId,
+                workspaceId = imported.workspaceId,
                 lessonKey = lesson.lessonKey,
                 task = TaskType.QUESTIONS.id,
                 providerLabel = "test",
@@ -1495,9 +1594,10 @@ class EduMiniCoreTest {
                 createdAt = java.time.Instant.now().toString()
             )
         )
-        assertTrue(repo.recentRuns.first().any { it.workspaceId == ws.workspaceId })
-        repo.deleteWorkspace(ws.workspaceId, ws.rootPath)
-        assertFalse(repo.recentRuns.first().any { it.workspaceId == ws.workspaceId })
+        assertTrue(repo.recentRuns.first().any { it.workspaceId == imported.workspaceId })
+        repo.deleteWorkspace(reimported.workspaceId, reimported.rootPath)
+        assertFalse(repo.recentRuns.first().any { it.workspaceId == reimported.workspaceId })
+        db.close()
     }
 
     @Test
@@ -1897,14 +1997,17 @@ class EduMiniCoreTest {
     @Test
     fun repositoryAssessmentsNotesTemplatesAndFullBackupRoundtrip() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val db = EduMiniDatabase.getInstance(context)
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
         val repo = EduMiniRepository(
             dao = db.eduMiniDao(),
             providerStorage = ProviderStorage(context),
             workspaceImporter = WorkspaceImporter(context),
             aiGenerationService = AiGenerationService(),
             pdfBookSplitter = PdfBookSplitter(context),
-            interactivePackageImporter = InteractivePackageImporter(context)
+            interactivePackageImporter = InteractivePackageImporter(context),
+            appContext = context
         )
 
         val lesson = sampleLesson().copy(workspaceId = "ws-v6-test")
@@ -1949,6 +2052,47 @@ class EduMiniCoreTest {
             passScorePercent = 60
         )
         repo.recordAssessmentAttempt(asm, 1, 1, 100, 42, 30)
+        db.eduMiniDao().insertQuestionAttempts(
+            listOf(
+                QuestionAttemptEntity(
+                    id = "backup-question-attempt",
+                    workspaceId = ws.workspaceId,
+                    userId = "learner-a",
+                    questionId = q.id,
+                    conceptTag = "geography",
+                    selectedAnswer = "القاهرة",
+                    isCorrect = true,
+                    sourceMode = "lesson_quiz",
+                    answeredAt = "2026-11-25T10:02:00Z"
+                )
+            )
+        )
+        db.eduMiniDao().upsertLessonProgress(
+            LessonProgressEntity(
+                workspaceId = ws.workspaceId,
+                bookKey = lesson.bookKey,
+                unitKey = lesson.unitKey,
+                lessonKey = lesson.lessonKey,
+                completed = true,
+                pointsEarned = 25,
+                completedAt = "2026-11-25T10:03:00Z",
+                userId = "learner-a"
+            )
+        )
+        db.eduMiniDao().upsertLessonText(
+            LessonTextEntity(
+                workspaceId = ws.workspaceId,
+                gradeKey = "G04",
+                bookKey = lesson.bookKey,
+                unitKey = lesson.unitKey,
+                lessonKey = lesson.lessonKey,
+                lessonTitle = lesson.title,
+                content = "نص الدرس المستعاد",
+                extractionMethod = "manual",
+                sourcePages = "2–3",
+                updatedAt = "2026-11-25T10:04:00Z"
+            )
+        )
         repo.saveTeacherNote(ws.workspaceId, lesson, "مراجعة القاعدة النحوية أولاً", bookmarked = true)
         repo.savePromptTemplate(
             "خريطة مفاهيم",
@@ -1959,7 +2103,12 @@ class EduMiniCoreTest {
         )
 
         val backupStream = ByteArrayOutputStream()
-        val exportedCount = repo.exportFullBackupJson(backupStream, ws)
+        val exportedCount = repo.exportFullBackupJson(
+            backupStream,
+            ws,
+            learnerProfiles = listOf(LearnerProfile(userId = "backup-learner", displayName = "متعلم النسخة")),
+            activeLearnerId = "backup-learner"
+        )
         assertTrue(exportedCount >= 3)
         val backupJson = backupStream.toString(Charsets.UTF_8.name())
         assertFalse(backupJson.contains("apiKey"))
@@ -1974,6 +2123,18 @@ class EduMiniCoreTest {
         val restoredAssessments = repo.observeAssessmentsForWorkspace(ws.workspaceId).first()
         assertEquals(1, restoredAssessments.size)
         assertEquals("اختبار تشخيصي", restoredAssessments.first().title)
+        val restoredAssessmentAttempts = db.eduMiniDao().observeAllAssessmentAttempts(ws.workspaceId).first()
+        assertEquals(1, restoredAssessmentAttempts.size)
+        assertEquals(100, restoredAssessmentAttempts.single().scorePercent)
+        val restoredQuestionAttempts = db.eduMiniDao().observeQuestionAttemptsForWorkspace(ws.workspaceId).first()
+        assertEquals(1, restoredQuestionAttempts.size)
+        assertEquals("learner-a", restoredQuestionAttempts.single().userId)
+        assertEquals(q.id, restoredQuestionAttempts.single().questionId)
+        val restoredProgress = db.eduMiniDao().observeAllProgressForWorkspace(ws.workspaceId).first()
+        assertEquals(1, restoredProgress.size)
+        assertEquals(25, restoredProgress.single().pointsEarned)
+        val restoredLessonText = db.eduMiniDao().observeLessonTextsForWorkspace(ws.workspaceId).first().single()
+        assertEquals("نص الدرس المستعاد", restoredLessonText.content)
 
         val restoredNote = repo.observeTeacherNote(ws.workspaceId, lesson).first()
         assertNotNull(restoredNote)
@@ -1985,6 +2146,23 @@ class EduMiniCoreTest {
         assertTrue(restoredTemplate.responseSchemaJson.contains("concepts"))
         assertTrue(restoredTemplate.responseMappingJson.contains("targetArray"))
         assertEquals(1, restoredTemplate.version)
+
+        val learnerPrefs = context.getSharedPreferences("edumini_learner_profiles", android.content.Context.MODE_PRIVATE)
+        val localProfilesJson = """[{"userId":"device-local","displayName":"ملف محلي"}]"""
+        learnerPrefs.edit()
+            .putString("profiles_json", localProfilesJson)
+            .putString("active_learner_id", "device-local")
+            .commit()
+        db.eduMiniDao().deletePromptTemplateById(restoredTemplate.id)
+        repo.importFullBackupJson(
+            rawJson = backupJson,
+            targetWorkspaceId = ws.workspaceId,
+            restoreDeviceScopedState = false
+        )
+        assertTrue(repo.observePromptTemplates().first().none { it.id == restoredTemplate.id })
+        assertEquals(localProfilesJson, learnerPrefs.getString("profiles_json", null))
+        assertEquals("device-local", learnerPrefs.getString("active_learner_id", null))
+        db.close()
     }
 
     @Test
@@ -2474,6 +2652,34 @@ class EduMiniCoreTest {
             assertEquals("الدرس الأول المعدل", dao.observeLessonsForWorkspace(workspace.workspaceId).first().single().title)
             assertEquals("c".repeat(64), dao.observeWorkspaceIndexes(workspace.workspaceId).first().single().indexSha256)
             assertEquals("الوحدة الأولى المعدلة", dao.observeWorkspaceUnits(workspace.workspaceId).first().single().title)
+
+            // Re-importing the same catalog identities updates in place; conflicting duplicate
+            // identities in one payload are rejected instead of being silently collapsed.
+            val duplicateBookFailure = runCatching {
+                dao.syncDirectWorkspaceCatalog(
+                    workspace.copy(importedAt = 3L),
+                    listOf(book, book.copy(title = "نسخة متعارضة")),
+                    listOf(changedLesson),
+                    listOf(changedIndex),
+                    listOf(changedUnit)
+                )
+            }.exceptionOrNull()
+            assertTrue(duplicateBookFailure is IllegalArgumentException)
+            assertEquals(1, dao.observeBooksForWorkspace(workspace.workspaceId).first().size)
+            assertEquals("العلوم والحياة", dao.observeBooksForWorkspace(workspace.workspaceId).first().single().title)
+
+            val duplicateLessonFailure = runCatching {
+                dao.syncDirectWorkspaceCatalog(
+                    workspace.copy(importedAt = 4L),
+                    listOf(book),
+                    listOf(changedLesson, changedLesson.copy(title = "درس متعارض")),
+                    listOf(changedIndex),
+                    listOf(changedUnit)
+                )
+            }.exceptionOrNull()
+            assertTrue(duplicateLessonFailure is IllegalArgumentException)
+            assertEquals(1, dao.observeLessonsForWorkspace(workspace.workspaceId).first().size)
+            assertEquals("الدرس الأول المعدل", dao.observeLessonsForWorkspace(workspace.workspaceId).first().single().title)
         } finally {
             database.close()
         }
@@ -5532,7 +5738,7 @@ class EduMiniCoreTest {
                     "unitKey": "unit_01",
                     "title": "الأعداد والعمليات",
                     "partKey": "P01",
-                    "lessons": [{"lessonKey": "lesson_01", "title": "الجمع", "pdfPageStart": 1, "pdfPageEnd": 4}]
+                    "lessons": [{"lessonKey": "lesson_01", "title": "الجمع", "pdfPageStart": 2, "pdfPageEnd": 5}]
                   }]
                 }
             """.trimIndent()
@@ -5555,6 +5761,13 @@ class EduMiniCoreTest {
             val savedIndexesV1 = dao.observeWorkspaceIndexes(boundV1.workspaceId).first()
             assertEquals(1, savedIndexesV1.size)
             assertEquals("G04|2026|MATH|BASE|BOTH", savedIndexesV1.single().bookKey)
+            val originalUnitSourcePath = dao.observeWorkspaceUnits(boundV1.workspaceId).first().single().sourceIndexPath
+            assertTrue(originalUnitSourcePath.isNotBlank())
+            val catalogBackup = ByteArrayOutputStream()
+            repository.exportFullBackupJson(catalogBackup, boundV1)
+            repository.importFullBackupJson(catalogBackup.toString(Charsets.UTF_8.name()), boundV1.workspaceId)
+            assertEquals(savedIndexesV1.single().indexSha256, dao.observeWorkspaceIndexes(boundV1.workspaceId).first().single().indexSha256)
+            assertEquals(originalUnitSourcePath, dao.observeWorkspaceUnits(boundV1.workspaceId).first().single().sourceIndexPath)
 
             val lesson1 = boundV1.lessons.single()
             val savedDraft = repository.persistDraft(
@@ -5589,8 +5802,8 @@ class EduMiniCoreTest {
                     "title": "الأعداد والعمليات",
                     "partKey": "P01",
                     "lessons": [
-                      {"lessonKey": "lesson_01", "title": "الجمع المحدّث", "pdfPageStart": 1, "pdfPageEnd": 4},
-                      {"lessonKey": "lesson_02", "title": "الطرح", "pdfPageStart": 5, "pdfPageEnd": 8}
+                      {"lessonKey": "lesson_01", "title": "الجمع المحدّث", "pdfPageStart": 2, "pdfPageEnd": 5},
+                      {"lessonKey": "lesson_02", "title": "الطرح", "pdfPageStart": 6, "pdfPageEnd": 9}
                     ]
                   }]
                 }

@@ -29,7 +29,7 @@ data class BookIndexCoverageSummary(
 object BookIndexDraftEditor {
 
     fun summarize(draft: BookIndexIntakeDraft): BookIndexCoverageSummary {
-        val totalPages = draft.totalPdfPages.coerceAtLeast(1)
+        val totalPages = (if (draft.directImageNumbering) draft.totalPdfPages - 1 else draft.totalPdfPages).coerceAtLeast(1)
         val coveredPages = BooleanArray(totalPages + 1)
         val occupiedRanges = mutableListOf<Triple<Int, Int, String>>()
         val overlaps = mutableListOf<String>()
@@ -43,7 +43,8 @@ object BookIndexDraftEditor {
                 }
                 val start = draft.physicalStartPage(lesson)
                 val end = draft.physicalEndPage(lesson)
-                if (start == null || end == null || start < 1 || end < start || end > draft.totalPdfPages) {
+                val maxPage = if (draft.directImageNumbering) draft.totalPdfPages - 1 else draft.totalPdfPages
+                if (start == null || end == null || start < 1 || end < start || end > maxPage) {
                     invalidPages++
                 } else {
                     for (page in start..end) {
@@ -166,7 +167,8 @@ object BookIndexDraftEditor {
             .flatMap { it.lessons }
             .mapNotNull { draft.physicalEndPage(it) }
             .maxOrNull() ?: 0
-        val nextStart = (lastCoveredPage + 1).coerceIn(1, draft.totalPdfPages.coerceAtLeast(1))
+        val maxPage = (if (draft.directImageNumbering) draft.totalPdfPages - 1 else draft.totalPdfPages).coerceAtLeast(1)
+        val nextStart = (lastCoveredPage + 1).coerceIn(1, maxPage)
         val newUnit = BookIndexUnitDraft(
             unitKey = candidateKey,
             title = "الوحدة $nextNumber",
@@ -179,8 +181,10 @@ object BookIndexDraftEditor {
                 BookIndexLessonDraft(
                     lessonKey = "lesson_01",
                     title = "الدرس الأول",
-                    pdfPageStart = nextStart,
-                    pdfPageEnd = nextStart,
+                    printedPageStart = nextStart.takeIf { draft.directImageNumbering },
+                    printedPageEnd = nextStart.takeIf { draft.directImageNumbering },
+                    pdfPageStart = nextStart.takeUnless { draft.directImageNumbering },
+                    pdfPageEnd = nextStart.takeUnless { draft.directImageNumbering },
                     assignmentStatus = IndexAssignmentStatus.ASSIGNED,
                     assignmentSource = IndexAssignmentSource.REVIEWER,
                     assignmentEvidence = "إضافة يدوية"
@@ -288,12 +292,15 @@ object BookIndexDraftEditor {
             candidateKey = "lesson_${suffix.toString().padStart(2, '0')}"
         }
         val lastEnd = unit.lessons.lastOrNull()?.let { draft.physicalEndPage(it) } ?: 0
-        val nextPage = (lastEnd + 1).coerceIn(1, draft.totalPdfPages.coerceAtLeast(1))
+        val maxPage = (if (draft.directImageNumbering) draft.totalPdfPages - 1 else draft.totalPdfPages).coerceAtLeast(1)
+        val nextPage = (lastEnd + 1).coerceIn(1, maxPage)
         val added = BookIndexLessonDraft(
             lessonKey = candidateKey,
             title = "الدرس $nextNum",
-            pdfPageStart = nextPage,
-            pdfPageEnd = nextPage,
+            printedPageStart = nextPage.takeIf { draft.directImageNumbering },
+            printedPageEnd = nextPage.takeIf { draft.directImageNumbering },
+            pdfPageStart = nextPage.takeUnless { draft.directImageNumbering },
+            pdfPageEnd = nextPage.takeUnless { draft.directImageNumbering },
             assignmentStatus = IndexAssignmentStatus.ASSIGNED,
             assignmentSource = IndexAssignmentSource.REVIEWER,
             assignmentEvidence = "إضافة يدوية"

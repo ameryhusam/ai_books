@@ -405,6 +405,171 @@ class WorkspaceImporter(
         return CurriculumCatalogPathResolver(dao).parse(relativePath)
     }
 
+    private suspend fun parseRoomBackupGradeFromDir(
+        baseDir: File,
+        destRootPath: String,
+        gradeKey: String,
+        zipNameSet: Set<String>,
+        warningsOut: MutableList<String>
+    ): ParsedGradeTree {
+        val backupFile = File(baseDir, "full_backup.json")
+        require(backupFile.isFile) { "ملف full_backup.json غير موجود." }
+        val bundle = WorkspaceExporter.parseFullBackup(backupFile.readText(Charsets.UTF_8))
+        val catalog = requireNotNull(bundle.workspaceCatalog) {
+            "النسخة الاحتياطية لا تحتوي بيانات مساحة العمل في Room."
+        }
+        require(catalog.gradeKey.equals(gradeKey, ignoreCase = true)) {
+            "رمز الصف في النسخة الاحتياطية لا يطابق مسارات الصور: " + catalog.gradeKey + " / " + gradeKey
+        }
+        require(bundle.books.isNotEmpty() && bundle.lessons.isNotEmpty()) {
+            "النسخة الاحتياطية لا تحتوي كتباً ودروساً قابلة للاستعادة."
+        }
+        require(bundle.books.map { it.bookKey }.distinct().size == bundle.books.size) {
+            "النسخة الاحتياطية تحتوي هويات كتب مكررة."
+        }
+        require(bundle.units.map { it.bookKey to it.unitKey }.distinct().size == bundle.units.size) {
+            "النسخة الاحتياطية تحتوي هويات وحدات مكررة."
+        }
+        require(bundle.lessons.map { Triple(it.bookKey, it.unitKey, it.lessonKey) }.distinct().size == bundle.lessons.size) {
+            "النسخة الاحتياطية تحتوي هويات دروس مكررة."
+        }
+
+        val books = bundle.books.map { item ->
+            val relativePath = requireNotNull(WorkspacePathContract.normalizeRelativePath(item.relativePath)) {
+                "مسار الكتاب غير صالح في Room: " + item.relativePath
+            }
+            require(relativePath.startsWith(gradeKey + "/", ignoreCase = true)) {
+                "مسار الكتاب لا ينتمي إلى الصف " + gradeKey + ": " + relativePath
+            }
+            val pathSegments = relativePath.split('/')
+            require(pathSegments.size in 4..5) { "مسار الكتاب لا يطابق البنية المعتمدة: " + relativePath }
+            val pathGrade = BookMetadataMapper.normalizeGradeKey(pathSegments[0])
+            val pathEdition = WorkspacePathContract.normalizeEditionYear(pathSegments[1])
+            val pathSubject = BookMetadataMapper.normalizeSubjectKey(pathSegments[2])
+            val pathComponent = if (pathSegments.size == 5) BookMetadataMapper.normalizeComponentKey(pathSegments[3]) else null
+            require(pathSegments.size == 4 || pathComponent != null) {
+                "مفتاح المكوّن غير صالح في مسار الكتاب: " + relativePath
+            }
+            val pathPart = pathSegments.last().uppercase(java.util.Locale.ROOT)
+            require(pathPart in setOf("P01", "P02", "BOTH")) {
+                "مفتاح الجزء غير صالح في مسار الكتاب: " + relativePath
+            }
+            val expectedBookKey = listOf(pathGrade.orEmpty(), pathEdition.orEmpty(), pathSubject.orEmpty(), pathComponent ?: "BASE", pathPart).joinToString("|")
+            require(pathGrade.equals(gradeKey, ignoreCase = true) &&
+                pathEdition == item.editionKey && pathSubject == item.subjectKey &&
+                pathComponent == item.componentKey && pathPart == item.partKey &&
+                expectedBookKey == item.bookKey
+            ) { "هوية الكتاب في Room لا تتطابق مع مساره: " + item.bookKey }
+            val bookLessons = bundle.lessons.filter { it.bookKey == item.bookKey }
+            require(bookLessons.isNotEmpty()) { "لا توجد دروس مسجلة للكتاب " + item.bookKey }
+            val directImageNumbering = item.schemaVersion.equals("edu.book_index.v3", ignoreCase = true)
+            bookLessons.forEach { lesson ->
+                val imagePaths = RoomBookIndexProjection.lessonPageImageRelativePaths(
+                    bookRelativePath = relativePath,
+                    pdfPageStart = if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
+                    pdfPageEnd = if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
+                    directImageNumbering = directImageNumbering
+                )
+                require(imagePaths.isNotEmpty()) {
+                    "نطاق صور الدرس غير محدد في Room: " + item.bookKey + "/" + lesson.lessonKey
+                }
+                imagePaths.forEach { imagePath ->
+                    val normalizedImagePath = requireNotNull(WorkspacePathContract.normalizeRelativePath(imagePath)) {
+                        "مسار صورة غير صالح: " + imagePath
+                    }
+                    require(zipNameSet.any { it.equals(normalizedImagePath, ignoreCase = true) }) {
+                        "صورة مطلوبة غير موجودة في ZIP: " + normalizedImagePath
+                    }
+                    val imageFile = File(baseDir, normalizedImagePath)
+                    require(imageFile.isFile) {
+                        "ملف صورة مفقود أو غير قابل للقراءة: " + normalizedImagePath
+                    }
+                    runCatching { PdfBoxBookImageRenderer.validatePngFile(imageFile) }
+                        .getOrElse {
+                            throw IllegalArgumentException(
+                                "ملف صورة مفقود أو غير قابل للقراءة: " + normalizedImagePath,
+                                it
+                            )
+                        }
+                }
+            }
+            val coverCandidates = listOf(relativePath + "/cover.png")
+            val coverPath = coverCandidates.firstOrNull { candidate ->
+                zipNameSet.any { it.equals(candidate, ignoreCase = true) }
+            }?.let { File(baseDir, it).absolutePath }
+            BookRef(
+                bookKey = item.bookKey,
+                title = item.title,
+                subjectKey = item.subjectKey,
+                componentKey = item.componentKey,
+                relativePath = relativePath,
+                lessonsCount = bookLessons.size,
+                coverPath = coverPath,
+                subjectName = item.subjectName,
+                approvalStatus = item.approvalStatus,
+                requiresReview = item.requiresReview,
+                sourceReviewStatus = item.sourceReviewStatus,
+                schemaVersion = item.schemaVersion,
+                gradeName = item.gradeName,
+                sourceLayout = item.sourceLayout,
+                sourceLayoutEvidence = item.sourceLayoutEvidence,
+                partKey = item.partKey,
+                offset = item.offset,
+                totalPdfPages = item.totalPdfPages,
+                sourceFileName = item.sourceFileName,
+                sourceSha256 = item.sourceSha256,
+                editionKey = item.editionKey,
+                tocPdfPageStart = item.tocPdfPageStart,
+                tocPdfPageEnd = item.tocPdfPageEnd
+            )
+        }
+        val bookKeys = books.map { it.bookKey }.toSet()
+        val lessons = bundle.lessons.filter { it.bookKey in bookKeys }.map { item ->
+            LessonRef(
+                grade = item.grade,
+                rootPath = destRootPath,
+                bookKey = item.bookKey,
+                bookTitle = item.bookTitle,
+                subjectKey = item.subjectKey,
+                componentKey = item.componentKey,
+                unitKey = item.unitKey,
+                unitTitle = item.unitTitle,
+                lessonKey = item.lessonKey,
+                title = item.title,
+                partKey = item.partKey,
+                pageRange = item.pageRange,
+                printedPageRange = item.printedPageRange,
+                printedPageStart = item.printedPageStart,
+                printedPageEnd = item.printedPageEnd,
+                pdfPageStart = item.pdfPageStart,
+                pdfPageEnd = item.pdfPageEnd,
+                sortOrder = item.sortOrder
+            )
+        }
+        require(lessons.size == bundle.lessons.size) {
+            "توجد دروس في النسخة الاحتياطية تشير إلى كتب غير موجودة."
+        }
+        val units = bundle.units.map { item ->
+            require(item.bookKey in bookKeys) {
+                "وحدة تشير إلى كتاب غير موجود: " + item.bookKey + "/" + item.unitKey
+            }
+            WorkspaceUnitRef(
+                bookKey = item.bookKey,
+                unitKey = item.unitKey,
+                title = item.title,
+                partKey = item.partKey,
+                sortOrder = item.sortOrder,
+                sourceIndexPath = "",
+                proposedPartKey = item.proposedPartKey,
+                assignmentStatus = item.assignmentStatus,
+                assignmentSource = item.assignmentSource,
+                assignmentEvidence = item.assignmentEvidence
+            )
+        }
+        warningsOut.add("تم اكتشاف حزمة Room مع الصور؛ لن يُستخدم index.json في استعادة هذا الأرشيف.")
+        return ParsedGradeTree(books = books, lessons = lessons, units = units)
+    }
+
     private suspend fun parseGradeFromDir(
         baseDir: File,
         destRootPath: String,
@@ -415,6 +580,12 @@ class WorkspaceImporter(
         reviewFindingsOut: MutableList<String>? = null,
         reviewIndexPaths: Set<String> = emptySet()
     ): ParsedGradeTree {
+        val hasLegacyIndex = zipNames.any { path ->
+            path.substringBefore('/').equals(gradeKey, ignoreCase = true) && CANONICAL_INDEX_REGEX.matches(path)
+        }
+        if (!hasLegacyIndex && File(baseDir, "full_backup.json").isFile) {
+            return parseRoomBackupGradeFromDir(baseDir, destRootPath, gradeKey, zipNameSet, warningsOut)
+        }
         val bookIndexPaths = zipNames.filter { path ->
             if (!path.substringBefore('/').equals(gradeKey, ignoreCase = true) ||
                 !CANONICAL_INDEX_REGEX.matches(path)
@@ -560,11 +731,13 @@ class WorkspaceImporter(
                 zipNameSet = zipNameSet
             )
 
+            val directImageNumbering = indexObj.str("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)
             val missingLessonImages = parsedLessons.filter { lesson ->
                 val imagePaths = RoomBookIndexProjection.lessonPageImageRelativePaths(
                     bookRelativePath = bookRel,
-                    pdfPageStart = lesson.pdfPageStart,
-                    pdfPageEnd = lesson.pdfPageEnd
+                    pdfPageStart = if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
+                    pdfPageEnd = if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
+                    directImageNumbering = directImageNumbering
                 )
                 imagePaths.isEmpty() || imagePaths.any { relative ->
                     zipNameSet.none { it.equals(relative, ignoreCase = true) }
@@ -688,7 +861,8 @@ class WorkspaceImporter(
                     sourceLayout = pathLayout.name,
                     sourceLayoutEvidence = firstNonBlank(indexObj.str("sourceLayoutEvidence"), manifestObj?.str("sourceLayoutEvidence")),
                     partKey = bookPartKey,
-                    offset = firstNonBlank(indexObj.str("offset"), manifestObj?.str("offset")).toIntOrNull() ?: 1,
+                    offset = if (indexObj.str("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)) 0
+                    else firstNonBlank(indexObj.str("offset"), manifestObj?.str("offset")).toIntOrNull() ?: 1,
                     totalPdfPages = firstNonBlank(indexObj.str("totalPdfPages"), manifestObj?.str("totalPdfPages")).toIntOrNull() ?: 0,
                     sourceFileName = firstNonBlank(manifestObj?.str("sourceFileName"), indexObj.str("sourceFileName")).ifBlank { null },
                     sourceSha256 = firstNonBlank(manifestObj?.str("sourceSha256"), indexObj.str("sourceSha256")).ifBlank { null }
@@ -810,20 +984,21 @@ class WorkspaceImporter(
                     l.str("name"),
                     lk
                 )
-                val startPage = firstNonBlank(
+                val directImageNumbering = index.str("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)
+                val printedStartPage = l.str("printedPageStart")
+                val printedEndPage = l.str("printedPageEnd")
+                val startPage = if (directImageNumbering) printedStartPage else firstNonBlank(
                     l.str("pdfPageStart"),
                     l.str("pdfPage"),
                     l.str("pageStart"),
                     l.str("startPage")
                 )
-                val endPage = firstNonBlank(
+                val endPage = if (directImageNumbering) printedEndPage else firstNonBlank(
                     l.str("pdfPageEnd"),
                     l.str("pdfPage"),
                     l.str("pageEnd"),
                     l.str("endPage")
                 )
-                val printedStartPage = l.str("printedPageStart")
-                val printedEndPage = l.str("printedPageEnd")
                 val printedPageRange = if (printedStartPage.isNotBlank() && printedEndPage.isNotBlank()) {
                     "$printedStartPage–$printedEndPage"
                 } else null
@@ -865,8 +1040,8 @@ class WorkspaceImporter(
                         printedPageRange = printedPageRange,
                         printedPageStart = printedStartPage.toIntOrNull(),
                         printedPageEnd = printedEndPage.toIntOrNull(),
-                        pdfPageStart = startPage.toIntOrNull(),
-                        pdfPageEnd = endPage.toIntOrNull(),
+                        pdfPageStart = startPage.toIntOrNull().takeUnless { directImageNumbering },
+                        pdfPageEnd = endPage.toIntOrNull().takeUnless { directImageNumbering },
                         sortOrder = l.str("sortOrder").toIntOrNull() ?: li
                     )
                 )

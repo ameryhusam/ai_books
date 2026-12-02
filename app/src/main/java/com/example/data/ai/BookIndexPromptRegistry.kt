@@ -318,7 +318,7 @@ object BookIndexPromptRegistry {
             descriptionAr = "مخطط الفهرس المعتمد داخل التطبيق لتعريف الوحدات والدروس وأرقام الصفحات في الكتاب المدرسي.",
             schemaJson = """
                 {
-                  "schemaVersion": "edu.book_index.v2",
+                  "schemaVersion": "edu.book_index.v3",
                   "gradeKey": "G04",
                   "gradeName": "الصف الرابع",
                   "subjectKey": "ARAB",
@@ -327,7 +327,7 @@ object BookIndexPromptRegistry {
                   "sourceLayout": "SINGLE_PART_FILE",
                   "sourceLayoutEvidence": "الغلاف يحدد الكتاب باعتباره الجزء الأول",
                   "partKey": "P01",
-                  "offset": 4,
+                  "pageNumberingMode": "DIRECT_IMAGE_NUMBERING",
                   "approvalStatus": "APPROVED",
                   "requiresReview": false,
                   "units": [
@@ -343,9 +343,7 @@ object BookIndexPromptRegistry {
                           "lessonKey": "lesson_01",
                           "title": "عنوان الدرس الأول",
                           "printedPageStart": 1,
-                          "printedPageEnd": 6,
-                          "pdfPageStart": 5,
-                          "pdfPageEnd": 10
+                          "printedPageEnd": 6
                         }
                       ]
                     }
@@ -374,7 +372,7 @@ object BookIndexPromptRegistry {
                   "indexSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
                   "partIndexes": [],
                   "totalPages": 120,
-                  "offset": 4,
+                  "pageNumberingMode": "DIRECT_IMAGE_NUMBERING",
                   "cover": "P01/cover.png",
                   "sourceMetadata": {
                     "sourceRequiresReview": false,

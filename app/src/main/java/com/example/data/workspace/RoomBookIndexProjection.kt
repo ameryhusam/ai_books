@@ -67,8 +67,7 @@ object RoomBookIndexProjection {
             "partKey",
             JsonFieldType.STRING,
             enumValues = listOf("P01", "P02", "BOTH", "UNKNOWN")
-        ),
-        RoomFieldDescriptor(BookEntity::offset, "offset", JsonFieldType.INTEGER)
+        )
     )
 
     // Compile-time bindings to Room @Entity columns for unit-level metadata.
@@ -102,9 +101,7 @@ object RoomBookIndexProjection {
         RoomFieldDescriptor(LessonEntity::lessonKey, "lessonKey", JsonFieldType.STRING),
         RoomFieldDescriptor(LessonEntity::title, "title", JsonFieldType.STRING),
         RoomFieldDescriptor(LessonEntity::printedPageStart, "printedPageStart", JsonFieldType.INTEGER),
-        RoomFieldDescriptor(LessonEntity::printedPageEnd, "printedPageEnd", JsonFieldType.INTEGER),
-        RoomFieldDescriptor(LessonEntity::pdfPageStart, "pdfPageStart", JsonFieldType.INTEGER),
-        RoomFieldDescriptor(LessonEntity::pdfPageEnd, "pdfPageEnd", JsonFieldType.INTEGER)
+        RoomFieldDescriptor(LessonEntity::printedPageEnd, "printedPageEnd", JsonFieldType.INTEGER)
     )
 
     private fun JsonFieldDescriptorSpec(type: JsonFieldType, enumValues: List<String> = emptyList()): JsonObject =
@@ -169,7 +166,6 @@ object RoomBookIndexProjection {
                     "sourceLayout",
                     "sourceLayoutEvidence",
                     "partKey",
-                    "offset",
                     "units",
                     "discoveryNotes"
                 )
@@ -332,12 +328,12 @@ object RoomBookIndexProjection {
             coverPath = null,
             sourcePdfPath = null,
             subjectName = cleanSubjectName,
-            schemaVersion = "edu.book_index.v2",
+            schemaVersion = if (approved.directImageNumbering) "edu.book_index.v3" else "edu.book_index.v2",
             gradeName = cleanGradeName,
             sourceLayout = approved.sourceLayout.name,
             sourceLayoutEvidence = approved.sourceLayoutEvidence.trim(),
             partKey = bookPartKey,
-            offset = approved.offset,
+            offset = if (approved.directImageNumbering) 0 else approved.offset,
             approvalStatus = "APPROVED",
             requiresReview = false,
             totalPdfPages = approved.totalPdfPages,
@@ -404,8 +400,10 @@ object RoomBookIndexProjection {
                         printedPageRange = printedRange,
                         printedPageStart = printedStart,
                         printedPageEnd = printedEnd,
-                        pdfPageStart = physicalStart,
-                        pdfPageEnd = physicalEnd,
+                        // New v3 indexes store image page numbers in printedPageStart/End only.
+                        // Keep the legacy PDF columns null so existing consumers cannot mistake them.
+                        pdfPageStart = physicalStart.takeUnless { approved.directImageNumbering },
+                        pdfPageEnd = physicalEnd.takeUnless { approved.directImageNumbering },
                         sortOrder = lessonIdx
                     )
                 )
@@ -460,7 +458,11 @@ object RoomBookIndexProjection {
             put("sourceLayout", book.sourceLayout)
             put("sourceLayoutEvidence", book.sourceLayoutEvidence)
             put("partKey", effectivePartKey)
-            put("offset", book.offset)
+            if (book.schemaVersion == "edu.book_index.v3") {
+                put("pageNumberingMode", "DIRECT_IMAGE_NUMBERING")
+            } else {
+                put("offset", book.offset)
+            }
             put("totalPdfPages", book.totalPdfPages)
             if (!book.sourceFileName.isNullOrBlank()) put("sourceFileName", book.sourceFileName)
             if (!book.sourceSha256.isNullOrBlank()) put("sourceSha256", book.sourceSha256)
@@ -556,7 +558,11 @@ object RoomBookIndexProjection {
             })
             put("totalPdfPages", book.totalPdfPages)
             put("totalPages", book.totalPdfPages)
-            put("offset", book.offset)
+            if (book.schemaVersion == "edu.book_index.v3") {
+                put("pageNumberingMode", "DIRECT_IMAGE_NUMBERING")
+            } else {
+                put("offset", book.offset)
+            }
             if (!coverRelativePath.isNullOrBlank()) {
                 put("cover", coverRelativePath)
             }
@@ -574,11 +580,21 @@ object RoomBookIndexProjection {
      * already persisted in Room. No per-page/per-image Room rows are required.
      * PDF page 1 is the separate cover; PDF page 2 maps to 1.png in the part directory.
      */
-    fun pageImageRelativePath(book: BookEntity, pdfPageNumber: Int): String? =
-        pageImageRelativePath(book.relativePath, pdfPageNumber)
+    fun pageImageRelativePath(book: BookEntity, pageNumber: Int): String? =
+        pageImageRelativePath(
+            bookRelativePath = book.relativePath,
+            pageNumber = pageNumber,
+            directImageNumbering = book.schemaVersion == "edu.book_index.v3"
+        )
 
-    fun pageImageRelativePath(bookRelativePath: String, pdfPageNumber: Int): String? {
-        val imageNumber = PdfImageNumbering().imageSequenceForPdfPage(pdfPageNumber) ?: return null
+    fun pageImageRelativePath(
+        bookRelativePath: String,
+        pageNumber: Int,
+        directImageNumbering: Boolean = false
+    ): String? {
+        val imageNumber = if (directImageNumbering) pageNumber.takeIf { it >= 1 }
+        else PdfImageNumbering().imageSequenceForPdfPage(pageNumber)
+        imageNumber ?: return null
         val safeBookPath = requireNotNull(WorkspacePathContract.normalizeRelativePath(bookRelativePath)) {
             "مسار الكتاب النسبي المخزن في Room غير صالح: $bookRelativePath"
         }
@@ -603,14 +619,27 @@ object RoomBookIndexProjection {
     fun lessonPageImageRelativePaths(
         bookRelativePath: String,
         pdfPageStart: Int?,
-        pdfPageEnd: Int?
+        pdfPageEnd: Int?,
+        directImageNumbering: Boolean = false
     ): List<String> {
         val start = pdfPageStart ?: return emptyList()
         val end = pdfPageEnd ?: return emptyList()
-        require(start >= 2 && end >= start) {
-            "نطاق صفحات PDF للدرس غير صالح؛ يجب أن يبدأ من الصفحة 2 أو بعدها لأن الصفحة 1 هي الغلاف: $start..$end"
+        val minimumPage = if (directImageNumbering) 1 else 2
+        require(start >= minimumPage && end >= start) {
+            if (directImageNumbering) {
+                "نطاق أرقام صور الدرس غير صالح: $start..$end"
+            } else {
+                "نطاق صفحات PDF للدرس غير صالح؛ يجب أن يبدأ من الصفحة 2 أو بعدها لأن الصفحة 1 هي الغلاف: $start..$end"
+            }
         }
-        return (start..end).mapNotNull { pageImageRelativePath(bookRelativePath, it) }
+        return if (directImageNumbering) {
+            val safeBookPath = requireNotNull(WorkspacePathContract.normalizeRelativePath(bookRelativePath)) {
+                "مسار الكتاب النسبي المخزن في Room غير صالح: $bookRelativePath"
+            }
+            (start..end).map { "$safeBookPath/$it.png" }
+        } else {
+            (start..end).mapNotNull { pageImageRelativePath(bookRelativePath, it) }
+        }
     }
 
     fun unitFolderKey(unitKey: String, index: Int): String {
