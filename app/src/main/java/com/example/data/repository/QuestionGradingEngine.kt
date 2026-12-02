@@ -180,6 +180,7 @@ data class QuestionResponseReviewRecord(
     val aiSuggestedRationale: String = "",
     val aiSuggestedFeedback: String = "",
     val aiSuggestionConfidence: Double? = null,
+    val aiCriteria: List<RubricCriterionScore> = emptyList(),
     val awardedPoints: Double?,
     val feedback: String,
     val submittedAt: String
