@@ -109,6 +109,7 @@ jobs:
           --tests com.example.data.local.EduMiniDatabaseFreshSchemaTest
           --tests com.example.data.repository.QuestionGradingEngineTest
           --tests com.example.data.repository.ErrorAnalysisQuestionTest
+          --tests com.example.data.repository.CanonicalConceptMasteryTest
           --tests com.example.data.workspace.BookMetadataMapperComponentTest
           --tests com.example.BookIndexPipelineEndToEndTest
           --tests com.example.BookIndexIntakeWorkflowTest
