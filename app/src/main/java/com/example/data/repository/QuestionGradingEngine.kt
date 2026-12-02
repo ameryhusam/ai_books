@@ -182,3 +182,10 @@ data class QuestionResponseReviewRecord(
     val feedback: String,
     val submittedAt: String
 )
+
+data class CanonicalConceptMasteryEvidence(
+    val responses: List<com.example.data.local.QuestionResponseEntity>,
+    val concepts: List<com.example.data.local.ConceptEntity>,
+    val mappings: List<com.example.data.local.QuestionConceptEntity>,
+    val responseConceptIds: Map<String, List<String>>
+)
