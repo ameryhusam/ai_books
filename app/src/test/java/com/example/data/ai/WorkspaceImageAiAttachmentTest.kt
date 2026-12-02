@@ -54,7 +54,7 @@ class WorkspaceImageAiAttachmentTest {
     }
 
     @Test
-    fun pageSamplingRespectsMaximumAttachmentCount() = runBlocking {
+    fun lessonPageImagesRejectRangesAboveMaximumInsteadOfSampling() = runBlocking {
         val root = createTempDirectory(prefix = "workspace-image-sample-").toFile()
         try {
             val images = File(root, "G07/2026/SCI/P01").apply { mkdirs() }
@@ -70,15 +70,18 @@ class WorkspaceImageAiAttachmentTest {
                 }
             }
 
-            val pages = AiGenerationService().extractWorkspaceLessonPageImagesBase64(
-                workspaceRoot = root.absolutePath,
-                bookRelativePath = "G07/2026/SCI/P01",
-                pdfPageStart = 2,
-                pdfPageEnd = 9,
-                maxPages = 4
-            )
+            val error = runCatching {
+                AiGenerationService().extractWorkspaceLessonPageImagesBase64(
+                    workspaceRoot = root.absolutePath,
+                    bookRelativePath = "G07/2026/SCI/P01",
+                    pdfPageStart = 2,
+                    pdfPageEnd = 9,
+                    maxPages = 4
+                )
+            }.exceptionOrNull()
 
-            assertEquals(4, pages.size)
+            assertTrue(error is IllegalArgumentException)
+            assertTrue(error?.message.orEmpty().contains("لم يتم إسقاط أي صفحة"))
         } finally {
             root.deleteRecursively()
         }
