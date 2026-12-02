@@ -433,24 +433,29 @@ class EduMiniRepository(
             )
         }
         val backupRestoreTargets = mutableSetOf<String>()
-        val preparedReplacements = replacements.map { incoming ->
-            val backupFile = File(incoming.rootPath, "full_backup.json")
-            if (!backupFile.isFile) return@map incoming
-            val rawBackup = backupFile.readText(Charsets.UTF_8)
-            val backupBundle = WorkspaceExporter.parseFullBackup(rawBackup)
-            val backupGrade = backupBundle.workspaceCatalog?.gradeKey
-            when {
-                backupGrade != null && !backupGrade.equals(incoming.gradeKey, ignoreCase = true) -> incoming.copy(
-                    warnings = (incoming.warnings + "تم تخطي بيانات التعلم في full_backup.json لأن الصف المسجل فيها لا يطابق " + incoming.gradeKey + ".").distinct()
-                )
-                backupGrade == null && replacements.size > 1 -> incoming.copy(
-                    warnings = (incoming.warnings + "تم تخطي full_backup.json لعدم وجود هوية صف موثوقة في أرشيف متعدد الصفوف.").distinct()
-                )
-                else -> {
-                    backupRestoreTargets.add(incoming.workspaceId)
-                    incoming
+        val preparedReplacements = try {
+            replacements.map { incoming ->
+                val backupFile = File(incoming.rootPath, "full_backup.json")
+                if (!backupFile.isFile) return@map incoming
+                val rawBackup = backupFile.readText(Charsets.UTF_8)
+                val backupBundle = WorkspaceExporter.parseFullBackup(rawBackup)
+                val backupGrade = backupBundle.workspaceCatalog?.gradeKey
+                when {
+                    backupGrade != null && !backupGrade.equals(incoming.gradeKey, ignoreCase = true) -> incoming.copy(
+                        warnings = (incoming.warnings + "تم تخطي بيانات التعلم في full_backup.json لأن الصف المسجل فيها لا يطابق " + incoming.gradeKey + ".").distinct()
+                    )
+                    backupGrade == null && replacements.size > 1 -> incoming.copy(
+                        warnings = (incoming.warnings + "تم تخطي full_backup.json لعدم وجود هوية صف موثوقة في أرشيف متعدد الصفوف.").distinct()
+                    )
+                    else -> {
+                        backupRestoreTargets.add(incoming.workspaceId)
+                        incoming
+                    }
                 }
             }
+        } catch (error: Exception) {
+            staged.forEach { deleteManagedWorkspaceDirectory(it.rootPath) }
+            throw error
         }
 
         var catalogCommitted = false
@@ -496,16 +501,16 @@ class EduMiniRepository(
                 "الصف " + imported.gradeKey + " مسجل مسبقاً؛ أوقفنا الاستيراد لمنع إنشاء نسخة مكررة. استخدم مسار تحديث مساحة العمل الحالية."
             )
         }
-        saveImportedWorkspace(imported)
         val backupFile = File(imported.rootPath, "full_backup.json")
-        if (backupFile.isFile) {
-            val rawBackup = backupFile.readText(Charsets.UTF_8)
+        val rawBackup = backupFile.takeIf { it.isFile }?.readText(Charsets.UTF_8)
+        if (rawBackup != null) {
             val backupGrade = WorkspaceExporter.parseFullBackup(rawBackup).workspaceCatalog?.gradeKey
             require(backupGrade == null || backupGrade.equals(imported.gradeKey, ignoreCase = true)) {
                 "بيانات full_backup.json لا تخص الصف " + imported.gradeKey + "؛ أوقفنا الاستعادة لمنع ربط بيانات صف آخر."
             }
-            importFullBackupJson(rawBackup, imported.workspaceId)
         }
+        saveImportedWorkspace(imported)
+        if (rawBackup != null) importFullBackupJson(rawBackup, imported.workspaceId)
         return imported
     }
 
