@@ -4058,7 +4058,9 @@ class EduMiniRepository(
                 warningsJson = catalog.warningsJson,
                 importedAt = System.currentTimeMillis()
             )
+            val existingBooksByKey = dao.getBooksForWorkspaceSnapshot(wsId).associateBy { it.bookKey }
             val restoredBooks = bundle.books.map { book ->
+                val existingBook = existingBooksByKey[book.bookKey]
                 BookEntity(
                     workspaceId = wsId,
                     bookKey = book.bookKey,
@@ -4068,8 +4070,8 @@ class EduMiniRepository(
                     componentKey = book.componentKey,
                     relativePath = book.relativePath,
                     lessonsCount = book.lessonsCount,
-                    coverPath = null,
-                    sourcePdfPath = null,
+                    coverPath = existingBook?.coverPath,
+                    sourcePdfPath = existingBook?.sourcePdfPath,
                     subjectName = book.subjectName,
                     schemaVersion = book.schemaVersion,
                     gradeName = book.gradeName,
