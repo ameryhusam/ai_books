@@ -3229,6 +3229,11 @@ class MainViewModel(
         _uiState.update { it.copy(attachPdfPages = !it.attachPdfPages) }
     }
 
+    fun updateLessonSourceAttachmentMode(mode: String) {
+        if (mode !in setOf("workspace_images", "workspace_pdf")) return
+        _uiState.update { it.copy(lessonSourceAttachmentMode = mode) }
+    }
+
     fun updateSourceText(value: String) {
         _uiState.update { it.copy(sourceText = value) }
     }
@@ -4716,6 +4721,7 @@ class MainViewModel(
                     questionTypeIds = snapshot.selectedQuestionTypeIds,
                     questionLanguage = snapshot.questionLanguage,
                     attachPdfPages = snapshot.attachPdfPages,
+                    sourceAttachmentModeOverride = snapshot.lessonSourceAttachmentMode,
                     questionStyleHint = snapshot.questionStyle.takeIf { effectiveTask == TaskType.QUESTIONS && it != "متنوعة" }.orEmpty(),
                     difficultyHint = if (effectiveTask == TaskType.QUESTIONS) snapshot.questionDifficulty.id else "",
                     template = promptTemplates.value.firstOrNull { it.id == snapshot.activePromptTemplateId && it.task == effectiveTask }
