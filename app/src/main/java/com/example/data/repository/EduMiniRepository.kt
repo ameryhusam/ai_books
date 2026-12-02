@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.content.Context
+import androidx.room.withTransaction
 import android.graphics.BitmapFactory
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
@@ -17,6 +18,7 @@ import com.example.data.local.AssessmentEntity
 import com.example.data.local.BookEntity
 import com.example.data.local.DraftEntity
 import com.example.data.local.EduMiniDao
+import com.example.data.local.EduMiniDatabase
 import com.example.data.local.CurriculumCatalogDao
 import com.example.data.local.CurriculumCatalogPathResolver
 import com.example.data.local.GenerationRunEntity
@@ -132,7 +134,8 @@ class EduMiniRepository(
     private val interactivePackageImporter: InteractivePackageImporter,
     private val directWorkspaceBinder: DirectWorkspaceBinder? = null,
     private val appContext: Context? = null,
-    private val curriculumCatalogDao: CurriculumCatalogDao? = null
+    private val curriculumCatalogDao: CurriculumCatalogDao? = null,
+    private val roomDatabase: EduMiniDatabase? = null
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -462,26 +465,27 @@ class EduMiniRepository(
             throw error
         }
 
-        var catalogCommitted = false
+        val database = roomDatabase
+            ?: throw IllegalStateException("يجب تهيئة EduMiniDatabase لاستعادة حزمة مساحة العمل ذرياً.")
         try {
-            onProgress("حفظ الصفوف والمواد في قاعدة البيانات", 92)
-            val graphs = mutableListOf<WorkspaceCatalogGraph>()
-            for (incoming in preparedReplacements) graphs.add(toWorkspaceCatalogGraph(incoming))
-            dao.syncDirectWorkspaceCatalogBatch(graphs)
-            catalogCommitted = true
-            for (incoming in preparedReplacements.filter { it.workspaceId in backupRestoreTargets }) {
-                onProgress("استعادة بيانات Room للصف " + incoming.gradeKey, 96)
-                val backupFile = File(incoming.rootPath, "full_backup.json")
-                importFullBackupJson(
-                    rawJson = backupFile.readText(Charsets.UTF_8),
-                    targetWorkspaceId = incoming.workspaceId,
-                    restoreDeviceScopedState = false
-                )
+            database.withTransaction {
+                onProgress("حفظ الصفوف والمواد في قاعدة البيانات", 92)
+                val graphs = mutableListOf<WorkspaceCatalogGraph>()
+                for (incoming in preparedReplacements) graphs.add(toWorkspaceCatalogGraph(incoming))
+                dao.syncDirectWorkspaceCatalogBatch(graphs)
+                for (incoming in preparedReplacements.filter { it.workspaceId in backupRestoreTargets }) {
+                    onProgress("استعادة بيانات Room للصف " + incoming.gradeKey, 96)
+                    val backupFile = File(incoming.rootPath, "full_backup.json")
+                    importFullBackupJson(
+                        rawJson = backupFile.readText(Charsets.UTF_8),
+                        targetWorkspaceId = incoming.workspaceId,
+                        restoreDeviceScopedState = false
+                    )
+                }
             }
         } catch (error: Exception) {
-            if (!catalogCommitted) {
-                staged.forEach { deleteManagedWorkspaceDirectory(it.rootPath) }
-            }
+            // The Room transaction rolls back every selected grade; discard only staged files.
+            staged.forEach { deleteManagedWorkspaceDirectory(it.rootPath) }
             throw error
         }
 
