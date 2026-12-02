@@ -368,6 +368,7 @@ private fun AuthenticatedEduMiniContent(
     val workspaceDrafts by viewModel.workspaceDrafts.collectAsStateWithLifecycle()
     val workspaceAssessments by viewModel.workspaceAssessments.collectAsStateWithLifecycle()
     val workspaceAttempts by viewModel.workspaceAttempts.collectAsStateWithLifecycle()
+    val workspacePendingQuestionResponses by viewModel.workspacePendingQuestionResponses.collectAsStateWithLifecycle()
     val workspaceTeacherNotes by viewModel.workspaceTeacherNotes.collectAsStateWithLifecycle()
     val currentTeacherNote by viewModel.currentTeacherNote.collectAsStateWithLifecycle()
     val currentLessonText by viewModel.currentLessonText.collectAsStateWithLifecycle()
