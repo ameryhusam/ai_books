@@ -4061,13 +4061,19 @@ class EduMiniRepository(
             val existingWorkspace = dao.getWorkspaceByIdSnapshot(wsId)
             val localRoot = existingWorkspace?.rootPath
                 ?: java.io.File(context.filesDir, "edumini/workspaces/$wsId").absolutePath
+            val existingWarnings = existingWorkspace?.warningsJson?.let { raw ->
+                runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+            }.orEmpty()
+            val backupWarnings = runCatching {
+                json.decodeFromString<List<String>>(catalog.warningsJson)
+            }.getOrDefault(emptyList())
             val restoredWorkspace = WorkspaceEntity(
                 workspaceId = wsId,
                 gradeKey = catalog.gradeKey,
                 rootPath = localRoot,
                 title = catalog.title,
-                filesCount = catalog.filesCount,
-                warningsJson = catalog.warningsJson,
+                filesCount = existingWorkspace?.filesCount ?: catalog.filesCount,
+                warningsJson = json.encodeToString((existingWarnings + backupWarnings).distinct()),
                 importedAt = System.currentTimeMillis()
             )
             val existingBooksByKey = dao.getBooksForWorkspaceSnapshot(wsId).associateBy { it.bookKey }
