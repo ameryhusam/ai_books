@@ -6,6 +6,9 @@ import android.content.Context
 import com.example.data.local.AssessmentAttemptEntity
 import com.example.data.local.EduMiniDatabase
 import com.example.data.local.QuestionEntity
+import com.example.model.GeneratedResult
+import com.example.model.ProviderConfig
+import com.example.model.ProviderType
 import com.example.model.QuestionDifficulty
 import com.example.model.QuestionItem
 import com.example.model.QuestionType
@@ -109,6 +112,93 @@ class QuestionGradingServiceTest {
             val attempts = dao.observeQuestionAttemptsForWorkspaceAndUser("ws-1", "student-1").first()
             assertEquals(2, attempts.size)
             assertTrue(attempts.any { it.questionId == analytical.id && it.isCorrect })
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun aiSuggestionIsPersistedAsProposalAndOnlyTeacherApprovalFinalizesIt() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = database.eduMiniDao()
+            val analytical = question("q-ai", QuestionType.CORRECT_ERROR)
+            dao.insertQuestions(listOf(analytical.toEntity()))
+            val provider = ProviderConfig(
+                id = "provider-1",
+                provider = ProviderType.GEMINI,
+                label = "Gemini",
+                model = "test-model",
+                baseUrl = "",
+                apiKey = "test-key",
+                enabled = true,
+                createdAt = 1L
+            )
+            val rawSuggestion = """
+                {
+                  "suggestedPoints":0.8,
+                  "maxPoints":1.0,
+                  "confidence":0.95,
+                  "needsManualReview":false,
+                  "rationale":"التصحيح صحيح لكن الشرح مختصر.",
+                  "feedback":"أحسنت في التصحيح.",
+                  "criteria":[
+                    {"id":"correct","title":"التصحيح","awardedPoints":0.7,"maxPoints":0.7,"rationale":"قدم الناتج الصحيح."},
+                    {"id":"explain","title":"التفسير","awardedPoints":0.1,"maxPoints":0.3,"rationale":"التفسير جزئي."}
+                  ]
+                }
+            """.trimIndent()
+            val service = QuestionGradingService(dao) { _, _, _ ->
+                GeneratedResult(
+                    text = rawSuggestion,
+                    providerLabel = "Gemini",
+                    model = "test-model",
+                    createdAt = "2026-12-02T10:00:00Z"
+                )
+            }
+            service.recordResponses(
+                workspaceId = "ws-1",
+                userId = "student-1",
+                questions = listOf(analytical),
+                answers = mapOf(analytical.id to "الناتج الصحيح 56"),
+                sourceMode = "bank_quiz",
+                attemptGroupId = "ai-group"
+            )
+
+            val proposal = service.requestAiSuggestion(
+                responseId = "qr-ai-group-q-ai",
+                providers = listOf(provider),
+                selectedProvider = ProviderType.GEMINI,
+                modelId = "test-model",
+                profileId = "provider-1"
+            )
+
+            assertEquals(0.8, proposal.suggestedPoints, 0.001)
+            assertFalse(proposal.shouldAbstain)
+            val beforeTeacher = dao.getQuestionResponse("qr-ai-group-q-ai")
+            assertEquals("AI_SUGGESTED", beforeTeacher?.gradingStatus)
+            assertEquals(0.8, beforeTeacher?.aiSuggestedPoints ?: 0.0, 0.001)
+            assertEquals("Gemini", beforeTeacher?.aiProvider)
+            assertEquals("test-model", beforeTeacher?.aiModel)
+            assertTrue(dao.observeQuestionAttemptsForWorkspaceAndUser("ws-1", "student-1").first().isEmpty())
+
+            service.finalizeGrade(
+                responseId = "qr-ai-group-q-ai",
+                awardedPoints = 0.8,
+                feedback = "اعتمدت التقييم المقترح بعد مراجعة المعايير.",
+                teacherId = "teacher-1",
+                acceptAiSuggestion = true
+            )
+
+            val finalResponse = dao.getQuestionResponse("qr-ai-group-q-ai")
+            assertEquals("GRADED_AI_APPROVED", finalResponse?.gradingStatus)
+            assertEquals("AI_ASSISTED", finalResponse?.gradingMode)
+            assertEquals("teacher-1", finalResponse?.gradedBy)
+            assertTrue(finalResponse?.aiSuggestionJson?.contains("suggestedPoints") == true)
+            assertEquals(1, dao.observeQuestionAttemptsForWorkspaceAndUser("ws-1", "student-1").first().size)
         } finally {
             database.close()
         }
