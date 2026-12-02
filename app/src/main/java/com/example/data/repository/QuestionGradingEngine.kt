@@ -125,7 +125,8 @@ data class FinalGradeDecision(
     val feedback: String,
     val mode: ResponseGradingMode,
     val gradedBy: String,
-    val overrideReason: String = ""
+    val overrideReason: String = "",
+    val suggestedPoints: Double? = null
 )
 
 object QuestionGradingEngine {
@@ -141,9 +142,12 @@ object QuestionGradingEngine {
             "الدرجة المعتمدة يجب أن تكون بين صفر والدرجة القصوى."
         }
         require(decision.feedback.isNotBlank()) { "أضف ملاحظة توضيحية قبل اعتماد التصحيح." }
-        if (decision.mode == ResponseGradingMode.AI_ASSISTED) {
-            require(decision.overrideReason.isNotBlank() || decision.awardedPoints >= 0.0) {
-                "سبب تعديل اقتراح AI مطلوب عند تغيير الدرجة."
+        if (decision.mode == ResponseGradingMode.AI_ASSISTED &&
+            decision.suggestedPoints != null &&
+            kotlin.math.abs(decision.awardedPoints - decision.suggestedPoints) > 0.001
+        ) {
+            require(decision.overrideReason.isNotBlank()) {
+                "يجب توضيح سبب تعديل درجة AI قبل اعتمادها."
             }
         }
     }
@@ -157,3 +161,20 @@ object QuestionGradingEngine {
     fun isPassed(scorePercent: Int, passPercent: Int, pendingResponses: Int): Boolean =
         pendingResponses == 0 && scorePercent >= passPercent
 }
+
+data class QuestionResponseReviewRecord(
+    val responseId: String,
+    val userId: String,
+    val questionId: String,
+    val questionPrompt: String,
+    val questionType: QuestionType,
+    val learnerResponse: String,
+    val conceptTag: String,
+    val maxPoints: Double,
+    val gradingStatus: ResponseGradingStatus,
+    val aiSuggestedPoints: Double?,
+    val aiSuggestionJson: String,
+    val awardedPoints: Double?,
+    val feedback: String,
+    val submittedAt: String
+)
