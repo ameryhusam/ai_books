@@ -122,7 +122,7 @@ jobs:
           --tests 'com.example.EduMiniCoreTest.generatedQuestionPreviewUsesReadableQuestionCardsInsteadOfRawJson'
           --tests 'com.example.EduMiniCoreTest.tocPageRangePersistsAndSurvivesWorkspaceCatalogAndApprovalUpdates'
           --tests 'com.example.EduMiniCoreTest.tocPageRangeMigrationAddsNullableColumnsWithoutChangingExistingBookRows'
-          --tests 'com.example.EduMiniCoreTest.repositoryQuestionBankCrudAndLegacyWorkspaceZip'
+          --tests 'com.example.EduMiniCoreTest.repositoryQuestionBankCrudAndRoomWorkspaceZip'
           --tests 'com.example.EduMiniCoreTest.bindWorkspacePersistsSubjectIndexesAndPreservesLinkedGeneratedContentOnRebind'
           -PallowMissingGoogleServices=true
 
