@@ -384,7 +384,8 @@ data class AssessmentAttemptEntity(
     @ColumnInfo(name = "proctoring_notes", defaultValue = "''") val proctoringNotes: String = "",
     @ColumnInfo(name = "grading_status", defaultValue = "'FINALIZED'") val gradingStatus: String = "FINALIZED",
     @ColumnInfo(name = "pending_review_count", defaultValue = "0") val pendingReviewCount: Int = 0,
-    @ColumnInfo(name = "pending_earned_xp", defaultValue = "0") val pendingEarnedXp: Int = 0
+    @ColumnInfo(name = "pending_earned_xp", defaultValue = "0") val pendingEarnedXp: Int = 0,
+    @ColumnInfo(name = "pass_score_percent", defaultValue = "60") val passScorePercent: Int = 60
 )
 
 @Entity(
@@ -1393,6 +1394,7 @@ abstract class EduMiniDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN grading_status TEXT NOT NULL DEFAULT 'FINALIZED'")
                 db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN pending_review_count INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN pending_earned_xp INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN pass_score_percent INTEGER NOT NULL DEFAULT 60")
             }
         }
 
