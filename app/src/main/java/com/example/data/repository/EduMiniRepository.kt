@@ -4676,6 +4676,7 @@ class EduMiniRepository(
                 correctCount = finalCorrectCount,
                 scorePercent = finalScore,
                 passed = passed,
+                finalEarnedXp = if (finalized && passed) earnedXp else 0,
                 gradingStatus = if (finalized) "FINALIZED" else "PENDING_REVIEW",
                 pendingReviewCount = pending
             )
