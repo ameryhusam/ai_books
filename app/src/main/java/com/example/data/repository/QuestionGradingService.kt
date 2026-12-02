@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import java.time.Instant
 import java.util.UUID
 
@@ -43,6 +46,9 @@ class QuestionGradingService(
                     maxPoints = response.maxPoints, gradingStatus = ResponseGradingStatus.fromId(response.gradingStatus),
                     aiSuggestedPoints = response.aiSuggestedPoints, aiRequiresManualReview = response.aiRequiresManualReview,
                     aiSuggestionJson = response.aiSuggestionJson,
+                    aiSuggestedRationale = runCatching { json.parseToJsonElement(response.aiSuggestionJson).jsonObject["rationale"]?.jsonPrimitive?.content.orEmpty() }.getOrDefault(""),
+                    aiSuggestedFeedback = runCatching { json.parseToJsonElement(response.aiSuggestionJson).jsonObject["feedback"]?.jsonPrimitive?.content.orEmpty() }.getOrDefault(""),
+                    aiSuggestionConfidence = runCatching { json.parseToJsonElement(response.aiSuggestionJson).jsonObject["confidence"]?.jsonPrimitive?.doubleOrNull }.getOrNull(),
                     awardedPoints = response.awardedPoints, feedback = response.feedback, submittedAt = response.submittedAt
                 )
             }
