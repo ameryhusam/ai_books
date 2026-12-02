@@ -611,7 +611,8 @@ object QuestionBankEngine {
                 val expectedPairs = expected.split(";").map { normalizeForFingerprint(it) }.filter { it.isNotBlank() }.toSet()
                 pickedPairs.isNotEmpty() && pickedPairs == expectedPairs
             }
-            QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER -> {
+            QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER,
+            QuestionType.FIND_ERROR, QuestionType.CORRECT_ERROR -> {
                 val normPicked = normalizeForFingerprint(picked)
                 val normExpected = normalizeForFingerprint(expected)
                 normPicked == normExpected || (normExpected.length > 3 && normPicked.contains(normExpected))
