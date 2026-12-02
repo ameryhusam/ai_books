@@ -174,4 +174,61 @@ class EduMiniDatabaseFreshSchemaTest {
         }
     }
 
+
+    @Test
+    fun migration2627CreatesTablesAndIndexesMatchingFreshRoomSchema() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-26-27-full-test.db"
+        context.deleteDatabase(name)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(26) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        db.execSQL("""
+                            CREATE TABLE assessment_attempts (
+                                id TEXT NOT NULL PRIMARY KEY,
+                                score_percent INTEGER NOT NULL
+                            )
+                        """.trimIndent())
+                        db.execSQL("INSERT INTO assessment_attempts (id, score_percent) VALUES ('legacy-attempt', 82)")
+                    }
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val db = helper.writableDatabase
+            EduMiniDatabase.MIGRATION_26_27.migrate(db)
+            val tables = buildSet {
+                db.query("SELECT name FROM sqlite_master WHERE type='table'").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(0))
+                }
+            }
+            assertTrue(tables.containsAll(setOf("concepts", "question_concepts", "question_responses")))
+            val indexes = buildSet {
+                db.query("SELECT name FROM sqlite_master WHERE type='index'").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(0))
+                }
+            }
+            assertTrue(indexes.containsAll(setOf(
+                "idx_concepts_workspace", "idx_concepts_workspace_key",
+                "idx_question_concepts_workspace", "idx_question_concepts_concept",
+                "idx_question_responses_workspace_status", "idx_question_responses_user",
+                "idx_question_responses_assessment", "idx_question_responses_attempt_question"
+            )))
+            val assessmentColumns = buildSet {
+                db.query("PRAGMA table_info(assessment_attempts)").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(1))
+                }
+            }
+            assertTrue(assessmentColumns.containsAll(setOf(
+                "grading_status", "pending_review_count", "pending_earned_xp", "pass_score_percent"
+            )))
+        } finally {
+            helper.close()
+            context.deleteDatabase(name)
+        }
+    }
+
 }
