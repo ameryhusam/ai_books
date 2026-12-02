@@ -47,7 +47,7 @@ The tables above are fallback labels and key constraints, not a promise that eve
 ## 3. Validation and display are separate
 
 - `gradeKey`, `subjectKey`, and `componentKey` are identifiers and must be validated against supported keys and parent/grade constraints.
-- Indexer2-provided `gradeName`, `subjectName`, `componentName`, `displayName`, or equivalent explicit display fields are presentation values and should be preferred when non-empty.
+- Approved-index `gradeName`, `subjectName`, `componentName`, `displayName`, or equivalent explicit display fields are presentation values and should be preferred when non-empty.
 - If a display field is absent, use the mapper's Arabic fallback label.
 - Never infer a key from an Arabic display string.
 - Never accept an unknown key merely because its display string looks familiar.
@@ -70,7 +70,7 @@ The approved Room index is authoritative for unit/lesson structure and reviewed 
 
 ## 5. Mapper change policy
 
-A new key may be added only when Indexer2 detection logic or a canonical template establishes it. A coordinated change must update:
+A new key may be added only when the application-owned curriculum definition or a canonical template establishes it. A coordinated change must update:
 1. approved built-in curriculum catalog or an explicitly reviewed administrator catalog change;
 2. this catalog;
 3. `BookMetadataMapper`;
