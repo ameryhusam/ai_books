@@ -223,7 +223,8 @@ class WorkspaceImageAiAttachmentTest {
                     pdfPageEnd = 2
                 )
             }.exceptionOrNull()
-            assertTrue(error is IllegalStateException)
+            assertTrue(error is IllegalArgumentException)
+            assertTrue(error?.message.orEmpty().contains("ملف صورة الصفحة تالف"))
         } finally {
             root.deleteRecursively()
         }
