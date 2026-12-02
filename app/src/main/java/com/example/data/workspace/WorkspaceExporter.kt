@@ -345,7 +345,7 @@ object WorkspaceExporter {
                 }
                 val isUnlinkedSourcePdf = fileName.endsWith(".pdf") && !isLessonPdf
                 if (!isWorkspaceBookAssetPath(archivePath) || isUnlinkedSourcePdf ||
-                    fileName in setOf("index.json", "book_manifest.json", "manifest.json", "full_backup.json")
+                    fileName in setOf("index.json", "book_manifest.json", "full_backup.json")
                 ) {
                     input.close()
                     return
