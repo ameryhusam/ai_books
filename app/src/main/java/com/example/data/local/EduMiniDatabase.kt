@@ -996,6 +996,19 @@ interface EduMiniDao {
     @Query("DELETE FROM questions WHERE id = :questionId")
     suspend fun deleteQuestionById(questionId: String)
 
+    @Query("DELETE FROM question_responses WHERE question_id = :questionId")
+    suspend fun deleteQuestionResponsesByQuestion(questionId: String)
+
+    @Query("DELETE FROM question_concepts WHERE question_id = :questionId")
+    suspend fun deleteQuestionConceptMappingsByQuestion(questionId: String)
+
+    @Transaction
+    suspend fun deleteQuestionGraph(questionId: String) {
+        deleteQuestionResponsesByQuestion(questionId)
+        deleteQuestionConceptMappingsByQuestion(questionId)
+        deleteQuestionById(questionId)
+    }
+
     @Query("SELECT * FROM question_attempts WHERE workspace_id = :workspaceId ORDER BY answered_at DESC")
     fun observeQuestionAttemptsForWorkspace(workspaceId: String): Flow<List<QuestionAttemptEntity>>
 
@@ -1212,6 +1225,21 @@ interface EduMiniDao {
     @Query("DELETE FROM questions WHERE workspace_id = :workspaceId AND book_key = :bookKey")
     suspend fun deleteQuestionsForBook(workspaceId: String, bookKey: String)
 
+    @Query("DELETE FROM question_responses WHERE workspace_id = :workspaceId AND question_id IN (SELECT id FROM questions WHERE workspace_id = :workspaceId AND book_key = :bookKey)")
+    suspend fun deleteQuestionResponsesForBook(workspaceId: String, bookKey: String)
+
+    @Query("DELETE FROM question_concepts WHERE workspace_id = :workspaceId AND question_id IN (SELECT id FROM questions WHERE workspace_id = :workspaceId AND book_key = :bookKey)")
+    suspend fun deleteQuestionConceptMappingsForBook(workspaceId: String, bookKey: String)
+
+    @Query("DELETE FROM question_responses WHERE workspace_id = :workspaceId")
+    suspend fun deleteQuestionResponsesByWorkspace(workspaceId: String)
+
+    @Query("DELETE FROM question_concepts WHERE workspace_id = :workspaceId")
+    suspend fun deleteQuestionConceptMappingsByWorkspace(workspaceId: String)
+
+    @Query("DELETE FROM concepts WHERE workspace_id = :workspaceId")
+    suspend fun deleteConceptsByWorkspace(workspaceId: String)
+
     @Query("DELETE FROM teacher_notes WHERE workspace_id = :workspaceId AND book_key = :bookKey")
     suspend fun deleteNotesForBook(workspaceId: String, bookKey: String)
 
@@ -1225,6 +1253,8 @@ interface EduMiniDao {
         deleteDraftsForBook(workspaceId, bookKey)
         deletePackagesForBook(workspaceId, bookKey)
         deleteProgressForBook(workspaceId, bookKey)
+        deleteQuestionResponsesForBook(workspaceId, bookKey)
+        deleteQuestionConceptMappingsForBook(workspaceId, bookKey)
         deleteQuestionsForBook(workspaceId, bookKey)
         deleteNotesForBook(workspaceId, bookKey)
     }
@@ -1240,6 +1270,9 @@ interface EduMiniDao {
         deleteDraftsByWorkspace(workspaceId)
         deletePackagesByWorkspace(workspaceId)
         deleteProgressByWorkspace(workspaceId)
+        deleteQuestionResponsesByWorkspace(workspaceId)
+        deleteQuestionConceptMappingsByWorkspace(workspaceId)
+        deleteConceptsByWorkspace(workspaceId)
         deleteQuestionsByWorkspace(workspaceId)
         deleteAssessmentsByWorkspace(workspaceId)
         deleteAttemptsByWorkspace(workspaceId)
