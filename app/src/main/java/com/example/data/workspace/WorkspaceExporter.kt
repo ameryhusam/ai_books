@@ -379,8 +379,11 @@ object WorkspaceExporter {
             }
         }
         require(entriesCount > 0) { "لا توجد صور صفحات في مساحة العمل لتصديرها." }
-        require(!fullBackupJson.isNullOrBlank()) { "تعذر إنشاء النسخة الاحتياطية لبيانات Room داخل الأرشيف." }
-        return ExportReceipt(entriesCount = entriesCount + 1, draftsCount = 0, questionsCount = 0)
+        return ExportReceipt(
+            entriesCount = entriesCount + if (fullBackupJson.isNullOrBlank()) 0 else 1,
+            draftsCount = 0,
+            questionsCount = 0
+        )
     }
 
     private fun isCanonicalPageImagePath(relativePath: String): Boolean {
