@@ -214,7 +214,8 @@ data class LessonQuizCompletionResult(
     val lessonMarkedCompleted: Boolean,
     val earnedXp: Int,
     val weakConcepts: List<ConceptMasterySummary>,
-    val masteredConcepts: List<ConceptMasterySummary>
+    val masteredConcepts: List<ConceptMasterySummary>,
+    val pendingReviewCount: Int = 0
 )
 
 data class BookRef(
@@ -820,7 +821,9 @@ enum class QuestionType(val id: String, val labelAr: String) {
     FILL_BLANK("fill_blank", "إكمال الفراغ"),
     ORDERING("ordering", "الترتيب"),
     MATCHING("matching", "التوصيل"),
-    SHORT_ANSWER("short_answer", "إجابة قصيرة");
+    SHORT_ANSWER("short_answer", "إجابة قصيرة"),
+    FIND_ERROR("find_error", "اكتشف الخطأ"),
+    CORRECT_ERROR("correct_error", "صحّح الخطأ");
 
     companion object {
         val DEFAULT_GENERATION_IDS: List<String> = listOf(MCQ.id, TRUE_FALSE.id, SHORT_ANSWER.id)
@@ -956,7 +959,9 @@ data class AssessmentAttemptRecord(
     val proctored: Boolean = false,
     val focusLossCount: Int = 0,
     val proctoringStatus: String = "UNPROCTORED",
-    val proctoringNotes: String = ""
+    val proctoringNotes: String = "",
+    val gradingStatus: String = "FINALIZED",
+    val pendingReviewCount: Int = 0
 )
 
 data class WeeklyAssessmentSummary(

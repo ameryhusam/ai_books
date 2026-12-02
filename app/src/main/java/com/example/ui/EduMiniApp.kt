@@ -368,6 +368,9 @@ private fun AuthenticatedEduMiniContent(
     val workspaceDrafts by viewModel.workspaceDrafts.collectAsStateWithLifecycle()
     val workspaceAssessments by viewModel.workspaceAssessments.collectAsStateWithLifecycle()
     val workspaceAttempts by viewModel.workspaceAttempts.collectAsStateWithLifecycle()
+    val workspacePendingQuestionResponses by viewModel.workspacePendingQuestionResponses.collectAsStateWithLifecycle()
+    val learnerQuestionFeedback by viewModel.learnerQuestionFeedback.collectAsStateWithLifecycle()
+    val workspaceConcepts by viewModel.workspaceConcepts.collectAsStateWithLifecycle()
     val workspaceTeacherNotes by viewModel.workspaceTeacherNotes.collectAsStateWithLifecycle()
     val currentTeacherNote by viewModel.currentTeacherNote.collectAsStateWithLifecycle()
     val currentLessonText by viewModel.currentLessonText.collectAsStateWithLifecycle()
@@ -874,6 +877,20 @@ private fun AuthenticatedEduMiniContent(
                                             onCreateAssessment = viewModel::createAssessment,
                                             onDeleteAssessment = viewModel::deleteAssessment,
                                             onRecordAssessmentAttempt = viewModel::recordAssessmentAttempt,
+                                            pendingResponses = workspacePendingQuestionResponses,
+                                            canGradeResponses = if (state.isCloudAuthenticated) {
+                                                state.authenticatedUserRole == UserRole.ADMIN
+                                            } else state.userRole == UserRole.ADMIN,
+                                            concepts = workspaceConcepts,
+                                            canManageConcepts = if (state.isCloudAuthenticated) {
+                                                state.authenticatedUserRole == UserRole.ADMIN
+                                            } else state.userRole == UserRole.ADMIN,
+                                            onCreateConceptDraft = viewModel::createConceptDraft,
+                                            onApproveConcept = viewModel::approveConcept,
+                                            onMapQuestionToConcept = viewModel::mapQuestionToConcept,
+                                            onFinalizeResponseGrade = viewModel::finalizeQuestionResponseGrade,
+                                            onRequestAiResponseGrade = viewModel::requestAiQuestionGrade,
+                                            onRejectAiResponseGrade = viewModel::rejectAiQuestionGrade,
                                             onExportAssessmentMarkdown = { assessment ->
                                                 viewModel.prepareExportAssessmentMarkdown(assessment)
                                                 val safeName = assessment.title
@@ -1051,6 +1068,7 @@ private fun AuthenticatedEduMiniContent(
                         isCompleted = isCompleted,
                         hasNextLesson = hasNextLesson,
                         lastQuizResult = state.lastLessonQuizResult,
+                        gradedFeedback = learnerQuestionFeedback,
                         showAdminShortcuts = state.userRole == UserRole.ADMIN,
                         onOpenGenerateQuestions = { viewModel.openLessonQuestionsInStudio(studyLesson) },
                         onSubmitLessonQuiz = { questions, answers ->

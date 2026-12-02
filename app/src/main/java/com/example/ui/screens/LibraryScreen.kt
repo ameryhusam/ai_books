@@ -194,7 +194,8 @@ fun LibraryScreen(
         LazyColumn(
             modifier = Modifier
                 .widthIn(max = 1000.dp)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .testTag("library_screen_scroll"),
             contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {

@@ -1,6 +1,10 @@
 package com.example.data.workspace
 
 import com.example.data.local.BookEntity
+import com.example.data.local.AssessmentAttemptEntity
+import com.example.data.local.QuestionResponseEntity
+import com.example.data.local.QuestionConceptEntity
+import com.example.data.local.ConceptEntity
 import com.example.data.local.LessonEntity
 import com.example.data.local.PromptTemplateEntity
 import com.example.data.local.StudyDayEntity
@@ -80,16 +84,78 @@ class WorkspaceCatalogBackupTest {
             sortOrder = 0
         )
 
+        val concept = ConceptEntity(
+            id = "concept-math",
+            workspaceId = workspace.workspaceId,
+            conceptKey = "multiplication",
+            title = "الضرب",
+            description = "فهم عملية الضرب",
+            sourceEvidence = "7 × 8 = 56",
+            reviewStatus = "APPROVED",
+            createdAt = "2026-12-02T10:00:00Z",
+            approvedAt = "2026-12-02T10:05:00Z",
+            approvedBy = "teacher-1"
+        )
+        val mapping = QuestionConceptEntity(
+            workspaceId = workspace.workspaceId,
+            questionId = "question-1",
+            conceptId = concept.id,
+            approvedAt = "2026-12-02T10:05:00Z",
+            approvedBy = "teacher-1"
+        )
+        val response = QuestionResponseEntity(
+            id = "response-1",
+            workspaceId = workspace.workspaceId,
+            userId = "student-1",
+            questionId = "question-1",
+            attemptGroupId = "attempt-group-1",
+            assessmentAttemptId = "assessment-attempt-1",
+            sourceMode = "timed_assessment",
+            responseText = "الخطأ في الناتج",
+            conceptIdsSnapshotJson = """["concept-math"]""",
+            conceptTagSnapshot = "الضرب",
+            maxPoints = 1.0,
+            gradingStatus = "AI_SUGGESTED",
+            gradingMode = "AI_ASSISTED",
+            aiSuggestionJson = """{"suggestedPoints":0.7,"maxPoints":1.0}""",
+            aiSuggestedPoints = 0.7,
+            aiRequiresManualReview = true,
+            aiProvider = "Gemini",
+            aiModel = "gemini-3.5-flash",
+            aiTemplateVersion = 2,
+            submittedAt = "2026-12-02T10:10:00Z",
+            updatedAt = "2026-12-02T10:11:00Z"
+        )
+        val attempt = AssessmentAttemptEntity(
+            id = "assessment-attempt-1",
+            assessmentId = "assessment-1",
+            assessmentTitle = "اختبار المفاهيم",
+            workspaceId = workspace.workspaceId,
+            correctCount = 1,
+            totalQuestions = 2,
+            scorePercent = 50,
+            passed = false,
+            durationSeconds = 120,
+            earnedXp = 0,
+            completedAt = "2026-12-02T10:11:00Z",
+            gradingStatus = "PENDING_REVIEW",
+            pendingReviewCount = 1,
+            pendingEarnedXp = 25,
+            passScorePercent = 70
+        )
         val raw = WorkspaceExporter.serializeFullBackup(
             workspaceId = workspace.workspaceId,
             drafts = emptyList(),
             questions = emptyList(),
             assessments = emptyList(),
-            attempts = emptyList(),
+            attempts = listOf(attempt),
             progress = emptyList(),
             notes = emptyList(),
             studyDays = emptyList(),
             templates = emptyList(),
+            concepts = listOf(concept),
+            questionConcepts = listOf(mapping),
+            questionResponses = listOf(response),
             learnerProfiles = listOf(LearnerProfile.DEFAULT),
             workspace = workspace,
             books = listOf(book),
@@ -104,6 +170,16 @@ class WorkspaceCatalogBackupTest {
         assertEquals("P01", restored.units.single().partKey)
         assertEquals(2, restored.lessons.single().pdfPageStart)
         assertEquals(4, restored.lessons.single().pdfPageEnd)
+        assertEquals("APPROVED", restored.concepts.single().reviewStatus)
+        assertEquals("teacher-1", restored.concepts.single().approvedBy)
+        assertEquals("concept-math", restored.questionConcepts.single().conceptId)
+        assertEquals("AI_SUGGESTED", restored.questionResponses.single().gradingStatus)
+        assertEquals(0.7, restored.questionResponses.single().aiSuggestedPoints!!, 0.001)
+        assertEquals("gemini-3.5-flash", restored.questionResponses.single().aiModel)
+        assertEquals("PENDING_REVIEW", restored.attempts.single().gradingStatus)
+        assertEquals(1, restored.attempts.single().pendingReviewCount)
+        assertEquals(25, restored.attempts.single().pendingEarnedXp)
+        assertEquals(70, restored.attempts.single().passScorePercent)
         assertFalse(raw.contains("/old/device"))
         assertFalse(raw.contains("lesson.pdf"))
         assertFalse(raw.contains("lesson.txt"))

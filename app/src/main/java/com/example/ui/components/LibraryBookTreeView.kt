@@ -603,8 +603,11 @@ fun LibraryBookTreeView(
                             ) {
                                 Button(
                                     onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        // Navigation is the primary action; optional haptics must never block it.
                                         onOpenBookInStudio(book.bookKey, StudioGenerationMode.SINGLE_LESSON)
+                                        runCatching {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
                                     },
                                     shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.buttonColors(
@@ -630,8 +633,11 @@ fun LibraryBookTreeView(
                                 }
                                 OutlinedButton(
                                     onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        // Navigation is the primary action; optional haptics must never block it.
                                         onOpenBookInStudio(book.bookKey, StudioGenerationMode.BULK_QUESTIONS)
+                                        runCatching {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
                                     },
                                     shape = RoundedCornerShape(10.dp),
                                     border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.55f)),

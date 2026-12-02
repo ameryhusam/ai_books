@@ -2,10 +2,14 @@ package com.example.data.local
 
 import android.content.Context
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import kotlinx.coroutines.flow.first
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,7 +33,7 @@ class EduMiniDatabaseFreshSchemaTest {
 
         try {
             val sqlite = database.openHelper.writableDatabase
-            assertEquals(26, sqlite.version)
+            assertEquals(27, sqlite.version)
 
             val tables = buildSet {
                 sqlite.query(
@@ -53,6 +57,64 @@ class EduMiniDatabaseFreshSchemaTest {
             assertTrue(tables.contains("curriculum_catalog_entries"))
             assertTrue(tables.contains("curriculum_catalog_aliases"))
             assertTrue(tables.contains("curriculum_subject_components"))
+            assertTrue(tables.contains("concepts"))
+            assertTrue(tables.contains("question_concepts"))
+            assertTrue(tables.contains("question_responses"))
+            val attemptColumns = buildSet {
+                sqlite.query("PRAGMA table_info(assessment_attempts)").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(1))
+                }
+            }
+            assertTrue(attemptColumns.contains("grading_status"))
+            assertTrue(attemptColumns.contains("pending_review_count"))
+            assertTrue(attemptColumns.contains("pending_earned_xp"))
+            assertTrue(attemptColumns.contains("pass_score_percent"))
+            val responseColumns = buildSet {
+                sqlite.query("PRAGMA table_info(question_responses)").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(1))
+                }
+            }
+            assertTrue(responseColumns.contains("ai_suggestion_json"))
+            assertTrue(responseColumns.contains("ai_requires_manual_review"))
+            assertTrue(responseColumns.contains("concept_ids_snapshot_json"))
+
+            val dao = database.eduMiniDao()
+            dao.upsertConcept(
+                ConceptEntity(
+                    id = "concept-math-multiply",
+                    workspaceId = "ws-1",
+                    conceptKey = "multiplication-facts",
+                    title = "حقائق الضرب",
+                    description = "فهم نواتج الضرب",
+                    sourceEvidence = "7 × 8 = 56",
+                    createdAt = "2026-12-02T00:00:00Z"
+                )
+            )
+            assertEquals(1, dao.approveConcept("concept-math-multiply", "2026-12-02T00:01:00Z", "teacher-1"))
+            dao.insertQuestionConceptMappings(
+                listOf(QuestionConceptEntity("ws-1", "q-1", "concept-math-multiply", "2026-12-02T00:01:00Z", "teacher-1"))
+            )
+            assertEquals(listOf("concept-math-multiply"), dao.getApprovedConceptIdsForQuestion("q-1"))
+            dao.insertQuestionResponses(
+                listOf(
+                    QuestionResponseEntity(
+                        id = "qr-1",
+                        workspaceId = "ws-1",
+                        userId = "student-1",
+                        questionId = "q-1",
+                        attemptGroupId = "attempt-1",
+                        sourceMode = "timed_assessment",
+                        responseText = "54",
+                        conceptIdsSnapshotJson = """["concept-math-multiply"]""",
+                        conceptTagSnapshot = "حقائق الضرب",
+                        maxPoints = 1.0,
+                        gradingStatus = "PENDING_REVIEW",
+                        submittedAt = "2026-12-02T00:02:00Z",
+                        updatedAt = "2026-12-02T00:02:00Z"
+                    )
+                )
+            )
+            assertNotNull(dao.getQuestionResponse("qr-1"))
 
             val math = database.curriculumCatalogDao().getEntry("SUBJECT", "MATH")
             assertNotNull(math)
@@ -65,8 +127,108 @@ class EduMiniDatabaseFreshSchemaTest {
                 database.curriculumCatalogDao().getComponentsForSubject("ENG").map { it.catalogKey }.toSet()
             )
             assertTrue(database.curriculumCatalogDao().getComponentsForSubject("SCI").isEmpty())
+
+            dao.deleteQuestionGraph("q-1")
+            assertNull(dao.getQuestionResponse("qr-1"))
+            assertTrue(dao.observeQuestionConceptMappingsForWorkspace("ws-1").first().isEmpty())
+            assertNotNull(dao.getConcept("concept-math-multiply"))
+            dao.deleteWorkspaceGraph("ws-1")
+            assertTrue(dao.observeConcepts("ws-1").first().isEmpty())
         } finally {
             database.close()
         }
     }
+    @Test
+    fun migration2627PreservesExistingAssessmentAttemptAndAddsReviewDefaults() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase("migration-26-27-test.db")
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name("migration-26-27-test.db")
+                .callback(object : SupportSQLiteOpenHelper.Callback(26) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE assessment_attempts (id TEXT NOT NULL PRIMARY KEY, score_percent INTEGER NOT NULL)")
+                        db.execSQL("INSERT INTO assessment_attempts (id, score_percent) VALUES ('legacy-attempt', 82)")
+                    }
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val db = helper.writableDatabase
+            EduMiniDatabase.MIGRATION_26_27.migrate(db)
+            db.query("SELECT score_percent, grading_status, pending_review_count, pending_earned_xp, pass_score_percent FROM assessment_attempts WHERE id = 'legacy-attempt'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(82, cursor.getInt(0))
+                assertEquals("FINALIZED", cursor.getString(1))
+                assertEquals(0, cursor.getInt(2))
+                assertEquals(0, cursor.getInt(3))
+                assertEquals(60, cursor.getInt(4))
+            }
+            db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'question_responses'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase("migration-26-27-test.db")
+        }
+    }
+
+
+    @Test
+    fun migration2627CreatesTablesAndIndexesMatchingFreshRoomSchema() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-26-27-full-test.db"
+        context.deleteDatabase(name)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(26) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        db.execSQL("""
+                            CREATE TABLE assessment_attempts (
+                                id TEXT NOT NULL PRIMARY KEY,
+                                score_percent INTEGER NOT NULL
+                            )
+                        """.trimIndent())
+                        db.execSQL("INSERT INTO assessment_attempts (id, score_percent) VALUES ('legacy-attempt', 82)")
+                    }
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val db = helper.writableDatabase
+            EduMiniDatabase.MIGRATION_26_27.migrate(db)
+            val tables = buildSet {
+                db.query("SELECT name FROM sqlite_master WHERE type='table'").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(0))
+                }
+            }
+            assertTrue(tables.containsAll(setOf("concepts", "question_concepts", "question_responses")))
+            val indexes = buildSet {
+                db.query("SELECT name FROM sqlite_master WHERE type='index'").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(0))
+                }
+            }
+            assertTrue(indexes.containsAll(setOf(
+                "idx_concepts_workspace", "idx_concepts_workspace_key",
+                "idx_question_concepts_workspace", "idx_question_concepts_concept",
+                "idx_question_responses_workspace_status", "idx_question_responses_user",
+                "idx_question_responses_assessment", "idx_question_responses_attempt_question"
+            )))
+            val assessmentColumns = buildSet {
+                db.query("PRAGMA table_info(assessment_attempts)").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(1))
+                }
+            }
+            assertTrue(assessmentColumns.containsAll(setOf(
+                "grading_status", "pending_review_count", "pending_earned_xp", "pass_score_percent"
+            )))
+        } finally {
+            helper.close()
+            context.deleteDatabase(name)
+        }
+    }
+
 }

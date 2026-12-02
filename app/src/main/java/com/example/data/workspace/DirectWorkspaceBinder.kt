@@ -659,6 +659,24 @@ class DirectWorkspaceBinder(
             }
 
 
+            val directImageNumbering = indexObj.str("schemaVersion").equals("edu.book_index.v3", ignoreCase = true)
+            val missingLessonImages = parsedLessons.filter { lesson ->
+                val imagePaths = RoomBookIndexProjection.lessonPageImageRelativePaths(
+                    bookRelativePath = slot.bookRelPath,
+                    pdfPageStart = if (directImageNumbering) lesson.printedPageStart else lesson.pdfPageStart,
+                    pdfPageEnd = if (directImageNumbering) lesson.printedPageEnd else lesson.pdfPageEnd,
+                    directImageNumbering = directImageNumbering
+                )
+                imagePaths.isEmpty() || imagePaths.any { relative -> firstExisting(entryMap, relative) == null }
+            }
+            if (validation.canonicalContract && missingLessonImages.isNotEmpty()) {
+                val sampleBad = missingLessonImages.take(2).joinToString("، ") {
+                    "${it.unitKey}/${it.lessonKey} (${it.title})"
+                }
+                rejectionErrors.add("$bookLabel: صور صفحات بعض الدروس مفقودة أو غير مكتملة [$sampleBad].")
+                return@forEach
+            }
+
             validSlots.add(slot)
             val bookIdentity = "${slot.gradeKey}|${slot.bookKey}|${slot.bookRelPath}"
             titleByBook[bookIdentity] = bookTitle

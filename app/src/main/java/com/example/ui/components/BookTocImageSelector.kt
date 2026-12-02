@@ -54,7 +54,9 @@ fun BookTocImageSelector(
 ) {
     // PDF page 1 is the cover; keep a safe sentinel page when the PDF has no content pages.
     val lastContentPage = totalPdfPages.coerceAtLeast(2)
-    var currentPage by remember(workspaceRoot, bookRelativePath, totalPdfPages, startPage) {
+    // Keep browsing position independent from draft range edits. Updating startPage after
+    // tapping "set start" must not recreate this state and reset the preview to page 2.
+    var currentPage by remember(workspaceRoot, bookRelativePath, totalPdfPages) {
         mutableIntStateOf(startPage.toIntOrNull()?.coerceIn(2, lastContentPage) ?: 2)
     }
     var bitmap by remember(workspaceRoot, bookRelativePath, currentPage) {

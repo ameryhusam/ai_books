@@ -1,10 +1,18 @@
 name: Edu Mini CI
-# Android build is intentionally opt-in to avoid consuming CI minutes on every commit.
-# Run once when opening/reopening a PR, or dispatch manually after additional changes.
+# Run the Android validation when a relevant PR is opened or updated.
+# Keep the path filter scoped to application, test, build, and CI configuration changes.
 on:
   pull_request:
     branches: [main]
-    types: [opened, reopened, ready_for_review]
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - 'app/src/main/**'
+      - 'app/src/test/**'
+      - 'app/build.gradle.kts'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle/**'
+      - '.github/workflows/ci.yml'
   workflow_dispatch:
 
 jobs:
@@ -52,12 +60,27 @@ jobs:
           fi
       - name: Verify Google Services task
         run: gradle :app:processDebugGoogleServices ${{ steps.google_services.outputs.gradle_flags }}
-      - name: Run tests and build Debug APK
-        run: gradle :app:testDebugUnitTest :app:assembleDebug ${{ steps.google_services.outputs.gradle_flags }}
+      - name: Run unit tests
+        run: gradle :app:testDebugUnitTest ${{ steps.google_services.outputs.gradle_flags }}
+      - name: Build Debug APK
+        if: always() && steps.google_services.outcome == 'success'
+        id: build_debug_apk
+        run: gradle :app:assembleDebug ${{ steps.google_services.outputs.gradle_flags }}
+      - name: Upload JUnit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: edu-mini-junit-reports
+          path: |
+            app/build/test-results/testDebugUnitTest/**/*.xml
+            app/build/reports/tests/testDebugUnitTest/**
+          if-no-files-found: warn
+          retention-days: 7
       - name: Cleanup temporary Google Services file
         if: always() && steps.google_services.outputs.created_temp == 'true'
         run: rm -f app/google-services.json
       - name: Upload Debug APK
+        if: always() && steps.build_debug_apk.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: edu-mini-debug-apk

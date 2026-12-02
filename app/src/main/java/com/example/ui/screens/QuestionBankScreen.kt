@@ -78,6 +78,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.repository.ConceptMasteryEngine
 import com.example.data.repository.QuestionBankEngine
+import com.example.data.repository.QuestionGradingEngine
 import com.example.domain.exam.ExamProctoringReport
 import com.example.domain.exam.ExamProctoringStatus
 import com.example.domain.exam.ExamProctoringTracker
@@ -135,12 +136,22 @@ fun QuestionBankScreen(
     onUpdateQuestion: (String, QuestionType, String, List<String>, String, String, QuestionDifficulty, String, Boolean) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     onToggleReviewed: (String, Boolean) -> Unit,
     onDeleteQuestion: (String) -> Unit,
-    onQuizCompleted: (Int, Int, Int) -> Unit,
+    onQuizCompleted: (Int, Int, Int, Int) -> Unit,
     onRecordQuestionAttempts: (List<QuestionItem>, Map<String, String>, String) -> Unit = { _, _, _ -> },
     onCreateAssessment: (String, AssessmentKind, List<String>, Int, Int, Boolean, Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
     onDeleteAssessment: (String) -> Unit = {},
-    onRecordAssessmentAttempt: (AssessmentRecord, Int, Int, Int, Int, Int, Boolean, Int, String, String) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+    onRecordAssessmentAttempt: (AssessmentRecord, List<QuestionItem>, Map<String, String>, Int, Int, Int, Int, Int, Boolean, Int, String, String) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
     onExportAssessmentMarkdown: (AssessmentRecord) -> Unit = {},
+    pendingResponses: List<com.example.data.repository.QuestionResponseReviewRecord> = emptyList(),
+    canGradeResponses: Boolean = false,
+    onFinalizeResponseGrade: (String, Double, String, String, Boolean) -> Unit = { _, _, _, _, _ -> },
+    onRequestAiResponseGrade: (String) -> Unit = {},
+    onRejectAiResponseGrade: (String) -> Unit = {},
+    concepts: List<com.example.data.local.ConceptEntity> = emptyList(),
+    canManageConcepts: Boolean = false,
+    onCreateConceptDraft: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    onApproveConcept: (String) -> Unit = {},
+    onMapQuestionToConcept: (String, String) -> Unit = { _, _ -> },
     onOpenStudio: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -155,6 +166,8 @@ fun QuestionBankScreen(
     var showQuizDialog by remember { mutableStateOf(false) }
     var showFlashcardsDialog by remember { mutableStateOf(false) }
     var showCreateAssessmentDialog by remember { mutableStateOf(false) }
+    var showConceptDialog by remember { mutableStateOf(false) }
+    var mappingConcept by remember { mutableStateOf<com.example.data.local.ConceptEntity?>(null) }
     var activeTimedAssessment by remember { mutableStateOf<AssessmentRecord?>(null) }
     val clipboardManager = LocalClipboardManager.current
 
@@ -249,6 +262,22 @@ fun QuestionBankScreen(
                                 onClick = { activeTab = 1 },
                                 testTag = "qb_tab_assessments"
                             )
+                            if (canGradeResponses) {
+                                EduPill(
+                                    text = "مراجعة الإجابات (${pendingResponses.size})",
+                                    active = activeTab == 2,
+                                    onClick = { activeTab = 2 },
+                                    testTag = "qb_tab_grading"
+                                )
+                            }
+                            if (canManageConcepts) {
+                                EduPill(
+                                    text = "المفاهيم (${concepts.size})",
+                                    active = activeTab == 3,
+                                    onClick = { activeTab = 3 },
+                                    testTag = "qb_tab_concepts"
+                                )
+                            }
                         }
                         if (activeTab == 0) {
                             Row(
@@ -304,7 +333,7 @@ fun QuestionBankScreen(
                                     testTag = "add_manual_question_button"
                                 )
                             }
-                        } else if (hasWorkspace && questions.isNotEmpty()) {
+                        } else if (activeTab == 1 && hasWorkspace && questions.isNotEmpty()) {
                             EduYellowButton(
                                 text = "إنشاء تقييم مؤقت جديد",
                                 onClick = { showCreateAssessmentDialog = true },
@@ -465,7 +494,7 @@ fun QuestionBankScreen(
                         )
                     }
                 }
-            } else {
+            } else if (activeTab == 1) {
                 if (assessments.isEmpty()) {
                     item(key = "asm_empty") {
                         EduPanel(modifier = Modifier.fillMaxWidth()) {
@@ -552,7 +581,11 @@ fun QuestionBankScreen(
                                     color = if (att.passed) EduMint else EduOrange.copy(alpha = 0.16f)
                                 ) {
                                     Text(
-                                        text = if (att.passed) "ناجح" else "يحتاج مراجعة",
+                                        text = when {
+                                            att.gradingStatus == "PENDING_REVIEW" -> "بانتظار تصحيح ${att.pendingReviewCount}"
+                                            att.passed -> "ناجح"
+                                            else -> "لم يجتز"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (att.passed) EduGreenDark else EduOrange,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -562,8 +595,110 @@ fun QuestionBankScreen(
                         }
                     }
                 }
+            } else if (activeTab == 2 && canGradeResponses) {
+                if (pendingResponses.isEmpty()) {
+                    item(key = "grading_queue_empty") {
+                        EduPanel(modifier = Modifier.fillMaxWidth()) {
+                            Text("لا توجد إجابات بانتظار التصحيح", style = MaterialTheme.typography.titleSmall, color = EduInk)
+                            Text("ستظهر هنا إجابات أسئلة اكتشف الخطأ وصحّح الخطأ بعد تسليمها.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                        }
+                    }
+                } else {
+                    items(items = pendingResponses, key = { "response_${it.responseId}" }) { response ->
+                        TeacherResponseReviewCard(
+                            response = response,
+                            onRequestAi = { onRequestAiResponseGrade(response.responseId) },
+                            onRejectAi = { onRejectAiResponseGrade(response.responseId) },
+                            onFinalize = { points, feedback, override, acceptAi ->
+                                onFinalizeResponseGrade(response.responseId, points, feedback, override, acceptAi)
+                            }
+                        )
+                    }
+                }
+            } else if (activeTab == 3 && canManageConcepts) {
+                item(key = "concept_management_header") {
+                    EduPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("المفاهيم التعليمية", style = MaterialTheme.typography.titleMedium, color = EduInk)
+                            Text(
+                                "أنشئ مفاهيم مرتبطة بدليل من الدرس، ثم اعتمدها واربطها بالأسئلة. لا تدخل المفاهيم غير المعتمدة في التحليل.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduMuted
+                            )
+                            EduYellowButton(
+                                text = "إضافة مفهوم",
+                                onClick = { showConceptDialog = true },
+                                icon = Icons.Rounded.Add,
+                                testTag = "add_concept_button"
+                            )
+                        }
+                    }
+                }
+                if (concepts.isEmpty()) {
+                    item(key = "concepts_empty") {
+                        EduPanel(modifier = Modifier.fillMaxWidth()) {
+                            Text("لا توجد مفاهيم محفوظة", style = MaterialTheme.typography.titleSmall, color = EduInk)
+                            Text("ابدأ بإضافة مفهوم مع دليل من نص الدرس.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                        }
+                    }
+                } else {
+                    items(items = concepts, key = { "concept_${it.id}" }) { concept ->
+                        EduPanel(modifier = Modifier.fillMaxWidth()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(concept.title, style = MaterialTheme.typography.titleSmall, color = EduInk)
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (concept.reviewStatus == "APPROVED") EduMint else EduOrange.copy(alpha = 0.15f)
+                                    ) {
+                                        Text(
+                                            if (concept.reviewStatus == "APPROVED") "معتمد" else "مسودة",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (concept.reviewStatus == "APPROVED") EduGreenDark else EduOrange,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                Text(concept.description, style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                                Text("دليل المصدر: ${concept.sourceEvidence}", style = MaterialTheme.typography.bodySmall, color = EduInk)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (concept.reviewStatus == "DRAFT") {
+                                        OutlinedButton(onClick = { onApproveConcept(concept.id) }) { Text("اعتماد المفهوم") }
+                                    } else {
+                                        OutlinedButton(onClick = { mappingConcept = concept }) { Text("ربط بالأسئلة") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+
+    if (showConceptDialog) {
+        ConceptDraftDialog(
+            onDismiss = { showConceptDialog = false },
+            onSave = { key, title, description, evidence ->
+                onCreateConceptDraft(key, title, description, evidence)
+                showConceptDialog = false
+            }
+        )
+    }
+    mappingConcept?.let { concept ->
+        ConceptQuestionMappingDialog(
+            concept = concept,
+            questions = questions.filter { it.reviewed },
+            onDismiss = { mappingConcept = null },
+            onSave = { questionIds ->
+                questionIds.forEach { questionId -> onMapQuestionToConcept(questionId, concept.id) }
+                mappingConcept = null
+            }
+        )
     }
 
     if (showAddDialog) {
@@ -604,9 +739,9 @@ fun QuestionBankScreen(
             questions = playableQuestions.take(15),
             questionStats = questionStats,
             onDismiss = { showQuizDialog = false },
-            onFinished = { correct, total, xp, recordedAnswers ->
+            onFinished = { correct, total, xp, recordedAnswers, pendingReviewCount ->
                 onRecordQuestionAttempts(playableQuestions.take(15), recordedAnswers, "bank_quiz")
-                onQuizCompleted(correct, total, xp)
+                onQuizCompleted(correct, total, xp, pendingReviewCount)
             }
         )
     }
@@ -650,9 +785,10 @@ fun QuestionBankScreen(
                 questionStats = questionStats,
                 onDismiss = { activeTimedAssessment = null },
                 onCompleted = { correct, total, percent, elapsedSec, xp, recordedAnswers, proctored, focusLossCount, proctoringStatus, proctoringNotes ->
-                    onRecordQuestionAttempts(examQuestions, recordedAnswers, "timed_assessment")
                     onRecordAssessmentAttempt(
                         asm,
+                        examQuestions,
+                        recordedAnswers,
                         correct,
                         total,
                         percent,
@@ -1012,6 +1148,8 @@ private fun QuestionEditorDialog(
             val ready = prompt.isNotBlank() && when (type) {
                 QuestionType.ORDERING -> rawLines.size >= 2
                 QuestionType.MATCHING -> rawLines.count { it.contains("=") } >= 2
+                QuestionType.FIND_ERROR, QuestionType.CORRECT_ERROR ->
+                    correctAnswer.isNotBlank() && rationale.isNotBlank()
                 else -> correctAnswer.isNotBlank()
             }
             TextButton(
@@ -1020,7 +1158,8 @@ private fun QuestionEditorDialog(
                     val opts = if (preserveSourceText) initialOptions else when (type) {
                         QuestionType.TRUE_FALSE -> listOf("صح", "خطأ")
                         QuestionType.MCQ, QuestionType.ORDERING, QuestionType.MATCHING -> rawLines
-                        QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER -> emptyList()
+                        QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER,
+                        QuestionType.FIND_ERROR, QuestionType.CORRECT_ERROR -> emptyList()
                     }
                     val finalAnswer = when (type) {
                         QuestionType.ORDERING -> rawLines.joinToString(" | ")
@@ -1046,7 +1185,7 @@ private fun InteractiveQuizDialog(
     questions: List<QuestionItem>,
     questionStats: Map<String, QuestionMasteryStats>,
     onDismiss: () -> Unit,
-    onFinished: (correct: Int, total: Int, xp: Int, answers: Map<String, String>) -> Unit
+    onFinished: (correct: Int, total: Int, xp: Int, answers: Map<String, String>, pendingReviewCount: Int) -> Unit
 ) {
     var index by remember { mutableIntStateOf(0) }
     val answers = remember { mutableStateMapOf<String, String>() }
@@ -1068,6 +1207,7 @@ private fun InteractiveQuizDialog(
         text = {
             if (finished) {
                 val summary = QuestionBankEngine.gradeQuiz(questions, answers)
+                val pendingReviewCount = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1077,16 +1217,23 @@ private fun InteractiveQuizDialog(
                         percentage = summary.scorePercent,
                         size = 96.dp,
                         strokeWidth = 9.dp,
-                        label = "النتيجة"
+                        label = if (pendingReviewCount > 0) "مبدئية" else "النتيجة"
                     )
                     Text(
-                        text = "أجبت بشكل صحيح على ${summary.correctCount} من ${summary.totalQuestions} أسئلة",
+                        text = "إجابات صحيحة تلقائياً: ${summary.correctCount} من ${summary.totalQuestions}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = EduInk
                     )
+                    if (pendingReviewCount > 0) {
+                        Text(
+                            text = "تم تسليم $pendingReviewCount إجابة تحليلية للمراجعة. النتيجة النهائية وإتقان المفاهيم ينتظران اعتماد المعلم.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduOrange
+                        )
+                    }
                     Surface(shape = RoundedCornerShape(12.dp), color = EduMint) {
                         Text(
-                            text = "+${summary.earnedXp} XP مكتسبة في رصيد التعلم",
+                            text = "+${summary.earnedXp} XP من الإجابات الموضوعية المعتمدة",
                             style = MaterialTheme.typography.labelLarge,
                             color = EduGreenDark,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -1121,22 +1268,33 @@ private fun InteractiveQuizDialog(
                     )
 
                     if (checkedCurrent) {
-                        Surface(shape = RoundedCornerShape(10.dp), color = EduMint.copy(alpha = 0.5f)) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
+                        if (QuestionGradingEngine.requiresTeacherReview(current.type)) {
+                            Surface(shape = RoundedCornerShape(10.dp), color = EduOrange.copy(alpha = 0.12f)) {
                                 Text(
-                                    text = "الإجابة الصحيحة: ${current.correctAnswer}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = EduGreenDark
+                                    "تم تسجيل إجابتك. سيقوم المعلم بمراجعة التحليل والتصحيح قبل اعتماد النتيجة.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EduInk,
+                                    modifier = Modifier.padding(10.dp)
                                 )
-                                if (current.rationale.isNotBlank()) {
+                            }
+                        } else {
+                            Surface(shape = RoundedCornerShape(10.dp), color = EduMint.copy(alpha = 0.5f)) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
                                     Text(
-                                        text = current.rationale,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = EduInk
+                                        text = "الإجابة الصحيحة: ${current.correctAnswer}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = EduGreenDark
                                     )
+                                    if (current.rationale.isNotBlank()) {
+                                        Text(
+                                            text = current.rationale,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = EduInk
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1154,7 +1312,12 @@ private fun InteractiveQuizDialog(
                     enabled = current != null && !answers[current.id].isNullOrBlank(),
                     onClick = { checkedCurrent = true }
                 ) {
-                    Text("تحقق من الإجابة", color = EduGreenDark, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (current != null && QuestionGradingEngine.requiresTeacherReview(current.type)) "تسجيل الإجابة"
+                        else "تحقق من الإجابة",
+                        color = EduGreenDark,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             } else {
                 TextButton(onClick = {
@@ -1163,8 +1326,9 @@ private fun InteractiveQuizDialog(
                         checkedCurrent = false
                     } else {
                         val summary = QuestionBankEngine.gradeQuiz(questions, answers)
+                        val pendingReviewCount = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
                         finished = true
-                        onFinished(summary.correctCount, summary.totalQuestions, summary.earnedXp, answers.toMap())
+                        onFinished(summary.correctCount, questions.size, summary.earnedXp, answers.toMap(), pendingReviewCount)
                     }
                 }) {
                     Text(
@@ -1727,7 +1891,8 @@ private fun TimedExamRunnerDialog(
             ) {
                 if (finished) {
                     val summary = QuestionBankEngine.gradeQuiz(questions, answers)
-                    val passed = summary.scorePercent >= assessment.passScorePercent
+                    val pendingReviewCount = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
+                    val passed = pendingReviewCount == 0 && summary.scorePercent >= assessment.passScorePercent
                     val proctorReport = finalProctorReport
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -1738,15 +1903,23 @@ private fun TimedExamRunnerDialog(
                             percentage = summary.scorePercent,
                             size = 96.dp,
                             strokeWidth = 9.dp,
-                            label = if (passed) "ناجح" else "لم يجتز"
+                            label = when {
+                                pendingReviewCount > 0 -> "بانتظار التصحيح"
+                                passed -> "ناجح"
+                                else -> "لم يجتز"
+                            }
                         )
                         Text(
-                            text = "${summary.correctCount}/${summary.totalQuestions} • الزمن: ${elapsedSeconds}ث",
+                            text = "${summary.correctCount}/${summary.totalQuestions} إجابة موضوعية صحيحة • الزمن: ${elapsedSeconds}ث",
                             style = MaterialTheme.typography.bodyMedium,
                             color = EduInk
                         )
                         Text(
-                            text = "نسبة النجاح المطلوبة: ${assessment.passScorePercent}% • +${summary.earnedXp} XP",
+                            text = if (pendingReviewCount > 0) {
+                                "نتيجة مبدئية • بانتظار مراجعة $pendingReviewCount إجابة تحليلية"
+                            } else {
+                                "نسبة النجاح المطلوبة: ${assessment.passScorePercent}% • +${summary.earnedXp} XP"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = if (passed) EduGreenDark else EduOrange
                         )
@@ -1850,5 +2023,225 @@ private fun TimedExamRunnerDialog(
                 }
             }
         }
+    )
+}
+
+
+@Composable
+private fun TeacherResponseReviewCard(
+    response: com.example.data.repository.QuestionResponseReviewRecord,
+    onRequestAi: () -> Unit,
+    onRejectAi: () -> Unit,
+    onFinalize: (Double, String, String, Boolean) -> Unit
+) {
+    var pointsText by remember(response.responseId, response.aiSuggestedPoints) {
+        mutableStateOf((response.aiSuggestedPoints ?: 0.0).toString())
+    }
+    var feedback by remember(response.responseId) { mutableStateOf(response.aiSuggestedFeedback) }
+    var overrideReason by remember(response.responseId) { mutableStateOf("") }
+    val points = pointsText.toDoubleOrNull()
+    val canSave = points != null && points.isFinite() && points in 0.0..response.maxPoints && feedback.isNotBlank()
+    val hasSuggestion = response.aiSuggestedPoints != null
+    val canAcceptSuggestion = hasSuggestion && !response.aiRequiresManualReview
+
+    EduPanel(modifier = Modifier.fillMaxWidth(), borderColor = EduPurple) {
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(response.questionType.labelAr, style = MaterialTheme.typography.labelLarge, color = EduPurple)
+                Text(response.conceptTag, style = MaterialTheme.typography.labelSmall, color = EduMuted)
+            }
+            Text(response.questionPrompt, style = MaterialTheme.typography.titleSmall, color = EduInk)
+            Surface(shape = RoundedCornerShape(10.dp), color = EduMint.copy(alpha = 0.35f)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("الإجابة النموذجية المعتمدة", style = MaterialTheme.typography.labelMedium, color = EduGreenDark)
+                    Text(response.approvedAnswerKey, style = MaterialTheme.typography.bodyMedium, color = EduInk)
+                    if (response.approvedRationale.isNotBlank()) {
+                        Text("التعليل: ${response.approvedRationale}", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                    }
+                }
+            }
+            Text("الطالب: ${response.userId}", style = MaterialTheme.typography.labelSmall, color = EduMuted)
+            Text("إجابة الطالب", style = MaterialTheme.typography.labelMedium, color = EduMuted)
+            Text(response.learnerResponse.ifBlank { "لم يكتب الطالب إجابة." }, style = MaterialTheme.typography.bodyMedium, color = EduInk)
+            if (hasSuggestion) {
+                Surface(shape = RoundedCornerShape(10.dp), color = EduLilac.copy(alpha = 0.45f)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            "اقتراح AI: ${response.aiSuggestedPoints}/${response.maxPoints}" +
+                                (response.aiSuggestionConfidence?.let { " • الثقة ${(it * 100).toInt()}%" } ?: ""),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EduPurple
+                        )
+                        if (response.aiSuggestedRationale.isNotBlank()) {
+                            Text(response.aiSuggestedRationale, style = MaterialTheme.typography.bodySmall, color = EduInk)
+                        }
+                        if (response.aiSuggestedFeedback.isNotBlank()) {
+                            Text("ملاحظة مقترحة: ${response.aiSuggestedFeedback}", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                        }
+                        response.aiCriteria.forEach { criterion ->
+                            Text(
+                                "• ${criterion.title}: ${criterion.awardedPoints}/${criterion.maxPoints} — ${criterion.rationale}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduInk
+                            )
+                        }
+                        if (response.aiRequiresManualReview) {
+                            Text("طلب AI مراجعة بشرية؛ لا يمكن اعتماد اقتراحه مباشرة.", style = MaterialTheme.typography.labelSmall, color = EduOrange)
+                        }
+                    }
+                }
+                if (response.gradingStatus == com.example.data.repository.ResponseGradingStatus.AI_SUGGESTED) {
+                    OutlinedButton(onClick = onRejectAi, modifier = Modifier.fillMaxWidth()) {
+                        Text("رفض اقتراح AI والانتقال للتصحيح اليدوي")
+                    }
+                } else if (response.gradingStatus == com.example.data.repository.ResponseGradingStatus.RETURNED_FOR_REVIEW) {
+                    Text("تم رفض الاقتراح؛ التصحيح اليدوي مطلوب.", style = MaterialTheme.typography.labelSmall, color = EduOrange)
+                }
+            }
+            OutlinedTextField(
+                value = pointsText,
+                onValueChange = { pointsText = it },
+                label = { Text("الدرجة من ${response.maxPoints}") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = feedback,
+                onValueChange = { feedback = it },
+                label = { Text("ملاحظات المعلم للطالب") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (hasSuggestion && points != null &&
+                kotlin.math.abs(points - (response.aiSuggestedPoints ?: points)) > 0.001
+            ) {
+                OutlinedTextField(
+                    value = overrideReason,
+                    onValueChange = { overrideReason = it },
+                    label = { Text("سبب تعديل اقتراح AI") },
+                    minLines = 1,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onRequestAi,
+                    modifier = Modifier.weight(1f)
+                ) { Text(if (hasSuggestion) "إعادة طلب اقتراح AI" else "اقتراح تصحيح AI") }
+                Button(
+                    onClick = { if (canSave && points != null) onFinalize(points, feedback, overrideReason, false) },
+                    enabled = canSave,
+                    modifier = Modifier.weight(1f)
+                ) { Text("اعتماد يدوياً") }
+            }
+            if (canAcceptSuggestion && canSave && points != null &&
+                kotlin.math.abs(points - (response.aiSuggestedPoints ?: points)) < 0.001
+            ) {
+                OutlinedButton(
+                    onClick = { onFinalize(points, feedback, overrideReason, true) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("اعتماد اقتراح AI بعد المراجعة") }
+            }
+            if (hasSuggestion && canSave && points != null &&
+                kotlin.math.abs(points - (response.aiSuggestedPoints ?: points)) > 0.001 &&
+                overrideReason.isNotBlank()
+            ) {
+                OutlinedButton(
+                    onClick = { onFinalize(points, feedback, overrideReason, true) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("اعتماد الدرجة المعدّلة بمساعدة AI") }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ConceptDraftDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, String) -> Unit
+) {
+    var key by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var evidence by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إضافة مفهوم تعليمي", color = EduInk) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(key, { key = it }, label = { Text("مفتاح المفهوم (بالإنجليزية)") }, singleLine = true)
+                OutlinedTextField(title, { title = it }, label = { Text("اسم المفهوم") }, singleLine = true)
+                OutlinedTextField(description, { description = it }, label = { Text("وصف المفهوم") }, minLines = 2)
+                OutlinedTextField(evidence, { evidence = it }, label = { Text("دليل من نص الدرس أو الصفحة") }, minLines = 3)
+                Text("سيُحفظ المفهوم كمسودة حتى يعتمد المعلم صحته ودليل المصدر.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = key.isNotBlank() && title.isNotBlank() && evidence.isNotBlank(),
+                onClick = { onSave(key.trim(), title.trim(), description.trim(), evidence.trim()) }
+            ) { Text("حفظ المسودة", color = EduGreenDark) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء", color = EduMuted) } },
+        containerColor = EduWhite
+    )
+}
+
+@Composable
+private fun ConceptQuestionMappingDialog(
+    concept: com.example.data.local.ConceptEntity,
+    questions: List<QuestionItem>,
+    onDismiss: () -> Unit,
+    onSave: (List<String>) -> Unit
+) {
+    val selectedIds = remember(concept.id) { mutableStateListOf<String>() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ربط أسئلة بمفهوم: ${concept.title}", color = EduInk) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("اختر الأسئلة التي تقيس هذا المفهوم. يمكن ربط السؤال بأكثر من مفهوم.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                questions.forEach { question ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = question.id in selectedIds,
+                            onCheckedChange = { checked ->
+                                if (checked && question.id !in selectedIds) selectedIds.add(question.id)
+                                else selectedIds.remove(question.id)
+                            }
+                        )
+                        Text(question.prompt, style = MaterialTheme.typography.bodySmall, color = EduInk)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = selectedIds.isNotEmpty(),
+                onClick = { onSave(selectedIds.toList()) }
+            ) { Text("حفظ الربط", color = EduGreenDark) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء", color = EduMuted) } },
+        containerColor = EduWhite
     )
 }

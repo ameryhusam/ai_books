@@ -290,6 +290,14 @@ object QuestionBankEngine {
                         "السؤال رقم ${index + 1} من نوع ${type.labelAr} يحتاج عنصرين على الأقل."
                     }
                 }
+                QuestionType.FIND_ERROR, QuestionType.CORRECT_ERROR -> {
+                    require(options.isEmpty()) {
+                        "سؤال ${type.labelAr} رقم ${index + 1} لا يستخدم خيارات متعددة؛ يجب أن يكتب الطالب تحليله أو تصحيحه."
+                    }
+                    require(payload.rationale.isNotBlank()) {
+                        "سؤال ${type.labelAr} رقم ${index + 1} يحتاج تفسيراً يوضح الخطأ أو سبب التصحيح."
+                    }
+                }
                 QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER -> Unit
             }
             payload.copy(
@@ -571,11 +579,14 @@ object QuestionBankEngine {
             return QuizResultSummary(totalQuestions = 0, correctCount = 0, scorePercent = 0, earnedXp = 0)
         }
         val correct = questions.count { q ->
+            if (QuestionGradingEngine.requiresTeacherReview(q.type)) return@count false
             val picked = selectedAnswers[q.id]?.trim().orEmpty()
             isAnswerCorrect(q, picked)
         }
         val percent = LearningProgressCalculator.calculateCompletionPercent(correct, questions.size)
-        val earnedXp = (correct * 10) + if (percent >= 60) 15 else 5
+        val pendingReviewCount = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
+        val earnedXp = if (pendingReviewCount > 0) correct * 10
+            else (correct * 10) + if (percent >= 60) 15 else 5
         return QuizResultSummary(
             totalQuestions = questions.size,
             correctCount = correct,
@@ -603,6 +614,7 @@ object QuestionBankEngine {
                 val expectedPairs = expected.split(";").map { normalizeForFingerprint(it) }.filter { it.isNotBlank() }.toSet()
                 pickedPairs.isNotEmpty() && pickedPairs == expectedPairs
             }
+            QuestionType.FIND_ERROR, QuestionType.CORRECT_ERROR -> false
             QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER -> {
                 val normPicked = normalizeForFingerprint(picked)
                 val normExpected = normalizeForFingerprint(expected)

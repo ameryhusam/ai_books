@@ -381,7 +381,11 @@ data class AssessmentAttemptEntity(
     @ColumnInfo(name = "proctored", defaultValue = "0") val proctored: Boolean = false,
     @ColumnInfo(name = "focus_loss_count", defaultValue = "0") val focusLossCount: Int = 0,
     @ColumnInfo(name = "proctoring_status", defaultValue = "'UNPROCTORED'") val proctoringStatus: String = "UNPROCTORED",
-    @ColumnInfo(name = "proctoring_notes", defaultValue = "''") val proctoringNotes: String = ""
+    @ColumnInfo(name = "proctoring_notes", defaultValue = "''") val proctoringNotes: String = "",
+    @ColumnInfo(name = "grading_status", defaultValue = "'FINALIZED'") val gradingStatus: String = "FINALIZED",
+    @ColumnInfo(name = "pending_review_count", defaultValue = "0") val pendingReviewCount: Int = 0,
+    @ColumnInfo(name = "pending_earned_xp", defaultValue = "0") val pendingEarnedXp: Int = 0,
+    @ColumnInfo(name = "pass_score_percent", defaultValue = "60") val passScorePercent: Int = 60
 )
 
 @Entity(
@@ -410,6 +414,80 @@ data class PromptTemplateEntity(
     @ColumnInfo(name = "response_format", defaultValue = "'text'") val responseFormat: String = "text",
     @ColumnInfo(name = "source_attachment_mode", defaultValue = "'pdf_native'") val sourceAttachmentMode: String = "pdf_native",
     @ColumnInfo(name = "version", defaultValue = "1") val version: Int = 1
+)
+
+@Entity(
+    tableName = "concepts",
+    indices = [
+        Index(name = "idx_concepts_workspace", value = ["workspace_id"]),
+        Index(name = "idx_concepts_workspace_key", value = ["workspace_id", "concept_key"], unique = true)
+    ]
+)
+data class ConceptEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "workspace_id") val workspaceId: String,
+    @ColumnInfo(name = "concept_key") val conceptKey: String,
+    @ColumnInfo(name = "title") val title: String,
+    @ColumnInfo(name = "description") val description: String,
+    @ColumnInfo(name = "source_evidence") val sourceEvidence: String,
+    @ColumnInfo(name = "review_status", defaultValue = "'DRAFT'") val reviewStatus: String = "DRAFT",
+    @ColumnInfo(name = "created_at") val createdAt: String,
+    @ColumnInfo(name = "approved_at") val approvedAt: String? = null,
+    @ColumnInfo(name = "approved_by") val approvedBy: String? = null
+)
+
+@Entity(
+    tableName = "question_concepts",
+    primaryKeys = ["question_id", "concept_id"],
+    indices = [
+        Index(name = "idx_question_concepts_workspace", value = ["workspace_id"]),
+        Index(name = "idx_question_concepts_concept", value = ["concept_id"])
+    ]
+)
+data class QuestionConceptEntity(
+    @ColumnInfo(name = "workspace_id") val workspaceId: String,
+    @ColumnInfo(name = "question_id") val questionId: String,
+    @ColumnInfo(name = "concept_id") val conceptId: String,
+    @ColumnInfo(name = "approved_at") val approvedAt: String,
+    @ColumnInfo(name = "approved_by") val approvedBy: String
+)
+
+@Entity(
+    tableName = "question_responses",
+    indices = [
+        Index(name = "idx_question_responses_workspace_status", value = ["workspace_id", "grading_status", "submitted_at"]),
+        Index(name = "idx_question_responses_user", value = ["workspace_id", "user_id", "submitted_at"]),
+        Index(name = "idx_question_responses_assessment", value = ["assessment_attempt_id"]),
+        Index(name = "idx_question_responses_attempt_question", value = ["attempt_group_id", "question_id"], unique = true)
+    ]
+)
+data class QuestionResponseEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "workspace_id") val workspaceId: String,
+    @ColumnInfo(name = "user_id") val userId: String,
+    @ColumnInfo(name = "question_id") val questionId: String,
+    @ColumnInfo(name = "attempt_group_id") val attemptGroupId: String,
+    @ColumnInfo(name = "assessment_attempt_id") val assessmentAttemptId: String? = null,
+    @ColumnInfo(name = "source_mode") val sourceMode: String,
+    @ColumnInfo(name = "response_text") val responseText: String,
+    @ColumnInfo(name = "concept_ids_snapshot_json") val conceptIdsSnapshotJson: String,
+    @ColumnInfo(name = "concept_tag_snapshot") val conceptTagSnapshot: String,
+    @ColumnInfo(name = "max_points") val maxPoints: Double,
+    @ColumnInfo(name = "grading_status") val gradingStatus: String,
+    @ColumnInfo(name = "grading_mode") val gradingMode: String = "MANUAL",
+    @ColumnInfo(name = "ai_suggestion_json") val aiSuggestionJson: String = "",
+    @ColumnInfo(name = "ai_suggested_points") val aiSuggestedPoints: Double? = null,
+    @ColumnInfo(name = "ai_requires_manual_review", defaultValue = "1") val aiRequiresManualReview: Boolean = true,
+    @ColumnInfo(name = "awarded_points") val awardedPoints: Double? = null,
+    @ColumnInfo(name = "feedback") val feedback: String = "",
+    @ColumnInfo(name = "graded_by") val gradedBy: String? = null,
+    @ColumnInfo(name = "graded_at") val gradedAt: String? = null,
+    @ColumnInfo(name = "override_reason") val overrideReason: String = "",
+    @ColumnInfo(name = "ai_provider") val aiProvider: String = "",
+    @ColumnInfo(name = "ai_model") val aiModel: String = "",
+    @ColumnInfo(name = "ai_template_version") val aiTemplateVersion: Int = 1,
+    @ColumnInfo(name = "submitted_at") val submittedAt: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: String
 )
 
 data class WorkspaceCatalogGraph(
@@ -865,6 +943,12 @@ interface EduMiniDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertStudyDay(studyDay: StudyDayEntity)
 
+    @Query("SELECT * FROM questions WHERE id = :questionId LIMIT 1")
+    suspend fun getQuestionById(questionId: String): QuestionEntity?
+
+    @Query("SELECT * FROM assessment_attempts WHERE id = :attemptId LIMIT 1")
+    suspend fun getAssessmentAttempt(attemptId: String): AssessmentAttemptEntity?
+
     @Query("SELECT * FROM questions WHERE workspace_id = :workspaceId ORDER BY created_at DESC")
     fun observeQuestionsForWorkspace(workspaceId: String): Flow<List<QuestionEntity>>
 
@@ -912,6 +996,19 @@ interface EduMiniDao {
     @Query("DELETE FROM questions WHERE id = :questionId")
     suspend fun deleteQuestionById(questionId: String)
 
+    @Query("DELETE FROM question_responses WHERE question_id = :questionId")
+    suspend fun deleteQuestionResponsesByQuestion(questionId: String)
+
+    @Query("DELETE FROM question_concepts WHERE question_id = :questionId")
+    suspend fun deleteQuestionConceptMappingsByQuestion(questionId: String)
+
+    @Transaction
+    suspend fun deleteQuestionGraph(questionId: String) {
+        deleteQuestionResponsesByQuestion(questionId)
+        deleteQuestionConceptMappingsByQuestion(questionId)
+        deleteQuestionById(questionId)
+    }
+
     @Query("SELECT * FROM question_attempts WHERE workspace_id = :workspaceId ORDER BY answered_at DESC")
     fun observeQuestionAttemptsForWorkspace(workspaceId: String): Flow<List<QuestionAttemptEntity>>
 
@@ -927,6 +1024,98 @@ interface EduMiniDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertQuestionAttempts(attempts: List<QuestionAttemptEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertConcept(concept: ConceptEntity)
+
+    @Query("SELECT * FROM concepts WHERE workspace_id = :workspaceId ORDER BY title COLLATE NOCASE")
+    fun observeConcepts(workspaceId: String): Flow<List<ConceptEntity>>
+
+    @Query("SELECT * FROM concepts WHERE id = :conceptId LIMIT 1")
+    suspend fun getConcept(conceptId: String): ConceptEntity?
+
+    @Query("UPDATE concepts SET title = :title, description = :description, source_evidence = :sourceEvidence WHERE id = :conceptId AND review_status = 'DRAFT'")
+    suspend fun updateConceptDraft(conceptId: String, title: String, description: String, sourceEvidence: String): Int
+
+    @Query("UPDATE concepts SET review_status = 'APPROVED', approved_at = :approvedAt, approved_by = :approvedBy WHERE id = :conceptId AND review_status = 'DRAFT'")
+    suspend fun approveConcept(conceptId: String, approvedAt: String, approvedBy: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertQuestionConceptMappings(mappings: List<QuestionConceptEntity>)
+
+    @Query("""
+        SELECT qc.concept_id FROM question_concepts qc
+        INNER JOIN concepts c ON c.id = qc.concept_id AND c.workspace_id = qc.workspace_id
+        WHERE qc.question_id = :questionId AND c.review_status = 'APPROVED'
+        ORDER BY qc.concept_id
+    """)
+    suspend fun getApprovedConceptIdsForQuestion(questionId: String): List<String>
+
+    @Query("SELECT * FROM question_responses WHERE workspace_id = :workspaceId AND grading_status IN ('PENDING_REVIEW', 'AI_SUGGESTED', 'RETURNED_FOR_REVIEW') ORDER BY submitted_at ASC")
+    fun observePendingQuestionResponses(workspaceId: String): Flow<List<QuestionResponseEntity>>
+
+    @Query("SELECT * FROM question_responses WHERE workspace_id = :workspaceId AND user_id = :userId ORDER BY submitted_at DESC")
+    fun observeQuestionResponsesForUser(workspaceId: String, userId: String): Flow<List<QuestionResponseEntity>>
+
+    @Query("""
+        SELECT * FROM question_responses
+        WHERE workspace_id = :workspaceId AND user_id = :userId
+          AND grading_status IN ('GRADED_AUTO', 'GRADED_MANUAL', 'GRADED_AI_APPROVED')
+        ORDER BY submitted_at DESC
+    """)
+    fun observeFinalQuestionResponsesForUser(workspaceId: String, userId: String): Flow<List<QuestionResponseEntity>>
+
+    @Query("SELECT * FROM question_responses WHERE workspace_id = :workspaceId ORDER BY submitted_at DESC")
+    suspend fun getQuestionResponsesForWorkspace(workspaceId: String): List<QuestionResponseEntity>
+
+    @Query("SELECT * FROM question_concepts WHERE workspace_id = :workspaceId")
+    fun observeQuestionConceptMappingsForWorkspace(workspaceId: String): Flow<List<QuestionConceptEntity>>
+
+    @Query("SELECT * FROM question_responses WHERE attempt_group_id = :attemptGroupId ORDER BY question_id")
+    suspend fun getQuestionResponsesForAttempt(attemptGroupId: String): List<QuestionResponseEntity>
+
+    @Query("SELECT * FROM question_responses WHERE id = :responseId LIMIT 1")
+    suspend fun getQuestionResponse(responseId: String): QuestionResponseEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertQuestionResponses(responses: List<QuestionResponseEntity>)
+
+    @Transaction
+    suspend fun insertQuestionResponsesAndAttempts(
+        responses: List<QuestionResponseEntity>,
+        attempts: List<QuestionAttemptEntity>
+    ) {
+        if (responses.isNotEmpty()) insertQuestionResponses(responses)
+        if (attempts.isNotEmpty()) insertQuestionAttempts(attempts)
+    }
+
+    @Query("UPDATE question_responses SET grading_status = 'AI_SUGGESTED', ai_suggestion_json = :suggestionJson, ai_suggested_points = :suggestedPoints, ai_requires_manual_review = :requiresManualReview, ai_provider = :provider, ai_model = :model, ai_template_version = :templateVersion, updated_at = :updatedAt WHERE id = :responseId AND grading_status = 'PENDING_REVIEW'")
+    suspend fun saveAiGradeSuggestion(responseId: String, suggestionJson: String, suggestedPoints: Double, requiresManualReview: Boolean, provider: String, model: String, templateVersion: Int, updatedAt: String): Int
+
+    @Query("UPDATE question_responses SET grading_status = 'RETURNED_FOR_REVIEW', ai_requires_manual_review = 1, updated_at = :updatedAt WHERE id = :responseId AND grading_status = 'AI_SUGGESTED'")
+    suspend fun rejectAiGradeSuggestion(responseId: String, updatedAt: String): Int
+
+    @Query("UPDATE question_responses SET grading_status = :status, grading_mode = :gradingMode, awarded_points = :awardedPoints, feedback = :feedback, graded_by = :gradedBy, graded_at = :gradedAt, override_reason = :overrideReason, updated_at = :gradedAt WHERE id = :responseId AND grading_status IN ('PENDING_REVIEW', 'AI_SUGGESTED', 'RETURNED_FOR_REVIEW')")
+    suspend fun finalizeQuestionResponse(responseId: String, status: String, gradingMode: String, awardedPoints: Double, feedback: String, gradedBy: String, gradedAt: String, overrideReason: String): Int
+
+    @Transaction
+    suspend fun finalizeQuestionResponseAndAttempt(
+        responseId: String, status: String, gradingMode: String, awardedPoints: Double,
+        feedback: String, gradedBy: String, gradedAt: String, overrideReason: String,
+        attempt: QuestionAttemptEntity
+    ): Int {
+        val changed = finalizeQuestionResponse(
+            responseId, status, gradingMode, awardedPoints, feedback, gradedBy, gradedAt, overrideReason
+        )
+        if (changed == 1) insertQuestionAttempts(listOf(attempt))
+        return changed
+    }
+
+    @Query("SELECT * FROM question_responses WHERE assessment_attempt_id = :assessmentAttemptId ORDER BY submitted_at")
+    suspend fun getResponsesForAssessmentAttempt(assessmentAttemptId: String): List<QuestionResponseEntity>
+
+    @Query("UPDATE assessment_attempts SET correct_count = :correctCount, score_percent = :scorePercent, passed = :passed, earned_xp = CASE WHEN :gradingStatus = 'FINALIZED' THEN :finalEarnedXp ELSE 0 END, pending_earned_xp = CASE WHEN :gradingStatus = 'FINALIZED' THEN 0 ELSE pending_earned_xp END, grading_status = :gradingStatus, pending_review_count = :pendingReviewCount WHERE id = :attemptId")
+    suspend fun updateAssessmentAttemptGrading(attemptId: String, correctCount: Int, scorePercent: Int, passed: Boolean, finalEarnedXp: Int, gradingStatus: String, pendingReviewCount: Int): Int
 
     @Query("DELETE FROM question_attempts WHERE workspace_id = :workspaceId")
     suspend fun deleteQuestionAttemptsByWorkspace(workspaceId: String)
@@ -1044,6 +1233,21 @@ interface EduMiniDao {
     @Query("DELETE FROM questions WHERE workspace_id = :workspaceId AND book_key = :bookKey")
     suspend fun deleteQuestionsForBook(workspaceId: String, bookKey: String)
 
+    @Query("DELETE FROM question_responses WHERE workspace_id = :workspaceId AND question_id IN (SELECT id FROM questions WHERE workspace_id = :workspaceId AND book_key = :bookKey)")
+    suspend fun deleteQuestionResponsesForBook(workspaceId: String, bookKey: String)
+
+    @Query("DELETE FROM question_concepts WHERE workspace_id = :workspaceId AND question_id IN (SELECT id FROM questions WHERE workspace_id = :workspaceId AND book_key = :bookKey)")
+    suspend fun deleteQuestionConceptMappingsForBook(workspaceId: String, bookKey: String)
+
+    @Query("DELETE FROM question_responses WHERE workspace_id = :workspaceId")
+    suspend fun deleteQuestionResponsesByWorkspace(workspaceId: String)
+
+    @Query("DELETE FROM question_concepts WHERE workspace_id = :workspaceId")
+    suspend fun deleteQuestionConceptMappingsByWorkspace(workspaceId: String)
+
+    @Query("DELETE FROM concepts WHERE workspace_id = :workspaceId")
+    suspend fun deleteConceptsByWorkspace(workspaceId: String)
+
     @Query("DELETE FROM teacher_notes WHERE workspace_id = :workspaceId AND book_key = :bookKey")
     suspend fun deleteNotesForBook(workspaceId: String, bookKey: String)
 
@@ -1057,6 +1261,8 @@ interface EduMiniDao {
         deleteDraftsForBook(workspaceId, bookKey)
         deletePackagesForBook(workspaceId, bookKey)
         deleteProgressForBook(workspaceId, bookKey)
+        deleteQuestionResponsesForBook(workspaceId, bookKey)
+        deleteQuestionConceptMappingsForBook(workspaceId, bookKey)
         deleteQuestionsForBook(workspaceId, bookKey)
         deleteNotesForBook(workspaceId, bookKey)
     }
@@ -1072,6 +1278,9 @@ interface EduMiniDao {
         deleteDraftsByWorkspace(workspaceId)
         deletePackagesByWorkspace(workspaceId)
         deleteProgressByWorkspace(workspaceId)
+        deleteQuestionResponsesByWorkspace(workspaceId)
+        deleteQuestionConceptMappingsByWorkspace(workspaceId)
+        deleteConceptsByWorkspace(workspaceId)
         deleteQuestionsByWorkspace(workspaceId)
         deleteAssessmentsByWorkspace(workspaceId)
         deleteAttemptsByWorkspace(workspaceId)
@@ -1102,9 +1311,12 @@ interface EduMiniDao {
         PromptTemplateEntity::class,
         CurriculumCatalogEntryEntity::class,
         CurriculumCatalogAliasEntity::class,
-        CurriculumSubjectComponentEntity::class
+        CurriculumSubjectComponentEntity::class,
+        ConceptEntity::class,
+        QuestionConceptEntity::class,
+        QuestionResponseEntity::class
     ],
-    version = 26,
+    version = 27,
     exportSchema = true
 )
 abstract class EduMiniDatabase : RoomDatabase() {
@@ -1197,6 +1409,77 @@ abstract class EduMiniDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_26_27 = object : Migration(26, 27) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS concepts (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspace_id TEXT NOT NULL,
+                        concept_key TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        source_evidence TEXT NOT NULL,
+                        review_status TEXT NOT NULL DEFAULT 'DRAFT',
+                        created_at TEXT NOT NULL,
+                        approved_at TEXT,
+                        approved_by TEXT
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_concepts_workspace ON concepts(workspace_id)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_concepts_workspace_key ON concepts(workspace_id, concept_key)")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS question_concepts (
+                        workspace_id TEXT NOT NULL,
+                        question_id TEXT NOT NULL,
+                        concept_id TEXT NOT NULL,
+                        approved_at TEXT NOT NULL,
+                        approved_by TEXT NOT NULL,
+                        PRIMARY KEY(question_id, concept_id)
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_question_concepts_workspace ON question_concepts(workspace_id)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_question_concepts_concept ON question_concepts(concept_id)")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS question_responses (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspace_id TEXT NOT NULL,
+                        user_id TEXT NOT NULL,
+                        question_id TEXT NOT NULL,
+                        attempt_group_id TEXT NOT NULL,
+                        assessment_attempt_id TEXT,
+                        source_mode TEXT NOT NULL,
+                        response_text TEXT NOT NULL,
+                        concept_ids_snapshot_json TEXT NOT NULL,
+                        concept_tag_snapshot TEXT NOT NULL,
+                        max_points REAL NOT NULL,
+                        grading_status TEXT NOT NULL,
+                        grading_mode TEXT NOT NULL DEFAULT 'MANUAL',
+                        ai_suggestion_json TEXT NOT NULL DEFAULT '',
+                        ai_suggested_points REAL,
+                        ai_requires_manual_review INTEGER NOT NULL DEFAULT 1,
+                        awarded_points REAL,
+                        feedback TEXT NOT NULL DEFAULT '',
+                        graded_by TEXT,
+                        graded_at TEXT,
+                        override_reason TEXT NOT NULL DEFAULT '',
+                        ai_provider TEXT NOT NULL DEFAULT '',
+                        ai_model TEXT NOT NULL DEFAULT '',
+                        ai_template_version INTEGER NOT NULL DEFAULT 1,
+                        submitted_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_question_responses_workspace_status ON question_responses(workspace_id, grading_status, submitted_at)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_question_responses_user ON question_responses(workspace_id, user_id, submitted_at)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_question_responses_assessment ON question_responses(assessment_attempt_id)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_question_responses_attempt_question ON question_responses(attempt_group_id, question_id)")
+                db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN grading_status TEXT NOT NULL DEFAULT 'FINALIZED'")
+                db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN pending_review_count INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN pending_earned_xp INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN pass_score_percent INTEGER NOT NULL DEFAULT 60")
+            }
+        }
+
         @Volatile
         private var instance: EduMiniDatabase? = null
 
@@ -1207,7 +1490,7 @@ abstract class EduMiniDatabase : RoomDatabase() {
                     EduMiniDatabase::class.java,
                     "edu-mini-local.db"
                 )
-                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26)
+                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27)
                     .fallbackToDestructiveMigration()
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .addCallback(CurriculumCatalogSeedCallback())

@@ -9,6 +9,9 @@ import com.example.data.local.LessonEntity
 import com.example.data.local.LessonTextEntity
 import com.example.data.local.PromptTemplateEntity
 import com.example.data.local.QuestionEntity
+import com.example.data.local.QuestionResponseEntity
+import com.example.data.local.QuestionConceptEntity
+import com.example.data.local.ConceptEntity
 import com.example.data.local.StudyDayEntity
 import com.example.data.local.TeacherNoteEntity
 import com.example.data.local.WorkspaceEntity
@@ -128,6 +131,59 @@ data class BackupQuestionAttemptDto(
 )
 
 @Serializable
+data class BackupConceptDto(
+    val id: String,
+    val workspaceId: String,
+    val conceptKey: String,
+    val title: String,
+    val description: String,
+    val sourceEvidence: String,
+    val reviewStatus: String,
+    val createdAt: String,
+    val approvedAt: String? = null,
+    val approvedBy: String? = null
+)
+
+@Serializable
+data class BackupQuestionConceptDto(
+    val workspaceId: String,
+    val questionId: String,
+    val conceptId: String,
+    val approvedAt: String,
+    val approvedBy: String
+)
+
+@Serializable
+data class BackupQuestionResponseDto(
+    val id: String,
+    val workspaceId: String,
+    val userId: String,
+    val questionId: String,
+    val attemptGroupId: String,
+    val assessmentAttemptId: String? = null,
+    val sourceMode: String,
+    val responseText: String,
+    val conceptIdsSnapshotJson: String,
+    val conceptTagSnapshot: String,
+    val maxPoints: Double,
+    val gradingStatus: String,
+    val gradingMode: String = "MANUAL",
+    val aiSuggestionJson: String = "",
+    val aiSuggestedPoints: Double? = null,
+    val aiRequiresManualReview: Boolean = true,
+    val awardedPoints: Double? = null,
+    val feedback: String = "",
+    val gradedBy: String? = null,
+    val gradedAt: String? = null,
+    val overrideReason: String = "",
+    val aiProvider: String = "",
+    val aiModel: String = "",
+    val aiTemplateVersion: Int = 1,
+    val submittedAt: String,
+    val updatedAt: String
+)
+
+@Serializable
 data class BackupAssessmentDto(
     val id: String,
     val workspaceId: String,
@@ -158,7 +214,11 @@ data class BackupAttemptDto(
     val proctored: Boolean = false,
     val focusLossCount: Int = 0,
     val proctoringStatus: String = "UNPROCTORED",
-    val proctoringNotes: String = ""
+    val proctoringNotes: String = "",
+    val gradingStatus: String = "FINALIZED",
+    val pendingReviewCount: Int = 0,
+    val pendingEarnedXp: Int = 0,
+    val passScorePercent: Int = 60
 )
 
 @Serializable
@@ -284,7 +344,7 @@ data class BackupLessonCatalogDto(
 
 @Serializable
 data class EduMiniBackupBundle(
-    val formatVersion: String = "edu-mini-backup-1.4",
+    val formatVersion: String = "edu-mini-backup-1.5",
     val backupScope: String = "LOCAL_FULL",
     val exportedAt: String = "",
     val workspaceId: String = "",
@@ -293,6 +353,9 @@ data class EduMiniBackupBundle(
     val drafts: List<BackupDraftDto> = emptyList(),
     val questions: List<BackupQuestionDto> = emptyList(),
     val questionAttempts: List<BackupQuestionAttemptDto> = emptyList(),
+    val concepts: List<BackupConceptDto> = emptyList(),
+    val questionConcepts: List<BackupQuestionConceptDto> = emptyList(),
+    val questionResponses: List<BackupQuestionResponseDto> = emptyList(),
     val assessments: List<BackupAssessmentDto> = emptyList(),
     val attempts: List<BackupAttemptDto> = emptyList(),
     val progress: List<BackupProgressDto> = emptyList(),
@@ -843,6 +906,9 @@ object WorkspaceExporter {
         studyDays: List<StudyDayEntity>,
         templates: List<PromptTemplateEntity>,
         questionAttempts: List<com.example.data.local.QuestionAttemptEntity> = emptyList(),
+        concepts: List<ConceptEntity> = emptyList(),
+        questionConcepts: List<QuestionConceptEntity> = emptyList(),
+        questionResponses: List<QuestionResponseEntity> = emptyList(),
         learnerProfiles: List<LearnerProfile> = emptyList(),
         activeLearnerId: String = LearnerProfile.DEFAULT_USER_ID,
         lessonTexts: List<LessonTextEntity> = emptyList(),
@@ -938,6 +1004,35 @@ object WorkspaceExporter {
                     answeredAt = it.answeredAt
                 )
             },
+            concepts = concepts.map {
+                BackupConceptDto(
+                    id = it.id, workspaceId = it.workspaceId, conceptKey = it.conceptKey,
+                    title = it.title, description = it.description, sourceEvidence = it.sourceEvidence,
+                    reviewStatus = it.reviewStatus, createdAt = it.createdAt,
+                    approvedAt = it.approvedAt, approvedBy = it.approvedBy
+                )
+            },
+            questionConcepts = questionConcepts.map {
+                BackupQuestionConceptDto(
+                    workspaceId = it.workspaceId, questionId = it.questionId,
+                    conceptId = it.conceptId, approvedAt = it.approvedAt, approvedBy = it.approvedBy
+                )
+            },
+            questionResponses = questionResponses.map {
+                BackupQuestionResponseDto(
+                    id = it.id, workspaceId = it.workspaceId, userId = it.userId,
+                    questionId = it.questionId, attemptGroupId = it.attemptGroupId,
+                    assessmentAttemptId = it.assessmentAttemptId, sourceMode = it.sourceMode,
+                    responseText = it.responseText, conceptIdsSnapshotJson = it.conceptIdsSnapshotJson,
+                    conceptTagSnapshot = it.conceptTagSnapshot, maxPoints = it.maxPoints,
+                    gradingStatus = it.gradingStatus, gradingMode = it.gradingMode,
+                    aiSuggestionJson = it.aiSuggestionJson, aiSuggestedPoints = it.aiSuggestedPoints,
+                    aiRequiresManualReview = it.aiRequiresManualReview, awardedPoints = it.awardedPoints,
+                    feedback = it.feedback, gradedBy = it.gradedBy, gradedAt = it.gradedAt,
+                    overrideReason = it.overrideReason, aiProvider = it.aiProvider, aiModel = it.aiModel,
+                    aiTemplateVersion = it.aiTemplateVersion, submittedAt = it.submittedAt, updatedAt = it.updatedAt
+                )
+            },
             assessments = assessments.map {
                 BackupAssessmentDto(
                     id = it.id,
@@ -969,7 +1064,11 @@ object WorkspaceExporter {
                     proctored = it.proctored,
                     focusLossCount = it.focusLossCount,
                     proctoringStatus = it.proctoringStatus,
-                    proctoringNotes = it.proctoringNotes
+                    proctoringNotes = it.proctoringNotes,
+                    gradingStatus = it.gradingStatus,
+                    pendingReviewCount = it.pendingReviewCount,
+                    pendingEarnedXp = it.pendingEarnedXp,
+                    passScorePercent = it.passScorePercent
                 )
             },
             progress = progress.map {

@@ -17,6 +17,9 @@ on:
       - 'app/src/main/assets/prompts/book_indexing/source_question_extraction.prompt.md'
       - 'app/src/main/java/com/example/data/repository/QuestionBankService.kt'
       - 'app/src/main/java/com/example/data/repository/QuestionBankEngine.kt'
+      - 'app/src/main/java/com/example/data/repository/QuestionGradingEngine.kt'
+      - 'app/src/main/java/com/example/data/repository/QuestionGradingService.kt'
+      - 'app/src/test/java/com/example/data/repository/QuestionGradingServiceTest.kt'
       - 'app/src/main/java/com/example/domain/progress/**'
       - 'app/src/main/java/com/example/model/Models.kt'
       - 'app/src/main/java/com/example/data/workspace/WorkspaceExporter.kt'
@@ -57,7 +60,7 @@ on:
       - '.github/workflows/workspace-quick-tests.yml'
   pull_request:
     branches: [main]
-    types: [synchronize]
+    types: [opened, reopened, synchronize]
   workflow_dispatch:
 
 permissions:
@@ -101,10 +104,14 @@ jobs:
           --tests com.example.data.ai.LessonSourceAttachmentModeTest
           --tests com.example.data.workspace.WorkspaceCatalogBackupTest
           --tests com.example.data.local.CurriculumCatalogRoomTest
-          --tests 'com.example.ui.LibraryStudioIntegrationUiTest.subjectComponentManagerShowsRoomScopedOptionsAndRegistersUnderSelectedSubject'
+          --tests 'com.example.ui.LibraryStudioIntegrationUiTest.subjectComponentManagerPersistsToRoomReloadsAndScopesComponentsToSelectedSubject'
           --tests 'com.example.ui.LibraryStudioIntegrationUiTest.registeredBookWithSavedTocRangeExposesAiIndexDiscoveryAction'
           --tests 'com.example.ui.components.BookTocImageSelectorTest.*'
           --tests com.example.data.local.EduMiniDatabaseFreshSchemaTest
+          --tests com.example.data.repository.QuestionGradingEngineTest
+          --tests com.example.data.repository.QuestionGradingServiceTest
+          --tests com.example.data.repository.ErrorAnalysisQuestionTest
+          --tests com.example.data.repository.CanonicalConceptMasteryTest
           --tests com.example.data.workspace.BookMetadataMapperComponentTest
           --tests com.example.BookIndexPipelineEndToEndTest
           --tests com.example.BookIndexIntakeWorkflowTest

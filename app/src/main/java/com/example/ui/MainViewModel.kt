@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.firebase.AnalyticsTracker
+import com.example.data.local.ConceptEntity
 import com.example.data.ai.AiModelDefinition
 import com.example.data.ai.BookIndexPromptRegistry
 import com.example.data.ai.AiModelCatalogDefaults
@@ -12,12 +13,16 @@ import com.example.data.ai.AiExecutionException
 import com.example.data.ai.AiExecutionFailureKind
 import com.example.data.firebase.FirestoreSyncRepository
 import com.example.data.repository.ConceptMasteryEngine
+import com.example.data.repository.CanonicalConceptMasteryEvidence
 import com.example.data.repository.EduMiniRepository
 import com.example.data.repository.InteractiveActivityParser
 import com.example.data.repository.InteractiveLessonParser
 import com.example.data.repository.LearningProgressAnalytics
 import com.example.data.repository.LessonSequenceGate
 import com.example.data.repository.QuestionBankEngine
+import com.example.data.repository.QuestionGradingOutputException
+import com.example.data.repository.QuestionResponseReviewRecord
+import com.example.data.repository.StudentQuestionFeedbackRecord
 import com.example.data.workspace.BookIndexAiResponseParser
 import com.example.data.workspace.BookIndexDiscoveryAuditRecord
 import com.example.data.workspace.BookIndexDraftEditor
@@ -332,6 +337,40 @@ class MainViewModel(
         )
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    val workspaceConcepts: StateFlow<List<ConceptEntity>> = _uiState
+        .map { it.workspace?.workspaceId.orEmpty() }
+        .distinctUntilChanged()
+        .flatMapLatest { wsId -> repository.observeConceptsForWorkspace(wsId) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val learnerQuestionFeedback: StateFlow<List<StudentQuestionFeedbackRecord>> = combine(
+        _uiState.map { it.workspace?.workspaceId.orEmpty() }.distinctUntilChanged(),
+        _uiState.map { it.activeLearner.userId }.distinctUntilChanged()
+    ) { workspaceId, userId -> workspaceId to userId }
+        .flatMapLatest { (workspaceId, userId) ->
+            repository.observePublishedQuestionFeedback(workspaceId, userId)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val workspacePendingQuestionResponses: StateFlow<List<QuestionResponseReviewRecord>> = _uiState
+        .map { it.workspace?.workspaceId.orEmpty() }
+        .distinctUntilChanged()
+        .flatMapLatest { wsId -> repository.observePendingQuestionResponses(wsId) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
     val workspaceQuestionAttempts: StateFlow<List<QuestionAttemptRecord>> = _uiState
         .map { it.workspace?.workspaceId.orEmpty() to it.activeLearner.userId }
         .distinctUntilChanged()
@@ -347,7 +386,7 @@ class MainViewModel(
             LearningProgressAnalytics.calculate(
                 questions = questions,
                 attempts = questionAttempts,
-                assessments = assessmentAttempts
+                assessments = assessmentAttempts.filter { it.gradingStatus == "FINALIZED" }
             )
         }.stateIn(
             scope = viewModelScope,
@@ -413,10 +452,21 @@ class MainViewModel(
             initialValue = emptyMap()
         )
 
+    val workspaceConceptEvidence: StateFlow<CanonicalConceptMasteryEvidence> = combine(
+        _uiState.map { it.workspace?.workspaceId.orEmpty() }.distinctUntilChanged(),
+        _uiState.map { it.activeLearner.userId }.distinctUntilChanged()
+    ) { workspaceId, userId -> workspaceId to userId }
+        .flatMapLatest { (workspaceId, userId) -> repository.observeConceptEvidence(workspaceId, userId) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = CanonicalConceptMasteryEvidence(emptyList(), emptyList(), emptyList(), emptyMap())
+        )
+
     val conceptMasterySummaries: StateFlow<List<ConceptMasterySummary>> =
-        combine(workspaceQuestions, workspaceQuestionAttempts, _uiState.map { it.workspace }) { questions, attempts, ws ->
+        combine(workspaceQuestions, workspaceQuestionAttempts, workspaceConceptEvidence, _uiState.map { it.workspace }) { questions, attempts, evidence, ws ->
             val bookTitles = ws?.books?.associate { it.bookKey to it.title }.orEmpty()
-            ConceptMasteryEngine.computeConceptSummaries(questions, attempts, bookTitles)
+            ConceptMasteryEngine.computeCanonicalConceptSummaries(questions, attempts, evidence, bookTitles)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -430,7 +480,7 @@ class MainViewModel(
             learningProgressReport,
             conceptMasterySummaries,
             combine(workspaceQuestions, workspaceQuestionAttempts, workspaceAttempts) { qs, qAtts, aAtts ->
-                Triple(qs, qAtts, aAtts)
+                Triple(qs, qAtts, aAtts.filter { it.gradingStatus == "FINALIZED" })
             }
         ) { learner, dashSummary, report, concepts, triples ->
             val (qs, qAtts, aAtts) = triples
@@ -4007,7 +4057,7 @@ class MainViewModel(
         }
     }
 
-    fun recordQuizCompleted(correct: Int, total: Int, earnedXp: Int) {
+    fun recordQuizCompleted(correct: Int, total: Int, earnedXp: Int, pendingReviewCount: Int = 0) {
         val activeUserId = _uiState.value.activeLearner.userId
         val selectedLessonKey = _uiState.value.selectedLesson?.lessonKey ?: "question_bank"
         val scorePercent = if (total > 0) ((correct * 100f) / total).toInt().coerceIn(0, 100) else 0
@@ -4016,13 +4066,17 @@ class MainViewModel(
             analyticsTracker?.trackQuizAttemptSubmitted(
                 lessonKey = selectedLessonKey,
                 score = scorePercent,
-                passed = scorePercent >= EduMiniRepository.LESSON_QUIZ_PASS_PERCENT
+                passed = pendingReviewCount == 0 && scorePercent >= EduMiniRepository.LESSON_QUIZ_PASS_PERCENT
             )
             _uiState.update {
                 it.copy(
                     alert = AlertMessage(
-                        "أحسنت!",
-                        "أنهيت الاختبار بنتيجة $correct/$total وحصلت على +$earnedXp XP."
+                        if (pendingReviewCount > 0) "تم تسليم الاختبار" else "أحسنت!",
+                        if (pendingReviewCount > 0) {
+                            "تم تسجيل $correct إجابة صحيحة تلقائياً، وهناك $pendingReviewCount إجابة تحليلية بانتظار مراجعة المعلم. الدرجة النهائية لم تعتمد بعد."
+                        } else {
+                            "أنهيت الاختبار بنتيجة $correct/$total وحصلت على +$earnedXp XP."
+                        }
                     )
                 )
             }
@@ -4071,6 +4125,8 @@ class MainViewModel(
 
     fun recordAssessmentAttempt(
         assessment: AssessmentRecord,
+        questions: List<QuestionItem>,
+        answers: Map<String, String>,
         correctCount: Int,
         totalQuestions: Int,
         scorePercent: Int,
@@ -4094,9 +4150,15 @@ class MainViewModel(
                 proctored = proctored,
                 focusLossCount = focusLossCount,
                 proctoringStatus = proctoringStatus,
-                proctoringNotes = proctoringNotes
+                proctoringNotes = proctoringNotes,
+                questions = questions,
+                answers = answers
             )
-            val passLabel = if (record.passed) "اجتزت التقييم بنجاح" else "لم تصل لدرجة النجاح (${assessment.passScorePercent}%)"
+            val passLabel = when {
+                record.gradingStatus == "PENDING_REVIEW" -> "تم تسليم التقييم وبانتظار تصحيح ${record.pendingReviewCount} إجابة تحليلية"
+                record.passed -> "اجتزت التقييم بنجاح"
+                else -> "لم تصل لدرجة النجاح (${assessment.passScorePercent}%)"
+            }
             val proctoringLabel = if (record.proctored && record.focusLossCount > 0) {
                 " • تنبيه مراقبة (${record.focusLossCount} خروج)"
             } else if (record.proctored) {
@@ -4106,9 +4168,146 @@ class MainViewModel(
                 it.copy(
                     alert = AlertMessage(
                         "نتيجة ${assessment.title}",
-                        "$passLabel • $correctCount/$totalQuestions ($scorePercent%) • +$earnedXp XP$proctoringLabel."
+                        "$passLabel • ${record.correctCount}/${record.totalQuestions} (${record.scorePercent}%) • +${record.earnedXp} XP$proctoringLabel."
                     )
                 )
+            }
+        }
+    }
+
+    fun createConceptDraft(conceptKey: String, title: String, description: String, sourceEvidence: String) {
+        val snapshot = _uiState.value
+        val authorizedTeacher = if (snapshot.isCloudAuthenticated) snapshot.authenticatedUserRole == UserRole.ADMIN
+            else snapshot.userRole == UserRole.ADMIN
+        val workspaceId = snapshot.workspace?.workspaceId.orEmpty()
+        if (!authorizedTeacher || workspaceId.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                repository.createConceptDraft(workspaceId, conceptKey, title, description, sourceEvidence, currentUserId)
+            }.onSuccess {
+                _uiState.update { it.copy(alert = AlertMessage("تم حفظ المفهوم", "أُضيف المفهوم كمسودة ويحتاج إلى اعتماد المعلم.")) }
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر حفظ المفهوم", error.message ?: "بيانات المفهوم غير مكتملة.")) }
+            }
+        }
+    }
+
+    fun approveConcept(conceptId: String) {
+        val snapshot = _uiState.value
+        val authorizedTeacher = if (snapshot.isCloudAuthenticated) snapshot.authenticatedUserRole == UserRole.ADMIN
+            else snapshot.userRole == UserRole.ADMIN
+        if (!authorizedTeacher) return
+        viewModelScope.launch {
+            runCatching { repository.approveConcept(conceptId, currentUserId) }
+                .onSuccess { _uiState.update { it.copy(alert = AlertMessage("تم اعتماد المفهوم", "أصبح المفهوم متاحاً للربط بالأسئلة.")) } }
+                .onFailure { error -> _uiState.update { it.copy(alert = AlertMessage("تعذر اعتماد المفهوم", error.message ?: "تعذر تحديث المفهوم.")) } }
+        }
+    }
+
+    fun mapQuestionToConcept(questionId: String, conceptId: String) {
+        val snapshot = _uiState.value
+        val authorizedTeacher = if (snapshot.isCloudAuthenticated) snapshot.authenticatedUserRole == UserRole.ADMIN
+            else snapshot.userRole == UserRole.ADMIN
+        val workspaceId = snapshot.workspace?.workspaceId.orEmpty()
+        if (!authorizedTeacher || workspaceId.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                repository.mapQuestionToApprovedConcepts(workspaceId, questionId, listOf(conceptId), currentUserId)
+            }.onSuccess { _uiState.update { it.copy(alert = AlertMessage("تم ربط السؤال", "حُفظ ارتباط السؤال بالمفهوم المعتمد.")) } }
+                .onFailure { error -> _uiState.update { it.copy(alert = AlertMessage("تعذر ربط السؤال", error.message ?: "تعذر حفظ الارتباط.")) } }
+        }
+    }
+
+    fun finalizeQuestionResponseGrade(
+        responseId: String,
+        awardedPoints: Double,
+        feedback: String,
+        overrideReason: String = "",
+        acceptAiSuggestion: Boolean = false
+    ) {
+        val snapshot = _uiState.value
+        val authorizedTeacher = if (snapshot.isCloudAuthenticated) {
+            snapshot.authenticatedUserRole == UserRole.ADMIN
+        } else snapshot.userRole == UserRole.ADMIN
+        if (!authorizedTeacher) {
+            _uiState.update { it.copy(alert = AlertMessage("صلاحية غير كافية", "اعتماد تصحيح الإجابات متاح للمدير أو المعلم فقط.")) }
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                repository.finalizeQuestionResponseGrade(
+                    responseId, awardedPoints, feedback, currentUserId, overrideReason, acceptAiSuggestion
+                )
+            }.onSuccess {
+                _uiState.update { it.copy(alert = AlertMessage("تم اعتماد التصحيح", "حُفظت الدرجة النهائية وملاحظات المعلم.")) }
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر اعتماد التصحيح", error.message ?: "حدث خطأ غير متوقع.")) }
+            }
+        }
+    }
+
+    fun rejectAiQuestionGrade(responseId: String) {
+        val snapshot = _uiState.value
+        val authorizedTeacher = if (snapshot.isCloudAuthenticated) snapshot.authenticatedUserRole == UserRole.ADMIN
+            else snapshot.userRole == UserRole.ADMIN
+        if (!authorizedTeacher) return
+        viewModelScope.launch {
+            runCatching { repository.rejectAiQuestionGradeSuggestion(responseId) }
+                .onSuccess { _uiState.update { it.copy(alert = AlertMessage("تم رفض اقتراح AI", "يمكنك الآن تصحيح الإجابة يدوياً.")) } }
+                .onFailure { error -> _uiState.update { it.copy(alert = AlertMessage("تعذر رفض الاقتراح", error.message ?: "تعذر تحديث الإجابة.")) } }
+        }
+    }
+
+    fun requestAiQuestionGrade(responseId: String) {
+        val snapshot = _uiState.value
+        val authorizedTeacher = if (snapshot.isCloudAuthenticated) {
+            snapshot.authenticatedUserRole == UserRole.ADMIN
+        } else snapshot.userRole == UserRole.ADMIN
+        if (!authorizedTeacher) {
+            _uiState.update { it.copy(alert = AlertMessage("صلاحية غير كافية", "التصحيح بمساعدة AI متاح للمدير أو المعلم فقط.")) }
+            return
+        }
+        val profile = snapshot.providers
+            .filter { it.provider == snapshot.selectedProvider && it.enabled }
+            .sortedWith(compareBy<com.example.model.ProviderConfig> { it.priority }.thenBy { it.createdAt })
+            .firstOrNull()
+        val selectedModelIsValid = snapshot.aiModelCatalog.any {
+            it.modelId == snapshot.selectedGenerationModelId &&
+                it.provider == snapshot.selectedProvider && it.isEnabled &&
+                it.supportsGenerateContent && it.lifecycleStatus != AiModelDefinition.STATUS_DEPRECATED
+        }
+        val modelId = if (selectedModelIsValid) snapshot.selectedGenerationModelId else {
+            snapshot.aiModelCatalog.firstOrNull {
+                it.provider == snapshot.selectedProvider && it.isEnabled && it.isDefault &&
+                    it.supportsGenerateContent && it.lifecycleStatus != AiModelDefinition.STATUS_DEPRECATED
+            }?.modelId.orEmpty()
+        }
+        if (profile == null || modelId.isBlank()) {
+            _uiState.update { it.copy(alert = AlertMessage("إعدادات AI غير مكتملة", "فعّل مفتاح API واختر نموذجاً متاحاً من إعدادات المدير.")) }
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                repository.requestAiQuestionGrade(
+                    responseId, snapshot.providers, snapshot.selectedProvider, modelId, profile.id
+                )
+            }.onSuccess { suggestion ->
+                _uiState.update {
+                    it.copy(alert = AlertMessage(
+                        "اقتراح تصحيح جاهز",
+                        if (suggestion.shouldAbstain) {
+                            "اقتراح AI منخفض الثقة أو يحتاج مراجعة بشرية. لا تعتمد الدرجة المقترحة مباشرة؛ صحح الإجابة يدوياً."
+                        } else {
+                            "اقترح AI درجة ${suggestion.suggestedPoints}/${suggestion.maxPoints} (الثقة ${(suggestion.confidence * 100).toInt()}%). راجع المعايير واعتمد أو عدّل يدوياً."
+                        }
+                    ))
+                }
+            }.onFailure { error ->
+                val title = if (error is QuestionGradingOutputException) "استجابة AI غير صالحة" else "تعذر اقتراح التصحيح"
+                val message = if (error is QuestionGradingOutputException) {
+                    "لم تتوافق نتيجة التصحيح مع معايير التقييم؛ لم تُحفظ كاقتراح. يمكنك إعادة الطلب أو التصحيح يدوياً."
+                } else error.message ?: "حدث خطأ أثناء طلب AI."
+                _uiState.update { it.copy(alert = AlertMessage(title, message)) }
             }
         }
     }
@@ -4666,8 +4865,13 @@ class MainViewModel(
             progress.firstTryAccuracyPercent?.let { append("\nدقة المحاولة الأولى: ").append(it).append("%") }
             progress.latestAccuracyPercent?.let { append("\nالدقة الأحدث: ").append(it).append("%") }
             progress.stableConceptsPercent?.let { append("\nنسبة المفاهيم المستقرة: ").append(it).append("%") }
-            append("\nعدد محاولات التقييم: ").append(workspaceAttempts.value.size)
-            workspaceAttempts.value.forEach { attempt ->
+            val finalizedAttempts = workspaceAttempts.value.filter { it.gradingStatus == "FINALIZED" }
+            val pendingAttempts = workspaceAttempts.value.filter { it.gradingStatus == "PENDING_REVIEW" }
+            append("\nعدد محاولات التقييم المعتمدة: ").append(finalizedAttempts.size)
+            if (pendingAttempts.isNotEmpty()) {
+                append("\nمحاولات بانتظار تصحيح المعلم: ").append(pendingAttempts.size)
+            }
+            finalizedAttempts.forEach { attempt ->
                 append("\n- ").append(attempt.assessmentTitle)
                     .append(": ").append(attempt.scorePercent).append("%")
                     .append(if (attempt.passed) " (اجتاز)" else " (لم يجتز)")
