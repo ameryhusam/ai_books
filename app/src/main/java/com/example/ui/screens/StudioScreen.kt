@@ -2076,7 +2076,7 @@ private fun StudioModernHeroCard(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = "GENERATION STUDIO • INDEXER2",
+                            text = "GENERATION STUDIO • AI CONTENT",
                             style = MaterialTheme.typography.labelSmall,
                             color = EduHeroKicker
                         )
