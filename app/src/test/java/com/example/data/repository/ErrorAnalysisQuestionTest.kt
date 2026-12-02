@@ -98,7 +98,7 @@ class ErrorAnalysisQuestionTest {
         val withoutRationale = generatedJson(
             type = "correct_error",
             options = "[]",
-            rationale = """"""
+            rationale = "\"\""
         )
         assertThrows(IllegalArgumentException::class.java) {
             QuestionBankEngine.parseGeneratedQuestions(
