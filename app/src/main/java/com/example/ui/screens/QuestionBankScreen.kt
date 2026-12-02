@@ -78,6 +78,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.repository.ConceptMasteryEngine
 import com.example.data.repository.QuestionBankEngine
+import com.example.data.repository.QuestionGradingEngine
 import com.example.domain.exam.ExamProctoringReport
 import com.example.domain.exam.ExamProctoringStatus
 import com.example.domain.exam.ExamProctoringTracker
@@ -135,7 +136,7 @@ fun QuestionBankScreen(
     onUpdateQuestion: (String, QuestionType, String, List<String>, String, String, QuestionDifficulty, String, Boolean) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     onToggleReviewed: (String, Boolean) -> Unit,
     onDeleteQuestion: (String) -> Unit,
-    onQuizCompleted: (Int, Int, Int) -> Unit,
+    onQuizCompleted: (Int, Int, Int, Int) -> Unit,
     onRecordQuestionAttempts: (List<QuestionItem>, Map<String, String>, String) -> Unit = { _, _, _ -> },
     onCreateAssessment: (String, AssessmentKind, List<String>, Int, Int, Boolean, Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
     onDeleteAssessment: (String) -> Unit = {},
@@ -1085,7 +1086,7 @@ private fun InteractiveQuizDialog(
     questions: List<QuestionItem>,
     questionStats: Map<String, QuestionMasteryStats>,
     onDismiss: () -> Unit,
-    onFinished: (correct: Int, total: Int, xp: Int, answers: Map<String, String>) -> Unit
+    onFinished: (correct: Int, total: Int, xp: Int, answers: Map<String, String>, pendingReviewCount: Int) -> Unit
 ) {
     var index by remember { mutableIntStateOf(0) }
     val answers = remember { mutableStateMapOf<String, String>() }
@@ -1107,6 +1108,7 @@ private fun InteractiveQuizDialog(
         text = {
             if (finished) {
                 val summary = QuestionBankEngine.gradeQuiz(questions, answers)
+                val pendingReviewCount = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1116,16 +1118,23 @@ private fun InteractiveQuizDialog(
                         percentage = summary.scorePercent,
                         size = 96.dp,
                         strokeWidth = 9.dp,
-                        label = "النتيجة"
+                        label = if (pendingReviewCount > 0) "مبدئية" else "النتيجة"
                     )
                     Text(
-                        text = "أجبت بشكل صحيح على ${summary.correctCount} من ${summary.totalQuestions} أسئلة",
+                        text = "إجابات صحيحة تلقائياً: ${summary.correctCount} من ${summary.totalQuestions}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = EduInk
                     )
+                    if (pendingReviewCount > 0) {
+                        Text(
+                            text = "تم تسليم $pendingReviewCount إجابة تحليلية للمراجعة. النتيجة النهائية وإتقان المفاهيم ينتظران اعتماد المعلم.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduOrange
+                        )
+                    }
                     Surface(shape = RoundedCornerShape(12.dp), color = EduMint) {
                         Text(
-                            text = "+${summary.earnedXp} XP مكتسبة في رصيد التعلم",
+                            text = "+${summary.earnedXp} XP من الإجابات الموضوعية المعتمدة",
                             style = MaterialTheme.typography.labelLarge,
                             color = EduGreenDark,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -1160,22 +1169,33 @@ private fun InteractiveQuizDialog(
                     )
 
                     if (checkedCurrent) {
-                        Surface(shape = RoundedCornerShape(10.dp), color = EduMint.copy(alpha = 0.5f)) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
+                        if (QuestionGradingEngine.requiresTeacherReview(current.type)) {
+                            Surface(shape = RoundedCornerShape(10.dp), color = EduOrange.copy(alpha = 0.12f)) {
                                 Text(
-                                    text = "الإجابة الصحيحة: ${current.correctAnswer}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = EduGreenDark
+                                    "تم تسجيل إجابتك. سيقوم المعلم بمراجعة التحليل والتصحيح قبل اعتماد النتيجة.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EduInk,
+                                    modifier = Modifier.padding(10.dp)
                                 )
-                                if (current.rationale.isNotBlank()) {
+                            }
+                        } else {
+                            Surface(shape = RoundedCornerShape(10.dp), color = EduMint.copy(alpha = 0.5f)) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
                                     Text(
-                                        text = current.rationale,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = EduInk
+                                        text = "الإجابة الصحيحة: ${current.correctAnswer}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = EduGreenDark
                                     )
+                                    if (current.rationale.isNotBlank()) {
+                                        Text(
+                                            text = current.rationale,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = EduInk
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1193,7 +1213,12 @@ private fun InteractiveQuizDialog(
                     enabled = current != null && !answers[current.id].isNullOrBlank(),
                     onClick = { checkedCurrent = true }
                 ) {
-                    Text("تحقق من الإجابة", color = EduGreenDark, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (current != null && QuestionGradingEngine.requiresTeacherReview(current.type)) "تسجيل الإجابة"
+                        else "تحقق من الإجابة",
+                        color = EduGreenDark,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             } else {
                 TextButton(onClick = {
@@ -1202,8 +1227,9 @@ private fun InteractiveQuizDialog(
                         checkedCurrent = false
                     } else {
                         val summary = QuestionBankEngine.gradeQuiz(questions, answers)
+                        val pendingReviewCount = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
                         finished = true
-                        onFinished(summary.correctCount, summary.totalQuestions, summary.earnedXp, answers.toMap())
+                        onFinished(summary.correctCount, questions.size, summary.earnedXp, answers.toMap(), pendingReviewCount)
                     }
                 }) {
                     Text(
