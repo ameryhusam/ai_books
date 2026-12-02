@@ -4125,7 +4125,7 @@ class MainViewModel(
                 it.copy(
                     alert = AlertMessage(
                         "نتيجة ${assessment.title}",
-                        "$passLabel • $correctCount/$totalQuestions ($scorePercent%) • +$earnedXp XP$proctoringLabel."
+                        "$passLabel • ${record.correctCount}/${record.totalQuestions} (${record.scorePercent}%) • +${record.earnedXp} XP$proctoringLabel."
                     )
                 )
             }
@@ -4173,7 +4173,12 @@ class MainViewModel(
             .filter { it.provider == snapshot.selectedProvider && it.enabled }
             .sortedWith(compareBy<com.example.model.ProviderConfig> { it.priority }.thenBy { it.createdAt })
             .firstOrNull()
-        val modelId = snapshot.selectedGenerationModelId.ifBlank {
+        val selectedModelIsValid = snapshot.aiModelCatalog.any {
+            it.modelId == snapshot.selectedGenerationModelId &&
+                it.provider == snapshot.selectedProvider && it.isEnabled &&
+                it.supportsGenerateContent && it.lifecycleStatus != AiModelDefinition.STATUS_DEPRECATED
+        }
+        val modelId = if (selectedModelIsValid) snapshot.selectedGenerationModelId else {
             snapshot.aiModelCatalog.firstOrNull {
                 it.provider == snapshot.selectedProvider && it.isEnabled && it.isDefault &&
                     it.supportsGenerateContent && it.lifecycleStatus != AiModelDefinition.STATUS_DEPRECATED
@@ -4192,7 +4197,11 @@ class MainViewModel(
                 _uiState.update {
                     it.copy(alert = AlertMessage(
                         "اقتراح تصحيح جاهز",
-                        "اقترح AI درجة ${suggestion.suggestedPoints}/${suggestion.maxPoints} (الثقة ${(suggestion.confidence * 100).toInt()}%). راجع المعايير واعتمد أو عدّل يدوياً."
+                        if (suggestion.shouldAbstain) {
+                            "اقتراح AI منخفض الثقة أو يحتاج مراجعة بشرية. لا تعتمد الدرجة المقترحة مباشرة؛ صحح الإجابة يدوياً."
+                        } else {
+                            "اقترح AI درجة ${suggestion.suggestedPoints}/${suggestion.maxPoints} (الثقة ${(suggestion.confidence * 100).toInt()}%). راجع المعايير واعتمد أو عدّل يدوياً."
+                        }
                     ))
                 }
             }.onFailure { error ->
