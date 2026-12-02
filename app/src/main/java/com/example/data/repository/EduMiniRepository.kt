@@ -2431,6 +2431,7 @@ class EduMiniRepository(
         selectedProfileId: String,
         questionCount: Int,
         attachPdfPages: Boolean,
+        sourceAttachmentModeOverride: String? = null,
         questionTypeIds: List<String> = emptyList(),
         questionLanguage: String = "ar",
         questionStyleHint: String = "",
@@ -2478,7 +2479,9 @@ class EduMiniRepository(
             }
             ?: DEFAULT_PROMPT_TEMPLATES.firstOrNull { it.task == task }
         onProgress(18, "تجهيز مصدر صفحات الدرس من مساحة العمل")
-        val attachmentMode = LessonSourceAttachmentMode.parse(activeTemplate?.sourceAttachmentMode)
+        val attachmentMode = if (attachPdfPages) {
+            LessonSourceAttachmentMode.parse(sourceAttachmentModeOverride ?: activeTemplate?.sourceAttachmentMode)
+        } else LessonSourceAttachmentMode.NONE
         val shouldAttachSource = attachPdfPages && attachmentMode != LessonSourceAttachmentMode.NONE
         val book = dao.getBooksForWorkspaceSnapshot(workspaceId.ifBlank { lesson.workspaceId })
             .firstOrNull { it.bookKey == lesson.bookKey }
