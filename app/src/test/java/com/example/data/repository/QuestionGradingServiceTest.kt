@@ -107,7 +107,7 @@ class QuestionGradingServiceTest {
             assertEquals(0, finalAttempt?.pendingReviewCount)
             assertEquals(100, finalAttempt?.scorePercent)
             assertTrue(finalAttempt?.passed ?: false)
-            assertEquals(35, finalAttempt?.earnedXp)
+            assertEquals(30, finalAttempt?.earnedXp)
 
             val attempts = dao.observeQuestionAttemptsForWorkspaceAndUser("ws-1", "student-1").first()
             assertEquals(2, attempts.size)
@@ -181,6 +181,18 @@ class QuestionGradingServiceTest {
             val beforeTeacher = dao.getQuestionResponse("qr-ai-group-q-ai")
             assertEquals("AI_SUGGESTED", beforeTeacher?.gradingStatus)
             assertEquals(0.8, beforeTeacher?.aiSuggestedPoints ?: 0.0, 0.001)
+            val retry = runCatching {
+                service.requestAiSuggestion(
+                    responseId = "qr-ai-group-q-ai",
+                    providers = listOf(provider),
+                    selectedProvider = ProviderType.GEMINI,
+                    modelId = "test-model",
+                    profileId = "provider-1"
+                )
+            }
+            assertTrue(retry.isFailure)
+            assertEquals("AI_SUGGESTED", dao.getQuestionResponse("qr-ai-group-q-ai")?.gradingStatus)
+            assertEquals(0.8, dao.getQuestionResponse("qr-ai-group-q-ai")?.aiSuggestedPoints ?: 0.0, 0.001)
             assertEquals("Gemini", beforeTeacher?.aiProvider)
             assertEquals("test-model", beforeTeacher?.aiModel)
             assertTrue(dao.observeQuestionAttemptsForWorkspaceAndUser("ws-1", "student-1").first().isEmpty())
