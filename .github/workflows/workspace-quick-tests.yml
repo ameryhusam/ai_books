@@ -44,6 +44,7 @@ on:
       - 'app/src/test/java/com/example/data/ai/LessonSourceAttachmentModeTest.kt'
       - 'app/src/test/java/com/example/data/workspace/WorkspaceImagePdfConverterTest.kt'
       - 'app/src/test/java/com/example/data/workspace/WorkspaceRoomZipExportTest.kt'
+      - 'app/src/test/java/com/example/data/workspace/WorkspaceRoomZipRoundTripTest.kt'
       - 'app/src/test/java/com/example/BookIndexIntakeWorkflowTest.kt'
       - 'app/src/test/java/com/example/EduMiniCoreTest.kt'
       - 'app/src/test/java/com/example/BookIndexPipelineEndToEndTest.kt'
@@ -95,6 +96,7 @@ jobs:
           --tests com.example.data.workspace.WorkspaceImageArchiveTest
           --tests com.example.data.workspace.WorkspaceImagePdfConverterTest
           --tests com.example.data.workspace.WorkspaceRoomZipExportTest
+          --tests com.example.data.workspace.WorkspaceRoomZipRoundTripTest
           --tests com.example.data.ai.LessonSourceAttachmentModeTest
           --tests com.example.data.workspace.WorkspaceCatalogBackupTest
           --tests com.example.data.local.CurriculumCatalogRoomTest
