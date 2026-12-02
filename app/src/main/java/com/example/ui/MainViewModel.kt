@@ -4018,7 +4018,7 @@ class MainViewModel(
         }
     }
 
-    fun recordQuizCompleted(correct: Int, total: Int, earnedXp: Int) {
+    fun recordQuizCompleted(correct: Int, total: Int, earnedXp: Int, pendingReviewCount: Int = 0) {
         val activeUserId = _uiState.value.activeLearner.userId
         val selectedLessonKey = _uiState.value.selectedLesson?.lessonKey ?: "question_bank"
         val scorePercent = if (total > 0) ((correct * 100f) / total).toInt().coerceIn(0, 100) else 0
@@ -4027,13 +4027,17 @@ class MainViewModel(
             analyticsTracker?.trackQuizAttemptSubmitted(
                 lessonKey = selectedLessonKey,
                 score = scorePercent,
-                passed = scorePercent >= EduMiniRepository.LESSON_QUIZ_PASS_PERCENT
+                passed = pendingReviewCount == 0 && scorePercent >= EduMiniRepository.LESSON_QUIZ_PASS_PERCENT
             )
             _uiState.update {
                 it.copy(
                     alert = AlertMessage(
-                        "أحسنت!",
-                        "أنهيت الاختبار بنتيجة $correct/$total وحصلت على +$earnedXp XP."
+                        if (pendingReviewCount > 0) "تم تسليم الاختبار" else "أحسنت!",
+                        if (pendingReviewCount > 0) {
+                            "تم تسجيل $correct إجابة صحيحة تلقائياً، وهناك $pendingReviewCount إجابة تحليلية بانتظار مراجعة المعلم. الدرجة النهائية لم تعتمد بعد."
+                        } else {
+                            "أنهيت الاختبار بنتيجة $correct/$total وحصلت على +$earnedXp XP."
+                        }
                     )
                 )
             }
