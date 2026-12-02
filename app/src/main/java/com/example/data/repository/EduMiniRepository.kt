@@ -3989,7 +3989,8 @@ class EduMiniRepository(
             outputStream = backupBuffer,
             workspace = workspace,
             learnerProfiles = learnerProfiles,
-            activeLearnerId = activeLearnerId
+            activeLearnerId = activeLearnerId,
+            backupScope = "WORKSPACE"
         )
         val receipt = WorkspaceExporter.exportRoomWorkspaceZip(
             outputStream = outputStream,
@@ -4007,8 +4008,13 @@ class EduMiniRepository(
         outputStream: OutputStream,
         workspace: ImportedWorkspace,
         learnerProfiles: List<LearnerProfile> = emptyList(),
-        activeLearnerId: String = LearnerProfile.DEFAULT_USER_ID
+        activeLearnerId: String = LearnerProfile.DEFAULT_USER_ID,
+        backupScope: String = "LOCAL_FULL"
     ): Int = withContext(Dispatchers.IO) {
+        require(backupScope in setOf("LOCAL_FULL", "WORKSPACE")) {
+            "نطاق النسخة الاحتياطية غير معروف: " + backupScope
+        }
+        val includeDeviceScopedState = backupScope == "LOCAL_FULL"
         val drafts = dao.observeDraftsForWorkspace(workspace.workspaceId, workspace.rootPath).first()
         val questions = dao.observeQuestionsForWorkspace(workspace.workspaceId).first()
         val assessments = dao.observeAssessmentsForWorkspace(workspace.workspaceId).first()
@@ -4016,8 +4022,8 @@ class EduMiniRepository(
         val qAttempts = dao.observeQuestionAttemptsForWorkspace(workspace.workspaceId).first()
         val progress = dao.observeAllProgressForWorkspace(workspace.workspaceId).first()
         val notes = dao.observeTeacherNotesForWorkspace(workspace.workspaceId).first()
-        val studyDays = dao.observeAllStudyDays().first()
-        val templates = dao.observePromptTemplates().first()
+        val studyDays = if (includeDeviceScopedState) dao.observeAllStudyDays().first() else emptyList()
+        val templates = if (includeDeviceScopedState) dao.observePromptTemplates().first() else emptyList()
         val lessonTexts = dao.observeLessonTextsForWorkspace(workspace.workspaceId, workspace.rootPath).first()
         val workspaceCatalog = dao.getWorkspaceByIdSnapshot(workspace.workspaceId)
         val catalogBooks = dao.getBooksForWorkspaceSnapshot(workspace.workspaceId)
@@ -4040,7 +4046,8 @@ class EduMiniRepository(
             workspace = workspaceCatalog,
             books = catalogBooks,
             units = catalogUnits,
-            lessons = catalogLessons
+            lessons = catalogLessons,
+            backupScope = backupScope
         )
         outputStream.writer(Charsets.UTF_8).use { writer ->
             writer.write(payload)
@@ -4324,7 +4331,7 @@ class EduMiniRepository(
                 )
             )
         }
-        if (bundle.studyDayRecords.isNotEmpty()) {
+        if (bundle.backupScope != "WORKSPACE" && bundle.studyDayRecords.isNotEmpty()) {
             bundle.studyDayRecords.forEach { day ->
                 if (day.activityDate.isNotBlank() && dao.getStudyDay(day.activityDate, day.userId) == null) {
                     dao.upsertStudyDay(
@@ -4337,7 +4344,7 @@ class EduMiniRepository(
                     )
                 }
             }
-        } else {
+        } else if (bundle.backupScope != "WORKSPACE") {
             // Backward compatibility with edu-mini-backup-1.1 files that stored dates only.
             bundle.studyDays.forEach { dateIso ->
                 if (dateIso.isNotBlank() && dao.getStudyDay(dateIso) == null) {
@@ -4351,7 +4358,7 @@ class EduMiniRepository(
                 }
             }
         }
-        bundle.promptTemplates.forEach { t ->
+        if (bundle.backupScope != "WORKSPACE") bundle.promptTemplates.forEach { t ->
             dao.insertPromptTemplate(
                 PromptTemplateEntity(
                     id = t.id,
@@ -4390,7 +4397,7 @@ class EduMiniRepository(
                 )
             )
         }
-        if (bundle.learnerProfiles.isNotEmpty()) {
+        if (bundle.backupScope != "WORKSPACE" && bundle.learnerProfiles.isNotEmpty()) {
             val restoredProfiles = bundle.learnerProfiles
                 .map {
                     LearnerProfile(
