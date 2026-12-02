@@ -234,6 +234,8 @@ class LibraryStudioIntegrationUiTest {
             }
         }
 
+        composeRule.onNodeWithTag("library_screen_scroll")
+            .performScrollToNode(hasTestTag("discover_registered_book_index_button"))
         composeRule.onNodeWithTag("discover_registered_book_index_button")
             .assertIsDisplayed()
             .assertIsEnabled()
@@ -283,6 +285,8 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onAllNodesWithText("API فعال").assertCountEquals(0)
 
         // Priority card triggers direct Studio handoff in BULK_FULL_CONTENT mode
+        composeRule.onNodeWithTag("library_screen_scroll")
+            .performScrollToNode(hasTestTag("library_priority_studio_button"))
         composeRule.onNodeWithTag("library_priority_studio_button").assertIsDisplayed().performClick()
         assertEquals("SCI_P01", capturedBookKey)
         assertEquals(StudioGenerationMode.BULK_FULL_CONTENT, capturedMode)
@@ -342,9 +346,13 @@ class LibraryStudioIntegrationUiTest {
         }
 
         // Priority banner highlights MATH_P01 since requiresReview = true
+        composeRule.onNodeWithTag("library_screen_scroll")
+            .performScrollToNode(hasTestTag("library_priority_review_button"))
         composeRule.onNodeWithTag("library_priority_review_button").assertIsDisplayed()
 
         // Selected book SCI_P01 exposes direct Studio handoff buttons
+        composeRule.onNodeWithTag("library_screen_scroll")
+            .performScrollToNode(hasTestTag("book_bulk_questions_SCI_P01"))
         composeRule.onNodeWithTag("book_bulk_questions_SCI_P01").performClick()
         assertEquals("SCI_P01", openedBookKey)
         assertEquals(StudioGenerationMode.BULK_QUESTIONS, openedMode)
@@ -405,6 +413,8 @@ class LibraryStudioIntegrationUiTest {
                 }
             }
 
+            composeRule.onNodeWithTag("library_screen_scroll")
+                .performScrollToNode(hasTestTag("open_registered_book_archive_button"))
             composeRule.onNodeWithTag("open_registered_book_archive_button").assertIsEnabled().performClick()
             composeRule.waitUntil(5_000) {
                 composeRule.onAllNodesWithText("صفحة PDF 2 من 3").fetchSemanticsNodes().isNotEmpty()
@@ -484,23 +494,33 @@ class LibraryStudioIntegrationUiTest {
         }
 
         // Single-lesson mode renders task carousel pills and source input
+        composeRule.onNodeWithTag("studio_screen_scroll")
+            .performScrollToNode(hasTestTag("studio_mode_single_lesson"))
         composeRule.onNodeWithTag("studio_mode_single_lesson").assertIsDisplayed()
         composeRule.onNodeWithTag("task_pill_explanation").assertIsDisplayed()
         composeRule.onNodeWithTag("source_input").assertExists()
 
         // Switch to BULK_QUESTIONS: hides single-lesson task pills & raw source box, shows bulk questions panel
+        composeRule.onNodeWithTag("studio_screen_scroll")
+            .performScrollToNode(hasTestTag("studio_mode_bulk_questions"))
         composeRule.onNodeWithTag("studio_mode_bulk_questions").performClick()
         composeRule.waitForIdle()
         assertEquals(StudioGenerationMode.BULK_QUESTIONS, mode)
+        composeRule.onNodeWithTag("studio_screen_scroll")
+            .performScrollToNode(hasTestTag("studio_bulk_questions_panel"))
         composeRule.onNodeWithTag("studio_bulk_questions_panel").assertIsDisplayed()
         composeRule.onAllNodesWithTag("task_pill_explanation").assertCountEquals(0)
         composeRule.onAllNodesWithTag("source_input").assertCountEquals(0)
         composeRule.onNodeWithTag("question_count_10").assertExists()
 
         // Switch to BULK_FULL_CONTENT: shows full curriculum pipeline panel
+        composeRule.onNodeWithTag("studio_screen_scroll")
+            .performScrollToNode(hasTestTag("studio_mode_bulk_full_content"))
         composeRule.onNodeWithTag("studio_mode_bulk_full_content").performClick()
         composeRule.waitForIdle()
         assertEquals(StudioGenerationMode.BULK_FULL_CONTENT, mode)
+        composeRule.onNodeWithTag("studio_screen_scroll")
+            .performScrollToNode(hasTestTag("studio_bulk_full_panel"))
         composeRule.onNodeWithTag("studio_bulk_full_panel").assertIsDisplayed()
         composeRule.onAllNodesWithTag("studio_bulk_questions_panel").assertCountEquals(0)
         assertTrue(true)
@@ -665,17 +685,19 @@ class LibraryStudioIntegrationUiTest {
             composeRule.onNodeWithTag("component_manager_test_scroll")
                 .performScrollToNode(hasTestTag("review_subject_pill_ENG"))
             composeRule.onNodeWithTag("review_subject_pill_ENG").performClick()
-            composeRule.onNodeWithTag("component_manager_test_scroll")
-                .performScrollToNode(hasTestTag("review_component_pill_WORKBOOK"))
-            composeRule.onNodeWithTag("review_component_pill_WORKBOOK").assertIsDisplayed()
+            composeRule.waitForIdle()
+            assertEquals("ENG", bookDraft.subjectKey)
+            assertEquals(null, bookDraft.componentKey)
+            assertTrue(componentsBySubject["ENG"]?.containsKey("WORKBOOK") == true)
+            composeRule.onNodeWithTag("review_component_pill_WORKBOOK").performScrollTo().assertIsDisplayed()
             composeRule.onAllNodesWithTag("review_component_pill_GRAMMAR").assertCountEquals(0)
 
             composeRule.onNodeWithTag("component_manager_test_scroll")
                 .performScrollToNode(hasTestTag("review_subject_pill_ARAB"))
             composeRule.onNodeWithTag("review_subject_pill_ARAB").performClick()
-            composeRule.onNodeWithTag("component_manager_test_scroll")
-                .performScrollToNode(hasTestTag("review_component_pill_GRAMMAR"))
-            composeRule.onNodeWithTag("review_component_pill_GRAMMAR").assertIsDisplayed()
+            composeRule.waitForIdle()
+            assertEquals("ARAB", bookDraft.subjectKey)
+            composeRule.onNodeWithTag("review_component_pill_GRAMMAR").performScrollTo().assertIsDisplayed()
             composeRule.onAllNodesWithTag("review_component_pill_WORKBOOK").assertCountEquals(0)
         } finally {
             db.close()
