@@ -1,5 +1,12 @@
 # Workspace Index Schema and Structural Diagrams
 
+## Current image archive path and numbering precedence
+
+For newly registered image-first books, the canonical archive path is `<gradeKey>/<editionKey>/<subjectKey>/[<componentKey>/]<partKey>/`. The first physical PDF page is `cover.png` (preview only); physical page 2 maps to `1.png`. AI-discovered `edu.book_index.v3` lesson ranges refer directly to numbered image sequence values in `printedPageStart/End`; legacy index ranges continue to use physical PDF coordinates. Do not apply an offset to physical PDF values and do not reinterpret v3 image sequence values as printed textbook page numbers.
+
+Room owns the book/index/lesson metadata. Image files remain in Workspace; no per-page Room entity or image BLOB is allowed. See the current image-first contract in `BOOK_INDEXING_ALGORITHM.md` for the staged registration, import, discovery, approval, lesson-source and export sequence.
+
+
 ## 1. Contract overview
 
 ai_books owns indexing, approval, slicing, and Workspace production. Room on the administrator device is the canonical store for the approved index. Student devices receive a grade-scoped content package containing lesson files and binding metadata; they do not receive the administrator's full database.
