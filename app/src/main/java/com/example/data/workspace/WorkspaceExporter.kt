@@ -340,8 +340,12 @@ object WorkspaceExporter {
                 val normalized = relativePath.replace('\\', '/').trimStart('/')
                 val archivePath = prefixGradePath(normalized, workspace.gradeKey, prefixGrade)
                 val fileName = archivePath.substringAfterLast('/').lowercase(java.util.Locale.ROOT)
-                if (!isWorkspaceBookAssetPath(archivePath) ||
-                    fileName in setOf("index.json", "book_manifest.json", "manifest.json", "full_backup.json", "book.pdf", "source.pdf", "original.pdf")
+                val isLessonPdf = archivePath.split('/').any {
+                    it.equals("units", ignoreCase = true) || it.equals("lessons", ignoreCase = true)
+                }
+                val isUnlinkedSourcePdf = fileName.endsWith(".pdf") && !isLessonPdf
+                if (!isWorkspaceBookAssetPath(archivePath) || isUnlinkedSourcePdf ||
+                    fileName in setOf("index.json", "book_manifest.json", "manifest.json", "full_backup.json")
                 ) {
                     input.close()
                     return
