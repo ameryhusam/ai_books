@@ -108,18 +108,14 @@ class ErrorAnalysisQuestionTest {
     }
 
     @Test
-    fun writtenErrorAnswersUseTheExistingNormalizedShortAnswerScoring() {
+    fun analyticalErrorQuestionTypesAreAlwaysHeldForTeacherReview() {
+        assertTrue(QuestionGradingEngine.requiresTeacherReview(QuestionType.FIND_ERROR))
+        assertTrue(QuestionGradingEngine.requiresTeacherReview(QuestionType.CORRECT_ERROR))
+        assertFalse(QuestionGradingEngine.requiresTeacherReview(QuestionType.SHORT_ANSWER))
         val findError = question(QuestionType.FIND_ERROR, "الخطأ في الناتج 54 والتصحيح 56")
         val correctError = question(QuestionType.CORRECT_ERROR, "180 درجة")
-
-        assertTrue(
-            QuestionBankEngine.isAnswerCorrect(
-                findError,
-                "الخطأ في الناتج 54 والتصحيح 56 لأن 7 × 8 يساوي 56"
-            )
-        )
-        assertTrue(QuestionBankEngine.isAnswerCorrect(correctError, "الإجابة الصحيحة هي 180 درجة"))
-        assertFalse(QuestionBankEngine.isAnswerCorrect(correctError, "200 درجة"))
+        assertFalse(QuestionBankEngine.isAnswerCorrect(findError, "الخطأ في الناتج 54 والتصحيح 56"))
+        assertFalse(QuestionBankEngine.isAnswerCorrect(correctError, "180 درجة"))
     }
 
     private fun generatedJson(type: String, options: String, rationale: String): String =
