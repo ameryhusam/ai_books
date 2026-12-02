@@ -2089,6 +2089,39 @@ editionKey = "2026",
     }
 
     @Test
+    fun lessonImageAttachmentRejectsPageRangesThatWouldRequireSilentSampling() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val workspaceRoot = File(context.cacheDir, "lesson_image_limit_${System.currentTimeMillis()}")
+        val bookPath = "G07/2026/SCI/P01"
+        val bookDir = File(workspaceRoot, bookPath).apply { mkdirs() }
+        try {
+            (1..21).forEach { page ->
+                val bitmap = Bitmap.createBitmap(24, 36, Bitmap.Config.ARGB_8888)
+                try {
+                    File(bookDir, "$page.png").outputStream().use { output ->
+                        assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            val failure = runCatching {
+                AiGenerationService(context).extractWorkspaceLessonPageImagesBase64(
+                    workspaceRoot = workspaceRoot.absolutePath,
+                    bookRelativePath = bookPath,
+                    pdfPageStart = 1,
+                    pdfPageEnd = 21,
+                    directImageNumbering = true
+                )
+            }.exceptionOrNull()
+            assertTrue("Expected an explicit page-limit error, got: $failure", failure is IllegalArgumentException)
+            assertTrue(failure?.message.orEmpty().contains("لم يتم إسقاط أي صفحة"))
+        } finally {
+            workspaceRoot.deleteRecursively()
+        }
+    }
+
+    @Test
     fun selectedTocImagesFlowThroughMockGeminiReviewParserAndRoomApproval() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
