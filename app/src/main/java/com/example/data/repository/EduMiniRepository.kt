@@ -3603,7 +3603,7 @@ class EduMiniRepository(
             userId = safeUserId,
             questions = questions,
             answers = selectedAnswers,
-            sourceMode = "lesson_quiz"
+            sourceMode = sourceMode
         )
         val scorePercent = if (recorded.maxPoints > 0.0) {
             QuestionGradingEngine.scorePercent(recorded.awardedPoints, recorded.maxPoints)
