@@ -3,6 +3,7 @@ package com.example.data.repository
 import com.example.data.local.ConceptEntity
 import com.example.data.local.QuestionConceptEntity
 import com.example.data.local.QuestionResponseEntity
+import com.example.model.QuestionAttemptRecord
 import com.example.model.QuestionDifficulty
 import com.example.model.QuestionItem
 import com.example.model.QuestionType
@@ -67,6 +68,70 @@ class CanonicalConceptMasteryTest {
 
         assertEquals(50, summary.accuracyPercent)
         assertEquals(0, summary.correctCount)
+        assertEquals(1, summary.wrongCount)
+        assertEquals(com.example.model.MasteryStatus.NEEDS_REINFORCEMENT, summary.status)
+    }
+
+    @Test
+    fun historicalLegacyAttemptsRemainIncludedAfterQuestionIsMappedToCanonicalConcept() {
+        val question = question("q-legacy", "الضرب")
+        val concept = concept()
+        val historical = QuestionAttemptRecord(
+            id = "legacy-attempt-1",
+            workspaceId = "ws-1",
+            userId = "student-1",
+            questionId = question.id,
+            conceptTag = "الضرب",
+            selectedAnswer = "56",
+            isCorrect = true,
+            sourceMode = "lesson_quiz",
+            answeredAt = "2026-11-20T10:00:00Z"
+        )
+        val evidence = CanonicalConceptMasteryEvidence(
+            responses = emptyList(),
+            concepts = listOf(concept),
+            mappings = listOf(QuestionConceptEntity("ws-1", question.id, concept.id, "2026-12-02T00:00:00Z", "teacher-1")),
+            responseConceptIds = emptyMap()
+        )
+
+        val summary = ConceptMasteryEngine.computeCanonicalConceptSummaries(
+            listOf(question), listOf(historical), evidence
+        ).single()
+
+        assertEquals(1, summary.attemptsCount)
+        assertEquals(1, summary.correctCount)
+        assertEquals(100, summary.accuracyPercent)
+        assertEquals(com.example.model.MasteryStatus.MASTERED, summary.status)
+    }
+
+    @Test
+    fun mappingsToUnapprovedConceptsDoNotHideLegacyConceptEvidence() {
+        val question = question("q-legacy", "الضرب")
+        val unapproved = concept().copy(reviewStatus = "DRAFT", approvedAt = null, approvedBy = null)
+        val historical = QuestionAttemptRecord(
+            id = "legacy-attempt-2",
+            workspaceId = "ws-1",
+            userId = "student-1",
+            questionId = question.id,
+            conceptTag = "الضرب",
+            selectedAnswer = "54",
+            isCorrect = false,
+            sourceMode = "lesson_quiz",
+            answeredAt = "2026-11-20T10:00:00Z"
+        )
+        val evidence = CanonicalConceptMasteryEvidence(
+            responses = emptyList(),
+            concepts = listOf(unapproved),
+            mappings = listOf(QuestionConceptEntity("ws-1", question.id, unapproved.id, "2026-12-02T00:00:00Z", "teacher-1")),
+            responseConceptIds = emptyMap()
+        )
+
+        val summary = ConceptMasteryEngine.computeCanonicalConceptSummaries(
+            listOf(question), listOf(historical), evidence
+        ).single()
+
+        assertEquals("الضرب", summary.conceptTag)
+        assertEquals(1, summary.attemptsCount)
         assertEquals(1, summary.wrongCount)
         assertEquals(com.example.model.MasteryStatus.NEEDS_REINFORCEMENT, summary.status)
     }
