@@ -820,7 +820,9 @@ enum class QuestionType(val id: String, val labelAr: String) {
     FILL_BLANK("fill_blank", "إكمال الفراغ"),
     ORDERING("ordering", "الترتيب"),
     MATCHING("matching", "التوصيل"),
-    SHORT_ANSWER("short_answer", "إجابة قصيرة");
+    SHORT_ANSWER("short_answer", "إجابة قصيرة"),
+    FIND_ERROR("find_error", "اكتشف الخطأ"),
+    CORRECT_ERROR("correct_error", "صحّح الخطأ");
 
     companion object {
         val DEFAULT_GENERATION_IDS: List<String> = listOf(MCQ.id, TRUE_FALSE.id, SHORT_ANSWER.id)
