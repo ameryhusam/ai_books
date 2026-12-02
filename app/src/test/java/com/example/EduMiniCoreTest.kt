@@ -1365,7 +1365,9 @@ class EduMiniCoreTest {
     @Test
     fun repositoryQuestionBankCrudAndRoomWorkspaceZip() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val db = EduMiniDatabase.getInstance(context)
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
         val repo = EduMiniRepository(
             dao = db.eduMiniDao(),
             providerStorage = ProviderStorage(context),
@@ -1595,6 +1597,7 @@ class EduMiniCoreTest {
         assertTrue(repo.recentRuns.first().any { it.workspaceId == imported.workspaceId })
         repo.deleteWorkspace(reimported.workspaceId, reimported.rootPath)
         assertFalse(repo.recentRuns.first().any { it.workspaceId == reimported.workspaceId })
+        db.close()
     }
 
     @Test
@@ -1994,7 +1997,9 @@ class EduMiniCoreTest {
     @Test
     fun repositoryAssessmentsNotesTemplatesAndFullBackupRoundtrip() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val db = EduMiniDatabase.getInstance(context)
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
         val repo = EduMiniRepository(
             dao = db.eduMiniDao(),
             providerStorage = ProviderStorage(context),
@@ -2136,6 +2141,7 @@ class EduMiniCoreTest {
         assertTrue(restoredTemplate.responseSchemaJson.contains("concepts"))
         assertTrue(restoredTemplate.responseMappingJson.contains("targetArray"))
         assertEquals(1, restoredTemplate.version)
+        db.close()
     }
 
     @Test
