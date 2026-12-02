@@ -15,6 +15,7 @@ import com.example.model.LearnerProfile
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,7 +27,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class WorkspaceRoomZipRoundTripTest {
     @Test
-    fun exportedRoomImageWorkspaceCanBeStagedAndImportedWithItsCatalogAndImages() {
+    fun exportedRoomImageWorkspaceCanBeStagedAndImportedWithItsCatalogAndImages() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val root = File(context.cacheDir, "room-zip-roundtrip-${System.nanoTime()}").apply { mkdirs() }
         var importedRoot: File? = null
@@ -84,7 +85,7 @@ class WorkspaceRoomZipRoundTripTest {
                 title = "الوحدة الأولى",
                 partKey = "P01",
                 sortOrder = 0,
-                sourceIndexPath = null,
+                sourceIndexPath = "",
                 proposedPartKey = null,
                 assignmentStatus = "assigned",
                 assignmentSource = "REVIEWER",
