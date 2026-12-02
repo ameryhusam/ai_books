@@ -188,6 +188,20 @@ data class QuestionResponseReviewRecord(
     val submittedAt: String
 )
 
+data class StudentQuestionFeedbackRecord(
+    val attemptGroupId: String,
+    val questionId: String,
+    val questionPrompt: String,
+    val learnerResponse: String,
+    val awardedPoints: Double,
+    val maxPoints: Double,
+    val feedback: String,
+    val gradingMode: ResponseGradingMode,
+    val gradedAt: String?,
+    val submittedAt: String,
+    val sourceMode: String
+)
+
 data class CanonicalConceptMasteryEvidence(
     val responses: List<com.example.data.local.QuestionResponseEntity>,
     val concepts: List<com.example.data.local.ConceptEntity>,
