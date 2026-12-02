@@ -889,6 +889,7 @@ private fun AuthenticatedEduMiniContent(
                                             onMapQuestionToConcept = viewModel::mapQuestionToConcept,
                                             onFinalizeResponseGrade = viewModel::finalizeQuestionResponseGrade,
                                             onRequestAiResponseGrade = viewModel::requestAiQuestionGrade,
+                                            onRejectAiResponseGrade = viewModel::rejectAiQuestionGrade,
                                             onExportAssessmentMarkdown = { assessment ->
                                                 viewModel.prepareExportAssessmentMarkdown(assessment)
                                                 val safeName = assessment.title
