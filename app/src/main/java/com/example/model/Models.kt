@@ -214,7 +214,8 @@ data class LessonQuizCompletionResult(
     val lessonMarkedCompleted: Boolean,
     val earnedXp: Int,
     val weakConcepts: List<ConceptMasterySummary>,
-    val masteredConcepts: List<ConceptMasterySummary>
+    val masteredConcepts: List<ConceptMasterySummary>,
+    val pendingReviewCount: Int = 0
 )
 
 data class BookRef(
