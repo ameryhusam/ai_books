@@ -4055,7 +4055,7 @@ class EduMiniRepository(
     }
 
     suspend fun deleteQuestion(questionId: String) {
-        dao.deleteQuestionById(questionId)
+        dao.deleteQuestionGraph(questionId)
     }
 
     suspend fun exportLegacyWorkspaceZip(
