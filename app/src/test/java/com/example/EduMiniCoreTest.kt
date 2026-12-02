@@ -5639,7 +5639,7 @@ class EduMiniCoreTest {
                     "unitKey": "unit_01",
                     "title": "الأعداد والعمليات",
                     "partKey": "P01",
-                    "lessons": [{"lessonKey": "lesson_01", "title": "الجمع", "pdfPageStart": 1, "pdfPageEnd": 4}]
+                    "lessons": [{"lessonKey": "lesson_01", "title": "الجمع", "pdfPageStart": 2, "pdfPageEnd": 5}]
                   }]
                 }
             """.trimIndent()
@@ -5703,8 +5703,8 @@ class EduMiniCoreTest {
                     "title": "الأعداد والعمليات",
                     "partKey": "P01",
                     "lessons": [
-                      {"lessonKey": "lesson_01", "title": "الجمع المحدّث", "pdfPageStart": 1, "pdfPageEnd": 4},
-                      {"lessonKey": "lesson_02", "title": "الطرح", "pdfPageStart": 5, "pdfPageEnd": 8}
+                      {"lessonKey": "lesson_01", "title": "الجمع المحدّث", "pdfPageStart": 2, "pdfPageEnd": 5},
+                      {"lessonKey": "lesson_02", "title": "الطرح", "pdfPageStart": 6, "pdfPageEnd": 9}
                     ]
                   }]
                 }
