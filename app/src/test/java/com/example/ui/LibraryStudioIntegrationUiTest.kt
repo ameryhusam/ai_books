@@ -1,5 +1,35 @@
 package com.example.ui
 
+import androidx.compose.ui.test.assertTextContains
+
+
+import kotlinx.coroutines.runBlocking
+
+import com.example.data.workspace.WorkspacePathContract
+
+import com.example.data.local.CurriculumCatalogPathResolver
+
+import com.example.data.local.CurriculumCatalogSeedCallback
+
+import com.example.data.local.EduMiniDatabase
+
+import android.content.Context
+
+import androidx.test.core.app.ApplicationProvider
+
+import androidx.room.Room
+
+import androidx.compose.ui.platform.testTag
+
+import androidx.compose.ui.Modifier
+
+import androidx.compose.foundation.verticalScroll
+
+import androidx.compose.foundation.rememberScrollState
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -7,15 +37,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import android.graphics.Bitmap
+import java.io.File
+import java.io.FileOutputStream
+import com.example.data.workspace.RoomBookIndexProjection
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.unit.LayoutDirection
+import com.example.data.workspace.BookIndexIntakeDraft
 import com.example.model.BookContentProgressSummary
 import com.example.model.BookContentReadinessStatus
 import com.example.model.BookRef
@@ -27,6 +66,8 @@ import com.example.model.QuestionType
 import com.example.model.SyncUiState
 import com.example.model.TaskType
 import com.example.model.WorkspaceSummary
+import com.example.ui.components.BookMetadataReviewCard
+import com.example.ui.components.SubjectComponentsManagementCard
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.StudioScreen
 import com.example.ui.theme.EduMiniTheme
@@ -85,7 +126,6 @@ class LibraryStudioIntegrationUiTest {
             title = "الخلايا والكائنات",
             partKey = "P01",
             pageRange = "10-16",
-            pdfPath = "/tmp/l1.pdf",
             sortOrder = 1
         ),
         LessonRef(
@@ -100,7 +140,6 @@ class LibraryStudioIntegrationUiTest {
             title = "الطاقة والحركة",
             partKey = "P02",
             pageRange = "17-22",
-            pdfPath = "/tmp/l2.pdf",
             sortOrder = 2
         ),
         LessonRef(
@@ -115,7 +154,6 @@ class LibraryStudioIntegrationUiTest {
             title = "الجمع والطرح",
             partKey = "P01",
             pageRange = "5-9",
-            pdfPath = null,
             sortOrder = 1
         )
     )
@@ -156,6 +194,54 @@ class LibraryStudioIntegrationUiTest {
     }
 
     @Test
+    fun registeredBookWithSavedTocRangeExposesAiIndexDiscoveryAction() {
+        val root = java.io.File(System.getProperty("java.io.tmpdir"), "registered-book-ai-index-test").absolutePath
+        val book = BookRef(
+            bookKey = "SCI_BOTH",
+            title = "العلوم",
+            subjectKey = "SCI",
+            relativePath = "G07/2026/SCI/BOTH",
+            lessonsCount = 0,
+            sourceLayout = "MERGED_PARTS_FILE",
+            partKey = "BOTH",
+            totalPdfPages = 12,
+            sourceFileName = "science.pdf",
+            sourceSha256 = "a".repeat(64),
+            editionKey = "2026",
+            tocPdfPageStart = 2,
+            tocPdfPageEnd = 4
+        )
+        val workspace = sampleWorkspace(listOf(book)).copy(rootPath = root)
+        var discovered: BookRef? = null
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    LibraryScreen(
+                        workspace = workspace,
+                        workspaces = emptyList(),
+                        selectedBookKey = book.bookKey,
+                        selectedLesson = null,
+                        isAdmin = true,
+                        onSelectWorkspace = {},
+                        onSelectBook = {},
+                        onOpenLesson = {},
+                        onDiscoverBookIndex = { discovered = it }
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("discover_registered_book_index_button")
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performClick()
+        assertEquals(book.bookKey, discovered?.bookKey)
+        assertEquals(2, discovered?.tocPdfPageStart)
+        assertEquals(4, discovered?.tocPdfPageEnd)
+    }
+
+    @Test
     fun libraryScreenShowsBookKpis_avoidsAdminCardDuplication_andPrioritizesReviewOrStudio() {
         val approvedOnlyBooks = listOf(sampleBooks().first())
         val workspace = sampleWorkspace(approvedOnlyBooks)
@@ -168,7 +254,7 @@ class LibraryStudioIntegrationUiTest {
                 EduMiniTheme {
                     LibraryScreen(
                         workspace = workspace,
-                        workspaces = listOf(WorkspaceSummary("ws-g07", "G07", "الصف السابع", 1, 2, 100L)),
+                        workspaces = listOf(WorkspaceSummary("ws-g07", "G07", "الصف السابع", 2, 100L)),
                         selectedBookKey = "SCI_P01",
                         selectedLesson = null,
                         activeProvidersCount = 1,
@@ -217,7 +303,7 @@ class LibraryStudioIntegrationUiTest {
                 EduMiniTheme {
                     LibraryScreen(
                         workspace = workspace,
-                        workspaces = listOf(WorkspaceSummary("ws-g07", "G07", "الصف السابع", 2, 3, 100L)),
+                        workspaces = listOf(WorkspaceSummary("ws-g07", "G07", "الصف السابع", 3, 100L)),
                         selectedBookKey = "SCI_P01",
                         selectedLesson = null,
                         activeProvidersCount = 1,
@@ -270,6 +356,72 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onNodeWithTag("book_delete_MATH_P01").performClick()
         composeRule.onNodeWithTag("confirm_delete_book_button").assertIsDisplayed().performClick()
         assertEquals("MATH_P01", deletedBook?.bookKey)
+    }
+
+    @Test
+    fun libraryArchiveRangeIsDraftUntilExplicitSaveAndUsesSelectedPdfPages() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val root = File(context.cacheDir, "library_archive_ui_${System.nanoTime()}").apply { mkdirs() }
+        val bookPath = "books/SCI_P01"
+        try {
+            (2..3).forEach { pdfPage ->
+                val relative = requireNotNull(RoomBookIndexProjection.pageImageRelativePath(bookPath, pdfPage))
+                val image = File(root, relative).apply { parentFile?.mkdirs() }
+                val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+                try {
+                    FileOutputStream(image).use { output ->
+                        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+
+            val books = sampleBooks().map { book ->
+                if (book.bookKey == "SCI_P01") book.copy(totalPdfPages = 3) else book
+            }
+            val workspace = sampleWorkspace(books).copy(rootPath = root.absolutePath)
+            var savedRange: Pair<Int, Int>? = null
+
+            composeRule.setContent {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    EduMiniTheme {
+                        LibraryScreen(
+                            workspace = workspace,
+                            workspaces = listOf(WorkspaceSummary("ws-g07", "G07", "الصف السابع", 2, 100L)),
+                            selectedBookKey = "SCI_P01",
+                            selectedLesson = null,
+                            isAdmin = true,
+                            cloudDraftsState = SyncUiState.Success(emptyList()),
+                            cloudProgressState = SyncUiState.Success(emptyList()),
+                            onSelectWorkspace = {},
+                            onSelectBook = {},
+                            onOpenLesson = {},
+                            onSaveTocPageRange = { _, start, end -> savedRange = start to end }
+                        )
+                    }
+                }
+            }
+
+            composeRule.onNodeWithTag("open_registered_book_archive_button").assertIsEnabled().performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("صفحة PDF 2 من 3").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("toc_set_start_page").performClick()
+            assertEquals(null, savedRange)
+
+            composeRule.onNodeWithTag("toc_image_next_page").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("صفحة PDF 3 من 3").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("toc_set_end_page").performClick()
+            assertEquals(null, savedRange)
+
+            composeRule.onNodeWithTag("save_toc_page_range_button").assertIsEnabled().performClick()
+            assertEquals(2 to 3, savedRange)
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test
@@ -351,4 +503,182 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onAllNodesWithTag("studio_bulk_questions_panel").assertCountEquals(0)
         assertTrue(true)
     }
+    @Test
+    fun bookMetadataEditorUsesSelectedSubjectsRoomComponentsAndClearsInvalidSelection() {
+        val initialDraft = BookIndexIntakeDraft(
+            sourceFileName = "book.pdf",
+            sourceSha256 = "a".repeat(64),
+            totalPdfPages = 20,
+            bookTitle = "كتاب تجريبي",
+            gradeKey = "G07",
+            subjectKey = "ARAB",
+            subjectName = "اللغة العربية",
+            componentKey = "GRAMMAR",
+            editionKey = "2026"
+        )
+        var draft by mutableStateOf(initialDraft)
+        composeRule.setContent {
+            EduMiniTheme {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .testTag("book_metadata_test_scroll")
+                ) {
+                    BookMetadataReviewCard(
+                        draft = draft,
+                        onUpdateDraft = { transform -> draft = transform(draft) },
+                        availableGrades = mapOf("G07" to "الصف السابع"),
+                        availableSubjects = mapOf("ARAB" to "اللغة العربية", "ENG" to "اللغة الإنجليزية"),
+                        availableComponentsBySubject = mapOf(
+                            "ARAB" to mapOf("GRAMMAR" to "النحو"),
+                            "ENG" to mapOf("COURSE" to "كتاب الطالب")
+                        )
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("book_metadata_test_scroll")
+            .performScrollToNode(hasTestTag("review_component_pill_GRAMMAR"))
+        composeRule.onNodeWithTag("review_component_pill_GRAMMAR").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithTag("review_component_pill_COURSE").assertCountEquals(0)
+        composeRule.onNodeWithTag("book_metadata_test_scroll")
+            .performScrollToNode(hasTestTag("review_subject_pill_ENG"))
+        composeRule.onNodeWithTag("review_subject_pill_ENG").performClick()
+
+        assertEquals("ENG", draft.subjectKey)
+        assertEquals(null, draft.componentKey)
+        composeRule.onAllNodesWithTag("review_component_pill_GRAMMAR").assertCountEquals(0)
+        composeRule.onNodeWithTag("book_metadata_test_scroll")
+            .performScrollToNode(hasTestTag("review_component_pill_COURSE"))
+        composeRule.onNodeWithTag("review_component_pill_COURSE").assertIsDisplayed()
+        composeRule.onNodeWithTag("review_component_pill_none").assertIsDisplayed()
+    }
+
+    @Test
+    fun subjectComponentManagerPersistsToRoomReloadsAndScopesComponentsToSelectedSubject() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "component-manager-ui-${System.nanoTime()}.db"
+        val db = Room.databaseBuilder(context, EduMiniDatabase::class.java, databaseName)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val catalogDao = db.curriculumCatalogDao()
+            catalogDao.registerCustomComponent("ARAB", "GRAMMAR", "النحو")
+
+            var grades by mutableStateOf(
+                catalogDao.getEntries("GRADE").filter { it.isEnabled }.associate { it.catalogKey to it.displayName }
+            )
+            var subjects by mutableStateOf(
+                catalogDao.getEntries("SUBJECT").filter { it.isEnabled }.associate { it.catalogKey to it.displayName }
+            )
+            var componentsBySubject by mutableStateOf(
+                subjects.keys.associateWith { key ->
+                    catalogDao.getComponentsForSubject(key).associate { it.catalogKey to it.displayName }
+                }
+            )
+            var bookDraft by mutableStateOf(
+                BookIndexIntakeDraft(
+                    sourceFileName = "book.pdf",
+                    sourceSha256 = "a".repeat(64),
+                    totalPdfPages = 20,
+                    bookTitle = "كتاب تجريبي",
+                    gradeKey = "G07",
+                    subjectKey = "ARAB",
+                    subjectName = "اللغة العربية",
+                    componentKey = "GRAMMAR",
+                    editionKey = "2026"
+                )
+            )
+
+            composeRule.setContent {
+                EduMiniTheme {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .testTag("component_manager_test_scroll")
+                    ) {
+                        SubjectComponentsManagementCard(
+                            subjects = subjects,
+                            componentsBySubject = componentsBySubject,
+                            onRegisterComponent = { subject, key, name ->
+                                runBlocking {
+                                    catalogDao.registerCustomComponent(subject, key, name)
+                                    // Same Room reload sequence used by MainViewModel after registration.
+                                    grades = catalogDao.getEntries("GRADE")
+                                        .filter { it.isEnabled }
+                                        .associate { it.catalogKey to it.displayName }
+                                    subjects = catalogDao.getEntries("SUBJECT")
+                                        .filter { it.isEnabled }
+                                        .associate { it.catalogKey to it.displayName }
+                                    componentsBySubject = subjects.keys.associateWith { subjectKey ->
+                                        catalogDao.getComponentsForSubject(subjectKey)
+                                            .associate { it.catalogKey to it.displayName }
+                                    }
+                                }
+                            }
+                        )
+                        BookMetadataReviewCard(
+                            draft = bookDraft,
+                            onUpdateDraft = { transform -> bookDraft = transform(bookDraft) },
+                            availableGrades = grades,
+                            availableSubjects = subjects,
+                            availableComponentsBySubject = componentsBySubject
+                        )
+                    }
+                }
+            }
+
+            composeRule.onNodeWithTag("catalog_subject_ENG").performScrollTo().performClick()
+            composeRule.onNodeWithTag("catalog_component_key_input").performScrollTo().performTextInput("WORKBOOK")
+            composeRule.onNodeWithTag("catalog_component_name_input").performScrollTo().performTextInput("كتاب الأنشطة")
+            composeRule.onNodeWithTag("catalog_component_name_input").assertTextContains("كتاب الأنشطة")
+            composeRule.onNodeWithTag("catalog_register_component_button")
+                .performScrollTo().assertIsEnabled().performClick()
+            composeRule.waitForIdle()
+
+            assertEquals("كتاب الأنشطة", catalogDao.getEntry("COMPONENT", "WORKBOOK")?.displayName)
+            assertEquals(listOf("ENG"), catalogDao.getSubjectsForComponent("WORKBOOK"))
+            assertTrue(catalogDao.getComponentsForSubject("ENG").any { it.catalogKey == "WORKBOOK" })
+            assertTrue(catalogDao.getComponentsForSubject("ARAB").none { it.catalogKey == "WORKBOOK" })
+            assertTrue(
+                CurriculumCatalogPathResolver(catalogDao).parse("G07/2026/ENG/WORKBOOK/P01")
+                    is WorkspacePathContract.ParseResult.Resolved
+            )
+            assertTrue(
+                CurriculumCatalogPathResolver(catalogDao).parse("G07/2026/ARAB/WORKBOOK/P01")
+                    is WorkspacePathContract.ParseResult.Invalid
+            )
+
+            composeRule.onNodeWithTag("catalog_subject_ENG").performScrollTo()
+            composeRule.onAllNodesWithText("• كتاب الأنشطة (WORKBOOK)").assertCountEquals(1)
+            composeRule.onNodeWithTag("catalog_subject_ARAB").performScrollTo().performClick()
+            composeRule.onAllNodesWithText("• النحو (GRAMMAR)").assertCountEquals(1)
+            composeRule.onAllNodesWithText("• كتاب الأنشطة (WORKBOOK)").assertCountEquals(0)
+
+            // The same Room-reloaded catalog must immediately feed the book-registration UI.
+            composeRule.onNodeWithTag("component_manager_test_scroll")
+                .performScrollToNode(hasTestTag("review_subject_pill_ENG"))
+            composeRule.onNodeWithTag("review_subject_pill_ENG").performClick()
+            composeRule.onNodeWithTag("component_manager_test_scroll")
+                .performScrollToNode(hasTestTag("review_component_pill_WORKBOOK"))
+            composeRule.onNodeWithTag("review_component_pill_WORKBOOK").assertIsDisplayed()
+            composeRule.onAllNodesWithTag("review_component_pill_GRAMMAR").assertCountEquals(0)
+
+            composeRule.onNodeWithTag("component_manager_test_scroll")
+                .performScrollToNode(hasTestTag("review_subject_pill_ARAB"))
+            composeRule.onNodeWithTag("review_subject_pill_ARAB").performClick()
+            composeRule.onNodeWithTag("component_manager_test_scroll")
+                .performScrollToNode(hasTestTag("review_component_pill_GRAMMAR"))
+            composeRule.onNodeWithTag("review_component_pill_GRAMMAR").assertIsDisplayed()
+            composeRule.onAllNodesWithTag("review_component_pill_WORKBOOK").assertCountEquals(0)
+        } finally {
+            db.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
 }

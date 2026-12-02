@@ -14,11 +14,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Refresh
@@ -84,6 +88,8 @@ import com.example.ui.components.EduPanel
 import com.example.ui.components.EduPill
 import com.example.ui.components.EduYellowButton
 import com.example.ui.components.LibraryBookTreeView
+import com.example.ui.components.BookTocImageSelector
+import com.example.ui.components.SubjectComponentsManagementCard
 import com.example.ui.components.LocalPdfTextbookPickerCard
 import com.example.ui.theme.EduFieldBg
 import com.example.ui.theme.EduGreen
@@ -119,11 +125,14 @@ fun LibraryScreen(
     onBindDirectFolder: () -> Unit = {},
     onRefreshIndex: () -> Unit = {},
     onPickZip: () -> Unit = {},
+    onPickImagesFolder: () -> Unit = {},
     onPickStandalonePdf: () -> Unit = {},
     onSelectWorkspace: (String) -> Unit,
     onDeleteWorkspace: (String, String) -> Unit = { _, _ -> },
     onSelectBook: (String) -> Unit,
     onPreviewBookCover: (BookRef) -> Unit = {},
+    onSaveTocPageRange: (BookRef, Int, Int) -> Unit = { _, _, _ -> },
+    onDiscoverBookIndex: (BookRef) -> Unit = {},
     onOpenLesson: (LessonRef) -> Unit,
     onOpenBookInStudio: (String, StudioGenerationMode) -> Unit = { _, _ -> },
     onDeleteBook: (BookRef) -> Unit = {},
@@ -133,16 +142,30 @@ fun LibraryScreen(
     onExportWorkspace: () -> Unit = {},
     onExportBackupJson: () -> Unit = {},
     onRestoreBackupJson: () -> Unit = {},
+    isAdmin: Boolean = false,
+    curriculumSubjects: Map<String, String> = emptyMap(),
+    curriculumComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
+    onRegisterCurriculumComponent: (String, String, String) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var confirmDeleteWorkspace by remember { mutableStateOf(false) }
+    var archiveBook by remember(workspace?.workspaceId) { mutableStateOf<BookRef?>(null) }
+    var archiveTocStart by remember(archiveBook?.bookKey) {
+        mutableStateOf(archiveBook?.tocPdfPageStart?.toString().orEmpty())
+    }
+    var archiveTocEnd by remember(archiveBook?.bookKey) {
+        mutableStateOf(archiveBook?.tocPdfPageEnd?.toString().orEmpty())
+    }
     var toolsExpanded by remember(workspace?.workspaceId, workspace?.warnings?.size) {
         mutableStateOf(workspace?.warnings?.isNotEmpty() == true)
     }
 
     val books = workspace?.books.orEmpty()
     val lessons = workspace?.lessons.orEmpty()
-    val pdfReadyLessonsCount = remember(lessons) { lessons.count { !it.pdfPath.isNullOrBlank() } }
+    val selectedArchiveBook = books.firstOrNull { it.bookKey == selectedBookKey }
+    val archiveRootIsLocal = workspace != null && workspace.rootPath.isNotBlank() &&
+        !UriIO.isContentUri(workspace.rootPath) && !workspace.rootPath.startsWith("safroot::")
+    val imageReadyLessonsCount = remember(lessons) { lessons.count { it.pdfPageStart != null && it.pdfPageEnd != null } }
     val reviewNeededBooks = remember(books) {
         books.filter { it.requiresReview || !it.approvalStatus.equals("APPROVED", ignoreCase = true) }
     }
@@ -185,6 +208,16 @@ fun LibraryScreen(
                 )
             }
 
+            if (isAdmin) {
+                item(key = "subject_components_management") {
+                    SubjectComponentsManagementCard(
+                        subjects = curriculumSubjects,
+                        componentsBySubject = curriculumComponentsBySubject,
+                        onRegisterComponent = onRegisterCurriculumComponent
+                    )
+                }
+            }
+
             item(key = "pdf_textbook_picker") {
                 LocalPdfTextbookPickerCard(
                     userRole = UserRole.ADMIN,
@@ -222,7 +255,7 @@ fun LibraryScreen(
                     LibraryKpiCard(
                         value = lessons.size.toString(),
                         label = stringResource(R.string.stat_lessons_label),
-                        sublabel = "$pdfReadyLessonsCount بملف PDF",
+                        sublabel = "$imageReadyLessonsCount بنطاق صور",
                         modifier = Modifier
                             .weight(1f)
                             .testTag("library_kpi_lessons")
@@ -266,9 +299,54 @@ fun LibraryScreen(
                 )
             }
 
+            if (isAdmin && selectedArchiveBook != null) {
+                item(key = "selected_book_archive_browser") {
+                    EduPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("أرشيف صور الكتاب", style = MaterialTheme.typography.titleSmall, color = EduInk, fontWeight = FontWeight.Bold)
+                            Text(
+                                "${selectedArchiveBook.title} • ${selectedArchiveBook.totalPdfPages.coerceAtLeast(0)} صفحة PDF مسجلة",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduMuted
+                            )
+                            OutlinedButton(
+                                onClick = { archiveBook = selectedArchiveBook },
+                                enabled = !isBusy && archiveRootIsLocal && selectedArchiveBook.totalPdfPages > 1,
+                                modifier = Modifier.fillMaxWidth().testTag("open_registered_book_archive_button")
+                            ) {
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("استعراض الصور وتحديد صفحات الفهرس")
+                            }
+                            if (!archiveRootIsLocal) {
+                                Text("هذا المجلد مرتبط بمصدر SAF خارجي. استورد الصور إلى مساحة العمل المحلية أولاً حتى يعمل العارض دون الاعتماد على URI خارجي.", style = MaterialTheme.typography.bodySmall, color = EduOrange)
+                            } else if (selectedArchiveBook.totalPdfPages <= 1) {
+                                Text("لا توجد صفحات محتوى مسجلة بعد الغلاف.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                            }
+                            val savedTocRange = selectedArchiveBook.tocPdfPageStart != null &&
+                                selectedArchiveBook.tocPdfPageEnd != null
+                            OutlinedButton(
+                                onClick = { onDiscoverBookIndex(selectedArchiveBook) },
+                                enabled = !isBusy && archiveRootIsLocal && savedTocRange,
+                                modifier = Modifier.fillMaxWidth().testTag("discover_registered_book_index_button")
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("استخراج الفهرس بالذكاء الاصطناعي")
+                            }
+                            if (!savedTocRange) {
+                                Text("احفظ نطاق صفحات الفهرس أولاً قبل بدء الاستخراج.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                            }
+                        }
+                    }
+                }
+            }
+
             item(key = "workspace_tools_drawer") {
                 WorkspaceMaintenanceDrawer(
                     workspace = workspace,
+                    selectedBookKey = selectedBookKey,
+                    isBusy = isBusy,
                     diskUsageBytes = diskUsageBytes,
                     cloudDraftsState = cloudDraftsState,
                     cloudProgressState = cloudProgressState,
@@ -276,6 +354,8 @@ fun LibraryScreen(
                     onToggleExpanded = { toolsExpanded = !toolsExpanded },
                     onSyncWorkspaceToCloud = onSyncWorkspaceToCloud,
                     onRefreshIndex = onRefreshIndex,
+                    onPickZip = onPickZip,
+                    onPickImagesFolder = onPickImagesFolder,
                     onExportBackupJson = onExportBackupJson,
                     onRestoreBackupJson = onRestoreBackupJson,
                     onExportWorkspace = onExportWorkspace,
@@ -283,6 +363,61 @@ fun LibraryScreen(
                 )
             }
         }
+    }
+
+    archiveBook?.let { book ->
+        val rootPath = workspace?.rootPath.orEmpty()
+        AlertDialog(
+            onDismissRequest = { archiveBook = null },
+            title = { Text("استعراض أرشيف ${book.title}") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("اختر نطاقاً متتابعاً من صور الفهرس. الغلاف cover.png مستثنى دائماً؛ أرقام الصفحات المعروضة هي أرقام صفحات PDF المسجلة، والصفحة 2 تقابل الصورة 1.png.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                    BookTocImageSelector(
+                        workspaceRoot = rootPath,
+                        bookRelativePath = book.relativePath,
+                        totalPdfPages = book.totalPdfPages,
+                        startPage = archiveTocStart,
+                        endPage = archiveTocEnd,
+                        onRangeChanged = { start, end ->
+                            // Selection is an in-dialog draft. Persist only after explicit confirmation.
+                            archiveTocStart = start
+                            archiveTocEnd = end
+                        }
+                    )
+                }
+            },
+            confirmButton = {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { archiveBook = null }) { Text("إلغاء") }
+                    val startPage = archiveTocStart.toIntOrNull()
+                    val endPage = archiveTocEnd.toIntOrNull()
+                    val validRange = startPage != null &&
+                        endPage != null &&
+                        startPage >= 2 &&
+                        endPage >= startPage &&
+                        endPage <= book.totalPdfPages
+                    Button(
+                        onClick = {
+                            if (validRange) {
+                                onSaveTocPageRange(book, startPage!!, endPage!!)
+                                archiveBook = null
+                            }
+                        },
+                        enabled = validRange,
+                        modifier = Modifier.testTag("save_toc_page_range_button")
+                    ) {
+                        Text("حفظ نطاق الفهرس")
+                    }
+                }
+            }
+        )
     }
 
     if (confirmDeleteWorkspace && workspace != null) {
@@ -663,6 +798,8 @@ private fun LibraryPriorityActionCard(
 @Composable
 private fun WorkspaceMaintenanceDrawer(
     workspace: ImportedWorkspace?,
+    selectedBookKey: String,
+    isBusy: Boolean,
     diskUsageBytes: Long,
     cloudDraftsState: SyncUiState<List<CloudDraft>>,
     cloudProgressState: SyncUiState<List<LessonProgress>>,
@@ -670,6 +807,8 @@ private fun WorkspaceMaintenanceDrawer(
     onToggleExpanded: () -> Unit,
     onSyncWorkspaceToCloud: () -> Unit,
     onRefreshIndex: () -> Unit,
+    onPickZip: () -> Unit,
+    onPickImagesFolder: () -> Unit,
     onExportBackupJson: () -> Unit,
     onRestoreBackupJson: () -> Unit,
     onExportWorkspace: () -> Unit,
@@ -867,7 +1006,7 @@ private fun WorkspaceMaintenanceDrawer(
                                 modifier = Modifier.size(17.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("نسخ احتياطي JSON", color = EduInk, style = MaterialTheme.typography.labelMedium)
+                            Text("نسخ احتياطي قاعدة البيانات", color = EduInk, style = MaterialTheme.typography.labelMedium)
                         }
                         OutlinedButton(
                             onClick = onRestoreBackupJson,
@@ -885,14 +1024,38 @@ private fun WorkspaceMaintenanceDrawer(
                                 modifier = Modifier.size(17.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("استعادة JSON", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
+                            Text("استعادة قاعدة البيانات", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
                         }
                     }
 
+                    Text(
+                        text = "استورد ZIP يحتوي صور كتاب واحد مسجل مسبقاً في Room، أو اختر مجلد الصور للكتاب المحدد. لا ينشئ هذا المسار كتاباً جديداً.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduMuted,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        OutlinedButton(
+                            onClick = onPickZip,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, EduLine),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("import_workspace_images_zip_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FileUpload,
+                                contentDescription = null,
+                                tint = EduInk,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("استيراد صور ZIP", color = EduInk, style = MaterialTheme.typography.labelMedium)
+                        }
                         OutlinedButton(
                             onClick = onExportWorkspace,
                             shape = RoundedCornerShape(12.dp),
@@ -910,7 +1073,7 @@ private fun WorkspaceMaintenanceDrawer(
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = "تصدير ZIP",
+                                text = "تصدير صور الصفحات",
                                 color = EduGreenDark,
                                 style = MaterialTheme.typography.labelMedium
                             )
@@ -931,6 +1094,27 @@ private fun WorkspaceMaintenanceDrawer(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("حذف الصف", color = EduRed, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    if (workspace != null && selectedBookKey.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = onPickImagesFolder,
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, EduLine),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("import_selected_book_images_folder_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOpen,
+                                contentDescription = null,
+                                tint = EduInk,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("استيراد مجلد صور الكتاب المحدد", color = EduInk, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }

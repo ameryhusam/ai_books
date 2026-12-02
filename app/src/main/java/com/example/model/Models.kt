@@ -238,7 +238,10 @@ data class BookRef(
     val offset: Int = 1,
     val totalPdfPages: Int = 0,
     val sourceFileName: String? = null,
-    val sourceSha256: String? = null
+    val sourceSha256: String? = null,
+    val editionKey: String = "",
+    val tocPdfPageStart: Int? = null,
+    val tocPdfPageEnd: Int? = null
 )
 
 data class LessonRef(
@@ -254,9 +257,7 @@ data class LessonRef(
     val title: String,
     val partKey: String? = null,
     val pageRange: String? = null,
-    val pdfPath: String? = null,
     val workspaceId: String = "",
-    val sourceTextPath: String? = null,
     val interactivePath: String? = null,
     val printedPageRange: String? = null,
     val printedPageStart: Int? = null,
@@ -1116,7 +1117,7 @@ enum class LibraryPartFilter(val labelAr: String) {
     ALL("الكل"),
     P01("الفصل الأول P01"),
     P02("الفصل الثاني P02"),
-    WITH_PDF("PDF متاح"),
+    WITH_IMAGES("صور الصفحات متاحة"),
     NEEDS_COMPLETION("تحتاج استكمال"),
     NEEDS_REVIEW("تحتاج مراجعة")
 }

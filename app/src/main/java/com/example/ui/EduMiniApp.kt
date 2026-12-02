@@ -217,12 +217,13 @@ fun EduMiniApp(
                                 val firebaseAuthForSync = resolvedAuth ?: safeFirebaseAuth(app)
                                 val repository = EduMiniRepository(
                                     dao = EduMiniDatabase.getInstance(app).eduMiniDao(),
+                                    curriculumCatalogDao = EduMiniDatabase.getInstance(app).curriculumCatalogDao(),
                                     providerStorage = ProviderStorage(app),
-                                    workspaceImporter = WorkspaceImporter(app),
+                                    workspaceImporter = WorkspaceImporter(app, EduMiniDatabase.getInstance(app).curriculumCatalogDao()),
                                     aiGenerationService = AiGenerationService(app),
                                     pdfBookSplitter = PdfBookSplitter(app.applicationContext),
                                     interactivePackageImporter = InteractivePackageImporter(app),
-                                    directWorkspaceBinder = DirectWorkspaceBinder(app),
+                                    directWorkspaceBinder = DirectWorkspaceBinder(app, EduMiniDatabase.getInstance(app).curriculumCatalogDao()),
                                     appContext = app
                                 )
                                 val firestoreSync = FirestoreSyncRepository(firestoreDb, firebaseAuthForSync)
@@ -404,7 +405,15 @@ private fun AuthenticatedEduMiniContent(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            viewModel.inspectWorkspaceZip(uri)
+            viewModel.importWorkspacePageImagesZip(uri)
+        }
+    }
+
+    val pageImageFolderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.importWorkspaceBookImagesFolder(uri)
         }
     }
 
@@ -642,15 +651,7 @@ private fun AuthenticatedEduMiniContent(
                                             onDismissCompletedUnitBanner = viewModel::dismissCompletedUnitBanner,
                                             onOpenLessonInStudio = viewModel::selectLessonAndOpenStudio,
                                             onOpenStudentStudy = viewModel::openStudentStudy,
-                                            onPreviewLessonPdf = { lesson ->
-                                                lesson.pdfPath?.takeIf { it.isNotBlank() }?.let { pdf ->
-                                                    viewModel.openPdfPreview(
-                                                        path = pdf,
-                                                        title = lesson.title,
-                                                        subtitle = "${lesson.bookTitle} • ${lesson.unitTitle}"
-                                                    )
-                                                }
-                                            },
+                                            onPreviewLessonPages = viewModel::openStudentStudy,
                                             onLaunchConceptReinforcement = viewModel::launchConceptReinforcement,
                                             onGenerateConceptRemediation = viewModel::generateConceptRemediation,
                                             onOpenGlobalSearch = viewModel::openGlobalSearch,
@@ -736,6 +737,9 @@ private fun AuthenticatedEduMiniContent(
                                                     )
                                                 )
                                             },
+                                            onPickImagesFolder = {
+                                                pageImageFolderPickerLauncher.launch(null)
+                                            },
                                             onPickStandalonePdf = {
                                                 standalonePdfPickerLauncher.launch(arrayOf("application/pdf"))
                                             },
@@ -743,6 +747,8 @@ private fun AuthenticatedEduMiniContent(
                                             onDeleteWorkspace = viewModel::deleteWorkspace,
                                             onSelectBook = viewModel::selectBook,
                                             onPreviewBookCover = viewModel::openBookCoverPreview,
+                                            onSaveTocPageRange = viewModel::saveBookTocPageRange,
+                                            onDiscoverBookIndex = viewModel::startRegisteredBookIndexDiscovery,
                                             onOpenLesson = viewModel::selectLessonAndOpenStudio,
                                             onOpenBookInStudio = viewModel::openBookInStudio,
                                             onDeleteBook = viewModel::deleteBookFromWorkspace,
@@ -759,7 +765,11 @@ private fun AuthenticatedEduMiniContent(
                                             },
                                             onRestoreBackupJson = {
                                                 restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                                            }
+                                            },
+                                            isAdmin = state.userRole == UserRole.ADMIN,
+                                            curriculumSubjects = state.curriculumSubjects,
+                                            curriculumComponentsBySubject = state.curriculumComponentsBySubject,
+                                            onRegisterCurriculumComponent = viewModel::registerCurriculumComponent
                                         )
 
                                         AppPage.STUDIO -> StudioScreen(
@@ -1028,6 +1038,9 @@ private fun AuthenticatedEduMiniContent(
                     val hasNextLesson = currentIdx >= 0 && currentIdx + 1 < allLessons.size
                     StudentStudyDialog(
                         lesson = studyLesson,
+                        bookRelativePath = state.workspace?.books
+                            ?.firstOrNull { it.bookKey == studyLesson.bookKey }
+                            ?.relativePath,
                         drafts = lessonDrafts,
                         packages = lessonPackages,
                         lessonQuestions = lessonQuestions,
@@ -1091,6 +1104,12 @@ private fun AuthenticatedEduMiniContent(
                             )
                         },
                         onApproveAndSplit = viewModel::approveAndSplitBookIndex,
+                        onRegisterBookOnly = viewModel::registerBookImagesOnly,
+                        onSelectRenderProfile = viewModel::selectBookPdfRenderProfile,
+                        availableGrades = state.curriculumGrades,
+                        availableSubjects = state.curriculumSubjects,
+                        availableComponentsBySubject = state.curriculumComponentsBySubject,
+                        workspaceRoot = state.workspace?.rootPath,
                         onDismiss = viewModel::dismissBookIndexReview
                     )
                 }

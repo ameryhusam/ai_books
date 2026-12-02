@@ -36,7 +36,9 @@ object WorkspaceContractValidator {
         expectedSubject: String,
         bookRelativePath: String,
         availableRelativePaths: Set<String>,
-        availableIndexSha256: Map<String, String> = emptyMap()
+        availableIndexSha256: Map<String, String> = emptyMap(),
+        expectedEdition: String? = null,
+        canonicalBookRelativePath: String = bookRelativePath
     ): WorkspaceContractValidation {
         val errors = mutableListOf<String>()
         val warnings = mutableListOf<String>()
@@ -103,6 +105,17 @@ object WorkspaceContractValidator {
         validateIdentityField(index, "gradeKey", expectedGrade, "index.json", errors)
         validateIdentityField(manifest, "subjectKey", expectedSubject, "book_manifest.json", errors)
         validateIdentityField(index, "subjectKey", expectedSubject, "index.json", errors)
+        expectedEdition?.let { edition ->
+            validateIdentityField(manifest, "editionKey", edition, "book_manifest.json", errors, required = strictProvenance)
+            validateIdentityField(index, "editionKey", edition, "index.json", errors, required = strictProvenance)
+            // This validator checks only the edition segment. Component ownership is
+            // validated by CurriculumCatalogPathResolver at the Workspace boundary.
+            val pathSegments = WorkspacePathContract.normalizeRelativePath(canonicalBookRelativePath)?.split('/')
+            val pathEdition = pathSegments?.getOrNull(1)?.let(WorkspacePathContract::normalizeEditionYear)
+            if (pathEdition != edition) {
+                errors.add("[Workspace path → editionKey] سنة الطبعة في المسار لا تطابق الهوية المتوقعة '$edition'.")
+            }
+        }
 
         if (canonical) {
             if (manifestLayout.isNotBlank() && indexLayout.isNotBlank() && !manifestLayout.equals(indexLayout, ignoreCase = true)) {
@@ -151,7 +164,7 @@ object WorkspaceContractValidator {
                     if (bookPathLeaf.isNotBlank() && !bookPathLeaf.equals(manifestPartKey, ignoreCase = true)) {
                         errors.add("[book_manifest.json → sourceLayout] فهرس المصدر المستقل يجب أن يكون داخل مجلد الجزء نفسه، لا في جذر الكتاب.")
                     }
-                    val expectedPath = "$manifestPartKey/index.json"
+                    val expectedPath = "index.json"
                     if (canonicalIndexPath.isNotBlank() && !canonicalIndexPath.equals(expectedPath, ignoreCase = true)) {
                         errors.add("[book_manifest.json → canonicalIndexPath] المسار '$canonicalIndexPath' لا يطابق الفهرس المستقل المتوقع '$expectedPath'.")
                     }
@@ -305,23 +318,22 @@ object WorkspaceContractValidator {
                     lesson.string("part"),
                     partKey
                 ).uppercase(Locale.ROOT)
-                val candidates = lessonPdfCandidates(
-                    lesson = lesson,
-                    unit = unit,
-                    lessonPart = lessonPart,
-                    bookRelativePath = bookRelativePath,
-                    expectedGrade = expectedGrade,
-                    expectedSubject = expectedSubject
-                )
-                val pdfExists = candidates.any { candidate ->
+                val imageCandidates = if (startPage != null && endPage != null && startPage >= 2 && endPage >= startPage) {
+                    (startPage..endPage).mapNotNull { pdfPage ->
+                        PdfImageNumbering().imageSequenceForPdfPage(pdfPage)?.let { imageNumber ->
+                            "${bookRelativePath.trimEnd('/')}/$imageNumber.png"
+                        }
+                    }
+                } else emptyList()
+                val allLessonImagesExist = imageCandidates.isNotEmpty() && imageCandidates.all { candidate ->
                     val normalized = normalizePath(candidate)
                     normalized in available || available.any { it.endsWith("/$normalized") }
                 }
-                if (!pdfExists) {
-                    val samplePaths = candidates.take(2).joinToString(" | ").ifBlank {
-                        "$lessonPart/units/${sourceUnitFolderKey(unit)}/lesson_XX.pdf"
+                if (!allLessonImagesExist) {
+                    val samplePaths = imageCandidates.take(3).joinToString(" | ").ifBlank {
+                        "${bookRelativePath.trimEnd('/')}/<page>.png"
                     }
-                    val message = "[index.json → $unitKey/$lessonKey] ملف PDF غير موجود للدرس «${lessonTitle.ifBlank { lessonKey }}» (تم البحث في: $samplePaths)."
+                    val message = "[index.json → $unitKey/$lessonKey] صور صفحات الدرس غير مكتملة أو مفقودة (تم التحقق من: $samplePaths)."
                     if (canonical) errors.add(message) else warnings.add(message)
                 }
             }
@@ -548,10 +560,19 @@ object WorkspaceContractValidator {
         return candidates.toList()
     }
 
-    private fun validateIdentityField(source: JsonObject?, field: String, expected: String, sourceLabel: String, errors: MutableList<String>) {
+    private fun validateIdentityField(
+        source: JsonObject?,
+        field: String,
+        expected: String,
+        sourceLabel: String,
+        errors: MutableList<String>,
+        required: Boolean = false
+    ) {
         val metadata = source?.get("metadata") as? JsonObject
         val actual = firstNonBlank(source?.string(field), metadata?.string(field))
-        if (actual.isNotBlank() && !actual.equals(expected, ignoreCase = true)) {
+        if (actual.isBlank() && required) {
+            errors.add("[$sourceLabel → $field] الحقل مطلوب في عقد الكتاب الحالي.")
+        } else if (actual.isNotBlank() && !actual.equals(expected, ignoreCase = true)) {
             errors.add("[$sourceLabel → $field] القيمة '$actual' لا تطابق مسار الكتاب المتوقع '$expected'.")
         }
     }

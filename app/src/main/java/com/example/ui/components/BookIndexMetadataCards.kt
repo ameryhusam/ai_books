@@ -40,6 +40,7 @@ import com.example.data.workspace.BookIndexCoverageSummary
 import com.example.data.workspace.BookIndexDraftEditor
 import com.example.data.workspace.BookIndexIntakeDraft
 import com.example.data.workspace.BookMetadataMapper
+import com.example.data.workspace.WorkspacePathContract
 import com.example.data.workspace.IndexSourceLayout
 import com.example.ui.theme.EduGreen
 import com.example.ui.theme.EduGreenDark
@@ -198,13 +199,18 @@ private fun SummaryMetricBadge(
 fun BookMetadataReviewCard(
     draft: BookIndexIntakeDraft,
     onUpdateDraft: ((BookIndexIntakeDraft) -> BookIndexIntakeDraft) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    availableGrades: Map<String, String> = BookMetadataMapper.allGrades(),
+    availableSubjects: Map<String, String> = BookMetadataMapper.allSubjects(),
+    availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap()
 ) {
-    val grades = remember { BookMetadataMapper.allGrades() }
-    val subjects = remember { BookMetadataMapper.allSubjects() }
-    val components = remember { BookMetadataMapper.allComponents() }
-    val identityValid = remember(draft.gradeKey, draft.subjectKey, draft.componentKey) {
-        BookMetadataMapper.isValidBookIdentity(draft.gradeKey, draft.subjectKey, draft.componentKey)
+    val grades = availableGrades
+    val subjects = availableSubjects
+    val components = availableComponentsBySubject[draft.subjectKey.uppercase()].orEmpty()
+    val identityValid = remember(draft.gradeKey, draft.subjectKey, draft.componentKey, grades, components, subjects) {
+        grades.containsKey(draft.gradeKey.uppercase()) &&
+            subjects.containsKey(draft.subjectKey.uppercase()) &&
+            (draft.componentKey.isNullOrBlank() || components.containsKey(draft.componentKey.uppercase()))
     }
 
     EduPanel(
@@ -218,97 +224,44 @@ fun BookMetadataReviewCard(
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold
         )
+        Text(
+            text = "عنوان الكتاب: ${subjects[draft.subjectKey.uppercase()].orEmpty()}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.testTag("review_book_title_readonly")
+        )
         ReviewTextField(
-            label = "عنوان الكتاب",
-            value = draft.bookTitle,
-            onValueChange = { title ->
-                onUpdateDraft { BookIndexDraftEditor.updateBookMetadata(it, bookTitle = title) }
+            label = "سنة الطبعة (4 أرقام)",
+            value = draft.editionKey,
+            onValueChange = { raw ->
+                val normalized = WorkspacePathContract.normalizeEditionDigits(raw)
+                onUpdateDraft { it.copy(editionKey = normalized, reviewerConfirmed = false) }
             },
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("review_book_title_input")
+                .testTag("review_edition_year_input")
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ReviewTextField(
-                label = "رمز الصف (G01..G12)",
-                value = draft.gradeKey,
-                onValueChange = { raw ->
-                    val clean = raw.trim().uppercase()
-                    onUpdateDraft {
-                        val resolvedName = BookMetadataMapper.gradeDisplayName(
-                            clean,
-                            it.gradeName.takeIf { _ -> BookMetadataMapper.normalizeGradeKey(clean) == null }
-                        ) ?: it.gradeName
-                        BookIndexDraftEditor.updateBookMetadata(it, gradeKey = clean, gradeName = resolvedName)
-                    }
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("review_grade_key_input")
-            )
-            ReviewTextField(
-                label = "اسم الصف",
-                value = draft.gradeName,
-                onValueChange = { name ->
-                    onUpdateDraft { BookIndexDraftEditor.updateBookMetadata(it, gradeName = name) }
-                },
-                modifier = Modifier
-                    .weight(1.3f)
-                    .testTag("review_grade_name_input")
-            )
-        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            grades.keys.forEach { gKey ->
+            grades.toSortedMap().forEach { (gKey, gName) ->
                 EduPill(
-                    text = gKey,
+                    text = "$gKey • $gName",
                     active = draft.gradeKey.equals(gKey, ignoreCase = true),
                     onClick = {
                         onUpdateDraft {
                             BookIndexDraftEditor.updateBookMetadata(
                                 it,
                                 gradeKey = gKey,
-                                gradeName = grades[gKey].orEmpty()
+                                gradeName = gName
                             )
                         }
                     },
                     testTag = "review_grade_pill_$gKey"
                 )
             }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ReviewTextField(
-                label = "رمز المادة (ARAB, SCI...)",
-                value = draft.subjectKey,
-                onValueChange = { raw ->
-                    val clean = raw.trim().uppercase()
-                    onUpdateDraft {
-                        val resolvedName = BookMetadataMapper.subjectDisplayName(clean) ?: it.subjectName
-                        BookIndexDraftEditor.updateBookMetadata(it, subjectKey = clean, subjectName = resolvedName)
-                    }
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("review_subject_key_input")
-            )
-            ReviewTextField(
-                label = "اسم المادة",
-                value = draft.subjectName,
-                onValueChange = { name ->
-                    onUpdateDraft { BookIndexDraftEditor.updateBookMetadata(it, subjectName = name) }
-                },
-                modifier = Modifier
-                    .weight(1.3f)
-                    .testTag("review_subject_name_input")
-            )
         }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -320,7 +273,14 @@ fun BookMetadataReviewCard(
                     active = draft.subjectKey.equals(sKey, ignoreCase = true),
                     onClick = {
                         onUpdateDraft {
-                            BookIndexDraftEditor.updateBookMetadata(it, subjectKey = sKey, subjectName = sName)
+                            val allowed = availableComponentsBySubject[sKey].orEmpty().keys
+                            BookIndexDraftEditor.updateBookMetadata(
+                                it,
+                                bookTitle = sName,
+                                subjectKey = sKey,
+                                subjectName = sName,
+                                componentKey = it.componentKey?.takeIf { key -> key in allowed }
+                            )
                         }
                     },
                     testTag = "review_subject_pill_$sKey"
@@ -328,7 +288,7 @@ fun BookMetadataReviewCard(
             }
         }
         Text(
-            text = "المكوّن الاختياري (للاجتماعيات أو الإنجليزية فقط):",
+            text = "أقسام المادة المحددة (اختياري):",
             style = MaterialTheme.typography.labelSmall,
             color = EduMuted
         )
@@ -337,7 +297,7 @@ fun BookMetadataReviewCard(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             EduPill(
-                text = "بدون مكوّن",
+                text = "بدون قسم",
                 active = draft.componentKey.isNullOrBlank(),
                 onClick = {
                     onUpdateDraft { BookIndexDraftEditor.updateBookMetadata(it, componentKey = null) }
@@ -367,7 +327,7 @@ fun BookMetadataReviewCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "تنبيه: التركيبة (${draft.gradeKey} / ${draft.subjectKey}${draft.componentKey?.let { " / $it" } ?: ""}) غير متوافقة مع كتالوج Indexer2 القياسي؛ تحقق قبل الاعتماد.",
+                    text = "تنبيه: التركيبة (${draft.gradeKey} / ${draft.subjectKey}${draft.componentKey?.let { " / $it" } ?: ""}) غير متوافقة مع كتالوج المناهج المعتمد؛ تحقق قبل الاعتماد.",
                     style = MaterialTheme.typography.bodySmall,
                     color = EduOrange
                 )

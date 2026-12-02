@@ -1,14 +1,27 @@
 package com.example
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Looper
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.ai.AiGenerationService
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.OkHttpClient
+import kotlinx.serialization.json.JsonPrimitive
+import com.example.model.ProviderType
+import com.example.model.PdfBookInfo
+import com.example.model.ProviderConfig
+import com.example.data.workspace.BookIndexDraftEditor
+import com.example.data.workspace.BookIndexAiResponseParser
+import com.example.data.ai.AiModelCatalogDefaults
 import com.example.data.firebase.AnalyticsTracker
 import com.example.data.firebase.FirestoreSyncRepository
 import com.example.data.local.EduMiniDatabase
+import com.example.data.local.BookEntity
+import com.example.data.local.CurriculumCatalogSeedCallback
 import com.example.data.local.WorkspaceEntity
 import com.example.data.local.WorkspaceIndexEntity
 import com.example.data.packageimport.InteractivePackageImporter
@@ -23,6 +36,7 @@ import com.example.data.workspace.IndexAssignmentSource
 import com.example.data.workspace.IndexAssignmentStatus
 import com.example.data.workspace.IndexDiscoveryMethod
 import com.example.data.workspace.IndexSourceLayout
+import com.example.data.workspace.PdfImageRenderProfile
 import com.example.data.workspace.PdfBookSplitter
 import com.example.data.workspace.RoomBookIndexProjection
 import com.example.data.workspace.WorkspaceContractValidator
@@ -91,17 +105,23 @@ class BookIndexPipelineEndToEndTest {
         EduMiniRepository(
             dao = db.eduMiniDao(),
             providerStorage = ProviderStorage(context),
-            workspaceImporter = WorkspaceImporter(context),
+            workspaceImporter = WorkspaceImporter(context, db.curriculumCatalogDao()),
             aiGenerationService = AiGenerationService(context),
             pdfBookSplitter = PdfBookSplitter(context),
             interactivePackageImporter = InteractivePackageImporter(context),
-            directWorkspaceBinder = DirectWorkspaceBinder(context),
+            directWorkspaceBinder = DirectWorkspaceBinder(context, db.curriculumCatalogDao()),
+            curriculumCatalogDao = db.curriculumCatalogDao(),
             appContext = context
         )
 
     private fun sha256Hex(raw: String): String =
         MessageDigest.getInstance("SHA-256")
             .digest(raw.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    private fun sha256Bytes(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(bytes)
             .joinToString("") { "%02x".format(it) }
 
     @Test
@@ -153,6 +173,7 @@ class BookIndexPipelineEndToEndTest {
     fun stage2Guard_unconfirmedDraftCannotPersistOrSplit() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "unconfirmed_src_${System.currentTimeMillis()}.pdf")
@@ -171,12 +192,13 @@ class BookIndexPipelineEndToEndTest {
                 bookTitle = "العلوم",
                 gradeKey = "G07",
                 gradeName = "الصف السابع الأساسي",
+editionKey = "2026",
                 subjectKey = "SCI",
                 subjectName = "العلوم",
                 sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
                 sourceLayoutEvidence = "غلاف الجزء الأول",
                 partKey = "P01",
-                offset = 0,
+                offset = 1,
                 units = listOf(
                     BookIndexUnitDraft(
                         unitKey = "unit_01",
@@ -215,9 +237,10 @@ class BookIndexPipelineEndToEndTest {
     }
 
     @Test
-    fun stage4And5_singlePartBookPersistsRoomFirstGeneratesCanonicalFilesSplitsPdfAndBindsCleanly() = runBlocking {
+    fun stage4And5_singlePartBookPersistsRoomFirstGeneratesCanonicalFilesAndBindsImageOnlyLessons() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "single_part_science_${System.currentTimeMillis()}.pdf")
@@ -236,6 +259,7 @@ class BookIndexPipelineEndToEndTest {
                 bookTitle = "العلوم - الجزء الأول",
                 gradeKey = "G07",
                 gradeName = "الصف السابع الأساسي",
+editionKey = "2026",
                 subjectKey = "SCI",
                 subjectName = "العلوم",
                 sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
@@ -287,7 +311,7 @@ class BookIndexPipelineEndToEndTest {
 
             // 2. Verify Room references resolve to the promoted files and validate their bytes.
             val dao = db.eduMiniDao()
-            val persistedBook = dao.getBookSnapshot(workspace.workspaceId, "SCI|P01")
+            val persistedBook = dao.getBookSnapshot(workspace.workspaceId, "G07|2026|SCI|BASE|P01")
             assertNotNull(persistedBook)
             assertEquals("APPROVED", persistedBook!!.approvalStatus)
             assertFalse(persistedBook.requiresReview)
@@ -296,11 +320,11 @@ class BookIndexPipelineEndToEndTest {
             assertEquals(2, persistedBook.offset)
             assertEquals("VERIFIED", persistedBook.sourceReviewStatus)
 
-            val persistedUnits = dao.getWorkspaceUnitsForBookSnapshot(workspace.workspaceId, "SCI|P01")
+            val persistedUnits = dao.getWorkspaceUnitsForBookSnapshot(workspace.workspaceId, "G07|2026|SCI|BASE|P01")
             assertEquals(1, persistedUnits.size)
             assertEquals("assigned", persistedUnits.single().assignmentStatus)
 
-            val persistedLessons = dao.getLessonsForBookSnapshot(workspace.workspaceId, "SCI|P01")
+            val persistedLessons = dao.getLessonsForBookSnapshot(workspace.workspaceId, "G07|2026|SCI|BASE|P01")
                 .sortedBy { it.sortOrder }
             assertEquals(2, persistedLessons.size)
             assertEquals(3, persistedLessons[0].pdfPageStart)
@@ -309,87 +333,53 @@ class BookIndexPipelineEndToEndTest {
             assertEquals(6, persistedLessons[1].pdfPageEnd)
             assertFalse(persistedBook.coverPath?.contains("staging") == true)
             assertTrue(persistedLessons.all { lesson ->
-                lesson.pdfPath?.let { path ->
-                    !path.contains("staging") && File(path).isFile && File(path).length() > 0L
-                } == true
+                lesson.pdfPageStart != null && lesson.pdfPageEnd != null
             })
-            assertTrue(persistedLessons.all { lesson ->
-                lesson.pdfPath?.let { path ->
-                    File(path).inputStream().use { input ->
-                        val signature = ByteArray(5)
-                        input.read(signature) == 5 && String(signature, Charsets.US_ASCII) == "%PDF-"
-                    }
-                } == true
+            val persistedBookRelativePath = persistedBook.relativePath
+            val persistedLessonImages = persistedLessons.flatMap { lesson ->
+                RoomBookIndexProjection.lessonPageImageRelativePaths(
+                    bookRelativePath = persistedBookRelativePath,
+                    pdfPageStart = lesson.pdfPageStart,
+                    pdfPageEnd = lesson.pdfPageEnd
+                )
+            }
+            assertTrue(persistedLessonImages.isNotEmpty())
+            assertTrue(persistedLessonImages.all { relative ->
+                File(destDir, relative).let { it.isFile && it.length() > 0L }
             })
             val stagingRoot = File(context.filesDir, "edumini/staging")
             assertTrue(stagingRoot.listFiles().orEmpty().isEmpty())
             val recoveryRoot = File(context.filesDir, "edumini/approval-recovery")
             assertTrue(recoveryRoot.listFiles().orEmpty().none { it.name.endsWith(".properties") })
 
-            // 3. Verify canonical SINGLE_PART_FILE index & manifest under P01/
-            val indexFile = File(destDir, "workspace/G07/SCI/P01/index.json")
-            val manifestFile = File(destDir, "workspace/G07/SCI/P01/book_manifest.json")
-            assertTrue(indexFile.isFile)
-            assertTrue(manifestFile.isFile)
+            // 3. The approved index remains canonical in Room; Workspace contains page images only.
+            val indexFile = File(destDir, "G07/2026/SCI/P01/index.json")
+            val manifestFile = File(destDir, "G07/2026/SCI/P01/book_manifest.json")
+            assertFalse(indexFile.exists())
+            assertFalse(manifestFile.exists())
 
-            val indexRaw = indexFile.readText(Charsets.UTF_8)
-            val manifestRaw = manifestFile.readText(Charsets.UTF_8)
-            val manifestObj = json.parseToJsonElement(manifestRaw).jsonObject
-            assertEquals("edu.book_manifest.v2", manifestObj["manifestVersion"]?.jsonPrimitive?.content)
-            assertEquals("P01/index.json", manifestObj["canonicalIndexPath"]?.jsonPrimitive?.content)
-            assertEquals(sha256Hex(indexRaw), manifestObj["canonicalIndexSha256"]?.jsonPrimitive?.content)
-
-            val indexRecord = dao.getWorkspaceIndexForBook(workspace.workspaceId, "SCI|P01")
+            val indexRecord = dao.getWorkspaceIndexForBook(workspace.workspaceId, "G07|2026|SCI|BASE|P01")
             assertNotNull(indexRecord)
-            assertEquals(sha256Hex(indexRaw), indexRecord!!.indexSha256)
-            assertEquals(sha256Hex(manifestRaw), indexRecord.manifestSha256)
+            assertEquals("room.catalog.v1", indexRecord!!.indexSchemaVersion)
+            assertTrue(indexRecord.indexRelativePath.isBlank())
+            assertTrue(indexRecord.manifestRelativePath.isNullOrBlank())
+            assertTrue(indexRecord.indexSha256.matches(Regex("^[a-f0-9]{64}$")))
+            assertTrue(indexRecord.manifestSha256?.matches(Regex("^[a-f0-9]{64}$")) == true)
 
-            // 4. Verify sliced PDFs (no double offset!) & extracted text
-            val lesson1Pdf = File(destDir, "workspace/G07/SCI/P01/units/unit_01/lesson_01.pdf")
-            val lesson2Pdf = File(destDir, "workspace/G07/SCI/P01/units/unit_01/lesson_02.pdf")
-            val lesson1Txt = File(destDir, "workspace/G07/SCI/P01/units/unit_01/lesson_01.txt")
-            assertTrue(lesson1Pdf.isFile)
-            assertTrue(lesson2Pdf.isFile)
-            assertTrue(lesson1Txt.isFile)
-            assertTrue(lesson1Txt.readText().contains("Sample textbook page 3"))
+            // 4. Verify image-only lesson source links; no per-lesson PDF or text files are created.
+            assertTrue(persistedLessons.all { it.pdfPageStart != null && it.pdfPageEnd != null })
+            assertTrue(persistedLessonImages.any { it.endsWith("/2.png") })
+            assertTrue(persistedLessonImages.all { relative -> File(destDir, relative).isFile })
 
-            PDDocument.load(lesson1Pdf, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
-                assertEquals(2, doc.numberOfPages)
-            }
-            PDDocument.load(lesson2Pdf, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
-                assertEquals(2, doc.numberOfPages)
-            }
-
-            // 5. Verify WorkspaceContractValidator & DirectWorkspaceBinder round-trip
-            val availablePaths = destDir.walkTopDown()
-                .filter { it.isFile }
-                .map { destDir.toPath().relativize(it.toPath()).toString().replace('\\', '/') }
-                .toSet()
-            val contract = WorkspaceContractValidator.validate(
-                indexRaw = indexRaw,
-                manifestRaw = manifestRaw,
-                expectedGrade = "G07",
-                expectedSubject = "SCI",
-                bookRelativePath = "workspace/G07/SCI/P01",
-                availableRelativePaths = availablePaths,
-                availableIndexSha256 = mapOf("workspace/g07/sci/p01/index.json" to sha256Hex(indexRaw))
-            )
-            assertTrue(contract.isValid)
-            assertTrue(contract.errors.isEmpty())
-            assertTrue(contract.reviewRequiredErrors.isEmpty())
-
-            val binder = DirectWorkspaceBinder(context)
-            val inspection = binder.inspectDirectory(destDir)
-            assertEquals(1, inspection.grades.size)
-            assertEquals(1, inspection.grades.single().booksCount)
-            assertTrue(inspection.errors.isEmpty())
-            assertTrue(inspection.warnings.isEmpty())
-
-            val bound = binder.bindSingleGrade(destDir.absolutePath, "G07")
-            assertEquals(1, bound.workspace.books.size)
-            assertEquals(2, bound.workspace.lessons.size)
-            assertEquals(lesson1Pdf.absolutePath, bound.workspace.lessons[0].pdfPath)
-            assertEquals(lesson1Txt.absolutePath, bound.workspace.lessons[0].sourceTextPath)
+            // 5. The book folder contains only page images; approved index metadata stays in Room.
+            val bookDir = File(destDir, persistedBookRelativePath)
+            val bookFiles = bookDir.walkTopDown().filter { it.isFile }.toList()
+            assertTrue(bookFiles.isNotEmpty())
+            assertTrue(bookFiles.all {
+                it.parentFile?.canonicalFile == bookDir.canonicalFile && it.extension == "png"
+            })
+            assertFalse(File(bookDir, "index.json").exists())
+            assertFalse(File(bookDir, "book_manifest.json").exists())
         } finally {
             generatedRootDir?.deleteRecursively()
             tempSrc.delete()
@@ -401,6 +391,7 @@ class BookIndexPipelineEndToEndTest {
     fun stage4And5_mergedPartsBookPersistsRoomFirstGeneratesRootAndPartIndexesSplitsBothPartsAndBindsCleanly() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "merged_geo_${System.currentTimeMillis()}.pdf")
@@ -412,6 +403,7 @@ class BookIndexPipelineEndToEndTest {
             assertEquals(8, pdfInfo.totalPages)
 
             val repo = buildTestRepository(context, db)
+            db.curriculumCatalogDao().registerCustomComponent("SOC", "GEO", "الجغرافيا")
             val mergedDraft = BookIndexIntakeDraft(
                 sourceFileName = pdfInfo.fileName,
                 sourceSha256 = pdfInfo.sha256,
@@ -419,6 +411,7 @@ class BookIndexPipelineEndToEndTest {
                 bookTitle = "الجغرافيا - الجزآن الأول والثاني",
                 gradeKey = "G08",
                 gradeName = "الصف الثامن الأساسي",
+editionKey = "2026",
                 subjectKey = "SOC",
                 subjectName = "الاجتماعيات",
                 componentKey = "GEO",
@@ -476,59 +469,45 @@ class BookIndexPipelineEndToEndTest {
             generatedRootDir = destDir
 
             val dao = db.eduMiniDao()
-            val persistedBook = dao.getBookSnapshot(workspace.workspaceId, "SOC/GEO")
+            val persistedBook = dao.getBookSnapshot(workspace.workspaceId, "G08|2026|SOC|GEO|BOTH")
             assertNotNull(persistedBook)
             assertEquals("MERGED_PARTS_FILE", persistedBook!!.sourceLayout)
             assertEquals("BOTH", persistedBook.partKey)
             assertEquals("APPROVED", persistedBook.approvalStatus)
 
-            val rootIndexFile = File(destDir, "workspace/G08/SOC/GEO/index.json")
-            val rootManifestFile = File(destDir, "workspace/G08/SOC/GEO/book_manifest.json")
-            val p01IndexFile = File(destDir, "workspace/G08/SOC/GEO/P01/index.json")
-            val p02IndexFile = File(destDir, "workspace/G08/SOC/GEO/P02/index.json")
-            assertTrue(rootIndexFile.isFile)
-            assertTrue(rootManifestFile.isFile)
-            assertTrue(p01IndexFile.isFile)
-            assertTrue(p02IndexFile.isFile)
+            // No derivative index or manifest files are written; Room owns the approved catalog.
+            assertFalse(File(destDir, "G08/2026/SOC/GEO/BOTH/index.json").exists())
+            assertFalse(File(destDir, "G08/2026/SOC/GEO/BOTH/book_manifest.json").exists())
+            assertFalse(File(destDir, "G08/2026/SOC/GEO/BOTH/P01/index.json").exists())
+            assertFalse(File(destDir, "G08/2026/SOC/GEO/BOTH/P02/index.json").exists())
+            val roomIndex = dao.getWorkspaceIndexForBook(workspace.workspaceId, "G08|2026|SOC|GEO|BOTH")
+            assertNotNull(roomIndex)
+            assertEquals("room.catalog.v1", roomIndex!!.indexSchemaVersion)
+            assertTrue(roomIndex.indexRelativePath.isBlank())
 
-            // Derived part views filter units per part
-            val p01Units = json.parseToJsonElement(p01IndexFile.readText()).jsonObject["units"]!!.jsonArray
-            val p02Units = json.parseToJsonElement(p02IndexFile.readText()).jsonObject["units"]!!.jsonArray
-            assertEquals(1, p01Units.size)
-            assertEquals("unit_01", p01Units[0].jsonObject["unitKey"]?.jsonPrimitive?.content)
-            assertEquals(1, p02Units.size)
-            assertEquals("unit_02", p02Units[0].jsonObject["unitKey"]?.jsonPrimitive?.content)
+            assertTrue(roomIndex.manifestRelativePath.isNullOrBlank())
+            assertTrue(roomIndex.manifestSha256?.matches(Regex("^[a-f0-9]{64}$")) == true)
 
-            // Manifest records canonical root index + SHA hashes for P01 & P02 derived indexes
-            val manifestObj = json.parseToJsonElement(rootManifestFile.readText()).jsonObject
-            assertEquals("index.json", manifestObj["canonicalIndexPath"]?.jsonPrimitive?.content)
-            val partIndexes = manifestObj["partIndexes"]!!.jsonArray
-            assertEquals(2, partIndexes.size)
-
-            // Lesson PDFs sliced into P01/units/... and P02/units/... from the single merged PDF
-            val p01Pdf = File(destDir, "workspace/G08/SOC/GEO/P01/units/unit_01/lesson_01.pdf")
-            val p02Pdf = File(destDir, "workspace/G08/SOC/GEO/P02/units/unit_02/lesson_01.pdf")
-            assertTrue(p01Pdf.isFile)
-            assertTrue(p02Pdf.isFile)
-            PDDocument.load(p01Pdf, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
-                assertEquals(2, doc.numberOfPages)
+            // Lessons are linked to contiguous page images; no lesson PDFs are generated.
+            val mergedLessons = dao.getLessonsForBookSnapshot(workspace.workspaceId, "G08|2026|SOC|GEO|BOTH")
+            assertEquals(2, mergedLessons.size)
+            assertTrue(mergedLessons.all { it.pdfPageStart != null && it.pdfPageEnd != null })
+            val mergedImagePaths = mergedLessons.flatMap { lesson ->
+                RoomBookIndexProjection.lessonPageImageRelativePaths(
+                    bookRelativePath = persistedBook.relativePath,
+                    pdfPageStart = lesson.pdfPageStart,
+                    pdfPageEnd = lesson.pdfPageEnd
+                )
             }
-            PDDocument.load(p02Pdf, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
-                assertEquals(3, doc.numberOfPages)
-            }
+            assertTrue(mergedImagePaths.isNotEmpty())
+            assertTrue(mergedImagePaths.all { relative -> File(destDir, relative).isFile })
 
-            val binder = DirectWorkspaceBinder(context)
-            val inspection = binder.inspectDirectory(destDir)
-            assertEquals(1, inspection.grades.size)
-            assertEquals(1, inspection.grades.single().booksCount)
-            assertTrue(inspection.errors.isEmpty())
-            assertTrue(inspection.warnings.isEmpty())
-
-            val bound = binder.bindSingleGrade(destDir.absolutePath, "G08")
-            assertEquals(1, bound.workspace.books.size)
-            assertEquals(2, bound.workspace.lessons.size)
-            assertTrue(bound.workspace.lessons.any { it.partKey == "P01" && it.pdfPath == p01Pdf.absolutePath })
-            assertTrue(bound.workspace.lessons.any { it.partKey == "P02" && it.pdfPath == p02Pdf.absolutePath })
+            val mergedBookDir = File(destDir, persistedBook.relativePath)
+            val mergedFiles = mergedBookDir.walkTopDown().filter { it.isFile }.toList()
+            assertTrue(mergedFiles.isNotEmpty())
+            assertTrue(mergedFiles.all {
+                it.parentFile?.canonicalFile == mergedBookDir.canonicalFile && it.extension == "png"
+            })
         } finally {
             generatedRootDir?.deleteRecursively()
             tempSrc.delete()
@@ -537,9 +516,10 @@ class BookIndexPipelineEndToEndTest {
     }
 
     @Test
-    fun stage1And2_mainViewModelOpensReviewDraftAllowsEditsAndCleansStagingPdfOnDismiss() = runBlocking {
+    fun stage1And2_pdfUploadShowsCoverAndManualMetadataWithoutAutomaticDiscovery() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "vm_intake_${System.currentTimeMillis()}.pdf")
@@ -599,27 +579,38 @@ class BookIndexPipelineEndToEndTest {
                 openedReview
             )
             assertEquals(6, openedReview!!.pdfInfo.totalPages)
+            assertTrue(openedReview.isRegistrationStage)
+            assertFalse(openedReview.isRegistered)
+            assertEquals(PdfImageRenderProfile.STANDARD, openedReview.renderProfile)
+            vm.selectBookPdfRenderProfile(PdfImageRenderProfile.HIGH)
+            assertEquals(PdfImageRenderProfile.HIGH, vm.uiState.value.bookIndexReview!!.renderProfile)
             assertFalse(openedReview.draft.reviewerConfirmed)
-            assertEquals("G06", openedReview.draft.gradeKey)
-            assertEquals("SCI", openedReview.draft.subjectKey)
-            assertEquals("P01", openedReview.draft.partKey)
-            assertEquals(IndexSourceLayout.SINGLE_PART_FILE, openedReview.draft.sourceLayout)
-            assertEquals(1, openedReview.draft.units.size)
-            assertEquals(2, openedReview.draft.units.single().lessons.size)
+            assertEquals("", openedReview.draft.gradeKey)
+            assertEquals("", openedReview.draft.subjectKey)
+            assertEquals(IndexSourceLayout.UNKNOWN, openedReview.draft.sourceLayout)
+            assertTrue(openedReview.draft.units.isEmpty())
+            assertEquals("table_of_contents", openedReview.selectedTemplateId)
             val stagingFile = File(openedReview.pdfInfo.storedPdfPath)
             assertTrue(stagingFile.isFile)
+            assertTrue(File(openedReview.coverPreviewPath!!).isFile)
 
             vm.updateBookIndexDraft { d ->
-                com.example.data.workspace.BookIndexDraftEditor.confirmAllUnitsAndLessons(d).copy(
+                d.copy(
                     bookTitle = "العلوم المعدل",
+                    gradeKey = "G06",
+                    gradeName = "الصف السادس",
+                    subjectKey = "SCI",
+                    subjectName = "العلوم",
+                    editionKey = "2026",
+                    sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
                     sourceLayoutEvidence = "تحقق المراجع من الغلاف",
-                    reviewerConfirmed = true,
-                    reviewerId = "tester"
+                    partKey = "P01"
                 )
             }
             val edited = vm.uiState.value.bookIndexReview!!.draft
-            assertEquals(emptyList<String>(), edited.validationErrors())
-            assertTrue(edited.canApprove())
+            assertEquals("العلوم المعدل", edited.bookTitle)
+            assertEquals("2026", edited.editionKey)
+            assertTrue(edited.units.isEmpty())
 
             vm.dismissBookIndexReview()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -633,46 +624,19 @@ class BookIndexPipelineEndToEndTest {
     }
 
     @Test
-    fun stage1To5_learnerLocalPdfIntakeApprovesAndEnrollsGradeWhenUnassigned() = runBlocking {
+    fun stage1To5_learnerCannotRegisterBookPdfOrEnrollGradeFromLocalIntake() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "learner_math_${System.currentTimeMillis()}.pdf")
-        var generatedRootDir: File? = null
         try {
-            PDFBoxResourceLoader.init(context)
-            PDDocument().use { document ->
-                for (pageIndex in 1..4) {
-                    val page = PDPage()
-                    document.addPage(page)
-                    PDPageContentStream(document, page).use { stream ->
-                        stream.beginText()
-                        stream.setFont(PDType1Font.HELVETICA, 11f)
-                        stream.newLineAtOffset(48f, 740f)
-                        if (pageIndex == 1) {
-                            stream.showText("Mathematics Grade 5 Part 1")
-                            stream.newLineAtOffset(0f, -18f)
-                            stream.showText("Table of Contents")
-                            stream.newLineAtOffset(0f, -18f)
-                            stream.showText("Unit 1: Numbers and Fractions")
-                            stream.newLineAtOffset(0f, -18f)
-                            stream.showText("Lesson 1: Whole Numbers .... 1-2")
-                            stream.newLineAtOffset(0f, -18f)
-                            stream.showText("Lesson 2: Fractions ........ 3-3")
-                        } else {
-                            stream.showText("Sample mathematics page $pageIndex for EduMini.")
-                        }
-                        stream.endText()
-                    }
-                }
-                document.save(tempSrc)
-            }
+            createSamplePdf(tempSrc, pageCount = 4)
             val repo = buildTestRepository(context, db)
-            val nullSync = FirestoreSyncRepository(db = null, auth = null)
             val vm = MainViewModel(
                 repository = repo,
-                firestoreSync = nullSync,
+                firestoreSync = FirestoreSyncRepository(db = null, auth = null),
                 currentUserId = "student_01",
                 isCloudAuthenticated = false,
                 analyticsTracker = AnalyticsTracker(context)
@@ -681,57 +645,16 @@ class BookIndexPipelineEndToEndTest {
             assertEquals(UserRole.LEARNER, vm.uiState.value.userRole)
 
             vm.startBookPdfDiscoveryIntake(Uri.fromFile(tempSrc))
-            val intakeDeadline = System.currentTimeMillis() + 8_000L
-            while (System.currentTimeMillis() < intakeDeadline &&
-                vm.uiState.value.bookIndexReview == null &&
-                vm.uiState.value.alert == null
-            ) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(40)
-            }
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            val review = vm.uiState.value.bookIndexReview
-            assertNotNull(review)
-            assertEquals("G05", review!!.draft.gradeKey)
-            assertEquals("MATH", review.draft.subjectKey)
-            assertEquals("P01", review.draft.partKey)
-            assertEquals(1, review.draft.units.size)
-            assertEquals(2, review.draft.units.single().lessons.size)
-
-            vm.updateBookIndexDraft { d ->
-                com.example.data.workspace.BookIndexDraftEditor.confirmAllUnitsAndLessons(d).copy(
-                    bookTitle = "الرياضيات للصف الخامس",
-                    sourceLayoutEvidence = "اختار الطالب كتاب الرياضيات الجزء الأول",
-                    reviewerConfirmed = true,
-                    reviewerId = "student_01"
-                )
-            }
-
-            vm.approveAndSplitBookIndex()
-            val approveDeadline = System.currentTimeMillis() + 10_000L
-            while (System.currentTimeMillis() < approveDeadline &&
-                (vm.uiState.value.bookIndexReview != null || vm.uiState.value.isBusy) &&
-                vm.uiState.value.alert == null
-            ) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(50)
-            }
             Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-            assertEquals(null, vm.uiState.value.alert)
             assertEquals(null, vm.uiState.value.bookIndexReview)
-            assertEquals("MATH|P01", vm.uiState.value.selectedBookKey)
-            assertEquals("G05", vm.uiState.value.activeLearner.enrolledGradeKey)
-
-            val wsId = vm.uiState.value.selectedWorkspaceId
-            assertNotNull(wsId)
-            val wsEntity = db.eduMiniDao().getWorkspaceByIdSnapshot(wsId!!)
-            assertNotNull(wsEntity)
-            generatedRootDir = File(wsEntity!!.rootPath)
-            assertTrue(File(generatedRootDir, "workspace/G05/MATH/P01/index.json").isFile)
-            assertTrue(File(generatedRootDir, "workspace/G05/MATH/P01/units/unit_01/lesson_01.pdf").isFile)
+            assertNotNull(vm.uiState.value.alert)
+            assertEquals("غير مسموح بتسجيل الكتب", vm.uiState.value.alert?.title)
+            assertEquals(null, vm.uiState.value.workspace)
+            assertEquals(null, vm.uiState.value.selectedWorkspaceId)
+            assertTrue(vm.uiState.value.activeLearner.enrolledGradeKey.isNullOrBlank())
+            assertTrue(tempSrc.isFile)
         } finally {
-            generatedRootDir?.deleteRecursively()
             tempSrc.delete()
             db.close()
         }
@@ -741,6 +664,7 @@ class BookIndexPipelineEndToEndTest {
     fun stage4And5_midSlicingAndContractFailureLeavesRoomAndLiveWorkspaceUntouchedAndPreservesStagingPdf() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSci = File(context.cacheDir, "existing_sci_${System.currentTimeMillis()}.pdf")
@@ -762,6 +686,7 @@ class BookIndexPipelineEndToEndTest {
                 bookTitle = "العلوم - الجزء الأول",
                 gradeKey = "G07",
                 gradeName = "الصف السابع الأساسي",
+editionKey = "2026",
                 subjectKey = "SCI",
                 subjectName = "العلوم",
                 sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
@@ -780,7 +705,7 @@ class BookIndexPipelineEndToEndTest {
                             BookIndexLessonDraft(
                                 lessonKey = "lesson_01",
                                 title = "درس العلوم الأول",
-                                pdfPageStart = 1,
+                                pdfPageStart = 2,
                                 pdfPageEnd = 4,
                                 assignmentStatus = IndexAssignmentStatus.ASSIGNED,
                                 assignmentSource = IndexAssignmentSource.REVIEWER
@@ -804,11 +729,12 @@ class BookIndexPipelineEndToEndTest {
             try {
                 val fakeBook = com.example.data.local.BookEntity(
                     workspaceId = existingWorkspace.workspaceId,
-                    bookKey = "MATH|P01",
+                    bookKey = "G07|2026|MATH|BASE|P01",
+                    editionKey = "2026",
                     title = "الرياضيات",
                     subjectKey = "MATH",
                     componentKey = null,
-                    relativePath = "workspace/G07/MATH/P01",
+                    relativePath = "G07/2026/MATH/P01",
                     lessonsCount = 2,
                     sourceLayout = "SINGLE_PART_FILE",
                     sourceLayoutEvidence = "اختبار",
@@ -824,7 +750,7 @@ class BookIndexPipelineEndToEndTest {
                 val fakeUnits = listOf(
                     com.example.data.local.WorkspaceUnitEntity(
                         workspaceId = existingWorkspace.workspaceId,
-                        bookKey = "MATH|P01",
+                        bookKey = "G07|2026|MATH|BASE|P01",
                         unitKey = "unit_01",
                         title = "الوحدة الأولى",
                         partKey = "P01",
@@ -840,7 +766,7 @@ class BookIndexPipelineEndToEndTest {
                         workspaceId = existingWorkspace.workspaceId,
                         grade = "G07",
                         rootPath = partialStageDir.absolutePath,
-                        bookKey = "MATH|P01",
+                        bookKey = "G07|2026|MATH|BASE|P01",
                         bookTitle = "الرياضيات",
                         subjectKey = "MATH",
                         componentKey = null,
@@ -850,8 +776,7 @@ class BookIndexPipelineEndToEndTest {
                         title = "الدرس الأول",
                         partKey = "P01",
                         pageRange = "1–2",
-                        pdfPath = null,
-                        pdfPageStart = 1,
+                        pdfPageStart = 2,
                         pdfPageEnd = 2,
                         sortOrder = 0
                     ),
@@ -859,7 +784,7 @@ class BookIndexPipelineEndToEndTest {
                         workspaceId = existingWorkspace.workspaceId,
                         grade = "G07",
                         rootPath = partialStageDir.absolutePath,
-                        bookKey = "MATH|P01",
+                        bookKey = "G07|2026|MATH|BASE|P01",
                         bookTitle = "الرياضيات",
                         subjectKey = "MATH",
                         componentKey = null,
@@ -869,7 +794,6 @@ class BookIndexPipelineEndToEndTest {
                         title = "الدرس الثاني المتجاوز",
                         partKey = "P01",
                         pageRange = "3–9",
-                        pdfPath = null,
                         pdfPageStart = 3,
                         pdfPageEnd = 9,
                         sortOrder = 1
@@ -894,15 +818,14 @@ class BookIndexPipelineEndToEndTest {
                     )
                 }
                 assertTrue(midSplitFailure.isFailure)
-                // Lesson 1 slice existed in isolated staging only before exception; live destDir was untouched.
-                assertTrue(File(partialStageDir, "workspace/G07/MATH/P01/units/unit_01/lesson_01.pdf").isFile)
-                assertFalse(File(destDir, "workspace/G07/MATH").exists())
+                // Page images are generated only in isolated staging before range validation fails.
+                assertTrue(File(partialStageDir, "G07/2026/MATH/P01/1.png").isFile)
+                assertFalse(File(destDir, "G07/2026/MATH").exists())
             } finally {
                 partialStageDir.deleteRecursively()
             }
 
-            // 3. Trigger a blocking WorkspaceContractValidator error AFTER slicing in approveBookIndexAndSplitWorkspace
-            // ("lesson_01" and "intro_01" both resolve to lesson_01.pdf -> duplicate slice file contract error).
+            // 3. Duplicate trailing lesson numbers must fail after image staging, without promoting files or Room rows.
             val contractFailingDraft = BookIndexIntakeDraft(
                 sourceFileName = mathPdfInfo.fileName,
                 sourceSha256 = mathPdfInfo.sha256,
@@ -910,6 +833,7 @@ class BookIndexPipelineEndToEndTest {
                 bookTitle = "الرياضيات - الجزء الأول",
                 gradeKey = "G07",
                 gradeName = "الصف السابع الأساسي",
+editionKey = "2026",
                 subjectKey = "MATH",
                 subjectName = "الرياضيات",
                 sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
@@ -928,7 +852,7 @@ class BookIndexPipelineEndToEndTest {
                             BookIndexLessonDraft(
                                 lessonKey = "lesson_01",
                                 title = "الدرس الأول",
-                                pdfPageStart = 1,
+                                pdfPageStart = 2,
                                 pdfPageEnd = 2,
                                 assignmentStatus = IndexAssignmentStatus.ASSIGNED,
                                 assignmentSource = IndexAssignmentSource.REVIEWER
@@ -953,19 +877,20 @@ class BookIndexPipelineEndToEndTest {
                 repo.approveBookIndexAndSplitWorkspace(contractFailingDraft, mathPdfInfo)
             }
             assertTrue(pipelineFailure.isFailure)
-            assertTrue(pipelineFailure.exceptionOrNull() is IllegalStateException)
+            assertTrue(pipelineFailure.exceptionOrNull() is IllegalArgumentException)
 
             // Room must still contain ONLY the existing SCI|P01 book — zero partial MATH|P01 records
             val booksInRoom = dao.getBooksForWorkspaceSnapshot(existingWorkspace.workspaceId)
-            assertEquals(listOf("SCI|P01"), booksInRoom.map { it.bookKey })
-            assertTrue(dao.getWorkspaceUnitsForBookSnapshot(existingWorkspace.workspaceId, "MATH|P01").isEmpty())
-            assertTrue(dao.getLessonsForBookSnapshot(existingWorkspace.workspaceId, "MATH|P01").isEmpty())
-            assertEquals(null, dao.getWorkspaceIndexForBook(existingWorkspace.workspaceId, "MATH|P01"))
+            assertEquals(listOf("G07|2026|SCI|BASE|P01"), booksInRoom.map { it.bookKey })
+            assertTrue(dao.getWorkspaceUnitsForBookSnapshot(existingWorkspace.workspaceId, "G07|2026|MATH|BASE|P01").isEmpty())
+            assertTrue(dao.getLessonsForBookSnapshot(existingWorkspace.workspaceId, "G07|2026|MATH|BASE|P01").isEmpty())
+            assertEquals(null, dao.getWorkspaceIndexForBook(existingWorkspace.workspaceId, "G07|2026|MATH|BASE|P01"))
 
             // Live destDir must NOT contain any MATH files, while SCI|P01 remains intact
-            assertFalse(File(destDir, "workspace/G07/MATH").exists())
-            assertTrue(File(destDir, "workspace/G07/SCI/P01/index.json").isFile)
-            assertTrue(File(destDir, "workspace/G07/SCI/P01/units/unit_01/lesson_01.pdf").isFile)
+            assertFalse(File(destDir, "G07/2026/MATH").exists())
+            assertFalse(File(destDir, "G07/2026/SCI/P01/index.json").exists())
+            assertFalse(File(destDir, "G07/2026/SCI/P01/book_manifest.json").exists())
+            assertTrue(File(destDir, "G07/2026/SCI/P01/1.png").isFile)
 
             // Staging root must be clean and source staging PDF preserved for reviewer retry
             val stagingRoot = File(context.filesDir, "edumini/staging")
@@ -984,6 +909,7 @@ class BookIndexPipelineEndToEndTest {
     fun stage4And5_sourceSha256MismatchRejectsBeforeSlicingOrRoomCommit() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "sha_mismatch_src_${System.currentTimeMillis()}.pdf")
@@ -1019,6 +945,7 @@ class BookIndexPipelineEndToEndTest {
                 bookTitle = "العلوم",
                 gradeKey = "G07",
                 gradeName = "الصف السابع الأساسي",
+editionKey = "2026",
                 subjectKey = "SCI",
                 subjectName = "العلوم",
                 sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
@@ -1037,7 +964,7 @@ class BookIndexPipelineEndToEndTest {
                             BookIndexLessonDraft(
                                 lessonKey = "lesson_01",
                                 title = "الدرس الأول",
-                                pdfPageStart = 1,
+                                pdfPageStart = 2,
                                 pdfPageEnd = 4,
                                 assignmentStatus = IndexAssignmentStatus.ASSIGNED,
                                 assignmentSource = IndexAssignmentSource.REVIEWER
@@ -1054,7 +981,7 @@ class BookIndexPipelineEndToEndTest {
                 repo.approveBookIndexAndSplitWorkspace(draft, ingested)
             }
             assertTrue(failure.isFailure)
-            assertTrue(failure.exceptionOrNull()?.message?.contains("SHA-256") == true)
+            assertTrue(failure.exceptionOrNull()?.message?.contains("بصمة ملف المصدر") == true)
             assertEquals(0, db.eduMiniDao().observeAllWorkspaces().first().size)
             assertTrue(File(context.filesDir, "edumini/staging").listFiles().orEmpty().isEmpty())
             assertTrue(storedFile.isFile)
@@ -1110,6 +1037,7 @@ class BookIndexPipelineEndToEndTest {
     fun startupRecoveryRestoresBackupWhenRoomWasNotCommitted() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         try {
@@ -1121,7 +1049,7 @@ class BookIndexPipelineEndToEndTest {
             File(finalDir, "index.json").writeText("new-index")
             File(backupDir, "index.json").writeText("old-index")
             val journal = writeApprovalRecoveryJournal(
-                context, workspaceId, "SCI|P01", finalDir, backupDir, stagingDir,
+                context, workspaceId, "G07|2026|SCI|BASE|P01", finalDir, backupDir, stagingDir,
                 sha256Hex("new-index"), hadPrevious = true
             )
 
@@ -1140,6 +1068,7 @@ class BookIndexPipelineEndToEndTest {
     fun startupRecoveryRemovesUncommittedFirstInstall() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         try {
@@ -1149,7 +1078,7 @@ class BookIndexPipelineEndToEndTest {
             val stagingDir = File(context.filesDir, "edumini/staging/$workspaceId").apply { mkdirs() }
             File(finalDir, "index.json").writeText("uncommitted-index")
             val journal = writeApprovalRecoveryJournal(
-                context, workspaceId, "SCI|P01", finalDir, null, stagingDir,
+                context, workspaceId, "G07|2026|SCI|BASE|P01", finalDir, null, stagingDir,
                 sha256Hex("uncommitted-index"), hadPrevious = false
             )
 
@@ -1167,6 +1096,7 @@ class BookIndexPipelineEndToEndTest {
     fun startupRecoveryRemovesOrphanStagingCreatedBeforeJournal() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         try {
@@ -1187,13 +1117,14 @@ class BookIndexPipelineEndToEndTest {
     fun startupRecoveryFinishesCleanupWhenRoomAlreadyCommitted() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         try {
             val repo = buildTestRepository(context, db)
             val dao = db.eduMiniDao()
             val workspaceId = "recovery_room_committed_test"
-            val bookKey = "SCI|P01"
+            val bookKey = "G07|2026|SCI|BASE|P01"
             val finalDir = File(context.filesDir, "edumini/workspaces/$workspaceId/book").apply { mkdirs() }
             val backupDir = File(finalDir.parentFile, ".backup_book_test").apply { mkdirs() }
             val stagingDir = File(context.filesDir, "edumini/staging/$workspaceId").apply { mkdirs() }
@@ -1240,13 +1171,14 @@ class BookIndexPipelineEndToEndTest {
     fun startupRecoveryPreservesBackupWhenCommittedFilesAreInvalid() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         try {
             val repo = buildTestRepository(context, db)
             val dao = db.eduMiniDao()
             val workspaceId = "recovery_invalid_committed_test"
-            val bookKey = "SCI|P01"
+            val bookKey = "G07|2026|SCI|BASE|P01"
             val finalDir = File(context.filesDir, "edumini/workspaces/$workspaceId/book").apply { mkdirs() }
             val backupDir = File(finalDir.parentFile, ".backup_book_test").apply { mkdirs() }
             val stagingDir = File(context.filesDir, "edumini/staging/$workspaceId").apply { mkdirs() }
@@ -1291,6 +1223,7 @@ class BookIndexPipelineEndToEndTest {
     fun startupRecoveryRestoresBackupAfterCrashBeforePromotion() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         try {
@@ -1302,7 +1235,7 @@ class BookIndexPipelineEndToEndTest {
             val stagingDir = File(context.filesDir, "edumini/staging/$workspaceId").apply { mkdirs() }
             File(backupDir, "index.json").writeText("old-index")
             val journal = writeApprovalRecoveryJournal(
-                context, workspaceId, "SCI|P01", finalDir, backupDir, stagingDir,
+                context, workspaceId, "G07|2026|SCI|BASE|P01", finalDir, backupDir, stagingDir,
                 sha256Hex("new-index"), hadPrevious = true
             )
 
@@ -1321,6 +1254,7 @@ class BookIndexPipelineEndToEndTest {
     fun stage4And5_reapprovalExcludesBackupFromFilesCountAndPreservesBookOnFailure() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempV1 = File(context.cacheDir, "reapprove_v1_${System.currentTimeMillis()}.pdf")
@@ -1342,6 +1276,7 @@ class BookIndexPipelineEndToEndTest {
                 bookTitle = "العلوم - الإصدار الأول",
                 gradeKey = "G07",
                 gradeName = "الصف السابع الأساسي",
+editionKey = "2026",
                 subjectKey = "SCI",
                 subjectName = "العلوم",
                 sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
@@ -1360,7 +1295,7 @@ class BookIndexPipelineEndToEndTest {
                             BookIndexLessonDraft(
                                 lessonKey = "lesson_01",
                                 title = "درس أول",
-                                pdfPageStart = 1,
+                                pdfPageStart = 2,
                                 pdfPageEnd = 4,
                                 assignmentStatus = IndexAssignmentStatus.ASSIGNED,
                                 assignmentSource = IndexAssignmentSource.REVIEWER
@@ -1389,7 +1324,7 @@ class BookIndexPipelineEndToEndTest {
                             BookIndexLessonDraft(
                                 lessonKey = "lesson_01",
                                 title = "درس أول محدث",
-                                pdfPageStart = 1,
+                                pdfPageStart = 2,
                                 pdfPageEnd = 2,
                                 assignmentStatus = IndexAssignmentStatus.ASSIGNED,
                                 assignmentSource = IndexAssignmentSource.REVIEWER
@@ -1410,7 +1345,7 @@ class BookIndexPipelineEndToEndTest {
             val actualOnDiskCount = destDir.walkTopDown().count { it.isFile }
             assertEquals(actualOnDiskCount, wsV2.filesCount)
             assertTrue(destDir.walkTopDown().none { it.name.startsWith(".backup_") })
-            assertEquals("العلوم - الإصدار الثاني", wsV2.books.single().title)
+            assertEquals("العلوم", wsV2.books.single().title)
             assertEquals(2, wsV2.lessons.size)
 
             // 3. Failed re-approval attempt must leave الإصدار الثاني intact in Room & disk
@@ -1427,7 +1362,7 @@ class BookIndexPipelineEndToEndTest {
                             BookIndexLessonDraft(
                                 lessonKey = "lesson_01",
                                 title = "درس 1",
-                                pdfPageStart = 1,
+                                pdfPageStart = 2,
                                 pdfPageEnd = 2,
                                 assignmentStatus = IndexAssignmentStatus.ASSIGNED,
                                 assignmentSource = IndexAssignmentSource.REVIEWER
@@ -1447,10 +1382,10 @@ class BookIndexPipelineEndToEndTest {
             val failure = runCatching { repo.approveBookIndexAndSplitWorkspace(badDraft, pdfBad) }
             assertTrue(failure.isFailure)
 
-            val persistedBook = db.eduMiniDao().getBookSnapshot(wsV2.workspaceId, "SCI|P01")
+            val persistedBook = db.eduMiniDao().getBookSnapshot(wsV2.workspaceId, "G07|2026|SCI|BASE|P01")
             assertNotNull(persistedBook)
-            assertEquals("العلوم - الإصدار الثاني", persistedBook!!.title)
-            assertEquals(2, db.eduMiniDao().getLessonsForBookSnapshot(wsV2.workspaceId, "SCI|P01").size)
+            assertEquals("العلوم", persistedBook!!.title)
+            assertEquals(2, db.eduMiniDao().getLessonsForBookSnapshot(wsV2.workspaceId, "G07|2026|SCI|BASE|P01").size)
             assertTrue(File(pdfBad.storedPdfPath).isFile)
         } finally {
             failingPdfInfo?.let { PdfBookSplitter(context).discardIngestedBookPdf(it) }
@@ -1462,12 +1397,15 @@ class BookIndexPipelineEndToEndTest {
     }
 
     @Test
-    fun stage1And2_deterministicTocBackOfBookDiscoveryPersistsAuditAndPreservesConfirmedEdits() = runBlocking {
+    fun registrationUiDoesNotStartIndexDiscoveryAfterPdfHasBeenDeleted() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "back_toc_${System.currentTimeMillis()}.pdf")
+        var stagedPdf: com.example.model.PdfBookInfo? = null
+        var registeredRoot: File? = null
         try {
             PDFBoxResourceLoader.init(context)
             PDDocument().use { document ->
@@ -1496,18 +1434,17 @@ class BookIndexPipelineEndToEndTest {
             }
 
             val repo = buildTestRepository(context, db)
-            val nullSync = FirestoreSyncRepository(db = null, auth = null)
             val vm = MainViewModel(
                 repository = repo,
-                firestoreSync = nullSync,
+                firestoreSync = FirestoreSyncRepository(db = null, auth = null),
                 currentUserId = "toc_reviewer",
                 isCloudAuthenticated = false,
                 analyticsTracker = AnalyticsTracker(context)
             )
 
             vm.startBookPdfDiscoveryIntake(Uri.fromFile(tempSrc))
-            val deadline = System.currentTimeMillis() + 10_000L
-            while (System.currentTimeMillis() < deadline &&
+            val intakeDeadline = System.currentTimeMillis() + 10_000L
+            while (System.currentTimeMillis() < intakeDeadline &&
                 vm.uiState.value.bookIndexReview == null &&
                 vm.uiState.value.alert == null
             ) {
@@ -1516,110 +1453,774 @@ class BookIndexPipelineEndToEndTest {
             }
             Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-            val review = vm.uiState.value.bookIndexReview
-            assertNotNull(review)
-            assertEquals("table_of_contents", review!!.selectedTemplateId)
-            assertEquals(1, review.draft.units.size)
-            assertEquals(2, review.draft.units.single().lessons.size)
-            assertEquals(2, review.draft.units.single().lessons[0].printedPageStart)
-            assertEquals(8, review.draft.units.single().lessons[0].printedPageEnd)
-            assertFalse(review.draft.reviewerConfirmed)
-            assertNotNull(review.lastAuditReportPath)
-            val auditFile = File(review.lastAuditReportPath!!)
-            assertTrue(auditFile.isFile)
-            val auditJson = json.parseToJsonElement(auditFile.readText()).jsonObject
-            assertEquals(review.pdfInfo.sha256, auditJson["sourceSha256"]?.jsonPrimitive?.content)
-            assertEquals("table_of_contents", auditJson["templateId"]?.jsonPrimitive?.content)
+            val initial = vm.uiState.value.bookIndexReview
+            assertNotNull(initial)
+            assertTrue(initial!!.isRegistrationStage)
+            assertTrue(initial.draft.units.isEmpty())
+            assertTrue(File(initial.coverPreviewPath!!).isFile)
+            assertEquals("table_of_contents", initial.selectedTemplateId)
+            stagedPdf = initial.pdfInfo
 
-            // Reviewer confirms Unit 1 with P01 and custom offset = 2, then re-runs deterministic template
             vm.updateBookIndexDraft { draft ->
-                val confirmed = com.example.data.workspace.BookIndexDraftEditor.confirmUnitAndLessons(
-                    com.example.data.workspace.BookIndexDraftEditor.setOffset(draft, 2),
-                    0
-                )
-                confirmed.copy(
+                draft.copy(
+                    bookTitle = "كتاب العلوم",
+                    gradeKey = "G07",
+                    gradeName = "الصف السابع الأساسي",
+                    editionKey = "2026",
+                    subjectKey = "SCI",
+                    subjectName = "العلوم",
                     sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
-                    partKey = "P01",
-                    sourceLayoutEvidence = "تحقق المراجع من الغلاف"
+                    sourceLayoutEvidence = "الغلاف يوضح الجزء الأول",
+                    partKey = "P01"
                 )
             }
-            vm.selectBookIndexTemplate("standard_units_lessons")
-            vm.updateBookIndexTocPageRange("23", "23")
-            vm.setPreserveConfirmedOnRegenerate(true)
-            vm.runSelectedBookIndexTemplateDiscovery()
-
-            val rerunDeadline = System.currentTimeMillis() + 8_000L
-            while (System.currentTimeMillis() < rerunDeadline && vm.uiState.value.isBusy) {
+            vm.registerBookImagesOnly()
+            val registrationDeadline = System.currentTimeMillis() + 15_000L
+            while (System.currentTimeMillis() < registrationDeadline &&
+                vm.uiState.value.bookIndexReview?.isRegistrationStage != false &&
+                vm.uiState.value.alert == null
+            ) {
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
                 Thread.sleep(40)
             }
             Shadows.shadowOf(Looper.getMainLooper()).idle()
+            val registeredReview = vm.uiState.value.bookIndexReview
+            assertNotNull(registeredReview)
+            assertFalse(registeredReview!!.isRegistrationStage)
+            assertTrue(registeredReview.isRegistered)
+            registeredRoot = File(vm.uiState.value.workspace!!.rootPath)
+            assertTrue(vm.uiState.value.workspace!!.books.any { it.bookKey == "G07|2026|SCI|BASE|P01" })
+            assertTrue(vm.uiState.value.workspace!!.lessons.isEmpty())
 
-            val afterRerun = vm.uiState.value.bookIndexReview!!
-            assertEquals("standard_units_lessons", afterRerun.selectedTemplateId)
-            assertEquals(2, afterRerun.draft.offset)
-            assertEquals(IndexSourceLayout.SINGLE_PART_FILE, afterRerun.draft.sourceLayout)
-            assertEquals(IndexAssignmentSource.REVIEWER, afterRerun.draft.units.single().assignmentSource)
-            assertEquals(IndexAssignmentStatus.ASSIGNED, afterRerun.draft.units.single().assignmentStatus)
+            // Index extraction waits for the image archive viewer and explicit page selection.
+            assertFalse(File(registeredReview.pdfInfo.storedPdfPath).exists())
+            vm.runSelectedBookIndexTemplateDiscovery()
+            val discoveryMessage = vm.uiState.value.bookIndexReview?.discoveryError.orEmpty()
+            assertTrue(discoveryMessage.contains("عارض الكتاب"))
+            val registeredBook = db.eduMiniDao().getBookSnapshot(
+                vm.uiState.value.workspace!!.workspaceId, "G07|2026|SCI|BASE|P01"
+            )
+            assertNotNull(registeredBook)
+            assertEquals(null, db.eduMiniDao().getWorkspaceIndexForBook(
+                vm.uiState.value.workspace!!.workspaceId, "G07|2026|SCI|BASE|P01"
+            ))
+            assertTrue(db.eduMiniDao().getLessonsForBookSnapshot(
+                vm.uiState.value.workspace!!.workspaceId, "G07|2026|SCI|BASE|P01"
+            ).isEmpty())
 
             vm.dismissBookIndexReview()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
         } finally {
+            stagedPdf?.let { PdfBookSplitter(context).discardIngestedBookPdf(it) }
+            registeredRoot?.deleteRecursively()
             tempSrc.delete()
             db.close()
         }
     }
 
     @Test
-    fun stage1And2_targetedPageRangeImagesAndRangeValidationWorkForPagesBeyond20() = runBlocking {
+    fun contentPageResolverRejectsCoverAndMapsPdfPagesToNumberedImages() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
             .allowMainThreadQueries()
             .build()
         val tempSrc = File(context.cacheDir, "range_pages_${System.currentTimeMillis()}.pdf")
+        var registeredRoot: File? = null
+        var stagedPdf: com.example.model.PdfBookInfo? = null
         try {
-            createSamplePdf(tempSrc, pageCount = 25)
-            val service = AiGenerationService(context)
-            val targetedImages = service.extractLessonPdfPageImagesBase64(
-                pdfPath = tempSrc.absolutePath,
-                maxPages = 20,
-                sampleAcrossDocument = false,
-                pageRange = 22..24
-            )
-            assertEquals(3, targetedImages.size)
-
+            createSamplePdf(tempSrc, pageCount = 5)
+            val splitter = PdfBookSplitter(context)
+            val pdfInfo = splitter.ingestBookPdf(Uri.fromFile(tempSrc))
+            stagedPdf = pdfInfo
             val repo = buildTestRepository(context, db)
-            val vm = MainViewModel(
-                repository = repo,
-                firestoreSync = FirestoreSyncRepository(db = null, auth = null),
-                currentUserId = "range_tester",
-                isCloudAuthenticated = false,
-                analyticsTracker = AnalyticsTracker(context)
+            val draft = BookIndexIntakeDraft(
+                sourceFileName = pdfInfo.fileName,
+                sourceSha256 = pdfInfo.sha256,
+                totalPdfPages = pdfInfo.totalPages,
+                bookTitle = "العلوم",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                editionKey = "2026",
+                subjectKey = "SCI",
+                subjectName = "العلوم",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "غلاف الجزء الأول",
+                partKey = "P01"
             )
-            vm.startBookPdfDiscoveryIntake(Uri.fromFile(tempSrc))
-            val deadline = System.currentTimeMillis() + 8_000L
-            while (System.currentTimeMillis() < deadline && vm.uiState.value.bookIndexReview == null) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(40)
+
+            val registered = repo.registerBookImagesOnly(draft, pdfInfo)
+            registeredRoot = File(registered.rootPath)
+            val book = db.eduMiniDao().getBookSnapshot(registered.workspaceId, "G07|2026|SCI|BASE|P01")
+            assertNotNull(book)
+            assertFalse(File(pdfInfo.storedPdfPath).exists())
+
+            val coverRangeFailure = runCatching {
+                RoomBookIndexProjection.lessonPageImageRelativePaths(book!!.relativePath, 1, 2)
             }
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-
-            val initialReview = vm.uiState.value.bookIndexReview!!
-            // Plain text PDF with no TOC must start with UNKNOWN layout and empty subjectKey (never silently ARAB/SINGLE_PART_FILE)
-            assertEquals(IndexSourceLayout.UNKNOWN, initialReview.draft.sourceLayout)
-            assertEquals("", initialReview.draft.subjectKey)
-            assertTrue(initialReview.draft.units.isEmpty())
-
-            // Out-of-bounds range must show a validation error instead of running discovery
-            vm.updateBookIndexTocPageRange("24", "30")
-            vm.runSelectedBookIndexTemplateDiscovery()
-            val errorMsg = vm.uiState.value.bookIndexReview?.discoveryError.orEmpty()
-            assertTrue(errorMsg.contains("1..25"))
-
-            vm.dismissBookIndexReview()
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertTrue("Content ranges must reject physical PDF page 1 (cover)", coverRangeFailure.isFailure)
+            assertEquals(
+                listOf(
+                    "${book!!.relativePath}/1.png",
+                    "${book.relativePath}/2.png",
+                    "${book.relativePath}/3.png"
+                ),
+                RoomBookIndexProjection.lessonPageImageRelativePaths(book.relativePath, 2, 4)
+            )
         } finally {
+            stagedPdf?.let { File(it.storedPdfPath).delete() }
+            registeredRoot?.deleteRecursively()
             tempSrc.delete()
+            db.close()
+        }
+    }
+
+    @Test
+    fun registrationPersistsVerifiedImageArchiveWithoutIndexAndDeletesSourcePdf() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        val source = File(context.cacheDir, "registration_only_${System.currentTimeMillis()}.pdf")
+        val splitter = PdfBookSplitter(context)
+        var rootToClean: File? = null
+        var stagedPdf: com.example.model.PdfBookInfo? = null
+        try {
+            createSamplePdf(source, pageCount = 4)
+            val ingestedPdf = splitter.ingestBookPdf(Uri.fromFile(source))
+            stagedPdf = ingestedPdf
+            val originalStoredPdf = File(ingestedPdf.storedPdfPath)
+            assertTrue(originalStoredPdf.isFile)
+            val repo = buildTestRepository(context, db)
+            val registrationDraft = BookIndexIntakeDraft(
+                sourceFileName = ingestedPdf.fileName,
+                sourceSha256 = ingestedPdf.sha256,
+                totalPdfPages = ingestedPdf.totalPages,
+                bookTitle = "العلوم — تسجيل فقط",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                editionKey = "2026",
+                subjectKey = "SCI",
+                subjectName = "العلوم",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "غلاف الكتاب يوضح الجزء الأول",
+                partKey = "P01",
+                offset = 1
+            )
+
+            val registered = repo.registerBookImagesOnly(registrationDraft, ingestedPdf)
+            rootToClean = File(registered.rootPath)
+            val bookKey = "G07|2026|SCI|BASE|P01"
+            val dao = db.eduMiniDao()
+            val registeredBook = dao.getBookSnapshot(registered.workspaceId, bookKey)
+            assertNotNull(registeredBook)
+            assertEquals("REGISTERED", registeredBook!!.approvalStatus)
+            assertTrue(registeredBook.requiresReview)
+            assertEquals(0, registeredBook.lessonsCount)
+            assertEquals(null, registeredBook.sourcePdfPath)
+            assertEquals(ingestedPdf.sha256, registeredBook.sourceSha256)
+            assertTrue(dao.getLessonsForBookSnapshot(registered.workspaceId, bookKey).isEmpty())
+            assertTrue(dao.getWorkspaceUnitsForBookSnapshot(registered.workspaceId, bookKey).isEmpty())
+            assertEquals(null, dao.getWorkspaceIndexForBook(registered.workspaceId, bookKey))
+
+            val bookDir = File(registered.rootPath, registeredBook.relativePath)
+            assertTrue(File(bookDir, "cover.png").isFile)
+            (1..3).forEach { page -> assertTrue(File(bookDir, "$page.png").isFile) }
+            assertFalse(File(bookDir, "images").exists())
+            assertFalse("Original PDF must be deleted after verified Room registration", originalStoredPdf.exists())
+            com.example.data.workspace.PdfBoxBookImageRenderer.validateRenderedArchive(bookDir, 4)
+        } finally {
+            stagedPdf?.let { File(it.storedPdfPath).delete() }
+            rootToClean?.deleteRecursively()
+            source.delete()
+            db.close()
+        }
+    }
+
+    private fun writeRegistrationJournalForTest(
+        context: Context,
+        workspaceId: String,
+        bookKey: String,
+        root: File,
+        relativePath: String,
+        finalDir: File,
+        stagingDir: File,
+        sourcePdf: File,
+        sourceSha256: String,
+        totalPdfPages: Int
+    ): File {
+        val dir = File(context.filesDir, "edumini/book-registration-recovery").apply { mkdirs() }
+        val journal = File(dir, "test-${System.nanoTime()}.properties")
+        val properties = Properties().apply {
+            setProperty("workspaceId", workspaceId)
+            setProperty("bookKey", bookKey)
+            setProperty("gradeKey", "G07")
+            setProperty("rootPath", root.canonicalPath)
+            setProperty("relativePath", relativePath)
+            setProperty("finalDir", finalDir.canonicalPath)
+            setProperty("stagingDir", stagingDir.canonicalPath)
+            setProperty("sourcePdfPath", sourcePdf.canonicalPath)
+            setProperty("sourceSha256", sourceSha256)
+            setProperty("totalPdfPages", totalPdfPages.toString())
+            setProperty("phase", "FILES_PROMOTED")
+        }
+        FileOutputStream(journal).use { output ->
+            properties.store(output, "registration recovery test")
+            output.fd.sync()
+        }
+        return journal
+    }
+
+    @Test
+    fun recoveryRollsBackPromotedImagesWhenRoomWasNotCommitted() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        val source = File(context.cacheDir, "recovery_before_room_${System.nanoTime()}.pdf")
+        val splitter = PdfBookSplitter(context)
+        var staged: com.example.model.PdfBookInfo? = null
+        try {
+            createSamplePdf(source, 3)
+            val pdfInfo = splitter.ingestBookPdf(Uri.fromFile(source))
+            staged = pdfInfo
+            val workspaceId = "recovery-before-room"
+            val root = splitter.managedWorkspacePath(workspaceId).apply { mkdirs() }
+            val relative = "G07/2026/SCI/P01"
+            val finalDir = File(root, relative).apply { mkdirs() }
+            File(finalDir, "1.png").writeText("partial promotion")
+            val staging = splitter.createStagingWorkspaceDir(workspaceId)
+            val journal = writeRegistrationJournalForTest(
+                context, workspaceId, "G07|2026|SCI|BASE|P01", root, relative,
+                finalDir, staging, File(pdfInfo.storedPdfPath), pdfInfo.sha256, pdfInfo.totalPages
+            )
+
+            val restartedRepository = buildTestRepository(context, db)
+            restartedRepository.observeWorkspace(null).first()
+
+            assertFalse("Uncommitted promoted files must be rolled back", finalDir.exists())
+            assertFalse("Staging files must be removed", staging.exists())
+            assertFalse("Recovered journal must be removed", journal.exists())
+            assertTrue("Source PDF must remain available for retry", File(pdfInfo.storedPdfPath).isFile)
+            assertEquals(null, db.eduMiniDao().getBookSnapshot(workspaceId, "G07|2026|SCI|BASE|P01"))
+        } finally {
+            staged?.let { File(it.storedPdfPath).delete() }
+            source.delete()
+            db.close()
+        }
+    }
+
+    @Test
+    fun recoveryFinishesCleanupWhenRoomAndImageArchiveWereAlreadyCommitted() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        val source = File(context.cacheDir, "recovery_after_room_${System.nanoTime()}.pdf")
+        val splitter = PdfBookSplitter(context)
+        var rootToClean: File? = null
+        try {
+            createSamplePdf(source, 4)
+            val pdfInfo = splitter.ingestBookPdf(Uri.fromFile(source))
+            val originalPdf = File(pdfInfo.storedPdfPath)
+            val backupPdf = File(context.cacheDir, "recovery_source_backup_${System.nanoTime()}.pdf")
+            originalPdf.copyTo(backupPdf, overwrite = true)
+            val draft = BookIndexIntakeDraft(
+                sourceFileName = pdfInfo.fileName,
+                sourceSha256 = pdfInfo.sha256,
+                totalPdfPages = pdfInfo.totalPages,
+                bookTitle = "العلوم",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                editionKey = "2026",
+                subjectKey = "SCI",
+                subjectName = "العلوم",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "الجزء الأول",
+                partKey = "P01"
+            )
+            val repo = buildTestRepository(context, db)
+            val registered = repo.registerBookImagesOnly(draft, pdfInfo)
+            rootToClean = File(registered.rootPath)
+            assertFalse(originalPdf.exists())
+
+            backupPdf.copyTo(originalPdf, overwrite = true)
+            val book = db.eduMiniDao().getBookSnapshot(registered.workspaceId, "G07|2026|SCI|BASE|P01")!!
+            val staging = splitter.createStagingWorkspaceDir(registered.workspaceId)
+            val finalDir = File(registered.rootPath, book.relativePath)
+            val journal = writeRegistrationJournalForTest(
+                context, registered.workspaceId, book.bookKey, File(registered.rootPath),
+                book.relativePath, finalDir, staging, originalPdf, pdfInfo.sha256, pdfInfo.totalPages
+            )
+
+            val restartedRepository = buildTestRepository(context, db)
+            restartedRepository.observeWorkspace(null).first()
+
+            assertTrue("Committed image archive must remain available", File(finalDir, "cover.png").isFile)
+            assertFalse("Recovery must delete the retained source PDF", originalPdf.exists())
+            assertFalse(staging.exists())
+            assertFalse(journal.exists())
+            assertNotNull(db.eduMiniDao().getBookSnapshot(registered.workspaceId, book.bookKey))
+            backupPdf.delete()
+            Unit
+        } finally {
+            rootToClean?.deleteRecursively()
+            source.delete()
+            db.close()
+        }
+    }
+
+    @Test
+    fun registeredImageBookIndexApprovalPersistsRoomCatalogWithoutPdfSplitter() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        val workspaceId = "ws-registered-image-approval"
+        val root = File(context.cacheDir, workspaceId).apply { deleteRecursively(); mkdirs() }
+        val relativePath = "G07/2026/SCI/P01"
+        val identity = RoomBookIndexProjection.canonicalBookIdentity(
+            gradeKey = "G07",
+            editionKey = "2026",
+            subjectKey = "SCI",
+            componentKey = null,
+            sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+            partKey = "P01"
+        )
+        val sourceHash = "a".repeat(64)
+        try {
+            val bookDir = File(root, relativePath).apply { mkdirs() }
+            listOf("cover.png", "1.png", "2.png", "3.png").forEach { name ->
+                val bitmap = Bitmap.createBitmap(32, 48, Bitmap.Config.ARGB_8888)
+                try {
+                    File(bookDir, name).outputStream().use { output ->
+                        assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            val dao = db.eduMiniDao()
+            dao.insertWorkspace(WorkspaceEntity(
+                workspaceId = workspaceId,
+                gradeKey = "G07",
+                rootPath = root.absolutePath,
+                title = "الصف السابع",
+                filesCount = 4,
+                warningsJson = "[]",
+                importedAt = 1L
+            ))
+            dao.insertBooks(listOf(BookEntity(
+                workspaceId = workspaceId,
+                bookKey = identity.bookKey,
+                editionKey = "2026",
+                title = "العلوم",
+                subjectKey = "SCI",
+                componentKey = null,
+                relativePath = relativePath,
+                lessonsCount = 0,
+                coverPath = "$relativePath/cover.png",
+                subjectName = "العلوم",
+                gradeName = "الصف السابع الأساسي",
+                sourceLayout = "SINGLE_PART_FILE",
+                sourceLayoutEvidence = "عنوان الغلاف يحدد الجزء الأول",
+                partKey = "P01",
+                offset = 1,
+                approvalStatus = "DRAFT",
+                requiresReview = true,
+                totalPdfPages = 4,
+                tocPdfPageStart = 2,
+                tocPdfPageEnd = 3,
+                sourceFileName = "science.pdf",
+                sourceSha256 = sourceHash,
+                sourceReviewStatus = "VERIFIED"
+            )))
+
+            val repo = EduMiniRepository(
+                dao = dao,
+                providerStorage = ProviderStorage(context),
+                workspaceImporter = WorkspaceImporter(context, db.curriculumCatalogDao()),
+                aiGenerationService = AiGenerationService(context),
+                pdfBookSplitter = null,
+                interactivePackageImporter = InteractivePackageImporter(context),
+                directWorkspaceBinder = DirectWorkspaceBinder(context, db.curriculumCatalogDao()),
+                appContext = context,
+                curriculumCatalogDao = db.curriculumCatalogDao()
+            )
+            val draft = BookIndexIntakeDraft(
+                sourceFileName = "science.pdf",
+                sourceSha256 = sourceHash,
+                totalPdfPages = 4,
+                bookTitle = "العلوم",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                subjectKey = "SCI",
+                subjectName = "العلوم",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "تم التحقق من غلاف الجزء الأول",
+                partKey = "P01",
+                offset = 1,
+                editionKey = "2026",
+                units = listOf(BookIndexUnitDraft(
+                    unitKey = "unit_01",
+                    title = "الوحدة الأولى",
+                    partKey = "P01",
+                    assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                    assignmentSource = IndexAssignmentSource.REVIEWER,
+                    assignmentEvidence = "تأكيد المراجع",
+                    lessons = listOf(BookIndexLessonDraft(
+                        lessonKey = "lesson_01",
+                        title = "الدرس الأول",
+                        printedPageStart = 1,
+                        printedPageEnd = 2,
+                        pdfPageStart = 2,
+                        pdfPageEnd = 3,
+                        assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                        assignmentSource = IndexAssignmentSource.REVIEWER,
+                        assignmentEvidence = "مطابقة صفحات الدرس مع صور الأرشيف"
+                    ))
+                )),
+                discoveryMethod = IndexDiscoveryMethod.AI_PROMPT,
+                reviewerConfirmed = true,
+                reviewerId = "reviewer_test"
+            )
+
+            val originalArchiveFiles = bookDir.walkTopDown().filter { it.isFile }
+                .associate { it.name to sha256Bytes(it.readBytes()) }
+            val saved = repo.approveRegisteredBookIndexDraft(draft, workspaceId, relativePath)
+
+            val persistedBook = dao.getBookSnapshot(workspaceId, identity.bookKey)!!
+            assertEquals("APPROVED", persistedBook.approvalStatus)
+            assertFalse(persistedBook.requiresReview)
+            assertEquals(2, persistedBook.tocPdfPageStart)
+            assertEquals(3, persistedBook.tocPdfPageEnd)
+            assertEquals(relativePath, persistedBook.relativePath)
+            assertEquals(sourceHash, persistedBook.sourceSha256)
+            assertEquals(1, persistedBook.lessonsCount)
+
+            val persistedUnits = dao.getWorkspaceUnitsForBookSnapshot(workspaceId, identity.bookKey)
+            val persistedLessons = dao.getLessonsForBookSnapshot(workspaceId, identity.bookKey)
+            val index = dao.getWorkspaceIndexForBook(workspaceId, identity.bookKey)
+            assertEquals(1, persistedUnits.size)
+            assertEquals("assigned", persistedUnits.single().assignmentStatus)
+            assertEquals(1, persistedLessons.size)
+            assertEquals(2, persistedLessons.single().pdfPageStart)
+            assertEquals(3, persistedLessons.single().pdfPageEnd)
+            assertNotNull(index)
+            assertTrue(index!!.indexSha256.isNotBlank())
+            assertEquals("", index.indexUri)
+            assertEquals(1, saved.lessons.count { it.bookKey == identity.bookKey })
+            assertEquals(originalArchiveFiles, bookDir.walkTopDown().filter { it.isFile }
+                .associate { it.name to sha256Bytes(it.readBytes()) })
+        } finally {
+            root.deleteRecursively()
+            db.close()
+        }
+    }
+
+    @Test
+    fun registeredImageBookIndexApprovalRejectsMissingLessonImageWithoutRoomWrites() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        val workspaceId = "ws-registered-image-missing"
+        val root = File(context.cacheDir, workspaceId).apply { deleteRecursively(); mkdirs() }
+        val relativePath = "G07/2026/SCI/P01"
+        val identity = RoomBookIndexProjection.canonicalBookIdentity(
+            "G07", "2026", "SCI", null, IndexSourceLayout.SINGLE_PART_FILE, "P01"
+        )
+        val sourceHash = "b".repeat(64)
+        try {
+            val bookDir = File(root, relativePath).apply { mkdirs() }
+            listOf("cover.png", "1.png").forEach { name ->
+                val bitmap = Bitmap.createBitmap(24, 36, Bitmap.Config.ARGB_8888)
+                try {
+                    File(bookDir, name).outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            val dao = db.eduMiniDao()
+            dao.insertWorkspace(WorkspaceEntity(workspaceId, "G07", root.absolutePath, "الصف السابع", 2, "[]", 1L))
+            dao.insertBooks(listOf(BookEntity(
+                workspaceId = workspaceId,
+                bookKey = identity.bookKey,
+                editionKey = "2026",
+                title = "العلوم",
+                subjectKey = "SCI",
+                componentKey = null,
+                relativePath = relativePath,
+                lessonsCount = 0,
+                subjectName = "العلوم",
+                sourceLayout = "SINGLE_PART_FILE",
+                sourceLayoutEvidence = "غلاف الجزء الأول",
+                partKey = "P01",
+                offset = 1,
+                approvalStatus = "DRAFT",
+                requiresReview = true,
+                totalPdfPages = 4,
+                sourceFileName = "science.pdf",
+                sourceSha256 = sourceHash,
+                sourceReviewStatus = "VERIFIED"
+            )))
+            val repo = EduMiniRepository(
+                dao = dao,
+                providerStorage = ProviderStorage(context),
+                workspaceImporter = WorkspaceImporter(context, db.curriculumCatalogDao()),
+                aiGenerationService = AiGenerationService(context),
+                pdfBookSplitter = null,
+                interactivePackageImporter = InteractivePackageImporter(context),
+                directWorkspaceBinder = DirectWorkspaceBinder(context, db.curriculumCatalogDao()),
+                appContext = context,
+                curriculumCatalogDao = db.curriculumCatalogDao()
+            )
+            val draft = BookIndexIntakeDraft(
+                sourceFileName = "science.pdf",
+                sourceSha256 = sourceHash,
+                totalPdfPages = 4,
+                bookTitle = "العلوم",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                subjectKey = "SCI",
+                subjectName = "العلوم",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "تم التحقق من غلاف الجزء الأول",
+                partKey = "P01",
+                offset = 1,
+                editionKey = "2026",
+                units = listOf(BookIndexUnitDraft(
+                    unitKey = "unit_01",
+                    title = "الوحدة الأولى",
+                    partKey = "P01",
+                    assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                    assignmentSource = IndexAssignmentSource.REVIEWER,
+                    assignmentEvidence = "تأكيد المراجع",
+                    lessons = listOf(BookIndexLessonDraft(
+                        lessonKey = "lesson_01",
+                        title = "الدرس الأول",
+                        pdfPageStart = 2,
+                        pdfPageEnd = 3,
+                        assignmentStatus = IndexAssignmentStatus.ASSIGNED,
+                        assignmentSource = IndexAssignmentSource.REVIEWER,
+                        assignmentEvidence = "نطاق معتمد"
+                    ))
+                )),
+                discoveryMethod = IndexDiscoveryMethod.AI_PROMPT,
+                reviewerConfirmed = true,
+                reviewerId = "reviewer_test"
+            )
+
+            val failure = runCatching {
+                repo.approveRegisteredBookIndexDraft(draft, workspaceId, relativePath)
+            }.exceptionOrNull()
+            assertNotNull(failure)
+            assertTrue(failure!!.message.orEmpty().contains("2.png"))
+            assertEquals("DRAFT", dao.getBookSnapshot(workspaceId, identity.bookKey)!!.approvalStatus)
+            assertTrue(dao.getWorkspaceUnitsForBookSnapshot(workspaceId, identity.bookKey).isEmpty())
+            assertTrue(dao.getLessonsForBookSnapshot(workspaceId, identity.bookKey).isEmpty())
+            assertEquals(null, dao.getWorkspaceIndexForBook(workspaceId, identity.bookKey))
+        } finally {
+            root.deleteRecursively()
+            db.close()
+        }
+    }
+
+    @Test
+    fun selectedTocImagesFlowThroughMockGeminiReviewParserAndRoomApproval() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        val server = MockWebServer()
+        val workspaceId = "ws-ai-index-mock-provider"
+        val root = File(context.cacheDir, workspaceId).apply { deleteRecursively(); mkdirs() }
+        val relativePath = "G07/2026/SCI/P01"
+        val identity = RoomBookIndexProjection.canonicalBookIdentity(
+            "G07", "2026", "SCI", null, IndexSourceLayout.SINGLE_PART_FILE, "P01"
+        )
+        val sourceHash = "c".repeat(64)
+        val provider = ProviderConfig(
+            id = "gemini-mock-profile",
+            provider = ProviderType.GEMINI,
+            label = "Gemini mock",
+            model = "gemini-3.5-flash",
+            baseUrl = "",
+            apiKey = "test-api-key",
+            enabled = true,
+            createdAt = 1L
+        )
+        val responseJson = """
+            {
+              "bookTitle": "العلوم",
+              "gradeName": "الصف السابع الأساسي",
+              "gradeKey": "G07",
+              "editionKey": "2026",
+              "subjectName": "العلوم",
+              "subjectKey": "SCI",
+              "sourceLayout": "SINGLE_PART_FILE",
+              "sourceLayoutEvidence": "عنوان الغلاف يشير إلى الجزء الأول",
+              "partKey": "P01",
+              "offset": 1,
+              "units": [{
+                "unitKey": "unit_01",
+                "title": "الوحدة الأولى",
+                "partKey": "P01",
+                "proposedPartKey": "P01",
+                "assignmentStatus": "assigned",
+                "assignmentSource": "INDEX_EVIDENCE",
+                "assignmentEvidence": "عنوان الوحدة ظاهر في صفحة الفهرس",
+                "lessons": [{
+                  "lessonKey": "lesson_01",
+                  "title": "الدرس الأول",
+                  "printedPageStart": 1,
+                  "printedPageEnd": 2,
+                  "pdfPageStart": 4,
+                  "pdfPageEnd": 4,
+                  "assignmentStatus": "assigned",
+                  "assignmentEvidence": "مدخل الفهرس يحدد بداية الدرس ونهايته"
+                }]
+              }],
+              "discoveryNotes": ["تم استخراج وحدة ودرس من صور النطاق المحدد"]
+            }
+        """.trimIndent()
+        try {
+            server.start()
+            val bookDir = File(root, relativePath).apply { mkdirs() }
+            listOf("cover.png", "1.png", "2.png", "3.png").forEach { name ->
+                val bitmap = Bitmap.createBitmap(32, 48, Bitmap.Config.ARGB_8888)
+                try {
+                    File(bookDir, name).outputStream().use { output ->
+                        assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            val dao = db.eduMiniDao()
+            dao.insertWorkspace(WorkspaceEntity(
+                workspaceId, "G07", root.absolutePath, "الصف السابع", 3, "[]", 1L
+            ))
+            dao.insertBooks(listOf(BookEntity(
+                workspaceId = workspaceId,
+                bookKey = identity.bookKey,
+                editionKey = "2026",
+                title = "العلوم",
+                subjectKey = "SCI",
+                componentKey = null,
+                relativePath = relativePath,
+                lessonsCount = 0,
+                coverPath = "$relativePath/cover.png",
+                subjectName = "العلوم",
+                gradeName = "الصف السابع الأساسي",
+                sourceLayout = "SINGLE_PART_FILE",
+                sourceLayoutEvidence = "عنوان الغلاف",
+                partKey = "P01",
+                offset = 1,
+                approvalStatus = "DRAFT",
+                requiresReview = true,
+                totalPdfPages = 4,
+                tocPdfPageStart = 2,
+                tocPdfPageEnd = 3,
+                sourceFileName = "science.pdf",
+                sourceSha256 = sourceHash,
+                sourceReviewStatus = "VERIFIED"
+            )))
+
+            val providerStorage = ProviderStorage(context)
+            providerStorage.saveProviders(listOf(provider))
+            val repository = EduMiniRepository(
+                dao = dao,
+                providerStorage = providerStorage,
+                workspaceImporter = WorkspaceImporter(context, db.curriculumCatalogDao()),
+                aiGenerationService = AiGenerationService(
+                    context = context,
+                    client = OkHttpClient(),
+                    geminiEndpointBase = server.url("/v1beta/models").toString().trimEnd('/')
+                ),
+                pdfBookSplitter = null,
+                interactivePackageImporter = InteractivePackageImporter(context),
+                directWorkspaceBinder = DirectWorkspaceBinder(context, db.curriculumCatalogDao()),
+                appContext = context,
+                curriculumCatalogDao = db.curriculumCatalogDao()
+            )
+            val envelope = """{"candidates":[{"content":{"parts":[{"text":""" + JsonPrimitive(responseJson).toString() + """}]}}],"usageMetadata":{"totalTokenCount":73}}"""
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(envelope))
+
+            val generated = repository.discoverBookIndexFromWorkspaceImages(
+                workspaceId = workspaceId,
+                sourceFileName = "science.pdf",
+                sourcePdfSha256 = sourceHash,
+                totalPdfPages = 4,
+                workspaceRoot = root.absolutePath,
+                bookRelativePath = relativePath,
+                tocPageRange = 2..3,
+                providers = listOf(provider),
+                selectedProvider = ProviderType.GEMINI,
+                selectedModelId = "gemini-3.5-flash",
+                selectedProfileId = provider.id,
+                catalogModels = listOf(AiModelCatalogDefaults.entries.first())
+            )
+            assertEquals(responseJson, generated.text)
+            assertEquals("gemini-3.5-flash", generated.model)
+            assertEquals(sourceHash, generated.sourcePdfHash)
+            assertTrue(generated.validationIssues.isEmpty())
+
+            val recorded = server.takeRequest()
+            assertEquals("/v1beta/models/gemini-3.5-flash:generateContent", recorded.path)
+            assertEquals("test-api-key", recorded.getHeader("x-goog-api-key"))
+            val requestBody = recorded.body.readUtf8()
+            assertFalse(requestBody.contains("application/pdf"))
+            assertEquals(2, Regex("inlineData").findAll(requestBody).count())
+            assertTrue(requestBody.contains("PDF 2 -> " + relativePath + "/1.png"))
+            assertTrue(requestBody.contains("PDF 3 -> " + relativePath + "/2.png"))
+
+            val parsed = BookIndexAiResponseParser.parse(
+                generated.text,
+                PdfBookInfo("science.pdf", "", 4, sourceHash)
+            )
+            val canonicalDraft = parsed.copy(
+                bookTitle = "العلوم",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                subjectKey = "SCI",
+                subjectName = "العلوم",
+                sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+                sourceLayoutEvidence = "تحقق المراجع من بنية الجزء",
+                partKey = "P01",
+                offset = 1,
+                editionKey = "2026"
+            )
+            val reviewedDraft = BookIndexDraftEditor.confirmAllUnitsAndLessons(canonicalDraft).copy(
+                reviewerConfirmed = true,
+                reviewerId = "reviewer_test"
+            )
+            assertTrue(reviewedDraft.validationErrors().toString(), reviewedDraft.canApprove())
+
+            val approved = repository.approveRegisteredBookIndexDraft(
+                draft = reviewedDraft,
+                workspaceId = workspaceId,
+                expectedBookRelativePath = relativePath
+            )
+            val persistedBook = dao.getBookSnapshot(workspaceId, identity.bookKey)!!
+            assertEquals("APPROVED", persistedBook.approvalStatus)
+            assertEquals(2, persistedBook.tocPdfPageStart)
+            assertEquals(3, persistedBook.tocPdfPageEnd)
+            assertEquals(1, dao.getWorkspaceUnitsForBookSnapshot(workspaceId, identity.bookKey).size)
+            assertEquals(4, dao.getLessonsForBookSnapshot(workspaceId, identity.bookKey).single().pdfPageStart)
+            assertEquals(4, dao.getLessonsForBookSnapshot(workspaceId, identity.bookKey).single().pdfPageEnd)
+            assertEquals(1, approved.lessons.count { it.bookKey == identity.bookKey })
+            assertTrue(dao.getWorkspaceIndexForBook(workspaceId, identity.bookKey)?.indexSha256.orEmpty().isNotBlank())
+            assertEquals(1, dao.observeRecentRuns().first().count { it.workspaceId == workspaceId && it.task == "BOOK_INDEX_DISCOVERY" })
+        } finally {
+            server.shutdown()
+            root.deleteRecursively()
             db.close()
         }
     }

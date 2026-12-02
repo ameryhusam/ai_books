@@ -25,6 +25,8 @@ on:
       - 'app/src/main/java/com/example/ui/MainViewModel.kt'
       - 'app/src/main/java/com/example/ui/EduMiniApp.kt'
       - 'app/src/main/java/com/example/ui/components/StudentStudyDialog.kt'
+      - 'app/src/main/java/com/example/ui/components/BookTocImageSelector.kt'
+      - 'app/src/main/java/com/example/ui/components/BookIndexReviewScreen.kt'
       - 'app/src/main/java/com/example/ui/screens/DashboardScreen.kt'
       - 'app/src/main/java/com/example/ui/screens/AdminDashboardScreen.kt'
       - 'app/src/main/java/com/example/ui/screens/StudioScreen.kt'
@@ -37,8 +39,13 @@ on:
       - 'app/src/test/java/com/example/InteractiveCheckpointIsolationTest.kt'
       - 'app/src/main/assets/prompts/book_indexing/book_index_discovery.prompt.md'
       - 'app/src/test/java/com/example/data/workspace/**'
+      - 'app/src/test/java/com/example/data/ai/WorkspaceImageAiAttachmentTest.kt'
       - 'app/src/test/java/com/example/BookIndexIntakeWorkflowTest.kt'
       - 'app/src/test/java/com/example/EduMiniCoreTest.kt'
+      - 'app/src/test/java/com/example/BookIndexPipelineEndToEndTest.kt'
+      - 'app/src/test/java/com/example/data/local/CurriculumCatalogRoomTest.kt'
+      - 'app/src/test/java/com/example/ui/LibraryStudioIntegrationUiTest.kt'
+      - 'app/src/test/java/com/example/ui/components/BookTocImageSelectorTest.kt'
       - 'app/src/test/java/com/example/domain/progress/**'
       - 'app/src/test/java/com/example/data/repository/LessonSourceTextRepositoryTest.kt'
       - 'app/src/test/java/com/example/ui/components/StudentStudyPresentationPolicyTest.kt'
@@ -52,7 +59,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: workspace-quick-${{ github.ref }}
+  group: workspace-quick-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -72,10 +79,25 @@ jobs:
         with:
           gradle-version: '9.3.1'
       - name: Run focused workspace and PDF index intake tests (no APK assembly)
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.id=gcs-maven-central -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2/
         run: >-
           gradle :app:testDebugUnitTest
+          --stacktrace
           --tests com.example.data.workspace.WorkspaceContractValidatorTest
+          --tests com.example.data.ai.WorkspaceImageAiAttachmentTest
+          --tests com.example.data.workspace.WorkspacePathContractTest
+          --tests com.example.data.workspace.PdfBoxBookImageRendererTest
+          --tests com.example.data.workspace.WorkspaceImageArchiveTest
+          --tests com.example.data.local.CurriculumCatalogRoomTest
+          --tests 'com.example.ui.LibraryStudioIntegrationUiTest.subjectComponentManagerShowsRoomScopedOptionsAndRegistersUnderSelectedSubject'
+          --tests 'com.example.ui.LibraryStudioIntegrationUiTest.registeredBookWithSavedTocRangeExposesAiIndexDiscoveryAction'
+          --tests 'com.example.ui.components.BookTocImageSelectorTest.*'
+          --tests com.example.data.local.EduMiniDatabaseFreshSchemaTest
+          --tests com.example.data.workspace.BookMetadataMapperComponentTest
+          --tests com.example.BookIndexPipelineEndToEndTest
           --tests com.example.BookIndexIntakeWorkflowTest
+          --tests com.example.PdfImageWorkspacePathTest
           --tests com.example.GenerationDraftTaskIsolationTest
           --tests com.example.InteractiveActivityParserTest
           --tests com.example.data.repository.SourceQuestionExtractionTest
@@ -91,6 +113,22 @@ jobs:
           --tests 'com.example.EduMiniCoreTest.questionBankEngineParsesJsonAndArabicTextDetectsDuplicatesAndGradesQuiz'
           --tests 'com.example.EduMiniCoreTest.pdfBookSplitterAutoSplitsAndCreatesWorkspaceWithLessonPdfs'
           --tests 'com.example.EduMiniCoreTest.importerAllowsIndexHashMismatchOnlyAfterExplicitReviewConsent'
+          --tests 'com.example.EduMiniCoreTest.importerSupportsIndependentPartSourceDirectory'
+          --tests 'com.example.EduMiniCoreTest.importerAcceptsStandalonePartLocalCanonicalIndexAndUsesExplicitLessonUri'
+          --tests 'com.example.EduMiniCoreTest.directWorkspaceBinderInspectsMultiGradeAndBindsSingleGradeInPlaceWithoutCopying'
+          --tests 'com.example.EduMiniCoreTest.directWorkspaceBinderRejectsComponentKeyThatConflictsWithIndexPath'
+          --tests 'com.example.EduMiniCoreTest.directBinderBindsStandalonePartLocalIndexWithoutTreatingPartFolderAsComponent'
           --tests 'com.example.EduMiniCoreTest.bookIndexPromptRegistryCoversAllTasksAndStandardSchemas'
           --tests 'com.example.EduMiniCoreTest.generatedQuestionPreviewUsesReadableQuestionCardsInsteadOfRawJson'
+          --tests 'com.example.EduMiniCoreTest.tocPageRangePersistsAndSurvivesWorkspaceCatalogAndApprovalUpdates'
+          --tests 'com.example.EduMiniCoreTest.tocPageRangeMigrationAddsNullableColumnsWithoutChangingExistingBookRows'
           -PallowMissingGoogleServices=true
+
+      - name: Upload focused test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-quick-test-reports
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7

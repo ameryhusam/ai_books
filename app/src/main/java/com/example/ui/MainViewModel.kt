@@ -452,6 +452,7 @@ class MainViewModel(
 
     init {
         loadLearnerProfiles()
+        refreshCurriculumCatalog()
         viewModelScope.launch {
             if (isCloudAuthenticated) {
                 _uiState.update { it.copy(aiModelCatalog = emptyList()) }
@@ -1115,6 +1116,38 @@ class MainViewModel(
         }
     }
 
+    fun saveBookTocPageRange(book: BookRef, startPage: Int, endPage: Int) {
+        val snapshot = _uiState.value
+        val workspace = snapshot.workspace ?: return
+        if (snapshot.userRole != UserRole.ADMIN) {
+            _uiState.update { it.copy(alert = AlertMessage("غير مسموح", "تحديد صفحات الفهرس متاح للمسؤول فقط.")) }
+            return
+        }
+        if (book.totalPdfPages < 2 || startPage < 2 || endPage < startPage || endPage > book.totalPdfPages) {
+            _uiState.update { it.copy(alert = AlertMessage("نطاق غير صالح", "اختر نطاقاً متتابعاً من صفحات المحتوى بعد الغلاف.")) }
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                repository.updateBookTocPageRange(workspace.workspaceId, book.bookKey, startPage, endPage)
+            }.onSuccess {
+                _uiState.update { state ->
+                    val currentWorkspace = state.workspace ?: return@update state
+                    state.copy(workspace = currentWorkspace.copy(
+                        books = currentWorkspace.books.map { current ->
+                            if (current.bookKey == book.bookKey) current.copy(
+                                tocPdfPageStart = startPage,
+                                tocPdfPageEnd = endPage
+                            ) else current
+                        }
+                    ), toastMessage = "تم حفظ نطاق الفهرس: $startPage–$endPage")
+                }
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر حفظ نطاق الفهرس", error.message ?: "حدث خطأ أثناء الحفظ.")) }
+            }
+        }
+    }
+
     fun selectDashboardBookFilter(bookKey: String) {
         _studentDashboardState.update { it.copy(selectedBookKey = bookKey) }
     }
@@ -1252,72 +1285,192 @@ class MainViewModel(
     }
 
     /**
-     * Stage 1: Ingests the picked book PDF, invokes AI index discovery when a configured
-     * provider + catalog model are available, and opens the editable Review UI (`BookIndexReviewUiState`).
-     * Never silently approves or discards the PDF if AI fails; falls back to an editable manual draft.
+     * Starts PDF book registration only: stages the source, creates a cover preview,
+     * and opens the editable metadata form. Index discovery is intentionally not run
+     * here; it becomes available later from the registered image archive after TOC
+     * pages are explicitly selected in the archive viewer.
      */
     fun startBookPdfDiscoveryIntake(uri: Uri) {
+        if (_uiState.value.userRole == UserRole.LEARNER || _uiState.value.userRole == UserRole.PARENT) {
+            _uiState.update {
+                it.copy(alert = AlertMessage(
+                    "غير مسموح بتسجيل الكتب",
+                    "رفع الكتب وتسجيلها وإدارة الفهرس متاحة لمسؤول المحتوى فقط."
+                ))
+            }
+            return
+        }
         viewModelScope.launch {
+            var stagedPdf: PdfBookInfo? = null
+            var coverPreviewPath: String? = null
             _uiState.update {
                 it.copy(
                     isBusy = true,
                     workspaceOperation = WorkspaceOperationProgress(
-                        title = "استيراد واكتشاف فهرس كتاب PDF",
-                        stage = "نسخ ملف PDF مؤقتاً وحساب البصمة...",
+                        title = "تسجيل كتاب PDF",
+                        stage = "نسخ الملف والتحقق من سلامته...",
                         percent = 8
                     )
                 )
             }
             try {
                 val pdfInfo = repository.ingestBookPdf(uri)
-                val defaultReviewer = resolveReviewerIdentity()
-                val snapshot = _uiState.value
-                val resolvedAiTarget = resolveIndexDiscoveryAiTarget(snapshot)
-
-                if (resolvedAiTarget == null) {
-                    val (tocResult, auditPath) = repository.runDeterministicTocIndexDiscovery(
-                        pdfInfo = pdfInfo,
-                        templateId = "table_of_contents",
-                        tocPageRange = null,
-                        reviewerId = defaultReviewer
-                    )
-                    val initialDraft = enrichOfflineDraftWithActiveGrade(tocResult.draft)
-                    val statusMessage = if (tocResult.extractedLessonsCount > 0) {
-                        "لا يوجد مزود AI مفعّل؛ تم استخراج ${tocResult.extractedUnitsCount} وحدة و${tocResult.extractedLessonsCount} درساً عبر تحليل PDF/OCR المحلي (${tocResult.extractionMethod})."
-                    } else {
-                        "لا يوجد مزود AI ومفتاح API مفعّل حالياً${tocResult.warning?.let { " — $it" } ?: "؛ حدد نطاق صفحات الفهرس لتشغيل OCR أو فعّل مزود AI."}"
-                    }
-                    _uiState.update {
-                        it.copy(
-                            bookIndexReview = BookIndexReviewUiState(
-                                pdfInfo = pdfInfo,
-                                draft = initialDraft,
-                                selectedTemplateId = "table_of_contents",
-                                lastAuditReportPath = auditPath,
-                                aiProviderLabel = "تحليل PDF/OCR المحلي",
-                                aiModel = tocResult.extractionMethod,
-                                discoveryError = statusMessage
-                            ),
-                            toastMessage = "تم استيراد ${pdfInfo.fileName} (${pdfInfo.totalPages} صفحة) بعد التحليل المحلي"
-                        )
-                    }
-                    return@launch
+                stagedPdf = pdfInfo
+                _uiState.update {
+                    it.copy(workspaceOperation = WorkspaceOperationProgress(
+                        title = "تسجيل كتاب PDF",
+                        stage = "إنشاء معاينة الصفحة الأولى من الكتاب...",
+                        percent = 24
+                    ))
                 }
-
-                runDiscoveryAndOpenReview(
-                    pdfInfo = pdfInfo,
-                    providerType = resolvedAiTarget.first,
-                    modelId = resolvedAiTarget.second,
-                    profileId = resolvedAiTarget.third,
-                    defaultReviewer = defaultReviewer,
-                    templateId = "ai_book_index_discovery",
-                    preserveConfirmedEdits = false
+                coverPreviewPath = repository.renderBookCoverPreview(pdfInfo)
+                val snapshot = _uiState.value
+                val fallbackGrade = snapshot.workspace?.gradeKey
+                    ?: snapshot.activeLearner.enrolledGradeKey.orEmpty()
+                val draft = BookIndexIntakeDraft(
+                    sourceFileName = pdfInfo.fileName,
+                    sourceSha256 = pdfInfo.sha256,
+                    totalPdfPages = pdfInfo.totalPages,
+                    bookTitle = pdfInfo.fileName.substringBeforeLast('.', pdfInfo.fileName)
+                        .ifBlank { "كتاب جديد" },
+                    gradeKey = fallbackGrade,
+                    gradeName = com.example.data.workspace.BookMetadataMapper
+                        .gradeDisplayName(fallbackGrade).orEmpty(),
+                    subjectKey = "",
+                    subjectName = "",
+                    selectedTemplateId = "table_of_contents",
+                    discoveryMethod = IndexDiscoveryMethod.BUILT_IN_TEMPLATE,
+                    reviewerId = resolveReviewerIdentity()
                 )
+                _uiState.update {
+                    it.copy(
+                        bookIndexReview = BookIndexReviewUiState(
+                            pdfInfo = pdfInfo,
+                            draft = draft,
+                            selectedTemplateId = "table_of_contents",
+                            coverPreviewPath = coverPreviewPath,
+                            isRegistrationStage = true,
+                            isRegistered = false
+                        ),
+                        toastMessage = "تم فتح بيانات الكتاب. أدخل بياناته وسجل الصور أولاً؛ لن يبدأ AI أو OCR تلقائياً."
+                    )
+                }
+            } catch (e: CancellationException) {
+                stagedPdf?.let(repository::discardIngestedBookPdf)
+                coverPreviewPath?.let { java.io.File(it).delete() }
+                throw e
+            } catch (e: Exception) {
+                stagedPdf?.let(repository::discardIngestedBookPdf)
+                coverPreviewPath?.let { java.io.File(it).delete() }
+                _uiState.update {
+                    it.copy(alert = AlertMessage("تعذر تجهيز تسجيل الكتاب", e.message ?: "ملف PDF غير صالح"))
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false, workspaceOperation = null) }
+            }
+        }
+    }
+
+    fun selectBookPdfRenderProfile(profile: com.example.data.workspace.PdfImageRenderProfile) {
+        _uiState.update { state ->
+            val review = state.bookIndexReview ?: return@update state
+            if (!review.isRegistrationStage || state.isBusy) return@update state
+            state.copy(bookIndexReview = review.copy(renderProfile = profile))
+        }
+    }
+
+    fun registerBookImagesOnly() {
+        if (_uiState.value.userRole == UserRole.LEARNER || _uiState.value.userRole == UserRole.PARENT) {
+            _uiState.update {
+                it.copy(alert = AlertMessage(
+                    "غير مسموح بتسجيل الكتب",
+                    "لا يمكن للمتعلم أو ولي الأمر إنشاء سجل كتاب أو تعديل مساحة المحتوى."
+                ))
+            }
+            return
+        }
+        val review = _uiState.value.bookIndexReview ?: return
+        if (!review.isRegistrationStage) return
+        val draft = review.draft
+        val errors = buildList {
+            if (com.example.data.workspace.BookMetadataMapper.normalizeGradeKey(draft.gradeKey) == null) add("حدد الصف الدراسي")
+            if (com.example.data.workspace.WorkspacePathContract.normalizeEditionYear(draft.editionKey) == null) add("أدخل سنة طبعة من أربعة أرقام")
+            if (com.example.data.workspace.BookMetadataMapper.normalizeSubjectKey(draft.subjectKey) == null || draft.subjectName.isBlank()) add("حدد المادة")
+            if (draft.sourceLayout == IndexSourceLayout.UNKNOWN) add("حدد بنية ملف المصدر")
+            if (draft.sourceLayoutEvidence.isBlank()) add("أدخل سبب تحديد بنية المصدر من الغلاف")
+            if (draft.sourceLayout == IndexSourceLayout.SINGLE_PART_FILE && draft.partKey !in setOf("P01", "P02")) {
+                add("حدد الجزء P01 أو P02")
+            }
+            if (draft.sourceLayout == IndexSourceLayout.MERGED_PARTS_FILE && draft.partKey != "BOTH") {
+                add("الملف المدمج يجب أن يكون BOTH")
+            }
+            if (review.coverPreviewPath.isNullOrBlank() || !java.io.File(review.coverPreviewPath).isFile) {
+                add("معاينة الغلاف غير متاحة؛ أعد اختيار ملف PDF")
+            }
+        }
+        if (errors.isNotEmpty()) {
+            _uiState.update {
+                it.copy(alert = AlertMessage(
+                    "بيانات تسجيل الكتاب غير مكتملة",
+                    errors.joinToString("\n") { "• $it" }
+                ))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    workspaceOperation = WorkspaceOperationProgress(
+                        title = "تسجيل الكتاب وحفظ الصور",
+                        stage = "التحقق من هوية الكتاب...",
+                        percent = 10
+                    )
+                )
+            }
+            try {
+                val updatedWorkspace = repository.registerBookImagesOnly(
+                    draft = draft,
+                    pdfInfo = review.pdfInfo,
+                    renderProfile = review.renderProfile,
+                    onProgress = { stage, percent ->
+                        _uiState.update { state ->
+                            state.copy(workspaceOperation = WorkspaceOperationProgress(
+                                title = "تسجيل ${draft.bookTitle}",
+                                stage = stage,
+                                percent = percent
+                            ))
+                        }
+                    }
+                )
+                val registeredBookKey = RoomBookIndexProjection.canonicalBookIdentity(
+                    gradeKey = draft.gradeKey,
+                    editionKey = draft.editionKey,
+                    subjectKey = draft.subjectKey,
+                    componentKey = draft.componentKey,
+                    sourceLayout = draft.sourceLayout,
+                    partKey = draft.partKey
+                ).bookKey
+                val updatedDiskBytes = repository.computeWorkspaceDiskBytes(updatedWorkspace.rootPath)
+                _uiState.update {
+                    it.copy(
+                        workspace = updatedWorkspace,
+                        selectedWorkspaceId = updatedWorkspace.workspaceId,
+                        selectedBookKey = registeredBookKey,
+                        activeWorkspaceDiskBytes = updatedDiskBytes,
+                        bookIndexReview = review.copy(
+                            isRegistrationStage = false,
+                            isRegistered = true,
+                            discoveryError = null
+                        ),
+                        toastMessage = "تم تسجيل الكتاب وحفظ الغلاف والصور في Room وWorkspace دون إنشاء فهرس أو دروس. يمكنك الآن بدء اكتشاف الفهرس يدوياً."
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _uiState.update {
-                    it.copy(alert = AlertMessage("تعذر استيراد كتاب PDF", e.message ?: "ملف PDF غير صالح"))
+                    it.copy(alert = AlertMessage("تعذر تسجيل الكتاب", e.message ?: "فشل حفظ الصور أو سجل Room"))
                 }
             } finally {
                 _uiState.update { it.copy(isBusy = false, workspaceOperation = null) }
@@ -1345,11 +1498,23 @@ class MainViewModel(
         }
     }
 
+    private fun normalizeBookIndexPageDigits(raw: String): String = buildString {
+        raw.forEach { char ->
+            val asciiDigit = when (char) {
+                in '0'..'9' -> char
+                in '\u0660'..'\u0669' -> ('0'.code + char.code - '\u0660'.code).toChar()
+                in '\u06F0'..'\u06F9' -> ('0'.code + char.code - '\u06F0'.code).toChar()
+                else -> null
+            }
+            if (asciiDigit != null && length < 4) append(asciiDigit)
+        }
+    }
+
     fun updateBookIndexTocPageRange(startRaw: String, endRaw: String) {
         _uiState.update { state ->
             val current = state.bookIndexReview ?: return@update state
-            val cleanStart = startRaw.filter { it.isDigit() }.take(4)
-            val cleanEnd = endRaw.filter { it.isDigit() }.take(4)
+            val cleanStart = normalizeBookIndexPageDigits(startRaw)
+            val cleanEnd = normalizeBookIndexPageDigits(endRaw)
             state.copy(
                 bookIndexReview = current.copy(
                     tocPageStartInput = cleanStart,
@@ -1368,6 +1533,18 @@ class MainViewModel(
 
     fun runSelectedBookIndexTemplateDiscovery() {
         val current = _uiState.value.bookIndexReview ?: return
+        if (current.isRegistrationStage || current.isRegistered) {
+            _uiState.update {
+                it.copy(bookIndexReview = current.copy(
+                    discoveryError = if (current.isRegistrationStage) {
+                        "سجل الكتاب واحفظ صوره أولاً. اكتشاف الفهرس خطوة مستقلة."
+                    } else {
+                        "تم حذف PDF بعد التسجيل. سيبدأ استخراج الفهرس من صور الأرشيف بعد إتاحة عارض الكتاب واختيار صفحات الفهرس."
+                    }
+                ))
+            }
+            return
+        }
         val template = BookIndexTemplate.BUILT_INS.firstOrNull { it.id == current.selectedTemplateId }
             ?: BookIndexTemplate.BUILT_INS.last()
         val parsedRangeResult = parseTocPageRangeInputs(
@@ -1476,16 +1653,21 @@ class MainViewModel(
         totalPages: Int,
         maxPagesForAi: Int?
     ): Result<IntRange?> {
-        val sTrim = startRaw.trim()
-        val eTrim = endRaw.trim()
+        val sTrim = normalizeBookIndexPageDigits(startRaw)
+        val eTrim = normalizeBookIndexPageDigits(endRaw)
+        if (totalPages < 2) {
+            return Result.failure(
+                IllegalArgumentException("لا توجد صفحات محتوى قابلة لاستخراج الفهرس؛ صفحة PDF الأولى مخصصة للغلاف.")
+            )
+        }
         if (sTrim.isEmpty() && eTrim.isEmpty()) return Result.success(null)
         val start = sTrim.toIntOrNull()
-            ?: return Result.failure(IllegalArgumentException("أدخل رقم صفحة بداية الفهرس (1..$totalPages)."))
+            ?: return Result.failure(IllegalArgumentException("أدخل رقم صفحة بداية الفهرس (2..$totalPages)."))
         val end = eTrim.ifEmpty { sTrim }.toIntOrNull()
             ?: return Result.failure(IllegalArgumentException("أدخل رقم صفحة نهاية الفهرس بشكل صحيح."))
-        if (start < 1 || end < start || end > totalPages) {
+        if (start < 2 || end < start || end > totalPages) {
             return Result.failure(
-                IllegalArgumentException("نطاق صفحات الفهرس ($start–$end) يجب أن يكون ضمن 1..$totalPages.")
+                IllegalArgumentException("نطاق صفحات الفهرس ($start–$end) يجب أن يكون ضمن 2..$totalPages؛ الصفحة 1 مخصصة للغلاف.")
             )
         }
         if (maxPagesForAi != null && (end - start + 1) > maxPagesForAi) {
@@ -1503,6 +1685,39 @@ class MainViewModel(
         templateId: String = "ai_book_index_discovery"
     ) {
         val current = _uiState.value.bookIndexReview ?: return
+        if (current.isRegistrationStage) {
+            _uiState.update { it.copy(bookIndexReview = current.copy(discoveryError = "سجل الكتاب واحفظ صوره أولاً قبل طلب اكتشاف الفهرس.")) }
+            return
+        }
+        if (current.isRegistered) {
+            val snapshot = _uiState.value
+            val registeredBook = snapshot.workspace?.books?.firstOrNull {
+                it.sourceSha256.equals(current.draft.sourceSha256, ignoreCase = true) &&
+                    it.sourceFileName == current.draft.sourceFileName
+            }
+            if (registeredBook == null) {
+                _uiState.update { it.copy(bookIndexReview = current.copy(discoveryError = "تعذر العثور على سجل الكتاب المطابق في مساحة العمل الحالية.")) }
+                return
+            }
+            val range: IntRange = if (tocPageRange != null) {
+                tocPageRange
+            } else {
+                val parsedRange = parseTocPageRangeInputs(
+                    current.tocPageStartInput, current.tocPageEndInput, current.pdfInfo.totalPages, maxPagesForAi = 20
+                ).getOrElse { error ->
+                    _uiState.update { it.copy(bookIndexReview = current.copy(discoveryError = error.message)) }
+                    return
+                }
+                parsedRange ?: run {
+                    _uiState.update { it.copy(bookIndexReview = current.copy(discoveryError = "احفظ نطاق صفحات الفهرس قبل إعادة الاكتشاف.")) }
+                    return
+                }
+            }
+            viewModelScope.launch {
+                runRegisteredBookIndexAiDiscovery(registeredBook, range, extraInstructions, preserveConfirmed, templateId)
+            }
+            return
+        }
         val snapshot = _uiState.value
         val resolvedRange = tocPageRange ?: parseTocPageRangeInputs(
             startRaw = current.tocPageStartInput,
@@ -1559,6 +1774,237 @@ class MainViewModel(
                     )
                 }
             }
+        }
+    }
+
+
+    /** Starts AI index discovery for a registered book using its saved TOC image range. */
+    fun startRegisteredBookIndexDiscovery(book: BookRef) {
+        val snapshot = _uiState.value
+        if (snapshot.userRole != UserRole.ADMIN) {
+            _uiState.update { it.copy(alert = AlertMessage("غير مسموح", "اكتشاف فهرس الكتب متاح لمسؤول المحتوى فقط.")) }
+            return
+        }
+        val workspace = snapshot.workspace
+        if (workspace == null || workspace.books.none { it.bookKey == book.bookKey }) {
+            _uiState.update { it.copy(alert = AlertMessage("الكتاب غير متاح", "أعد تحديد مساحة العمل والكتاب قبل بدء اكتشاف الفهرس.")) }
+            return
+        }
+        val start = book.tocPdfPageStart
+        val end = book.tocPdfPageEnd
+        if (start == null || end == null || start < 2 || end < start || end > book.totalPdfPages || end - start + 1 > 20) {
+            _uiState.update { it.copy(alert = AlertMessage("نطاق الفهرس غير جاهز", "احفظ نطاقاً متتابعاً صالحاً من صفحات الفهرس (بحد أقصى 20 صفحة) أولاً.")) }
+            return
+        }
+        val sourceName = book.sourceFileName?.takeIf { it.isNotBlank() }
+        val sourceHash = book.sourceSha256?.takeIf { it.matches(Regex("(?i)^[a-f0-9]{64}$")) }
+        val sourceLayout = runCatching { IndexSourceLayout.valueOf(book.sourceLayout) }.getOrNull()
+        val subjectName = book.subjectName?.takeIf { it.isNotBlank() }
+            ?: snapshot.curriculumSubjects[book.subjectKey.uppercase()].orEmpty()
+        if (sourceName == null || sourceHash == null || sourceLayout == null ||
+            book.totalPdfPages < 2 || subjectName.isBlank() || book.editionKey.isBlank() || book.partKey.isNullOrBlank()
+        ) {
+            _uiState.update { it.copy(alert = AlertMessage("بيانات المصدر غير مكتملة", "سجل الكتاب لا يحتوي بيانات الهوية وبصمة المصدر وبنية الأجزاء اللازمة لربط مسودة الفهرس بالكتاب الصحيح.")) }
+            return
+        }
+        val pdfInfo = PdfBookInfo(sourceName, "", book.totalPdfPages, sourceHash)
+        val draft = BookIndexIntakeDraft(
+            sourceFileName = sourceName,
+            sourceSha256 = sourceHash,
+            totalPdfPages = book.totalPdfPages,
+            bookTitle = book.title,
+            gradeKey = workspace.gradeKey,
+            gradeName = book.gradeName.ifBlank { com.example.data.workspace.BookMetadataMapper.gradeDisplayName(workspace.gradeKey).orEmpty() },
+            subjectKey = book.subjectKey,
+            subjectName = subjectName,
+            componentKey = book.componentKey,
+            sourceLayout = sourceLayout,
+            sourceLayoutEvidence = book.sourceLayoutEvidence,
+            partKey = book.partKey,
+            offset = book.offset,
+            selectedTemplateId = "ai_book_index_discovery",
+            discoveryMethod = IndexDiscoveryMethod.AI_PROMPT,
+            reviewerId = resolveReviewerIdentity(),
+            editionKey = book.editionKey
+        )
+        val review = BookIndexReviewUiState(
+            pdfInfo = pdfInfo,
+            draft = draft,
+            selectedTemplateId = "ai_book_index_discovery",
+            tocPageStartInput = start.toString(),
+            tocPageEndInput = end.toString(),
+            isRegistered = true,
+            isRegistrationStage = false
+        )
+        _uiState.update { it.copy(bookIndexReview = review) }
+        viewModelScope.launch {
+            runRegisteredBookIndexAiDiscovery(book, start..end, "", true, "ai_book_index_discovery")
+        }
+    }
+
+    /** This path deliberately has no PDF/OCR fallback: only selected archive images are evidence. */
+    private suspend fun runRegisteredBookIndexAiDiscovery(
+        book: BookRef,
+        tocPageRange: IntRange,
+        extraInstructions: String,
+        preserveConfirmedEdits: Boolean,
+        templateId: String
+    ) {
+        val initial = _uiState.value
+        val existingReview = initial.bookIndexReview ?: return
+        val workspace = initial.workspace ?: return
+        val target = resolveIndexDiscoveryAiTarget(initial)
+        if (target == null) {
+            _uiState.update { state -> state.copy(bookIndexReview = state.bookIndexReview?.copy(
+                discoveryError = "لا يوجد مزود AI ومفتاح API مفعّل. أضف مفتاحاً صالحاً من الإعدادات ثم أعد المحاولة.",
+                isDiscovering = false
+            )) }
+            return
+        }
+        val sourceName = book.sourceFileName.orEmpty()
+        val sourceHash = book.sourceSha256.orEmpty()
+        val pdfInfo = existingReview.pdfInfo
+        _uiState.update { state -> state.copy(
+            isBusy = true,
+            bookIndexReview = state.bookIndexReview?.copy(isDiscovering = true, discoveryError = null),
+            workspaceOperation = WorkspaceOperationProgress(
+                title = "اكتشاف فهرس " + book.title + " من صور الأرشيف",
+                stage = "تجهيز نطاق صفحات الفهرس المحدد...",
+                percent = 8
+            )
+        ) }
+        try {
+            val generated = repository.discoverBookIndexFromWorkspaceImages(
+                workspaceId = workspace.workspaceId,
+                sourceFileName = sourceName,
+                sourcePdfSha256 = sourceHash,
+                totalPdfPages = book.totalPdfPages,
+                workspaceRoot = workspace.rootPath,
+                bookRelativePath = book.relativePath,
+                tocPageRange = tocPageRange,
+                providers = initial.providers,
+                selectedProvider = target.first,
+                selectedModelId = target.second,
+                selectedProfileId = target.third,
+                catalogModels = initial.aiModelCatalog,
+                extraInstructions = extraInstructions,
+                templateId = templateId,
+                onProgress = { percent, stage ->
+                    _uiState.update { state -> state.copy(workspaceOperation = WorkspaceOperationProgress(
+                        title = "اكتشاف فهرس " + book.title + " من صور الأرشيف",
+                        stage = stage,
+                        percent = percent
+                    )) }
+                }
+            )
+            val parsed = runCatching { BookIndexAiResponseParser.parse(generated.text, pdfInfo) }
+            val audit = BookIndexDiscoveryAuditRecord(
+                recordId = "audit-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().take(6),
+                createdAt = java.time.Instant.now().toString(),
+                templateId = generated.templateId.ifBlank { templateId },
+                templateVersion = generated.templateVersion,
+                discoveryMethod = IndexDiscoveryMethod.AI_PROMPT.name,
+                sourceFileName = sourceName,
+                sourceSha256 = sourceHash,
+                totalPdfPages = book.totalPdfPages,
+                tocPageRange = tocPageRange.first.toString() + "-" + tocPageRange.last,
+                providerLabel = generated.providerLabel,
+                model = generated.model,
+                promptHash = generated.promptUsed.takeIf { it.isNotBlank() }?.let { RoomBookIndexProjection.sha256Hex(it) }.orEmpty(),
+                responseSchemaHash = generated.responseSchemaHash.ifBlank { RoomBookIndexProjection.sha256Hex(BookIndexPromptTemplate.responseSchemaJson) },
+                requestFingerprint = generated.requestFingerprint,
+                rawResponse = generated.text,
+                validationIssues = generated.validationIssues,
+                parseSuccess = parsed.isSuccess,
+                parseError = parsed.exceptionOrNull()?.message
+            )
+            val auditPath = repository.saveBookIndexDiscoveryAudit(audit)
+            if (parsed.isFailure) {
+                val parseError = parsed.exceptionOrNull()?.message ?: "استجابة JSON غير صالحة"
+                _uiState.update { state -> state.copy(bookIndexReview = state.bookIndexReview?.copy(
+                    discoveryError = "تعذر تحويل استجابة AI إلى مسودة فهرس: " + parseError,
+                    discoveryValidationIssues = generated.validationIssues,
+                    lastAuditReportPath = auditPath,
+                    aiProviderLabel = generated.providerLabel,
+                    aiModel = generated.model,
+                    isDiscovering = false
+                )) }
+                return
+            }
+            val sourceLayout = IndexSourceLayout.valueOf(book.sourceLayout)
+            val canonicalSubjectName = book.subjectName?.takeIf { it.isNotBlank() }
+                ?: initial.curriculumSubjects[book.subjectKey.uppercase()].orEmpty()
+            val canonicalDraft = parsed.getOrThrow().copy(
+                sourceFileName = sourceName,
+                sourceSha256 = sourceHash,
+                totalPdfPages = book.totalPdfPages,
+                bookTitle = book.title,
+                gradeKey = workspace.gradeKey,
+                gradeName = book.gradeName.ifBlank { com.example.data.workspace.BookMetadataMapper.gradeDisplayName(workspace.gradeKey).orEmpty() },
+                subjectKey = book.subjectKey,
+                subjectName = canonicalSubjectName,
+                componentKey = book.componentKey,
+                sourceLayout = sourceLayout,
+                sourceLayoutEvidence = book.sourceLayoutEvidence,
+                partKey = book.partKey,
+                offset = book.offset,
+                editionKey = book.editionKey,
+                selectedTemplateId = templateId,
+                discoveryMethod = IndexDiscoveryMethod.AI_PROMPT,
+                reviewerId = existingReview.draft.reviewerId ?: resolveReviewerIdentity(),
+                reviewerConfirmed = false
+            )
+            val merged = if (existingReview.draft.units.isNotEmpty()) {
+                BookIndexDraftEditor.mergeDiscoveredProposal(
+                    existing = existingReview.draft,
+                    incoming = canonicalDraft,
+                    preserveConfirmedEdits = preserveConfirmedEdits
+                )
+            } else canonicalDraft
+            val finalDraft = merged.copy(
+                sourceFileName = sourceName,
+                sourceSha256 = sourceHash,
+                totalPdfPages = book.totalPdfPages,
+                bookTitle = book.title,
+                gradeKey = workspace.gradeKey,
+                gradeName = book.gradeName.ifBlank { com.example.data.workspace.BookMetadataMapper.gradeDisplayName(workspace.gradeKey).orEmpty() },
+                subjectKey = book.subjectKey,
+                subjectName = canonicalSubjectName,
+                componentKey = book.componentKey,
+                sourceLayout = sourceLayout,
+                sourceLayoutEvidence = book.sourceLayoutEvidence,
+                partKey = book.partKey,
+                offset = book.offset,
+                editionKey = book.editionKey,
+                reviewerConfirmed = false
+            )
+            _uiState.update { state -> state.copy(
+                bookIndexReview = state.bookIndexReview?.copy(
+                    pdfInfo = pdfInfo,
+                    draft = finalDraft,
+                    selectedTemplateId = templateId,
+                    lastAuditReportPath = auditPath,
+                    aiProviderLabel = generated.providerLabel,
+                    aiModel = generated.model,
+                    discoveryValidationIssues = generated.validationIssues,
+                    discoveryError = null,
+                    isDiscovering = false
+                ),
+                toastMessage = "تم استخراج مسودة الفهرس من صور الأرشيف؛ راجعها قبل الاعتماد"
+            ) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            _uiState.update { state -> state.copy(bookIndexReview = state.bookIndexReview?.copy(
+                discoveryError = error.message ?: "تعذر اكتشاف الفهرس من صور الأرشيف.",
+                isDiscovering = false
+            )) }
+        } finally {
+            _uiState.update { state -> state.copy(
+                isBusy = false,
+                workspaceOperation = null,
+                bookIndexReview = state.bookIndexReview?.copy(isDiscovering = false)
+            ) }
         }
     }
 
@@ -1769,6 +2215,65 @@ class MainViewModel(
         }
     }
 
+
+    fun refreshCurriculumCatalog() {
+        viewModelScope.launch {
+            runCatching {
+                val grades = repository.loadCurriculumGrades()
+                val subjects = repository.loadCurriculumSubjects()
+                val components = repository.loadCurriculumComponentsBySubject(subjects.keys)
+                Triple(grades, subjects, components)
+            }.onSuccess { (grades, subjects, components) ->
+                _uiState.update {
+                    it.copy(
+                        curriculumGrades = grades,
+                        curriculumSubjects = subjects,
+                        curriculumComponentsBySubject = components
+                    )
+                }
+            }.onFailure { error ->
+                Log.e(TAG, "Failed to load Room curriculum catalog", error)
+                _uiState.update {
+                    it.copy(alert = AlertMessage(
+                        "تعذر تحميل كتالوج المواد والأقسام",
+                        error.message ?: "تعذر قراءة بيانات الكتالوج من Room."
+                    ))
+                }
+            }
+        }
+    }
+
+    fun registerCurriculumComponent(subjectKey: String, componentKey: String, displayName: String) {
+        viewModelScope.launch {
+            runCatching {
+                repository.registerCurriculumComponent(subjectKey, componentKey, displayName)
+                val grades = repository.loadCurriculumGrades()
+                val subjects = repository.loadCurriculumSubjects()
+                val components = repository.loadCurriculumComponentsBySubject(subjects.keys)
+                Triple(grades, subjects, components)
+            }.onSuccess { (grades, subjects, components) ->
+                _uiState.update {
+                    it.copy(
+                        curriculumGrades = grades,
+                        curriculumSubjects = subjects,
+                        curriculumComponentsBySubject = components,
+                        alert = AlertMessage(
+                            "تم تسجيل قسم المادة",
+                            "تم ربط «$displayName» بالمادة المختارة في كتالوج Room."
+                        )
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(alert = AlertMessage(
+                        "تعذر تسجيل قسم المادة",
+                        error.message ?: "تحقق من رمز القسم واسمه وارتباطه بالمادة."
+                    ))
+                }
+            }
+        }
+    }
+
     fun updateBookIndexDraft(transform: (BookIndexIntakeDraft) -> BookIndexIntakeDraft) {
         _uiState.update { state ->
             val current = state.bookIndexReview ?: return@update state
@@ -1780,12 +2285,17 @@ class MainViewModel(
         val review = _uiState.value.bookIndexReview
         _uiState.update { it.copy(bookIndexReview = null) }
         if (review != null) {
-            repository.discardIngestedBookPdf(review.pdfInfo)
+            if (!review.isRegistered) repository.discardIngestedBookPdf(review.pdfInfo)
+            review.coverPreviewPath?.let { java.io.File(it).delete() }
         }
     }
 
     fun approveAndSplitBookIndex() {
         val review = _uiState.value.bookIndexReview ?: return
+        if (review.isRegistered) {
+            approveRegisteredBookIndexDraft()
+            return
+        }
         val reviewerId = review.draft.reviewerId?.takeIf { it.isNotBlank() } ?: resolveReviewerIdentity()
         val draftToApprove = review.draft.copy(reviewerId = reviewerId)
         val errors = draftToApprove.validationErrors()
@@ -1830,12 +2340,15 @@ class MainViewModel(
                 val approvedBookKey = RoomBookIndexProjection.canonicalBookIdentity(
                     gradeKey = draftToApprove.gradeKey,
                     subjectKey = draftToApprove.subjectKey,
+                    editionKey = draftToApprove.editionKey,
                     componentKey = draftToApprove.componentKey,
                     sourceLayout = draftToApprove.sourceLayout,
                     partKey = draftToApprove.partKey
                 ).bookKey
                 val firstBookLesson = updatedWorkspace.lessons.firstOrNull { it.bookKey == approvedBookKey }
                     ?: updatedWorkspace.lessons.firstOrNull()
+                repository.discardIngestedBookPdf(review.pdfInfo)
+                review.coverPreviewPath?.let { java.io.File(it).delete() }
                 val snapshotBeforeUpdate = _uiState.value
                 if (snapshotBeforeUpdate.userRole == UserRole.LEARNER &&
                     snapshotBeforeUpdate.activeLearner.enrolledGradeKey.isNullOrBlank()
@@ -1863,6 +2376,86 @@ class MainViewModel(
                         )
                     )
                 }
+            } finally {
+                _uiState.update { it.copy(isBusy = false, workspaceOperation = null) }
+            }
+        }
+    }
+
+
+    /** Persists a reviewed index for an existing image archive without reopening or splitting PDF. */
+    private fun approveRegisteredBookIndexDraft() {
+        val snapshot = _uiState.value
+        val review = snapshot.bookIndexReview ?: return
+        val workspace = snapshot.workspace
+        if (workspace == null) {
+            _uiState.update { it.copy(alert = AlertMessage("مساحة العمل غير متاحة", "أعد فتح مساحة العمل قبل اعتماد الفهرس.")) }
+            return
+        }
+        if (snapshot.userRole != UserRole.ADMIN) {
+            _uiState.update { it.copy(alert = AlertMessage("غير مسموح", "اعتماد فهرس الكتاب متاح لمسؤول المحتوى فقط.")) }
+            return
+        }
+        val book = workspace.books.firstOrNull {
+            it.sourceSha256.equals(review.draft.sourceSha256, ignoreCase = true) &&
+                it.sourceFileName == review.draft.sourceFileName
+        }
+        if (book == null) {
+            _uiState.update { it.copy(alert = AlertMessage("الكتاب غير موجود", "تعذر مطابقة مسودة الفهرس مع سجل الكتاب الحالي في Room.")) }
+            return
+        }
+        val draftToApprove = review.draft.copy(
+            reviewerId = review.draft.reviewerId?.takeIf { it.isNotBlank() } ?: resolveReviewerIdentity()
+        )
+        val errors = draftToApprove.validationErrors()
+        if (errors.isNotEmpty()) {
+            _uiState.update { it.copy(alert = AlertMessage(
+                "لا يمكن اعتماد الفهرس قبل استكمال المراجعة",
+                errors.joinToString("\n") { "• " + it }
+            )) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(
+                isBusy = true,
+                workspaceOperation = WorkspaceOperationProgress(
+                    title = "اعتماد فهرس " + book.title,
+                    stage = "التحقق من صور الدروس وهوية الكتاب...",
+                    percent = 10
+                )
+            ) }
+            try {
+                val updatedWorkspace = repository.approveRegisteredBookIndexDraft(
+                    draft = draftToApprove,
+                    workspaceId = workspace.workspaceId,
+                    expectedBookRelativePath = book.relativePath,
+                    onProgress = { stage, percent ->
+                        _uiState.update { state -> state.copy(
+                            workspaceOperation = WorkspaceOperationProgress(
+                                title = "اعتماد فهرس " + book.title,
+                                stage = stage,
+                                percent = percent
+                            )
+                        ) }
+                    }
+                )
+                val firstLesson = updatedWorkspace.lessons.firstOrNull { it.bookKey == book.bookKey }
+                _uiState.update { state -> state.copy(
+                    workspace = updatedWorkspace,
+                    selectedWorkspaceId = updatedWorkspace.workspaceId,
+                    selectedBookKey = book.bookKey,
+                    selectedLesson = firstLesson ?: state.selectedLesson,
+                    packageSourcePages = firstLesson?.pageRange.orEmpty(),
+                    bookIndexReview = null,
+                    toastMessage = "تم اعتماد الفهرس وحفظ وحداته ودروسه في Room دون إعادة تقطيع PDF"
+                ) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _uiState.update { it.copy(alert = AlertMessage(
+                    "تعذر اعتماد فهرس الكتاب المسجل",
+                    error.message ?: "حدث خطأ أثناء التحقق من الأرشيف أو حفظ الفهرس في Room."
+                )) }
             } finally {
                 _uiState.update { it.copy(isBusy = false, workspaceOperation = null) }
             }
@@ -3919,7 +4512,7 @@ class MainViewModel(
                 _uiState.update { it.copy(alert = AlertMessage("حدد الدرس", "اختر درساً من المكتبة أولاً.")) }
                 return
             }
-            val hasPdfSource = snapshot.attachPdfPages && !lesson.pdfPath.isNullOrBlank()
+            val hasPdfSource = snapshot.attachPdfPages && lesson.pdfPageStart != null && lesson.pdfPageEnd != null && lesson.pdfPageEnd >= lesson.pdfPageStart
             if (snapshot.studioGenerationOperation != StudioGenerationOperation.GENERATE && snapshot.generatedResult.isBlank()) {
                 _uiState.update {
                     it.copy(alert = AlertMessage("لا يوجد محتوى سابق", "حمّل مسودة أو ولّد محتوى أولاً قبل التحديث أو المراجعة."))
@@ -4383,7 +4976,7 @@ class MainViewModel(
                         }
                     } else plannedTasks
 
-                    if (source.isBlank() && lesson.pdfPath.isNullOrBlank()) {
+                    if (source.isBlank() && (lesson.pdfPageStart == null || lesson.pdfPageEnd == null || lesson.pdfPageEnd < lesson.pdfPageStart)) {
                         failures += lesson.title + ": لا يوجد نص محفوظ أو ملف PDF يمكن استخراج النص منه."
                         return@forEachIndexed
                     }
@@ -4435,7 +5028,7 @@ class MainViewModel(
                                 }
                             }
                         }
-                        val requestAttachPdf = sourceForRequest.isBlank() && !lesson.pdfPath.isNullOrBlank()
+                        val requestAttachPdf = sourceForRequest.isBlank() && lesson.pdfPageStart != null && lesson.pdfPageEnd != null && lesson.pdfPageEnd >= lesson.pdfPageStart
                         try {
                             val output = repository.generateContent(
                                 workspaceId = workspace.workspaceId,
@@ -4776,6 +5369,88 @@ class MainViewModel(
 
     fun dismissAlert() {
         _uiState.update { it.copy(alert = null) }
+    }
+
+    fun importWorkspacePageImagesZip(uri: Uri) {
+        val workspaceId = _uiState.value.workspace?.workspaceId
+            ?: _uiState.value.selectedWorkspaceId
+        if (workspaceId.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(alert = AlertMessage(
+                    "استعادة صور الصفحات",
+                    "استعد ملف النسخة الاحتياطية لقاعدة Room أولاً، ثم استورد أرشيف صور الصفحات."
+                ))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            try {
+                val importedCount = repository.importWorkspacePageImagesZip(uri, workspaceId)
+                val refreshed = repository.getWorkspaceSnapshot(workspaceId)
+                val diskBytes = refreshed?.let { repository.computeWorkspaceDiskBytes(it.rootPath) } ?: 0L
+                _uiState.update {
+                    it.copy(
+                        workspace = refreshed,
+                        selectedWorkspaceId = refreshed?.workspaceId ?: workspaceId,
+                        activeWorkspaceDiskBytes = diskBytes,
+                        alert = AlertMessage(
+                            "تم استيراد صور الصفحات",
+                            "تم التحقق من صور كتاب واحد وربطها بالكتاب المسجل مسبقاً في Room (" + importedCount + " صورة)."
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(alert = AlertMessage("تعذر استيراد صور الصفحات", e.message ?: "أرشيف الصور غير صالح"))
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun importWorkspaceBookImagesFolder(uri: Uri) {
+        val current = _uiState.value
+        val workspaceId = current.workspace?.workspaceId ?: current.selectedWorkspaceId
+        val bookKey = current.selectedBookKey
+        if (workspaceId.isNullOrBlank() || bookKey.isBlank()) {
+            _uiState.update {
+                it.copy(alert = AlertMessage(
+                    "استيراد صور الكتاب",
+                    "حدد مساحة عمل وكتاباً مسجلاً في Room أولاً."
+                ))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            try {
+                val importedCount = repository.importWorkspaceBookImagesFolder(uri, workspaceId, bookKey)
+                val refreshed = repository.getWorkspaceSnapshot(workspaceId)
+                val diskBytes = refreshed?.let { repository.computeWorkspaceDiskBytes(it.rootPath) } ?: 0L
+                _uiState.update {
+                    it.copy(
+                        workspace = refreshed,
+                        selectedWorkspaceId = refreshed?.workspaceId ?: workspaceId,
+                        activeWorkspaceDiskBytes = diskBytes,
+                        alert = AlertMessage(
+                            "تم استيراد صور الكتاب",
+                            "تم التحقق من " + importedCount + " صورة وربطها بالكتاب المسجل في Room."
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(alert = AlertMessage(
+                        "تعذر استيراد صور الكتاب",
+                        e.message ?: "مجلد الصور غير صالح أو لا يطابق الكتاب المحدد."
+                    ))
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
     }
 
     companion object {

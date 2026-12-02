@@ -1,14 +1,18 @@
 package com.example.data.workspace
 
 import com.example.data.local.AssessmentAttemptEntity
+import com.example.data.local.BookEntity
 import com.example.data.local.AssessmentEntity
 import com.example.data.local.DraftEntity
 import com.example.data.local.LessonProgressEntity
+import com.example.data.local.LessonEntity
 import com.example.data.local.LessonTextEntity
 import com.example.data.local.PromptTemplateEntity
 import com.example.data.local.QuestionEntity
 import com.example.data.local.StudyDayEntity
 import com.example.data.local.TeacherNoteEntity
+import com.example.data.local.WorkspaceEntity
+import com.example.data.local.WorkspaceUnitEntity
 import com.example.model.ImportedWorkspace
 import com.example.model.LearnerProfile
 import com.example.model.QuestionItem
@@ -210,6 +214,75 @@ data class BackupLearnerProfileDto(
 )
 
 @Serializable
+data class BackupWorkspaceCatalogDto(
+    val gradeKey: String,
+    val title: String,
+    val filesCount: Int,
+    val warningsJson: String,
+    val importedAt: Long
+)
+
+@Serializable
+data class BackupBookCatalogDto(
+    val bookKey: String,
+    val editionKey: String,
+    val title: String,
+    val subjectKey: String,
+    val componentKey: String?,
+    val relativePath: String,
+    val lessonsCount: Int,
+    val subjectName: String?,
+    val schemaVersion: String,
+    val gradeName: String,
+    val sourceLayout: String,
+    val sourceLayoutEvidence: String,
+    val partKey: String?,
+    val offset: Int,
+    val approvalStatus: String,
+    val requiresReview: Boolean,
+    val totalPdfPages: Int,
+    val tocPdfPageStart: Int? = null,
+    val tocPdfPageEnd: Int? = null,
+    val sourceFileName: String?,
+    val sourceSha256: String?,
+    val sourceReviewStatus: String
+)
+
+@Serializable
+data class BackupWorkspaceUnitDto(
+    val bookKey: String,
+    val unitKey: String,
+    val title: String,
+    val partKey: String?,
+    val sortOrder: Int,
+    val proposedPartKey: String?,
+    val assignmentStatus: String,
+    val assignmentSource: String,
+    val assignmentEvidence: String
+)
+
+@Serializable
+data class BackupLessonCatalogDto(
+    val grade: String,
+    val bookKey: String,
+    val bookTitle: String,
+    val subjectKey: String,
+    val componentKey: String?,
+    val unitKey: String,
+    val unitTitle: String,
+    val lessonKey: String,
+    val title: String,
+    val partKey: String?,
+    val pageRange: String?,
+    val printedPageRange: String?,
+    val printedPageStart: Int?,
+    val printedPageEnd: Int?,
+    val pdfPageStart: Int?,
+    val pdfPageEnd: Int?,
+    val sortOrder: Int
+)
+
+@Serializable
 data class EduMiniBackupBundle(
     val formatVersion: String = "edu-mini-backup-1.4",
     val exportedAt: String = "",
@@ -226,7 +299,11 @@ data class EduMiniBackupBundle(
     val studyDays: List<String> = emptyList(),
     val promptTemplates: List<BackupPromptTemplateDto> = emptyList(),
     val studyDayRecords: List<BackupStudyDayDto> = emptyList(),
-    val lessonTexts: List<BackupLessonTextDto> = emptyList()
+    val lessonTexts: List<BackupLessonTextDto> = emptyList(),
+    val workspaceCatalog: BackupWorkspaceCatalogDto? = null,
+    val books: List<BackupBookCatalogDto> = emptyList(),
+    val units: List<BackupWorkspaceUnitDto> = emptyList(),
+    val lessons: List<BackupLessonCatalogDto> = emptyList()
 )
 
 object WorkspaceExporter {
@@ -241,6 +318,71 @@ object WorkspaceExporter {
         val bytes: Long,
         val sha256: String
     )
+
+    /**
+     * Exports only canonical Workspace page images. Room catalog and learning data
+     * belong to the separate full database backup JSON.
+     */
+    fun exportWorkspaceImagesZip(
+        outputStream: OutputStream,
+        workspace: ImportedWorkspace,
+        context: android.content.Context
+    ): ExportReceipt {
+        var entriesCount = 0
+        var prefixGrade = false
+        ZipOutputStream(outputStream).use { zos ->
+            fun writeImage(relativePath: String, input: java.io.InputStream) {
+                val normalized = relativePath.replace('\\', '/').trimStart('/')
+                if (!isCanonicalPageImagePath(normalized)) {
+                    input.close()
+                    return
+                }
+                zos.putNextEntry(ZipEntry(prefixGradePath(normalized, workspace.gradeKey, prefixGrade)))
+                input.use { it.copyTo(zos, 32 * 1024) }
+                zos.closeEntry()
+                entriesCount++
+            }
+
+            if (UriIO.isContentUri(workspace.rootPath)) {
+                val treeUri = android.net.Uri.parse(workspace.rootPath)
+                val rootDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                prefixGrade = shouldPrefixSelectedGradeSafRoot(context, treeUri, rootDocId, workspace.gradeKey)
+                streamSafTreeIntoZip(context, treeUri, rootDocId, "") { relative, documentUri ->
+                    if (isCanonicalPageImagePath(relative)) {
+                        context.contentResolver.openInputStream(documentUri)?.let {
+                            writeImage(relative, it)
+                        }
+                    }
+                }
+            } else {
+                val root = File(workspace.rootPath)
+                require(root.isDirectory) { "Workspace image root is missing: ${workspace.rootPath}" }
+                val canonicalRoot = root.canonicalPath + File.separator
+                val rootPath = root.toPath()
+                prefixGrade = shouldPrefixSelectedGradeFileRoot(root, workspace.gradeKey)
+                root.walkTopDown().filter { it.isFile }.forEach { file ->
+                    val canonical = file.canonicalPath
+                    require(canonical.startsWith(canonicalRoot)) {
+                        "Workspace contains a file outside its root: ${file.path}"
+                    }
+                    val relative = rootPath.relativize(file.toPath()).toString().replace('\\', '/')
+                    if (isCanonicalPageImagePath(relative)) {
+                        writeImage(relative, file.inputStream().buffered())
+                    }
+                }
+            }
+        }
+        require(entriesCount > 0) { "لا توجد صور صفحات في مساحة العمل لتصديرها." }
+        return ExportReceipt(entriesCount = entriesCount, draftsCount = 0, questionsCount = 0)
+    }
+
+    private fun isCanonicalPageImagePath(relativePath: String): Boolean {
+        val segments = relativePath.replace('\\', '/').trim('/').split('/')
+        val fileName = segments.lastOrNull() ?: return false
+        val partKey = segments.getOrNull(segments.lastIndex - 1) ?: return false
+        return partKey in setOf("P01", "P02", "BOTH") &&
+            fileName.matches(Regex("""(?i)(?:cover|[1-9][0-9]*)\.png"""))
+    }
 
     fun exportLegacyWorkspaceZip(
         outputStream: OutputStream,
@@ -291,9 +433,11 @@ object WorkspaceExporter {
             // Stream source workspace files straight to ZIP without buffering everything in RAM
             if (UriIO.isContentUri(workspace.rootPath) && context != null) {
                 val treeUri = android.net.Uri.parse(workspace.rootPath)
-                streamSafTreeIntoZip(context, treeUri, android.provider.DocumentsContract.getTreeDocumentId(treeUri), "") { rel, docUri ->
+                val rootDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                val prefixGrade = shouldPrefixSelectedGradeSafRoot(context, treeUri, rootDocId, workspace.gradeKey)
+                streamSafTreeIntoZip(context, treeUri, rootDocId, "") { rel, docUri ->
                     context.contentResolver.openInputStream(docUri)?.let { stream ->
-                        writeStreamEntry(rel, stream)
+                        writeStreamEntry(prefixGradePath(rel, workspace.gradeKey, prefixGrade), stream)
                     }
                 }
             } else {
@@ -301,13 +445,14 @@ object WorkspaceExporter {
                 require(workspaceRoot.isDirectory) { "Workspace source directory is missing: ${workspace.rootPath}" }
                 val rootPath = workspaceRoot.toPath()
                 val canonicalWorkspaceRoot = workspaceRoot.canonicalPath + File.separator
+                val prefixGrade = shouldPrefixSelectedGradeFileRoot(workspaceRoot, workspace.gradeKey)
                 workspaceRoot.walkTopDown().filter { it.isFile }.forEach { file ->
                     require(file.canonicalPath.startsWith(canonicalWorkspaceRoot)) {
                         "Workspace contains a file reference outside its root: ${file.path}"
                     }
                     val relative = rootPath.relativize(file.toPath()).toString().replace('\\', '/')
                     require(!relative.startsWith("../") && !relative.startsWith("/")) { "Unsafe workspace path: $relative" }
-                    writeStreamEntry(relative, file.inputStream().buffered())
+                    writeStreamEntry(prefixGradePath(relative, workspace.gradeKey, prefixGrade), file.inputStream().buffered())
                 }
             }
 
@@ -509,6 +654,61 @@ object WorkspaceExporter {
         )
     }
 
+    private fun prefixGradePath(relativePath: String, gradeKey: String, shouldPrefix: Boolean): String {
+        val normalizedGrade = BookMetadataMapper.normalizeGradeKey(gradeKey) ?: return relativePath
+        val safeRelative = relativePath.replace('\\', '/').trimStart('/')
+        if (!shouldPrefix || safeRelative.equals(normalizedGrade, ignoreCase = true) ||
+            safeRelative.startsWith("$normalizedGrade/", ignoreCase = true)
+        ) return safeRelative
+        return "$normalizedGrade/$safeRelative"
+    }
+
+    private fun shouldPrefixSelectedGradeFileRoot(root: File, gradeKey: String): Boolean {
+        val normalizedGrade = BookMetadataMapper.normalizeGradeKey(gradeKey) ?: return false
+        val directories = root.listFiles()?.filter { it.isDirectory }.orEmpty()
+        val hasYearDirectory = directories.any {
+            WorkspacePathContract.normalizeEditionYear(it.name) != null
+        }
+        val hasGradeDirectory = directories.any {
+            BookMetadataMapper.normalizeGradeKey(it.name) == normalizedGrade
+        }
+        return hasYearDirectory && !hasGradeDirectory
+    }
+
+    private fun shouldPrefixSelectedGradeSafRoot(
+        context: android.content.Context,
+        treeUri: android.net.Uri,
+        rootDocumentId: String,
+        gradeKey: String
+    ): Boolean {
+        val normalizedGrade = BookMetadataMapper.normalizeGradeKey(gradeKey) ?: return false
+        val childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocumentId)
+        val projection = arrayOf(
+            android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+        val directoryNames = runCatching {
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIndex = cursor.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE)
+                buildList {
+                    while (cursor.moveToNext()) {
+                        val name = if (nameIndex >= 0) cursor.getString(nameIndex) else continue
+                        val mime = if (mimeIndex >= 0) cursor.getString(mimeIndex).orEmpty() else ""
+                        if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) add(name)
+                    }
+                }
+            }.orEmpty()
+        }.getOrDefault(emptyList())
+        val hasYearDirectory = directoryNames.any {
+            WorkspacePathContract.normalizeEditionYear(it) != null
+        }
+        val hasGradeDirectory = directoryNames.any {
+            BookMetadataMapper.normalizeGradeKey(it) == normalizedGrade
+        }
+        return hasYearDirectory && !hasGradeDirectory
+    }
+
     private fun streamSafTreeIntoZip(
         context: android.content.Context,
         treeUri: android.net.Uri,
@@ -556,7 +756,11 @@ object WorkspaceExporter {
         questionAttempts: List<com.example.data.local.QuestionAttemptEntity> = emptyList(),
         learnerProfiles: List<LearnerProfile> = emptyList(),
         activeLearnerId: String = LearnerProfile.DEFAULT_USER_ID,
-        lessonTexts: List<LessonTextEntity> = emptyList()
+        lessonTexts: List<LessonTextEntity> = emptyList(),
+        workspace: WorkspaceEntity? = null,
+        books: List<BookEntity> = emptyList(),
+        units: List<WorkspaceUnitEntity> = emptyList(),
+        lessons: List<LessonEntity> = emptyList()
     ): String {
         val bundle = EduMiniBackupBundle(
             exportedAt = Instant.now().toString(),
@@ -738,6 +942,75 @@ object WorkspaceExporter {
                     contentHash = it.contentHash,
                     version = it.version,
                     updatedAt = it.updatedAt
+                )
+            },
+            workspaceCatalog = workspace?.let {
+                BackupWorkspaceCatalogDto(
+                    gradeKey = it.gradeKey,
+                    title = it.title,
+                    filesCount = it.filesCount,
+                    warningsJson = it.warningsJson,
+                    importedAt = it.importedAt
+                )
+            },
+            books = books.map {
+                BackupBookCatalogDto(
+                    bookKey = it.bookKey,
+                    editionKey = it.editionKey,
+                    title = it.title,
+                    subjectKey = it.subjectKey,
+                    componentKey = it.componentKey,
+                    relativePath = it.relativePath,
+                    lessonsCount = it.lessonsCount,
+                    subjectName = it.subjectName,
+                    schemaVersion = it.schemaVersion,
+                    gradeName = it.gradeName,
+                    sourceLayout = it.sourceLayout,
+                    sourceLayoutEvidence = it.sourceLayoutEvidence,
+                    partKey = it.partKey,
+                    offset = it.offset,
+                    approvalStatus = it.approvalStatus,
+                    requiresReview = it.requiresReview,
+                    totalPdfPages = it.totalPdfPages,
+                    tocPdfPageStart = it.tocPdfPageStart,
+                    tocPdfPageEnd = it.tocPdfPageEnd,
+                    sourceFileName = it.sourceFileName,
+                    sourceSha256 = it.sourceSha256,
+                    sourceReviewStatus = it.sourceReviewStatus
+                )
+            },
+            units = units.map {
+                BackupWorkspaceUnitDto(
+                    bookKey = it.bookKey,
+                    unitKey = it.unitKey,
+                    title = it.title,
+                    partKey = it.partKey,
+                    sortOrder = it.sortOrder,
+                    proposedPartKey = it.proposedPartKey,
+                    assignmentStatus = it.assignmentStatus,
+                    assignmentSource = it.assignmentSource,
+                    assignmentEvidence = it.assignmentEvidence
+                )
+            },
+            lessons = lessons.map {
+                BackupLessonCatalogDto(
+                    grade = it.grade,
+                    bookKey = it.bookKey,
+                    bookTitle = it.bookTitle,
+                    subjectKey = it.subjectKey,
+                    componentKey = it.componentKey,
+                    unitKey = it.unitKey,
+                    unitTitle = it.unitTitle,
+                    lessonKey = it.lessonKey,
+                    title = it.title,
+                    partKey = it.partKey,
+                    pageRange = it.pageRange,
+                    printedPageRange = it.printedPageRange,
+                    printedPageStart = it.printedPageStart,
+                    printedPageEnd = it.printedPageEnd,
+                    pdfPageStart = it.pdfPageStart,
+                    pdfPageEnd = it.pdfPageEnd,
+                    sortOrder = it.sortOrder
                 )
             }
         )

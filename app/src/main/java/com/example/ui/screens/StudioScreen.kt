@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
@@ -108,6 +109,7 @@ import com.example.model.DraftStatus
 import com.example.model.InteractivePackageRecord
 import com.example.model.InteractiveActivityModel
 import com.example.data.repository.InteractiveActivityParser
+import com.example.data.workspace.RoomBookIndexProjection
 import com.example.data.repository.QuestionBankEngine
 import com.example.model.QuestionContentPayload
 import com.example.model.LessonRef
@@ -121,7 +123,7 @@ import com.example.ui.components.EduMarkdownReader
 import com.example.ui.components.EduPanel
 import com.example.ui.components.EduPill
 import com.example.ui.components.EduYellowButton
-import com.example.ui.components.LessonPdfViewer
+import com.example.ui.components.LessonPageImageViewer
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduBlue
 import com.example.ui.theme.EduFieldBg
@@ -218,6 +220,9 @@ fun StudioScreen(
     val activeBook = remember(workspaceBooks, selectedLesson) {
         workspaceBooks.firstOrNull { it.bookKey == selectedLesson?.bookKey }
     }
+    val selectedLessonImagePaths = remember(activeBook, selectedLesson) {
+        resolveLessonImagePaths(activeBook, selectedLesson)
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val useSplitPane = maxWidth >= 840.dp && selectedLesson != null
@@ -236,20 +241,13 @@ fun StudioScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     StudioBackLink(onBackToLibrary = onBackToLibrary)
-                    LessonPdfViewer(
-                        pdfPath = selectedLesson?.pdfPath,
-                        title = selectedLesson?.title ?: stringResource(R.string.studio_pdf_viewer_title),
-                        maxHeightDp = 520,
-                        onOpenFullscreen = selectedLesson?.pdfPath?.takeIf { it.isNotBlank() }?.let { pdf ->
-                            {
-                                onPreviewPdf(
-                                    pdf,
-                                    selectedLesson.title,
-                                    "${selectedLesson.bookTitle} • ${selectedLesson.unitTitle}"
-                                )
-                            }
-                        }
-                    )
+                    if (selectedLesson != null && selectedLessonImagePaths.isNotEmpty()) {
+                        LessonPageImageViewer(
+                            workspaceRoot = selectedLesson.rootPath,
+                            imageRelativePaths = selectedLessonImagePaths,
+                            title = selectedLesson.title
+                        )
+                    }
                     if (activeBook?.coverPath != null || activeBook?.sourcePdfPath != null) {
                         StudioBookQuickReferenceCard(
                             book = activeBook,
@@ -569,7 +567,10 @@ private fun StudioWorkbench(
                 questionCount = questionCount,
                 questionTypeIds = selectedQuestionTypeIds,
                 questionLanguage = questionLanguage,
-                attachedPdfPagesCount = if (attachPdfPages && !selectedLesson.pdfPath.isNullOrBlank()) 1 else 0,
+                attachedPdfPagesCount = if (attachPdfPages) {
+                    val firstImagePage = maxOf(selectedLesson.pdfPageStart ?: 0, 2)
+                    ((selectedLesson.pdfPageEnd ?: 0) - firstImagePage + 1).coerceAtLeast(0)
+                } else 0,
                 questionStyleHint = questionStyle.takeIf { studioTask == TaskType.QUESTIONS && it != "متنوعة" }.orEmpty(),
                 difficultyHint = if (studioTask == TaskType.QUESTIONS) questionDifficulty.id else "",
                 promptTemplate = promptTemplateContent,
@@ -601,15 +602,7 @@ private fun StudioWorkbench(
                 draftsCount = lessonDrafts.size,
                 onOpenLessonSwitcher = onOpenLessonSwitcher,
                 onOpenPromptSourcesDialog = onOpenPromptSourcesDialog,
-                onPreviewLessonPdf = selectedLesson?.pdfPath?.takeIf { it.isNotBlank() }?.let { pdf ->
-                    {
-                        onPreviewPdf(
-                            pdf,
-                            selectedLesson.title,
-                            "${selectedLesson.bookTitle} • ${selectedLesson.unitTitle}"
-                        )
-                    }
-                },
+                onPreviewLessonPdf = null,
                 onOpenStudentStudy = onOpenStudentStudy
             )
         }
@@ -910,35 +903,22 @@ private fun StudioWorkbench(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (!selectedLesson?.pdfPath.isNullOrBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = EduMint,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .clickable {
-                                                    selectedLesson?.pdfPath?.let { pdf ->
-                                                        onPreviewPdf(
-                                                            pdf,
-                                                            selectedLesson.title,
-                                                            "${selectedLesson.bookTitle} • ${selectedLesson.unitTitle}"
-                                                        )
-                                                    }
-                                                }
+                                    val imagePageCount = selectedLesson?.let { lesson ->
+                                        val firstImagePage = maxOf(lesson.pdfPageStart ?: 0, 2)
+                                        ((lesson.pdfPageEnd ?: 0) - firstImagePage + 1).coerceAtLeast(0)
+                                    } ?: 0
+                                    if (imagePageCount > 0) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(14.dp))
-                                                Text(
-                                                    text = "معاينة PDF",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = EduGreenDark,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
+                                            Icon(Icons.Outlined.Image, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(14.dp))
+                                            Text(
+                                                text = "$imagePageCount صورة صفحة",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduGreenDark,
+                                                fontWeight = FontWeight.Bold
+                                            )
                                         }
                                     }
                                     Surface(shape = RoundedCornerShape(8.dp), color = EduFieldBg) {
@@ -952,7 +932,7 @@ private fun StudioWorkbench(
                                 }
                             }
 
-                            if (!selectedLesson?.pdfPath.isNullOrBlank()) {
+                            if (selectedLesson?.pdfPageStart != null && selectedLesson.pdfPageEnd != null) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -965,17 +945,17 @@ private fun StudioWorkbench(
                                         checked = attachPdfPages,
                                         onCheckedChange = { onToggleAttachPdfPages() },
                                         colors = CheckboxDefaults.colors(checkedColor = EduGreen),
-                                        modifier = Modifier.testTag("attach_pdf_checkbox")
+                                        modifier = Modifier.testTag("attach_lesson_images_checkbox")
                                     )
                                     Text(
-                                        text = stringResource(R.string.studio_attach_pdf_label),
+                                        text = "إرفاق صور صفحات الدرس",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = EduInk
                                     )
                                 }
                                 if (attachPdfPages) {
                                     Text(
-                                        text = stringResource(R.string.studio_pdf_privacy_notice),
+                                        text = "ستُرسل صور الصفحات المحددة من مساحة العمل مع طلب التوليد.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = EduMuted,
                                         modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
@@ -1784,20 +1764,16 @@ private fun StudioWorkbench(
 
                     else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (showInlinePdf && selectedLesson != null) {
-                            LessonPdfViewer(
-                                pdfPath = selectedLesson.pdfPath,
-                                title = stringResource(R.string.studio_pdf_viewer_title),
-                                maxHeightDp = 320,
-                                onOpenFullscreen = selectedLesson.pdfPath?.takeIf { it.isNotBlank() }?.let { pdf ->
-                                    {
-                                        onPreviewPdf(
-                                            pdf,
-                                            selectedLesson.title,
-                                            "${selectedLesson.bookTitle} • ${selectedLesson.unitTitle}"
-                                        )
-                                    }
-                                }
-                            )
+                            val lessonImagePaths = remember(activeBook, selectedLesson) {
+                                resolveLessonImagePaths(activeBook, selectedLesson)
+                            }
+                            if (lessonImagePaths.isNotEmpty()) {
+                                LessonPageImageViewer(
+                                    workspaceRoot = selectedLesson.rootPath,
+                                    imageRelativePaths = lessonImagePaths,
+                                    title = selectedLesson.title
+                                )
+                            }
                         }
 
                         if (selectedLesson != null) {
@@ -2735,7 +2711,7 @@ private fun StudioLessonSwitcherDialog(
                                 Icon(
                                     imageVector = Icons.Outlined.Description,
                                     contentDescription = null,
-                                    tint = if (!lesson.pdfPath.isNullOrBlank()) EduGreenDark else EduMuted,
+                                    tint = if (lesson.pdfPageStart != null && lesson.pdfPageEnd != null) EduGreenDark else EduMuted,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
@@ -2876,4 +2852,19 @@ private fun InteractivePackageVersionCard(
             }
         }
     }
+}
+
+
+private fun resolveLessonImagePaths(
+    book: BookRef?,
+    lesson: LessonRef?
+): List<String> {
+    if (book == null || lesson == null) return emptyList()
+    return runCatching {
+        RoomBookIndexProjection.lessonPageImageRelativePaths(
+            bookRelativePath = book.relativePath,
+            pdfPageStart = lesson.pdfPageStart,
+            pdfPageEnd = lesson.pdfPageEnd
+        )
+    }.getOrDefault(emptyList())
 }

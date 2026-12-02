@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.example.data.local.DraftEntity
+import com.example.data.local.CurriculumCatalogDao
+import com.example.data.local.CurriculumCatalogPathResolver
 import com.example.data.local.InteractivePackageEntity
 import com.example.data.repository.QuestionBankEngine
 import com.example.model.BookRef
@@ -48,14 +50,20 @@ data class DirectBoundWorkspaceResult(
  * Works directly on Android SAF DocumentTree URIs (`OpenDocumentTree`) or local filesystem directories.
  * PDF, cover, and lesson assets remain in the selected source; only metadata and file references are stored in Room.
  */
-class DirectWorkspaceBinder(private val context: Context) {
+class DirectWorkspaceBinder(
+    private val context: Context,
+    private val curriculumCatalogDao: CurriculumCatalogDao? = null
+) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
     data class IndexedEntry(
+        /** Logical path used for matching and contract validation. */
         val relativePath: String,
         val uriOrPath: String,
-        val sizeBytes: Long
+        val sizeBytes: Long,
+        /** Source-relative path, unchanged when a grade-root prefix is added virtually. */
+        val physicalRelativePath: String = relativePath
     )
 
     fun takePersistableReadPermission(treeUri: Uri) {
@@ -128,7 +136,7 @@ class DirectWorkspaceBinder(private val context: Context) {
         onProgress("قراءة ملفات الصف $gradeKey", 10)
         val isSaf = UriIO.isContentUri(rootUriOrPath)
         if (isSaf) takePersistableReadPermission(Uri.parse(rootUriOrPath))
-        val entries: List<IndexedEntry>
+        var entries: List<IndexedEntry>
         val folderName: String
         if (isSaf) {
             val treeUri = Uri.parse(rootUriOrPath)
@@ -144,11 +152,12 @@ class DirectWorkspaceBinder(private val context: Context) {
             folderName = dir.name
         }
 
+        entries = applyGradeRootContext(entries, gradeKey)
         onProgress("فهرسة ملفات الصف ${gradeKey}", 52)
         val entryMap = entries.associateBy { it.relativePath.lowercase() }
         val warnings = mutableListOf<String>()
         val rejectionErrors = mutableListOf<String>()
-        val discoveredIndexes = findBookIndexes(entries, folderName, entryMap)
+        val discoveredIndexes = findBookIndexes(entries, entryMap, rejectionErrors)
             .filter { it.gradeKey.equals(gradeKey, ignoreCase = true) }
 
         require(discoveredIndexes.isNotEmpty()) {
@@ -207,6 +216,7 @@ class DirectWorkspaceBinder(private val context: Context) {
                 expectedGrade = gradeKey,
                 expectedSubject = slot.subjectKey,
                 bookRelativePath = slot.bookRelPath,
+                expectedEdition = slot.editionKey,
                 availableRelativePaths = entries.map { it.relativePath }.toSet(),
                 availableIndexSha256 = indexHashes(entries)
             )
@@ -261,36 +271,15 @@ class DirectWorkspaceBinder(private val context: Context) {
                 fallbackTitle
             )
 
-            val manifestCover = manifestObj?.str("cover")?.trim()?.removePrefix("./")?.takeIf { it.isNotBlank() }
+            val manifestCover = manifestObj?.str("cover")?.trim()?.removePrefix("./")
+                ?.takeIf { it == "cover.png" }
             val resolvedCoverEntry = firstExisting(
                 entryMap,
                 *buildList {
                     if (manifestCover != null) add(joinRel(bookRel, manifestCover))
                     add(joinRel(bookRel, "cover.png"))
-                    add(joinRel(bookRel, "cover.jpg"))
-                    add(joinRel(bookRel, "cover.jpeg"))
-                    add(joinRel(bookRel, "cover.webp"))
-                    add(joinRel(bookRel, "assets/cover.png"))
-                    add(joinRel(bookRel, "P01/cover.png"))
-                    if (slot.gradePrefixRel.isNotBlank()) {
-                        add(joinRel(slot.gradePrefixRel, "${slot.subjectKey}/cover.png"))
-                    }
                 }.toTypedArray()
             )
-
-            val resolvedBookPdfEntry = firstExisting(
-                entryMap,
-                joinRel(bookRel, "book.pdf"),
-                joinRel(bookRel, "${slot.subjectKey.lowercase()}.pdf"),
-                joinRel(bookRel, "P01/book.pdf"),
-                joinRel(bookRel, "source.pdf")
-            ) ?: entries.firstOrNull { entry ->
-                val relLower = entry.relativePath.lowercase()
-                val prefixLower = if (bookRel.isBlank()) "" else "${bookRel.lowercase()}/"
-                (prefixLower.isEmpty() || relLower.startsWith(prefixLower)) &&
-                    relLower.endsWith(".pdf") &&
-                    !relLower.contains("/units/")
-            }
 
             val parsedLessons = runCatching {
                 parseLessonsForBook(
@@ -312,19 +301,22 @@ class DirectWorkspaceBinder(private val context: Context) {
                 continue
             }
 
-            val missingLessonPdfs = parsedLessons.filter { it.pdfPath.isNullOrBlank() }
-            val unreadableLessonPdfs = parsedLessons.filter { lesson ->
-                !lesson.pdfPath.isNullOrBlank() && !hasPdfHeaderOrExists(lesson.pdfPath)
+            val missingLessonImages = parsedLessons.filter { lesson ->
+                val imagePaths = RoomBookIndexProjection.lessonPageImageRelativePaths(
+                    bookRelativePath = slot.bookRelPath,
+                    pdfPageStart = lesson.pdfPageStart,
+                    pdfPageEnd = lesson.pdfPageEnd
+                )
+                imagePaths.isEmpty() || imagePaths.any { relative ->
+                    firstExisting(entryMap, relative) == null
+                }
             }
-            if (validation.canonicalContract && (missingLessonPdfs.isNotEmpty() || unreadableLessonPdfs.isNotEmpty())) {
-                val sampleBad = (missingLessonPdfs + unreadableLessonPdfs).take(2).joinToString("، ") {
+            if (validation.canonicalContract && missingLessonImages.isNotEmpty()) {
+                val sampleBad = missingLessonImages.take(2).joinToString("، ") {
                     "${it.unitKey}/${it.lessonKey} (${it.title})"
                 }
-                rejectionErrors.add("$bookRel: تعذر فتح أو مطابقة ملفات PDF لبعض الدروس [$sampleBad]؛ تحقق من مسار P01/P02 أو sliceFile.workspaceUri.")
+                rejectionErrors.add("$bookRel: صور صفحات بعض الدروس مفقودة أو غير مكتملة [$sampleBad].")
                 continue
-            }
-            unreadableLessonPdfs.forEach { lesson ->
-                warnings.add("$bookRel: ملف PDF غير قابل للفتح للدرس ${lesson.title}.")
             }
 
             val syncTimestamp = System.currentTimeMillis()
@@ -332,9 +324,9 @@ class DirectWorkspaceBinder(private val context: Context) {
                 WorkspaceIndexRef(
                     bookKey = slot.bookKey,
                     indexUriOrPath = slot.indexEntry.uriOrPath,
-                    indexRelativePath = slot.indexEntry.relativePath,
+                    indexRelativePath = slot.indexEntry.physicalRelativePath,
                     manifestUriOrPath = manifestEntry?.uriOrPath,
-                    manifestRelativePath = manifestEntry?.relativePath,
+                    manifestRelativePath = manifestEntry?.physicalRelativePath,
                     indexSha256 = sha256(indexRaw),
                     manifestSha256 = manifestRaw?.let(::sha256),
                     sourceSha256 = manifestObj?.str("sourceSha256")?.takeIf { it.isNotBlank() },
@@ -368,13 +360,14 @@ class DirectWorkspaceBinder(private val context: Context) {
             books.add(
                 BookRef(
                     bookKey = slot.bookKey,
+                    editionKey = slot.editionKey,
                     title = bookTitle,
                     subjectKey = slot.subjectKey,
                     componentKey = slot.componentKey,
-                    relativePath = bookRel.ifBlank { slot.bookKey },
+                    relativePath = slot.physicalBookRelPath.ifBlank { slot.bookKey },
                     lessonsCount = parsedLessons.size,
                     coverPath = resolvedCoverEntry?.uriOrPath,
-                    sourcePdfPath = resolvedBookPdfEntry?.uriOrPath,
+                    sourcePdfPath = null,
                     subjectName = subjectName,
                     approvalStatus = if (validation.reviewRequiredErrors.isNotEmpty()) {
                         "NEEDS_REVIEW"
@@ -399,9 +392,9 @@ class DirectWorkspaceBinder(private val context: Context) {
                         "edu.book_index.v2"
                     ),
                     gradeName = firstNonBlank(indexObj.str("gradeName"), manifestObj?.str("gradeName")),
-                    sourceLayout = firstNonBlank(indexObj.str("sourceLayout"), manifestObj?.str("sourceLayout")).ifBlank { "UNKNOWN" },
+                    sourceLayout = if (slot.partKey == "BOTH") "MERGED_PARTS_FILE" else "SINGLE_PART_FILE",
                     sourceLayoutEvidence = firstNonBlank(indexObj.str("sourceLayoutEvidence"), manifestObj?.str("sourceLayoutEvidence")),
-                    partKey = firstNonBlank(indexObj.str("partKey"), manifestObj?.str("partKey")).ifBlank { null },
+                    partKey = slot.partKey,
                     offset = firstNonBlank(indexObj.str("offset"), manifestObj?.str("offset")).toIntOrNull() ?: 1,
                     totalPdfPages = firstNonBlank(indexObj.str("totalPdfPages"), manifestObj?.str("totalPdfPages")).toIntOrNull() ?: 0,
                     sourceFileName = firstNonBlank(manifestObj?.str("sourceFileName"), indexObj.str("sourceFileName")).ifBlank { null },
@@ -422,8 +415,10 @@ class DirectWorkspaceBinder(private val context: Context) {
         val finalWarnings = buildList {
             if (skippedBooksCount > 0) {
                 add("تم ربط ${books.size} من ${discoveredIndexes.size} كتاباً؛ تعذر ربط $skippedBooksCount كتاباً:")
-                addAll(rejectionErrors.distinct().take(6))
             }
+            // Invalid or unmapped directory candidates are not part of discoveredIndexes,
+            // so surface their diagnostics even when every resolved book was bound successfully.
+            addAll(rejectionErrors.distinct().take(6))
             addAll(warnings.distinct())
         }.distinct()
 
@@ -538,7 +533,7 @@ class DirectWorkspaceBinder(private val context: Context) {
         )
     }
 
-    private fun inspectIndexedEntries(
+    private suspend fun inspectIndexedEntries(
         rootUriOrPath: String,
         folderDisplayName: String,
         isSafUri: Boolean,
@@ -547,16 +542,21 @@ class DirectWorkspaceBinder(private val context: Context) {
         if (entries.isEmpty()) {
             throw IllegalArgumentException("المجلد المختار فارغ ولا يحتوي ملفات المنهج.")
         }
-        val entryMap = entries.associateBy { it.relativePath.lowercase() }
-        val slots = findBookIndexes(entries, folderDisplayName, entryMap)
-        if (slots.isEmpty()) {
-            throw IllegalArgumentException(
-                "لم يتم العثور على index.json داخل المجلد. اختر مجلد مساحة العمل أو مجلد الصف (مثل G04 أو G07)."
-            )
-        }
-
+        val contextualEntries = applyGradeRootContext(
+            entries,
+            BookMetadataMapper.normalizeGradeKey(folderDisplayName)
+        )
+        val entryMap = contextualEntries.associateBy { it.relativePath.lowercase() }
         val warnings = mutableListOf<String>()
         val rejectionErrors = mutableListOf<String>()
+        val slots = findBookIndexes(contextualEntries, entryMap, rejectionErrors)
+        if (slots.isEmpty()) {
+            val details = rejectionErrors.distinct().take(8).joinToString("\n")
+            throw IllegalArgumentException(
+                "لم يتم العثور على كتاب صالح داخل المجلد. اختر مجلد مساحة العمل أو مجلد الصف (مثل G04 أو G07)." +
+                    if (details.isBlank()) "" else "\n$details"
+            )
+        }
         val validSlots = mutableListOf<BookIndexSlot>()
         val titleByBook = mutableMapOf<String, String>()
         val lessonCountByBook = mutableMapOf<String, Int>()
@@ -602,8 +602,9 @@ class DirectWorkspaceBinder(private val context: Context) {
                 expectedGrade = slot.gradeKey,
                 expectedSubject = slot.subjectKey,
                 bookRelativePath = slot.bookRelPath,
-                availableRelativePaths = entries.map { it.relativePath }.toSet(),
-                availableIndexSha256 = indexHashes(entries)
+                expectedEdition = slot.editionKey,
+                availableRelativePaths = contextualEntries.map { it.relativePath }.toSet(),
+                availableIndexSha256 = indexHashes(contextualEntries)
             )
             warnings.addAll(validation.warnings.map { "$bookLabel: $it" })
             warnings.addAll(validation.reviewRequiredErrors.map { "$bookLabel: مراجعة مطلوبة قبل الاعتماد: $it" })
@@ -646,7 +647,7 @@ class DirectWorkspaceBinder(private val context: Context) {
                     subjectKey = slot.subjectKey,
                     componentKey = slot.componentKey,
                     bookRel = slot.bookRelPath,
-                    entries = entries,
+                    entries = contextualEntries,
                     entryMap = entryMap
                 )
             }.getOrElse {
@@ -654,17 +655,6 @@ class DirectWorkspaceBinder(private val context: Context) {
                 return@forEach
             }
 
-            val invalidPdfs = parsedLessons.filter { lesson ->
-                lesson.pdfPath.isNullOrBlank() || !hasPdfHeaderOrExists(lesson.pdfPath)
-            }
-            if (validation.canonicalContract && invalidPdfs.isNotEmpty()) {
-                val sampleBad = invalidPdfs.take(2).joinToString("، ") { "${it.unitKey}/${it.lessonKey}" }
-                rejectionErrors.add("$bookLabel: لم تجتز ملفات PDF فحص القراءة ($sampleBad)؛ تم استبعاد الكتاب من خيارات الربط.")
-                return@forEach
-            }
-            if (invalidPdfs.isNotEmpty()) {
-                warnings.add("$bookLabel: توجد ${invalidPdfs.size} دروس بلا PDF صالح؛ راجع التحذيرات قبل اعتماد الربط.")
-            }
 
             validSlots.add(slot)
             val bookIdentity = "${slot.gradeKey}|${slot.bookKey}|${slot.bookRelPath}"
@@ -711,24 +701,56 @@ class DirectWorkspaceBinder(private val context: Context) {
         )
     }
 
+    private suspend fun applyGradeRootContext(
+        entries: List<IndexedEntry>,
+        candidateGradeKey: String?
+    ): List<IndexedEntry> {
+        val gradeKey = BookMetadataMapper.normalizeGradeKey(candidateGradeKey) ?: return entries
+        if (entries.any { entry ->
+                entry.relativePath.trimStart('/').startsWith("${gradeKey}/", ignoreCase = true)
+            }
+        ) return entries
+
+        var containsGradeRelativeBook = false
+        for (entry in entries) {
+            val relative = entry.relativePath.trimStart('/')
+            if (!relative.endsWith("/index.json", ignoreCase = true)) continue
+            val bookRelative = relative.substringBeforeLast('/')
+            if (parseCatalogPath("${gradeKey}/$bookRelative") is WorkspacePathContract.ParseResult.Resolved) {
+                containsGradeRelativeBook = true
+                break
+            }
+        }
+        if (!containsGradeRelativeBook) return entries
+
+        // A SAF/local picker may select the grade directory itself. Restore the removed grade
+        // prefix only in the virtual relative-path index; the underlying URI/path is unchanged.
+        return entries.map { entry ->
+            entry.copy(relativePath = "${gradeKey}/${entry.relativePath.trimStart('/')}")
+        }
+    }
+
     private data class BookIndexSlot(
         val gradeKey: String,
+        val editionKey: String,
         val gradePrefixRel: String,
         val subjectKey: String,
         val componentKey: String?,
+        val partKey: String,
         val pathSubjectKey: String?,
         val pathComponentKey: String?,
         val componentPathIsAuthoritative: Boolean,
         val componentMetadataMismatch: Boolean,
         val bookKey: String,
         val bookRelPath: String,
+        val physicalBookRelPath: String,
         val indexEntry: IndexedEntry
     )
 
-    private fun findBookIndexes(
+    private suspend fun findBookIndexes(
         entries: List<IndexedEntry>,
-        folderDisplayName: String,
-        entryMap: Map<String, IndexedEntry>
+        entryMap: Map<String, IndexedEntry>,
+        rejectionErrors: MutableList<String>
     ): List<BookIndexSlot> {
         val rawIndexFiles = entries.filter { entry ->
             val rel = entry.relativePath
@@ -736,45 +758,59 @@ class DirectWorkspaceBinder(private val context: Context) {
                 rel.endsWith("/index.json", ignoreCase = true)) &&
                 !AUX_INDEX_DIR_REGEX.containsMatchIn(rel)
         }
-
         val result = mutableListOf<BookIndexSlot>()
+
         for (entry in rawIndexFiles) {
-            val rel = entry.relativePath
-            val bookRel = if (rel.equals("index.json", ignoreCase = true)) {
-                ""
-            } else {
-                rel.removeSuffix("/index.json").removeSuffix("/INDEX.JSON")
+            val bookRel = entry.relativePath.substringBeforeLast('/')
+                .takeIf { it != entry.relativePath } ?: continue
+            val pathSegments = bookRel.split('/').filter { it.isNotBlank() }
+            if (pathSegments.lastOrNull() in setOf("P01", "P02")) {
+                val parentRel = bookRel.substringBeforeLast('/')
+                val parentIdentity = parseCatalogPath(parentRel) as? WorkspacePathContract.ParseResult.Resolved
+                if (parentIdentity?.value?.partKey == "BOTH" &&
+                    firstExisting(entryMap, joinRel(parentRel, "index.json")) != null
+                ) continue
             }
-            val isPartLocalIndex = PART_INDEX_SUFFIX_REGEX.containsMatchIn(rel)
-            val identityBookRel = if (isPartLocalIndex) bookRel.substringBeforeLast('/') else bookRel
-            val partKeyFromPath = if (isPartLocalIndex) bookRel.substringAfterLast('/').uppercase() else null
-            val segments = if (identityBookRel.isBlank()) emptyList() else identityBookRel.split('/').filter { it.isNotBlank() }
-            val localManifestEntry = firstExisting(
+
+            val path = when (val parsed = parseCatalogPath(bookRel)) {
+                is WorkspacePathContract.ParseResult.Resolved -> parsed.value
+                is WorkspacePathContract.ParseResult.NeedsMapping -> {
+                    rejectionErrors.add(
+                        "$bookRel: يتطلب مقطع المسار '${parsed.segment}' تعييناً صريحاً في كتالوج المناهج."
+                    )
+                    continue
+                }
+                is WorkspacePathContract.ParseResult.Invalid -> {
+                    rejectionErrors.add("$bookRel: مسار مساحة العمل غير صالح: ${parsed.reason}")
+                    continue
+                }
+            }
+            val layout = if (path.partKey == "BOTH") {
+                IndexSourceLayout.MERGED_PARTS_FILE
+            } else {
+                IndexSourceLayout.SINGLE_PART_FILE
+            }
+            val identity = runCatching {
+                RoomBookIndexProjection.canonicalBookIdentity(
+                    gradeKey = path.gradeKey,
+                    editionKey = path.editionKey,
+                    subjectKey = path.subjectKey,
+                    componentKey = path.componentKey,
+                    sourceLayout = layout,
+                    partKey = path.partKey
+                )
+            }.getOrNull() ?: continue
+
+            val manifestEntry = firstExisting(
                 entryMap,
                 joinRel(bookRel, "book_manifest.json"),
                 joinRel(bookRel, "manifest.json")
-            )
-            val manifestEntry = localManifestEntry ?: firstExisting(
-                entryMap,
-                joinRel(identityBookRel, "book_manifest.json"),
-                joinRel(identityBookRel, "manifest.json")
             )
             val manifestObj = manifestEntry?.let { manifest ->
                 runCatching {
                     json.parseToJsonElement(UriIO.readText(context, manifest.uriOrPath).orEmpty()).jsonObject
                 }.getOrNull()
             }
-            val parentIndexExists = isPartLocalIndex && firstExisting(entryMap, joinRel(identityBookRel, "index.json")) != null
-            if (isPartLocalIndex && parentIndexExists &&
-                (localManifestEntry == null ||
-                    manifestObj?.str("sourceLayout").equals("MERGED_PARTS_FILE", ignoreCase = true))
-            ) {
-                // A merged part index is a derived view. Bind the merged root index once.
-                continue
-            }
-            val effectivePartKey = partKeyFromPath ?: if (
-                manifestObj?.str("sourceLayout").equals("SINGLE_PART_FILE", ignoreCase = true)
-            ) manifestObj?.str("partKey")?.uppercase(Locale.ROOT) else null
             val indexObj = runCatching {
                 json.parseToJsonElement(UriIO.readText(context, entry.uriOrPath).orEmpty()).jsonObject
             }.getOrNull()
@@ -785,140 +821,50 @@ class DirectWorkspaceBinder(private val context: Context) {
                 firstNonBlank(source?.str("componentKey"), source?.str("component"))
                     .takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
 
-            val indexComponentValue = componentValue(indexObj) ?: componentValue(indexMetadata) ?: componentValue(indexBook)
+            val indexComponentValue = componentValue(indexObj)
+                ?: componentValue(indexMetadata)
+                ?: componentValue(indexBook)
             val manifestComponentValue = componentValue(manifestObj)
             val componentMetadataMismatch =
                 indexComponentValue != null && manifestComponentValue != null &&
                     !indexComponentValue.equals(manifestComponentValue, ignoreCase = true)
+            val declaredSubject = firstNonBlank(
+                indexObj?.str("subjectKey"),
+                indexMetadata?.str("subjectKey"),
+                indexBook?.str("subjectKey"),
+                manifestObj?.str("subjectKey")
+            ).uppercase(Locale.ROOT)
+            val declaredComponent = firstNonBlank(indexComponentValue, manifestComponentValue)
+                .takeIf { it.isNotBlank() }
 
-            fun resolveComponent(pathFallback: String?, allowPathFallback: Boolean): Pair<String?, String?> {
-                val declared = firstNonBlank(indexComponentValue, manifestComponentValue).takeIf { it.isNotBlank() }
-                val cleanPathComp = pathFallback?.trim()?.takeIf { it.isNotBlank() }
-                val isSourceDirMarker = cleanPathComp != null && cleanPathComp.startsWith("source-", ignoreCase = true)
-                val effectivePathComp = if (isSourceDirMarker && declared == null) null else cleanPathComp
-                val resolved = declared ?: if (allowPathFallback) effectivePathComp else null
-                return resolved to effectivePathComp
-            }
-
-            when {
-                // Canonical indexer2 layout: workspace/<grade>/<subject>/[component]/index.json.
-                segments.size >= 3 &&
-                    segments[0].equals("workspace", ignoreCase = true) &&
-                    GRADE_SEGMENT_REGEX.matches(segments[1]) -> {
-                    val grade = CurriculumDisplayMapper.normalizeGradeKey(segments[1])
-                    val subject = firstNonBlank(
-                        indexObj?.str("subjectKey"),
-                        indexMetadata?.str("subjectKey"),
-                        manifestObj?.str("subjectKey"),
-                        segments[2]
-                    ).uppercase()
-                    val rawPathComponent = segments.getOrNull(3)?.takeIf { it.isNotBlank() }
-                    val (component, effectivePathComponent) = resolveComponent(rawPathComponent, allowPathFallback = true)
-                    val bookKey = segments.drop(2).joinToString("/") +
-                        (effectivePartKey?.let { "|$it" } ?: "")
-                    result.add(
-                        BookIndexSlot(
-                            gradeKey = grade,
-                            gradePrefixRel = "workspace/$grade",
-                            subjectKey = subject,
-                            componentKey = component,
-                            pathSubjectKey = segments[2],
-                            pathComponentKey = effectivePathComponent,
-                            componentPathIsAuthoritative = effectivePathComponent != null || rawPathComponent == null,
-                            componentMetadataMismatch = componentMetadataMismatch,
-                            bookKey = bookKey,
-                            bookRelPath = bookRel,
-                            indexEntry = entry
-                        )
-                    )
-                }
-                // Grade-root layout: <grade>/<subject>/[component]/index.json.
-                segments.size >= 2 && GRADE_SEGMENT_REGEX.matches(segments[0]) -> {
-                    val grade = CurriculumDisplayMapper.normalizeGradeKey(segments[0])
-                    val subject = firstNonBlank(
-                        indexObj?.str("subjectKey"),
-                        indexMetadata?.str("subjectKey"),
-                        manifestObj?.str("subjectKey"),
-                        segments[1]
-                    ).uppercase()
-                    val rawPathComponent = segments.getOrNull(2)?.takeIf { it.isNotBlank() }
-                    val (component, effectivePathComponent) = resolveComponent(rawPathComponent, allowPathFallback = true)
-                    val bookKey = segments.drop(1).joinToString("/") +
-                        (effectivePartKey?.let { "|$it" } ?: "")
-                    result.add(
-                        BookIndexSlot(
-                            gradeKey = grade,
-                            gradePrefixRel = grade,
-                            subjectKey = subject,
-                            componentKey = component,
-                            pathSubjectKey = segments[1],
-                            pathComponentKey = effectivePathComponent,
-                            componentPathIsAuthoritative = effectivePathComponent != null || rawPathComponent == null,
-                            componentMetadataMismatch = componentMetadataMismatch,
-                            bookKey = bookKey,
-                            bookRelPath = bookRel,
-                            indexEntry = entry
-                        )
-                    )
-                }
-                // Grade folder selected directly or a single book/component root: extract identity dynamically from index.json / book_manifest.json.
-                else -> {
-                    val rawGrade = firstNonBlank(
-                        indexObj?.str("gradeKey"),
-                        indexMetadata?.str("gradeKey"),
-                        indexBook?.str("gradeKey"),
-                        manifestObj?.str("gradeKey"),
-                        indexObj?.str("grade"),
-                        manifestObj?.str("grade"),
-                        GRADE_EMBEDDED_REGEX.find(folderDisplayName)?.value
-                    )
-                    val detectedGrade = CurriculumDisplayMapper.normalizeGradeKey(rawGrade)
-                    require(detectedGrade.isNotBlank()) {
-                        "[gradeKey] لا يمكن تحديد الصف من مسار المجلد أو index.json أو book_manifest.json؛ لن يتم تخمين الصف."
-                    }
-                    val subject = firstNonBlank(
-                        indexObj?.str("subjectKey"),
-                        indexMetadata?.str("subjectKey"),
-                        indexBook?.str("subjectKey"),
-                        manifestObj?.str("subjectKey"),
-                        segments.getOrNull(0)
-                    ).uppercase()
-                    require(subject.isNotBlank()) {
-                        "[subjectKey] مفتاح المادة غير موجود في index.json أو book_manifest.json أو مسار الكتاب."
-                    }
-                    val relativeBookSegments = if (segments.firstOrNull()?.equals(subject, ignoreCase = true) == true) {
-                        segments.drop(1)
-                    } else {
-                        segments
-                    }
-                    val rawPathComponent = relativeBookSegments.firstOrNull()?.takeIf { it.isNotBlank() }
-                    val (component, effectivePathComponent) = resolveComponent(rawPathComponent, allowPathFallback = true)
-                    val bookKeyParts = if (relativeBookSegments.isEmpty() && component != null) {
-                        listOf(subject, component)
-                    } else {
-                        listOf(subject) + relativeBookSegments
-                    }
-                    val bookKey = bookKeyParts.distinct().joinToString("/") +
-                        (effectivePartKey?.let { "|$it" } ?: "")
-                    result.add(
-                        BookIndexSlot(
-                            gradeKey = detectedGrade,
-                            gradePrefixRel = "",
-                            subjectKey = subject,
-                            componentKey = component,
-                            pathSubjectKey = relativeBookSegments.firstOrNull()?.takeIf { BookMetadataMapper.normalizeSubjectKey(it) != null },
-                            pathComponentKey = effectivePathComponent,
-                            componentPathIsAuthoritative = effectivePathComponent != null && relativeBookSegments.isNotEmpty(),
-                            componentMetadataMismatch = componentMetadataMismatch,
-                            bookKey = bookKey,
-                            bookRelPath = bookRel,
-                            indexEntry = entry
-                        )
-                    )
-                }
-            }
+            result.add(
+                BookIndexSlot(
+                    gradeKey = path.gradeKey,
+                    editionKey = path.editionKey,
+                    gradePrefixRel = "${path.gradeKey}/${path.editionKey}",
+                    subjectKey = declaredSubject.ifBlank { path.subjectKey },
+                    componentKey = declaredComponent ?: path.componentKey,
+                    partKey = path.partKey,
+                    pathSubjectKey = path.subjectKey,
+                    pathComponentKey = path.componentKey,
+                    componentPathIsAuthoritative = true,
+                    componentMetadataMismatch = componentMetadataMismatch,
+                    bookKey = identity.bookKey,
+                    bookRelPath = bookRel,
+                    physicalBookRelPath = entry.physicalRelativePath.substringBeforeLast('/')
+                        .takeIf { it != entry.physicalRelativePath }.orEmpty(),
+                    indexEntry = entry
+                )
+            )
         }
-        return result.distinctBy { "${it.gradeKey}|${it.bookKey}|${it.bookRelPath}" }
+        return result.distinctBy { "${it.gradeKey}|${it.editionKey}|${it.bookKey}|${it.bookRelPath}" }
+    }
+
+
+    private suspend fun parseCatalogPath(relativePath: String): WorkspacePathContract.ParseResult {
+        val dao = curriculumCatalogDao
+            ?: return WorkspacePathContract.parse(relativePath)
+        return CurriculumCatalogPathResolver(dao).parse(relativePath)
     }
 
     private fun componentIdentityError(slot: BookIndexSlot): String? {
@@ -933,7 +879,7 @@ class DirectWorkspaceBinder(private val context: Context) {
                 "(${slot.componentKey ?: "بدون مكون"} مقابل ${slot.pathComponentKey ?: "بدون مكون"})."
         }
         if (!BookMetadataMapper.isValidBookIdentity(slot.gradeKey, slot.subjectKey, slot.componentKey)) {
-            return "[book identity] هوية الكتاب غير معروفة أو غير متوافقة مع فهرس Indexer2 " +
+            return "[book identity] هوية الكتاب غير متوافقة مع كتالوج المناهج المعتمد " +
                 "(gradeKey=${slot.gradeKey}, subjectKey=${slot.subjectKey}, componentKey=${slot.componentKey ?: "بدون مكون"})."
         }
         return null
@@ -1023,70 +969,6 @@ class DirectWorkspaceBinder(private val context: Context) {
                     entries.filter { it.relativePath.lowercase().startsWith(bookPrefix) }
                 }
 
-                val linkedPdf = firstNonBlank(
-                    (l["sliceFile"] as? JsonObject)?.str("workspaceUri"),
-                    (l["sliceFile"] as? JsonObject)?.str("relativePath"),
-                    l.str("pdfPath"),
-                    l.str("path"),
-                    l.str("filePath")
-                ).trim()
-                    .replace('\\', '/')
-                    .removePrefix("./")
-                    .trimStart('/')
-                    .takeIf { it.isNotBlank() && !it.split('/').contains("..") }
-                    .orEmpty()
-                val pdfCandidates = WorkspaceContractValidator.lessonPdfCandidates(
-                    lesson = l,
-                    unit = u,
-                    lessonPart = p,
-                    bookRelativePath = bookRel,
-                    expectedGrade = grade,
-                    expectedSubject = subjectKey
-                )
-                val matchedPdf = firstExisting(entryMap, *pdfCandidates.toTypedArray())
-                    ?: if (linkedPdf.isNotBlank()) {
-                        val normLinked = linkedPdf.lowercase()
-                        bookEntries.firstOrNull { entry ->
-                            val eRel = entry.relativePath.lowercase()
-                            eRel == normLinked || eRel.endsWith("/$normLinked")
-                        }
-                    } else null
-
-                val explicitTextRel = l.str("sourceTextPath").trim().replace('\\', '/')
-                    .removePrefix("./")
-                    .trimStart('/')
-                    .takeIf { it.isNotBlank() && !it.split('/').contains("..") }
-                val txtCandidates = buildList {
-                    if (explicitTextRel != null) {
-                        add(explicitTextRel)
-                        if (bookRel.isNotBlank()) add(joinRel(bookRel, explicitTextRel))
-                    }
-                    if (p == "P01" || p == "P02") {
-                        add(joinRel(bookRel, "$p/units/$unitFolderKey/lesson_$lessonNumStr.txt"))
-                        add(joinRel(bookRel, "$p/units/$unitFolderKey/lesson_$lessonNumStr.md"))
-                        add(joinRel(bookRel, "$p/units/$unitFolderKey/$lk.txt"))
-                        add(joinRel(bookRel, "$p/units/$unitFolderKey/$lk.md"))
-                    }
-                    add(joinRel(bookRel, "P01/units/$unitFolderKey/lesson_$lessonNumStr.txt"))
-                    add(joinRel(bookRel, "P01/units/$unitFolderKey/lesson_$lessonNumStr.md"))
-                    add(joinRel(bookRel, "P02/units/$unitFolderKey/lesson_$lessonNumStr.txt"))
-                    add(joinRel(bookRel, "P02/units/$unitFolderKey/lesson_$lessonNumStr.md"))
-                    add(joinRel(bookRel, "units/$unitFolderKey/lesson_$lessonNumStr.txt"))
-                    add(joinRel(bookRel, "units/$unitFolderKey/lesson_$lessonNumStr.md"))
-                    add(joinRel(bookRel, "units/$unitFolderKey/$lk.txt"))
-                    add(joinRel(bookRel, "units/$unitFolderKey/$lk.md"))
-                }
-                val matchedTxt = firstExisting(entryMap, *txtCandidates.toTypedArray())
-                    ?: bookEntries.firstOrNull { entry ->
-                        val lower = entry.relativePath.lowercase()
-                        val matchesPart = p.isBlank() || lower.contains("/${p.lowercase()}/") || !lower.contains("/p0")
-                        matchesPart &&
-                            (lower.endsWith(".txt") || lower.endsWith(".md")) &&
-                            lower.contains("/$unitFolderKey/", ignoreCase = true) &&
-                            (lower.contains("/$lk.", ignoreCase = true) ||
-                                (lessonNumStr != "-1" && lower.contains("lesson_$lessonNumStr.", ignoreCase = true)))
-                    }
-
                 val explicitHtmlRel = firstNonBlank(l.str("interactivePath"), l.str("htmlPath"))
                     .trim()
                     .replace('\\', '/')
@@ -1138,9 +1020,7 @@ class DirectWorkspaceBinder(private val context: Context) {
                         title = lt,
                         partKey = p.ifBlank { null },
                         pageRange = pageRange,
-                        pdfPath = matchedPdf?.uriOrPath,
                         workspaceId = workspaceId,
-                        sourceTextPath = matchedTxt?.uriOrPath,
                         interactivePath = matchedHtml?.uriOrPath,
                         printedPageRange = printedPageRange,
                         printedPageStart = printedStartPage.toIntOrNull(),
@@ -1159,13 +1039,27 @@ class DirectWorkspaceBinder(private val context: Context) {
         val uk = lesson.unitKey.lowercase()
         val sourceUnitFolder = uk.removePrefix("p01_").removePrefix("p02_")
         val lk = lesson.lessonKey.lowercase()
-        val bk = lesson.bookKey.lowercase()
         val gradeLower = lesson.grade.lowercase()
+        val keyParts = lesson.bookKey.split('|')
+        val canonicalBookRelativePath = if (keyParts.size == 5) {
+            val segments = buildList {
+                add(keyParts[0])
+                add(keyParts[1])
+                add(keyParts[2])
+                if (!keyParts[3].equals("BASE", ignoreCase = true)) add(keyParts[3])
+                add(keyParts[4])
+            }
+            segments.joinToString("/").lowercase()
+        } else {
+            null
+        }
         val otherGradeRegex = Regex("(?:^|/)g\\d{2}(?:/|$)")
         return entries.filter { entry ->
             val p = entry.relativePath.lowercase()
             val matchesGrade = !otherGradeRegex.containsMatchIn(p) || p.contains("/$gradeLower/") || p.startsWith("$gradeLower/")
-            val matchesBook = p.contains("/$bk/") || p.startsWith("$bk/") || p.startsWith("questions/$uk/$lk/")
+            val matchesBook = canonicalBookRelativePath?.let { prefix ->
+                p.startsWith("$prefix/") || p == prefix
+            } == true || p.startsWith("questions/$uk/$lk/")
             matchesGrade &&
                 matchesBook &&
                 p.endsWith(".json") &&

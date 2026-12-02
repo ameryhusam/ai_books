@@ -10,6 +10,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.workspace.BookIndexIntakeDraft
+import com.example.data.workspace.BookMetadataMapper
+import com.example.data.workspace.PdfImageRenderProfile
 import com.example.ui.BookIndexReviewUiState
 import com.example.ui.theme.EduBg
 
@@ -31,6 +33,12 @@ fun BookIndexReviewDialog(
     onRetryAiDiscovery: () -> Unit,
     onPreviewPdf: () -> Unit,
     onApproveAndSplit: () -> Unit,
+    onRegisterBookOnly: () -> Unit = {},
+    onSelectRenderProfile: (PdfImageRenderProfile) -> Unit = {},
+    availableGrades: Map<String, String> = BookMetadataMapper.allGrades(),
+    availableSubjects: Map<String, String> = BookMetadataMapper.allSubjects(),
+    availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
+    workspaceRoot: String? = null,
     onDismiss: () -> Unit
 ) {
     Dialog(
@@ -61,6 +69,12 @@ fun BookIndexReviewDialog(
                 onRetryAiDiscovery = onRetryAiDiscovery,
                 onPreviewPdf = onPreviewPdf,
                 onApproveAndSplit = onApproveAndSplit,
+                onRegisterBookOnly = onRegisterBookOnly,
+                onSelectRenderProfile = onSelectRenderProfile,
+                availableGrades = availableGrades,
+                availableSubjects = availableSubjects,
+                availableComponentsBySubject = availableComponentsBySubject,
+                workspaceRoot = workspaceRoot,
                 onClose = onDismiss,
                 applySystemBarsPadding = true
             )

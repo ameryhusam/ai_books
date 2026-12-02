@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import com.example.data.ai.AiExecutionRequest
@@ -15,6 +16,8 @@ import com.example.data.local.AssessmentEntity
 import com.example.data.local.BookEntity
 import com.example.data.local.DraftEntity
 import com.example.data.local.EduMiniDao
+import com.example.data.local.CurriculumCatalogDao
+import com.example.data.local.CurriculumCatalogPathResolver
 import com.example.data.local.GenerationRunEntity
 import com.example.data.local.InteractivePackageEntity
 import com.example.data.local.LessonEntity
@@ -124,7 +127,8 @@ class EduMiniRepository(
     private val pdfBookSplitter: PdfBookSplitter? = null,
     private val interactivePackageImporter: InteractivePackageImporter,
     private val directWorkspaceBinder: DirectWorkspaceBinder? = null,
-    private val appContext: Context? = null
+    private val appContext: Context? = null,
+    private val curriculumCatalogDao: CurriculumCatalogDao? = null
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -208,6 +212,184 @@ class EduMiniRepository(
         }
     }
 
+
+    suspend fun loadCurriculumGrades(): Map<String, String> {
+        val catalog = curriculumCatalogDao ?: return emptyMap()
+        return catalog.getEntries("GRADE")
+            .filter { it.isEnabled }
+            .associate { it.catalogKey to it.displayName }
+    }
+
+    suspend fun loadCurriculumSubjects(): Map<String, String> {
+        val catalog = curriculumCatalogDao ?: return emptyMap()
+        return catalog.getEntries("SUBJECT")
+            .filter { it.isEnabled }
+            .associate { it.catalogKey to it.displayName }
+    }
+
+    suspend fun loadCurriculumComponentsBySubject(
+        subjectKeys: Set<String>
+    ): Map<String, Map<String, String>> {
+        val catalog = curriculumCatalogDao ?: return emptyMap()
+        return subjectKeys.associate { rawKey ->
+            val key = rawKey.trim().uppercase(java.util.Locale.ROOT)
+            key to catalog.getComponentsForSubject(key).associate { it.catalogKey to it.displayName }
+        }
+    }
+
+    suspend fun registerCurriculumComponent(subjectKey: String, componentKey: String, displayName: String) {
+        val catalog = curriculumCatalogDao
+            ?: throw IllegalStateException("كتالوج الأقسام غير متاح في مستودع البيانات.")
+        catalog.registerCustomComponent(subjectKey, componentKey, displayName)
+    }
+
+    suspend fun getWorkspaceSnapshot(workspaceId: String? = null): ImportedWorkspace? =
+        observeWorkspace(workspaceId).first()
+
+    suspend fun updateBookTocPageRange(
+        workspaceId: String,
+        bookKey: String,
+        startPage: Int,
+        endPage: Int
+    ) = withContext(Dispatchers.IO) {
+        val book = dao.getBookSnapshot(workspaceId, bookKey)
+            ?: throw IllegalArgumentException("الكتاب المحدد غير مسجل في Room.")
+        require(book.totalPdfPages >= 2) { "لا توجد صفحات محتوى مسجلة لهذا الكتاب." }
+        require(startPage >= 2 && endPage >= startPage && endPage <= book.totalPdfPages) {
+            "نطاق الفهرس يجب أن يكون متتابعاً بين الصفحة 2 و${book.totalPdfPages}، مع استثناء الغلاف."
+        }
+        check(dao.updateBookTocPageRange(workspaceId, bookKey, startPage, endPage) == 1) {
+            "تعذر حفظ نطاق صفحات الفهرس في Room."
+        }
+    }
+
+    suspend fun bindWorkspacePageImageFolder(treeUri: Uri, workspaceId: String): ImportedWorkspace =
+        withContext(Dispatchers.IO) {
+            require(UriIO.isTreeUri(treeUri.toString())) { "يجب اختيار مجلد مساحة العمل وليس ملفاً منفرداً." }
+            val workspace = dao.getWorkspaceByIdSnapshot(workspaceId)
+                ?: throw IllegalStateException("استعد نسخة قاعدة Room أولاً قبل ربط مجلد الصور.")
+            val books = dao.getBooksForWorkspaceSnapshot(workspaceId)
+            val lessons = dao.getLessonsForWorkspaceSnapshot(workspaceId)
+            val root = "safroot::$treeUri::"
+            val requiredImages = requiredLessonImagePaths(books, lessons)
+            val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب للتحقق من صور الصفحات.")
+            requiredImages.forEach { relative ->
+                val imageUri = DirectWorkspaceBinder.resolveSafPackageAssetUri(context, root, relative)
+                    ?: throw IllegalStateException("صورة صفحة مطلوبة غير موجودة في المجلد المختار: $relative")
+                context.contentResolver.openInputStream(imageUri).use { input ->
+                    val signature = ByteArray(8)
+                    check(input != null && input.read(signature) == 8 &&
+                        signature.contentEquals(byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10))) {
+                        "ملف صورة الصفحة غير صالح: $relative"
+                    }
+                }
+            }
+            dao.insertWorkspace(
+                workspace.copy(
+                    rootPath = root,
+                    filesCount = requiredImages.size,
+                    importedAt = System.currentTimeMillis()
+                )
+            )
+            observeWorkspace(workspaceId).first()
+                ?: throw IllegalStateException("تعذر إعادة تحميل مساحة العمل بعد ربط الصور.")
+        }
+
+    suspend fun validateWorkspacePageImages(workspaceId: String): Int = withContext(Dispatchers.IO) {
+        val workspace = dao.getWorkspaceByIdSnapshot(workspaceId)
+            ?: throw IllegalStateException("مساحة العمل غير موجودة في Room.")
+        val books = dao.getBooksForWorkspaceSnapshot(workspaceId)
+        val lessons = dao.getLessonsForWorkspaceSnapshot(workspaceId)
+        val requiredImages = requiredLessonImagePaths(books, lessons)
+        val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب للتحقق من صور الصفحات.")
+        requiredImages.forEach { relative ->
+            val readable = when {
+                workspace.rootPath.startsWith("safroot::") -> {
+                    val uri = DirectWorkspaceBinder.resolveSafPackageAssetUri(context, workspace.rootPath, relative)
+                    uri?.let { context.contentResolver.openInputStream(it)?.use { stream ->
+                        val signature = ByteArray(8)
+                        stream.read(signature) == 8 &&
+                            signature.contentEquals(byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10))
+                    } } == true
+                }
+                else -> {
+                    val image = File(workspace.rootPath, relative)
+                    image.isFile && image.length() >= 8L && image.inputStream().use { stream ->
+                        val signature = ByteArray(8)
+                        stream.read(signature) == 8 &&
+                            signature.contentEquals(byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10))
+                    }
+                }
+            }
+            check(readable) { "صورة صفحة مطلوبة مفقودة أو غير صالحة: $relative" }
+        }
+        requiredImages.size
+    }
+
+    private fun requiredLessonImagePaths(
+        books: List<BookEntity>,
+        lessons: List<LessonEntity>
+    ): Set<String> {
+        val bookPathsByKey = books.associate { it.bookKey to it.relativePath }
+        return lessons.flatMap { lesson ->
+            val bookPath = bookPathsByKey[lesson.bookKey]
+                ?: throw IllegalStateException("الدرس ${lesson.title} لا يرتبط بكتاب موجود في Room.")
+            com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
+                bookPath,
+                lesson.pdfPageStart,
+                lesson.pdfPageEnd
+            )
+        }.toSet()
+    }
+
+    suspend fun importWorkspacePageImagesZip(uri: Uri, workspaceId: String): Int =
+        withContext(Dispatchers.IO) {
+            val workspace = dao.getWorkspaceByIdSnapshot(workspaceId)
+                ?: throw IllegalStateException("يجب استعادة نسخة Room الاحتياطية أولاً؛ لا توجد مساحة عمل بهذا المعرّف.")
+            val books = dao.getBooksForWorkspaceSnapshot(workspaceId)
+            val knownBookPageCounts = books.associate { it.relativePath to it.totalPdfPages }
+            require(knownBookPageCounts.isNotEmpty()) {
+                "لا توجد كتب مسجلة في Room لاستقبال أرشيف الصور."
+            }
+            val importedCount = workspaceImporter.importPageImagesZip(
+                uri = uri,
+                workspaceRootPath = workspace.rootPath,
+                knownBookPageCounts = knownBookPageCounts
+            )
+            val updatedFileCount = File(workspace.rootPath).walkTopDown().count { it.isFile }
+            dao.insertWorkspace(workspace.copy(
+                filesCount = updatedFileCount,
+                importedAt = System.currentTimeMillis()
+            ))
+            importedCount
+        }
+
+    suspend fun importWorkspaceBookImagesFolder(
+        treeUri: Uri,
+        workspaceId: String,
+        bookKey: String
+    ): Int = withContext(Dispatchers.IO) {
+        val workspace = dao.getWorkspaceByIdSnapshot(workspaceId)
+            ?: throw IllegalStateException("لا توجد مساحة عمل مسجلة في Room بهذا المعرّف.")
+        val book = dao.getBookSnapshot(workspaceId, bookKey)
+            ?: throw IllegalArgumentException("لا يمكن استيراد الصور؛ الكتاب المحدد غير مسجل في Room.")
+        require(book.totalPdfPages > 0) {
+            "بيانات عدد صفحات الكتاب غير متاحة في Room؛ لا يمكن اعتماد أرشيف صور غير مكتمل."
+        }
+        val importedCount = workspaceImporter.importPageImagesFromTreeUri(
+            treeUri = treeUri,
+            workspaceRootPath = workspace.rootPath,
+            registeredBookRelativePath = book.relativePath,
+            totalPdfPages = book.totalPdfPages
+        )
+        val updatedFileCount = File(workspace.rootPath).walkTopDown().count { it.isFile }
+        dao.insertWorkspace(workspace.copy(
+            filesCount = updatedFileCount,
+            importedAt = System.currentTimeMillis()
+        ))
+        importedCount
+    }
+
     suspend fun inspectWorkspaceZip(
         uri: Uri,
         onProgress: (String, Int) -> Unit = { _, _ -> }
@@ -251,7 +433,9 @@ class EduMiniRepository(
 
         try {
             onProgress("حفظ الصفوف والمواد في قاعدة البيانات", 92)
-            dao.syncDirectWorkspaceCatalogBatch(replacements.map(::toWorkspaceCatalogGraph))
+            val graphs = mutableListOf<WorkspaceCatalogGraph>()
+            for (incoming in replacements) graphs.add(toWorkspaceCatalogGraph(incoming))
+            dao.syncDirectWorkspaceCatalogBatch(graphs)
         } catch (error: Exception) {
             staged.forEach { deleteManagedWorkspaceDirectory(it.rootPath) }
             throw error
@@ -468,6 +652,450 @@ class EduMiniRepository(
 
     fun discardIngestedBookPdf(pdfInfo: PdfBookInfo) {
         pdfBookSplitter?.discardIngestedBookPdf(pdfInfo)
+    }
+
+    suspend fun renderBookCoverPreview(pdfInfo: PdfBookInfo): String = withContext(Dispatchers.IO) {
+        val context = appContext ?: throw IllegalStateException("سياق التطبيق غير متاح لمعاينة غلاف الكتاب.")
+        val source = File(pdfInfo.storedPdfPath)
+        require(source.isFile) { "ملف PDF المرحلي غير موجود لمعاينة الغلاف." }
+        val preview = File(context.cacheDir, "book_cover_preview_${UUID.randomUUID()}.png")
+        try {
+            com.example.data.workspace.PdfBoxBookImageRenderer
+                .renderCoverPreview(context, source, preview)
+            preview.absolutePath
+        } catch (error: Throwable) {
+            preview.delete()
+            throw error
+        }
+    }
+
+    suspend fun registerBookImagesOnly(
+        draft: com.example.data.workspace.BookIndexIntakeDraft,
+        pdfInfo: PdfBookInfo,
+        renderProfile: com.example.data.workspace.PdfImageRenderProfile =
+            com.example.data.workspace.PdfImageRenderProfile.STANDARD,
+        onProgress: (String, Int) -> Unit = { _, _ -> }
+    ): ImportedWorkspace = withContext(Dispatchers.IO) {
+        bookRegistrationMutex.withLock {
+            ensureApprovalRecovery()
+            val splitter = pdfBookSplitter
+                ?: throw IllegalStateException("خدمة تحويل PDF إلى صور غير مهيأة.")
+            val context = appContext ?: throw IllegalStateException("سياق التطبيق غير متاح لتحويل PDF.")
+            val layout = draft.sourceLayout
+            require(layout != com.example.data.workspace.IndexSourceLayout.UNKNOWN) {
+                "حدد بنية ملف المصدر قبل تسجيل الكتاب."
+            }
+            require(draft.gradeKey.isNotBlank()) { "الصف مطلوب." }
+            require(draft.editionKey.isNotBlank()) { "سنة الطبعة مطلوبة." }
+            require(draft.subjectKey.isNotBlank() && draft.subjectName.isNotBlank()) { "المادة مطلوبة." }
+            require(draft.sourceLayoutEvidence.isNotBlank()) { "أدخل سبب تحديد بنية الملف." }
+
+            val identity = com.example.data.workspace.RoomBookIndexProjection.canonicalBookIdentity(
+                gradeKey = draft.gradeKey,
+                editionKey = draft.editionKey,
+                subjectKey = draft.subjectKey,
+                componentKey = draft.componentKey,
+                sourceLayout = layout,
+                partKey = draft.partKey
+            )
+            val canonicalSubjectName = curriculumCatalogDao?.let { catalog ->
+                val subject = requireNotNull(catalog.getEntry("SUBJECT", identity.subjectKey)) {
+                    "المادة المحددة غير موجودة في كتالوج Room."
+                }
+                require(subject.isEnabled) { "المادة المحددة معطلة في كتالوج Room." }
+                val resolved = CurriculumCatalogPathResolver(catalog).parse(identity.canonicalBookRel)
+                require(resolved is com.example.data.workspace.WorkspacePathContract.ParseResult.Resolved) {
+                    "المكوّن المحدد غير مرتبط بالمادة في كتالوج Room أو أن مسار الكتاب غير صالح."
+                }
+                subject.displayName.trim().also {
+                    require(it.isNotBlank()) { "اسم المادة العربية فارغ في كتالوج Room." }
+                }
+            } ?: draft.subjectName.trim().also {
+                require(it.isNotBlank()) { "اسم المادة مطلوب." }
+            }
+
+            val sourcePdf = File(pdfInfo.storedPdfPath).canonicalFile
+            require(sourcePdf.isFile && sourcePdf.length() > 0L) { "ملف PDF المرحلي غير موجود أو فارغ." }
+            val actualSha = sha256File(sourcePdf)
+            require(actualSha.equals(pdfInfo.sha256, ignoreCase = true)) {
+                "تغير ملف PDF بعد رفعه؛ أعد اختياره قبل التسجيل."
+            }
+            require(com.example.data.workspace.PdfBoxBookImageRenderer.countPages(context, sourcePdf) == pdfInfo.totalPages) {
+                "عدد صفحات PDF تغير بعد الرفع؛ أعد اختيار الملف."
+            }
+
+            val gradeWorkspaces = dao.observeAllWorkspaces().first()
+                .filter { it.gradeKey.equals(identity.gradeKey, ignoreCase = true) }
+            val reusableLocal = gradeWorkspaces.firstOrNull { !UriIO.isContentUri(it.rootPath) }
+            val workspaceId = reusableLocal?.workspaceId
+                ?: "local-${identity.gradeKey.lowercase()}-${UUID.randomUUID().toString().take(6)}"
+            val rootDir = reusableLocal?.rootPath?.takeIf { it.isNotBlank() }?.let(::File)?.canonicalFile
+                ?: splitter.managedWorkspacePath(workspaceId).canonicalFile
+            require(!UriIO.isContentUri(rootDir.absolutePath)) { "تسجيل PDF يتطلب مساحة عمل محلية قابلة للكتابة." }
+            check(rootDir.exists() || rootDir.mkdirs()) { "تعذر إنشاء جذر مساحة العمل." }
+
+            val current = reusableLocal?.let { getWorkspaceSnapshot(it.workspaceId) }
+            val existingBooks = current?.books.orEmpty()
+            require(existingBooks.none { it.bookKey == identity.bookKey }) {
+                "هذا الكتاب مسجل مسبقاً في مساحة العمل: ${identity.bookKey}"
+            }
+            val finalBookDir = File(rootDir, identity.canonicalBookRel).canonicalFile
+            val rootPrefix = rootDir.canonicalPath + File.separator
+            require(finalBookDir.path.startsWith(rootPrefix)) { "مسار الكتاب خارج مساحة العمل." }
+            require(!finalBookDir.exists()) {
+                "مجلد هذا الكتاب موجود مسبقاً دون سجل Room؛ لن تتم الكتابة فوقه تلقائياً: ${identity.canonicalBookRel}"
+            }
+
+            val stagingDir = splitter.createStagingWorkspaceDir(workspaceId).canonicalFile
+            val journalDir = File(context.filesDir, "edumini/book-registration-recovery").apply { mkdirs() }
+            val journalFile = File(journalDir, "${UUID.randomUUID()}.properties")
+            val journal = Properties().apply {
+                setProperty("workspaceId", workspaceId)
+                setProperty("bookKey", identity.bookKey)
+                setProperty("gradeKey", identity.gradeKey)
+                setProperty("rootPath", rootDir.absolutePath)
+                setProperty("relativePath", identity.canonicalBookRel)
+                setProperty("finalDir", finalBookDir.absolutePath)
+                setProperty("stagingDir", stagingDir.absolutePath)
+                setProperty("sourcePdfPath", sourcePdf.absolutePath)
+                setProperty("sourceSha256", actualSha)
+                setProperty("totalPdfPages", pdfInfo.totalPages.toString())
+                setProperty("renderProfile", renderProfile.name)
+                setProperty("renderMaxDpi", renderProfile.maxDpi.toString())
+                setProperty("renderMaxDimensionPx", renderProfile.maxDimensionPx.toString())
+                setProperty("phase", "PREPARING")
+            }
+            try {
+                writeBookRegistrationJournal(journalFile, journal)
+            } catch (error: Throwable) {
+                stagingDir.deleteRecursively()
+                throw error
+            }
+            registrationRecoveryComplete = false
+
+            try {
+                val stagedBookDir = File(stagingDir, identity.canonicalBookRel).apply { mkdirs() }
+                onProgress("تحويل صفحة الغلاف وبقية صفحات PDF إلى صور", 35)
+                val rendered = com.example.data.workspace.PdfBoxBookImageRenderer.renderAllPages(
+                    context = context,
+                    pdfFile = sourcePdf,
+                    outputDir = stagedBookDir,
+                    expectedPdfPages = pdfInfo.totalPages,
+                    profile = renderProfile
+                )
+                check(rendered.totalPdfPages == pdfInfo.totalPages &&
+                    rendered.pageImageCount == (pdfInfo.totalPages - 1).coerceAtLeast(0)) {
+                    "عدد صور المحتوى الناتجة لا يطابق صفحات PDF بعد استثناء الغلاف."
+                }
+                com.example.data.workspace.PdfBoxBookImageRenderer.validateRenderedArchive(
+                    stagedBookDir, pdfInfo.totalPages
+                )
+                journal.setProperty("phase", "FILES_READY")
+                writeBookRegistrationJournal(journalFile, journal)
+
+                onProgress("تثبيت صور الكتاب في مجلد الجزء", 75)
+                moveOrCopyDirectory(stagedBookDir, finalBookDir)
+                com.example.data.workspace.PdfBoxBookImageRenderer.validateRenderedArchive(
+                    finalBookDir, pdfInfo.totalPages
+                )
+                journal.setProperty("phase", "FILES_PROMOTED")
+                writeBookRegistrationJournal(journalFile, journal)
+
+                val book = BookRef(
+                    bookKey = identity.bookKey,
+                    title = canonicalSubjectName,
+                    subjectKey = identity.subjectKey,
+                    componentKey = identity.componentKey,
+                    relativePath = identity.canonicalBookRel,
+                    lessonsCount = 0,
+                    coverPath = com.example.data.workspace.RoomBookIndexProjection.coverImageRelativePath(identity.canonicalBookRel),
+                    sourcePdfPath = null,
+                    subjectName = canonicalSubjectName,
+                    approvalStatus = "REGISTERED",
+                    requiresReview = true,
+                    sourceReviewStatus = "PENDING_INDEX",
+                    schemaVersion = "edu.book_registration.v1",
+                    gradeName = draft.gradeName.ifBlank {
+                        com.example.data.workspace.BookMetadataMapper.gradeDisplayName(identity.gradeKey).orEmpty()
+                    },
+                    sourceLayout = layout.name,
+                    sourceLayoutEvidence = draft.sourceLayoutEvidence.trim(),
+                    partKey = identity.partKey,
+                    offset = draft.offset,
+                    totalPdfPages = pdfInfo.totalPages,
+                    sourceFileName = pdfInfo.fileName,
+                    sourceSha256 = actualSha,
+                    editionKey = identity.editionKey
+                )
+                val allBooks = existingBooks + book
+                val workspaceTitle = if (allBooks.size == 1) {
+                    "${book.gradeName} • ${book.title}"
+                } else {
+                    "${book.gradeName} • ${allBooks.size} كتاب"
+                }
+                val filesCount = rootDir.walkTopDown().count { file ->
+                    file.isFile && !isBackupEntry(rootDir, file)
+                }
+                val updatedWorkspace = current?.copy(
+                    rootPath = rootDir.absolutePath,
+                    title = workspaceTitle,
+                    books = allBooks,
+                    filesCount = filesCount,
+                    importedAt = System.currentTimeMillis()
+                ) ?: ImportedWorkspace(
+                    workspaceId = workspaceId,
+                    gradeKey = identity.gradeKey,
+                    rootPath = rootDir.absolutePath,
+                    title = workspaceTitle,
+                    books = allBooks,
+                    lessons = emptyList(),
+                    filesCount = filesCount,
+                    warnings = emptyList()
+                )
+
+                onProgress("حفظ سجل الكتاب في Room دون إنشاء فهرس أو دروس", 92)
+                saveImportedWorkspace(updatedWorkspace)
+                journal.setProperty("phase", "ROOM_COMMITTED")
+                writeBookRegistrationJournal(journalFile, journal)
+
+                val committedBook = dao.getBookSnapshot(workspaceId, identity.bookKey)
+                    ?: error("لم يتم تثبيت سجل الكتاب في Room بعد انتهاء عملية الحفظ.")
+                check(committedBook.relativePath == identity.canonicalBookRel &&
+                    committedBook.sourceSha256.equals(actualSha, ignoreCase = true)) {
+                    "بيانات الكتاب المحفوظة في Room لا تطابق عملية التسجيل الحالية."
+                }
+                com.example.data.workspace.PdfBoxBookImageRenderer.validateRenderedArchive(
+                    finalBookDir, pdfInfo.totalPages
+                )
+
+                // Source PDF is disposable only after both the Workspace archive and Room record
+                // have been verified. Keep the journal until deletion and cleanup are complete.
+                check(!sourcePdf.exists() || sourcePdf.delete()) {
+                    "تم تسجيل الكتاب والتحقق من صوره، لكن تعذر حذف PDF الأصلي؛ ستُعاد محاولة التنظيف عند تشغيل التطبيق."
+                }
+                journal.setProperty("phase", "SOURCE_DELETED")
+                writeBookRegistrationJournal(journalFile, journal)
+                check(stagingDir.deleteRecursively() || !stagingDir.exists()) {
+                    "تم تسجيل الكتاب وحذف PDF، لكن تعذر تنظيف مجلد التحويل المؤقت."
+                }
+                check(journalFile.delete() || !journalFile.exists()) {
+                    "اكتمل التسجيل، لكن تعذر حذف سجل الاستعادة المؤقت."
+                }
+                registrationRecoveryComplete = true
+                onProgress("اكتمل التسجيل والتحقق وحذف PDF الأصلي", 100)
+                updatedWorkspace
+            } catch (error: Throwable) {
+                runCatching { recoverBookRegistrationJournal(journalFile) }
+                registrationRecoveryComplete = !journalFile.exists()
+                throw error
+            }
+        }
+    }
+
+    private val bookRegistrationMutex = Mutex()
+    @Volatile private var registrationRecoveryComplete = false
+
+    private fun writeBookRegistrationJournal(file: File, properties: Properties) {
+        file.parentFile?.mkdirs()
+        val temp = File(file.parentFile, ".${file.name}.tmp")
+        FileOutputStream(temp).use { output ->
+            properties.store(output, "ai_books PDF book registration recovery journal")
+            output.fd.sync()
+        }
+        check(temp.renameTo(file)) { "تعذر حفظ سجل استعادة تسجيل الكتاب: ${file.name}" }
+    }
+
+    private suspend fun recoverBookRegistrationJournal(file: File) = withContext(Dispatchers.IO) {
+        if (!file.isFile) return@withContext
+        val context = appContext ?: error("سياق التطبيق غير متاح لاستعادة تسجيل الكتاب.")
+        val props = Properties().apply { FileInputStream(file).use { load(it) } }
+        val workspaceId = props.getProperty("workspaceId").orEmpty()
+        val bookKey = props.getProperty("bookKey").orEmpty()
+        val rootDir = File(props.getProperty("rootPath").orEmpty()).canonicalFile
+        val relativePath = requireNotNull(
+            com.example.data.workspace.WorkspacePathContract.normalizeRelativePath(
+                props.getProperty("relativePath").orEmpty()
+            )
+        ) { "مسار الكتاب في سجل الاستعادة غير صالح." }
+        val finalDir = File(props.getProperty("finalDir").orEmpty()).canonicalFile
+        val expectedFinal = File(rootDir, relativePath).canonicalFile
+        val stagingDir = File(props.getProperty("stagingDir").orEmpty()).canonicalFile
+        val stagingRoot = File(context.filesDir, "edumini/staging").canonicalFile
+        val sourcePdf = File(props.getProperty("sourcePdfPath").orEmpty()).canonicalFile
+        val sourceRoot = File(context.filesDir, "edumini/source_books").canonicalFile
+        val sourceRootPrefix = sourceRoot.path + File.separator
+        val sourceSha = props.getProperty("sourceSha256").orEmpty()
+        require(sourcePdf.path.startsWith(sourceRootPrefix)) {
+            "مسار PDF في سجل الاستعادة خارج مجلد المصادر المؤقتة."
+        }
+        val totalPages = props.getProperty("totalPdfPages").toIntOrNull()
+            ?: error("عدد صفحات PDF في سجل الاستعادة غير صالح.")
+        require(workspaceId.isNotBlank() && bookKey.isNotBlank() && sourceSha.isNotBlank()) {
+            "سجل استعادة تسجيل الكتاب ناقص."
+        }
+        require(finalDir == expectedFinal && finalDir.path.startsWith(rootDir.path + File.separator)) {
+            "مسار الوجهة في سجل الاستعادة لا يطابق هوية الكتاب."
+        }
+        require(stagingDir.path.startsWith(stagingRoot.path + File.separator)) {
+            "مسار staging في سجل الاستعادة خارج المساحة المسموحة."
+        }
+        val roomBook = dao.getBookSnapshot(workspaceId, bookKey)
+        if (roomBook == null) {
+            // Room is not committed: this operation owns the promoted directory, so rollback it
+            // and retain the original PDF for a safe retry.
+            check(!finalDir.exists() || finalDir.deleteRecursively()) {
+                "تعذر تنظيف مجلد صور غير مسجل بعد انقطاع العملية."
+            }
+        } else {
+            require(roomBook.relativePath == relativePath &&
+                roomBook.sourceSha256.equals(sourceSha, ignoreCase = true)) {
+                "سجل Room لا يطابق هوية أو بصمة عملية التسجيل؛ تم الاحتفاظ بملفات الاستعادة."
+            }
+            com.example.data.workspace.PdfBoxBookImageRenderer.validateRenderedArchive(finalDir, totalPages)
+            check(!sourcePdf.exists() || sourcePdf.delete()) {
+                "الكتاب مسجل وصوره سليمة، لكن تعذر حذف PDF الأصلي أثناء الاستعادة."
+            }
+        }
+        check(!stagingDir.exists() || stagingDir.deleteRecursively()) {
+            "تعذر تنظيف ملفات التحويل المؤقتة أثناء الاستعادة."
+        }
+        check(file.delete() || !file.exists()) { "تعذر حذف سجل استعادة تسجيل الكتاب." }
+    }
+
+    /**
+     * Runs AI-assisted index discovery from the explicitly selected images of an already
+     * registered book. This path is image-archive-only: it never opens the deleted intake PDF,
+     * invokes local OCR, or samples/truncates the selected TOC range.
+     */
+    suspend fun discoverBookIndexFromWorkspaceImages(
+        workspaceId: String,
+        sourceFileName: String,
+        sourcePdfSha256: String,
+        totalPdfPages: Int,
+        workspaceRoot: String,
+        bookRelativePath: String,
+        tocPageRange: IntRange,
+        providers: List<ProviderConfig>,
+        selectedProvider: ProviderType,
+        selectedModelId: String,
+        selectedProfileId: String,
+        catalogModels: List<com.example.data.ai.AiModelDefinition> = emptyList(),
+        extraInstructions: String = "",
+        templateId: String = "ai_book_index_discovery",
+        onProgress: (Int, String) -> Unit = { _, _ -> }
+    ): GeneratedResult {
+        require(workspaceId.isNotBlank()) { "معرّف مساحة العمل مطلوب لتسجيل محاولة اكتشاف الفهرس." }
+        require(sourceFileName.isNotBlank()) { "اسم ملف مصدر الكتاب غير محدد في سجل Room." }
+        require(sourcePdfSha256.matches(Regex("(?i)^[a-f0-9]{64}$"))) {
+            "بصمة PDF المصدر المحفوظة في Room غير صالحة؛ لا يمكن ربط نتيجة AI بالكتاب الصحيح."
+        }
+        require(totalPdfPages >= 2 && tocPageRange.first >= 2 &&
+            tocPageRange.last >= tocPageRange.first && tocPageRange.last <= totalPdfPages
+        ) { "نطاق صفحات الفهرس يجب أن يكون ضمن 2..$totalPdfPages مع استثناء الغلاف." }
+        require(tocPageRange.count() <= 20) {
+            "نطاق صفحات الفهرس يتجاوز 20 صفحة في الطلب الواحد؛ قلّص النطاق دون إسقاط صفحات تلقائياً."
+        }
+        require(selectedModelId.isNotBlank()) { "يجب اختيار نموذج AI لاكتشاف الفهرس." }
+        require(providers.any { it.id == selectedProfileId && it.provider == selectedProvider }) {
+            "مفتاح API المحدد غير موجود أو لا ينتمي إلى المزود المختار."
+        }
+        val context = appContext ?: throw IllegalStateException("سياق التطبيق غير متاح لقراءة قالب اكتشاف الفهرس.")
+        onProgress(8, "قراءة قالب اكتشاف الفهرس")
+        val promptTemplate = context.assets.open(BookIndexPromptTemplate.SOURCE_PATH)
+            .bufferedReader(Charsets.UTF_8).use { it.readText() }
+        require(promptTemplate.isNotBlank()) { "قالب اكتشاف الفهرس فارغ." }
+
+        onProgress(18, "قراءة صور صفحات الفهرس من أرشيف الكتاب")
+        val attachments = aiGenerationService.extractWorkspaceTocPageImages(
+            workspaceRoot = workspaceRoot,
+            bookRelativePath = bookRelativePath,
+            pdfPageStart = tocPageRange.first,
+            pdfPageEnd = tocPageRange.last,
+            maxPages = 20
+        )
+        require(attachments.size == tocPageRange.count()) {
+            "عدد صور الفهرس المجهزة لا يطابق عدد الصفحات المحدد؛ أوقف الطلب لحماية ترتيب الصفحات."
+        }
+
+        val schema = BookIndexPromptTemplate.responseSchemaJson
+        val catalogSource = catalogModels.ifEmpty { providerStorage.loadModelCatalog() }
+        val modelFallbackIds = catalogSource
+            .filter {
+                it.provider == selectedProvider && it.modelId != selectedModelId && it.isEnabled &&
+                    it.supportsGenerateContent &&
+                    it.lifecycleStatus != com.example.data.ai.AiModelDefinition.STATUS_DEPRECATED
+            }
+            .sortedWith(
+                compareBy<com.example.data.ai.AiModelDefinition> { !it.isDefault }
+                    .thenBy { it.modelId }
+                    .thenBy { it.displayName }
+            )
+            .map { it.modelId }
+            .distinct()
+
+        val prompt = buildString {
+            append(promptTemplate.trim())
+            append("\n\n## Canonical curriculum keys\n")
+            append("Grades: ").append(com.example.data.workspace.BookMetadataMapper.allGrades().entries.joinToString { "${it.key}=${it.value}" }).append("\n")
+            append("Subjects: ").append(com.example.data.workspace.BookMetadataMapper.allSubjects().entries.joinToString { "${it.key}=${it.value}" }).append("\n")
+            append("Components: ").append(com.example.data.workspace.BookMetadataMapper.allComponents().entries.joinToString { "${it.key}=${it.value}" }).append("\n")
+            append("\n## Registered book source metadata\n")
+            append("File name: ").append(sourceFileName).append("\n")
+            append("Physical PDF page count: ").append(totalPdfPages).append("\n")
+            append("Source PDF SHA-256 from Room: ").append(sourcePdfSha256).append("\n")
+            append("Selected TOC physical PDF pages: ").append(tocPageRange.first).append("..")
+                .append(tocPageRange.last).append("\n")
+            append("The attached images are in ascending physical PDF page order. Mapping: ")
+            append(attachments.joinToString { "PDF ${it.pdfPageNumber} -> ${it.relativePath} (SHA-256 ${it.sha256})" })
+            append("\nPDF page 1 is the cover and is not attached.\n")
+            append("Default printed-to-physical page offset: 1. The reviewer may edit it.\n")
+            append("If a physical PDF page is not directly verified, set pdfPageStart/pdfPageEnd to 0 and preserve printed page values separately.\n")
+            append("Never mark the result approved. Keep uncertain source layout and unit part assignments in review.\n")
+            if (extraInstructions.isNotBlank()) {
+                append("\n## Reviewer Discovery Hint\n").append(extraInstructions.trim()).append("\n")
+            }
+            append("\n## Required JSON Schema (projected from Room database)\n").append(schema)
+        }
+        val schemaHash = sha256Full(schema)
+        val requestFingerprint = sha256Full(
+            listOf(
+                sourcePdfSha256,
+                selectedProvider.id,
+                selectedModelId,
+                schemaHash,
+                attachments.joinToString("|") { "${it.pdfPageNumber}:${it.sha256}" },
+                prompt
+            ).joinToString("|")
+        )
+        onProgress(42, "إرسال صور الفهرس المحددة وقالب الفهرسة إلى مزود الذكاء الاصطناعي")
+        val result = executeAiTask(
+            workspaceId = workspaceId,
+            taskId = "BOOK_INDEX_DISCOVERY",
+            request = AiExecutionRequest(
+                prompt = prompt,
+                providers = providers,
+                selectedProvider = selectedProvider,
+                requestedModelId = selectedModelId,
+                requestedProfileId = selectedProfileId,
+                modelFallbackIds = modelFallbackIds,
+                pdfPageImagesBase64 = attachments.map { it.base64 },
+                responseSchemaJson = schema,
+                responseFormat = "json",
+                templateId = templateId.ifBlank { "ai_book_index_discovery" },
+                templateVersion = 1,
+                responseSchemaHash = schemaHash,
+                requestFingerprint = requestFingerprint,
+                sourcePdfHash = sourcePdfSha256
+            )
+        )
+        onProgress(92, "استلام مسودة الفهرس للتحقق والمراجعة")
+        val issues = runCatching { TemplateOutputValidator.validateOutput(result.text, schema) }
+            .getOrElse { listOf(it.message ?: "تعذر التحقق من صيغة JSON") }
+        return result.copy(
+            sourcePdfHash = sourcePdfSha256,
+            responseSchemaJson = schema,
+            validationIssues = issues
+        )
     }
 
     /**
@@ -704,6 +1332,159 @@ class EduMiniRepository(
      *    verifies the installed file tree, then persists Workspace, Book, Units, Lessons, and
      *    WorkspaceIndex in one Room transaction. Filesystem promotion and Room are not one ACID transaction.
      */
+
+    /**
+     * Approves an index for a book whose image archive is already registered in Room.
+     * This operation persists only the reviewed catalog graph and never opens or splits a PDF.
+     */
+    suspend fun approveRegisteredBookIndexDraft(
+        draft: com.example.data.workspace.BookIndexIntakeDraft,
+        workspaceId: String,
+        expectedBookRelativePath: String,
+        onProgress: (String, Int) -> Unit = { _, _ -> }
+    ): ImportedWorkspace = withContext(Dispatchers.IO) {
+        val approved = draft.requireApproved()
+        onProgress("التحقق من سجل الكتاب ومساحة العمل", 8)
+        val workspaceEntity = dao.getWorkspaceByIdSnapshot(workspaceId)
+            ?: throw IllegalStateException("مساحة العمل المسجلة لم تعد موجودة في Room.")
+        require(!UriIO.isContentUri(workspaceEntity.rootPath) && !workspaceEntity.rootPath.startsWith("safroot::")) {
+            "اعتماد فهرس الصور يتطلب مساحة العمل الداخلية المحلية؛ استورد أرشيف SAF أولاً."
+        }
+        val rootDir = File(workspaceEntity.rootPath).canonicalFile
+        require(rootDir.isDirectory) { "مجلد مساحة العمل الداخلية غير موجود." }
+        require(workspaceEntity.gradeKey.equals(approved.gradeKey, ignoreCase = true)) {
+            "الصف في مسودة الفهرس لا يطابق مساحة العمل المسجلة."
+        }
+        val identity = com.example.data.workspace.RoomBookIndexProjection.canonicalBookIdentity(
+            gradeKey = approved.gradeKey,
+            editionKey = approved.editionKey,
+            subjectKey = approved.subjectKey,
+            componentKey = approved.componentKey,
+            sourceLayout = approved.sourceLayout,
+            partKey = approved.partKey
+        )
+        require(identity.canonicalBookRel == expectedBookRelativePath) {
+            "مسار هوية الكتاب في المسودة لا يطابق مسار الكتاب المسجل في Room."
+        }
+        val existingBook = dao.getBookSnapshot(workspaceId, identity.bookKey)
+            ?: throw IllegalStateException("لا يوجد سجل Room سابق لهذا الكتاب؛ هذا المسار لا ينشئ كتباً جديدة.")
+        require(existingBook.relativePath == expectedBookRelativePath) {
+            "المسار النسبي للكتاب تغير عن السجل المسجل؛ أوقف الاعتماد لحماية الأرشيف."
+        }
+        require(existingBook.sourceSha256.equals(approved.sourceSha256, ignoreCase = true)) {
+            "بصمة مصدر المسودة لا تطابق بصمة الكتاب المسجل."
+        }
+        require(existingBook.totalPdfPages == approved.totalPdfPages) {
+            "عدد صفحات المصدر في المسودة لا يطابق سجل الكتاب المسجل."
+        }
+
+        val bundle = com.example.data.workspace.RoomBookIndexProjection.toApprovedRoomEntities(
+            draft = approved,
+            workspaceId = workspaceId,
+            rootPath = rootDir.absolutePath,
+            indexUriOrPath = "",
+            existingBookRowId = existingBook.rowId
+        )
+        require(bundle.identity.bookKey == existingBook.bookKey &&
+            bundle.book.relativePath == existingBook.relativePath
+        ) { "مخطط Room الناتج لا يطابق هوية الكتاب المسجل." }
+
+        onProgress("التحقق من صور الصفحات التي ستُربط بالدروس", 28)
+        val bookDir = File(rootDir, expectedBookRelativePath).canonicalFile
+        require(bookDir.isDirectory && bookDir.toPath().startsWith(rootDir.toPath())) {
+            "مجلد أرشيف صور الكتاب غير موجود أو خارج مساحة العمل."
+        }
+        val requiredImagePaths = bundle.lessons.flatMap { lesson ->
+            com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
+                expectedBookRelativePath,
+                lesson.pdfPageStart,
+                lesson.pdfPageEnd
+            )
+        }.distinct()
+        require(requiredImagePaths.isNotEmpty()) {
+            "لا توجد صور صفحات مرتبطة بنطاقات الدروس في مسودة الفهرس."
+        }
+        requiredImagePaths.forEach { relativePath ->
+            val image = File(rootDir, relativePath).canonicalFile
+            require(image.toPath().startsWith(bookDir.toPath()) && image.isFile && image.length() > 0L) {
+                "صورة صفحة مطلوبة غير موجودة في الأرشيف: $relativePath"
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(image.absolutePath, bounds)
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+                "ملف صورة صفحة مرتبط بدرس تالف أو غير قابل للقراءة: $relativePath"
+            }
+        }
+
+        onProgress("إنشاء بصمة الفهرس وحفظ الاعتماد في Room", 68)
+        val bookToSave = bundle.book.copy(
+            rowId = existingBook.rowId,
+            coverPath = existingBook.coverPath,
+            sourcePdfPath = existingBook.sourcePdfPath
+        )
+        val indexSha = roomCatalogFingerprint(bookToSave, bundle.units, bundle.lessons)
+        val archiveSha = directoryFingerprint(bookDir)
+        val indexRecord = WorkspaceIndexEntity(
+            workspaceId = workspaceId,
+            bookKey = existingBook.bookKey,
+            indexUri = "",
+            indexRelativePath = "",
+            manifestUri = null,
+            manifestRelativePath = null,
+            indexSha256 = indexSha,
+            manifestSha256 = archiveSha,
+            sourceSha256 = existingBook.sourceSha256,
+            indexSchemaVersion = "room.catalog.v1",
+            manifestVersion = null,
+            lastSyncedAt = System.currentTimeMillis()
+        )
+        val updatedWorkspace = workspaceEntity.copy(
+            filesCount = rootDir.walkTopDown().count { it.isFile },
+            importedAt = System.currentTimeMillis()
+        )
+        dao.upsertApprovedBookCatalog(
+            workspace = updatedWorkspace,
+            book = bookToSave,
+            units = bundle.units,
+            lessons = bundle.lessons,
+            indexEntity = indexRecord
+        )
+
+        val committedBook = requireNotNull(dao.getBookSnapshot(workspaceId, existingBook.bookKey)) {
+            "اختفى سجل الكتاب بعد محاولة الاعتماد في Room."
+        }
+        val committedIndex = dao.getWorkspaceIndexForBook(workspaceId, existingBook.bookKey)
+        check(committedBook.approvalStatus == "APPROVED" && !committedBook.requiresReview) {
+            "لم يثبت اعتماد سجل الكتاب في Room."
+        }
+        check(committedIndex?.indexSha256 == indexSha) {
+            "لم تثبت بصمة الفهرس المعتمد في Room."
+        }
+        check(committedBook.relativePath == existingBook.relativePath &&
+            committedBook.sourceSha256.equals(existingBook.sourceSha256, ignoreCase = true)
+        ) { "تغيرت هوية الكتاب أو بصمة مصدره أثناء اعتماد الفهرس." }
+
+        onProgress("تم حفظ الفهرس المعتمد دون إعادة تقطيع PDF", 100)
+        val savedBooks = dao.getBooksForWorkspaceSnapshot(workspaceId).map { it.toModel() }
+        val savedLessons = dao.getLessonsForWorkspaceSnapshot(workspaceId).map { it.toModel(workspaceId) }
+        val savedUnits = dao.getWorkspaceUnitsForBookSnapshot(workspaceId, existingBook.bookKey).map { it.toModel() }
+        val warnings = runCatching { json.decodeFromString<List<String>>(updatedWorkspace.warningsJson) }
+            .getOrDefault(emptyList())
+        ImportedWorkspace(
+            workspaceId = workspaceId,
+            gradeKey = updatedWorkspace.gradeKey,
+            rootPath = updatedWorkspace.rootPath,
+            title = updatedWorkspace.title,
+            books = savedBooks,
+            lessons = savedLessons,
+            filesCount = updatedWorkspace.filesCount,
+            warnings = warnings,
+            importedAt = updatedWorkspace.importedAt,
+            indexRecords = emptyList(),
+            units = savedUnits
+        )
+    }
+
     suspend fun approveBookIndexAndSplitWorkspace(
         draft: com.example.data.workspace.BookIndexIntakeDraft,
         pdfInfo: PdfBookInfo,
@@ -721,6 +1502,7 @@ class EduMiniRepository(
         onProgress("التحقق من هوية الكتاب ومساحة العمل", 10)
         val identity = com.example.data.workspace.RoomBookIndexProjection.canonicalBookIdentity(
             gradeKey = approved.gradeKey,
+            editionKey = approved.editionKey,
             subjectKey = approved.subjectKey,
             componentKey = approved.componentKey,
             sourceLayout = approved.sourceLayout,
@@ -739,11 +1521,7 @@ class EduMiniRepository(
             splitter.managedWorkspacePath(workspaceId)
         }
 
-        val canonicalIndexRelPath = "${identity.canonicalBookRel}/index.json"
-        val canonicalManifestRelPath = "${identity.canonicalBookRel}/book_manifest.json"
         val finalCanonicalBookDir = File(destDir, identity.canonicalBookRel)
-        val finalCanonicalIndexFile = File(destDir, canonicalIndexRelPath)
-        val finalCanonicalManifestFile = File(destDir, canonicalManifestRelPath)
 
         val gradeDisplay = com.example.data.workspace.BookMetadataMapper.gradeDisplayName(
             identity.gradeKey,
@@ -758,7 +1536,7 @@ class EduMiniRepository(
             draft = approved,
             workspaceId = workspaceId,
             rootPath = destDir.absolutePath,
-            indexUriOrPath = finalCanonicalIndexFile.absolutePath
+            indexUriOrPath = ""
         )
         val stagedWorkspace = WorkspaceEntity(
             workspaceId = workspaceId,
@@ -774,66 +1552,8 @@ class EduMiniRepository(
         val stagingDir = splitter.createStagingWorkspaceDir(workspaceId)
         try {
             val stagingCanonicalBookDir = File(stagingDir, identity.canonicalBookRel).apply { mkdirs() }
-            val stagingBookRootDir = File(stagingDir, identity.bookRootRel).apply { mkdirs() }
-            val stagingCanonicalIndexFile = File(stagingDir, canonicalIndexRelPath)
-            val stagingCanonicalManifestFile = File(stagingDir, canonicalManifestRelPath)
 
-            onProgress("توليد index.json و book_manifest.json في المساحة المرحلية", 40)
-            val sourcePdfFile = File(pdfInfo.storedPdfPath)
-            val stagingCoverFile = File(stagingCanonicalBookDir, "cover.png")
-            val coverSaved = splitter.renderBookCoverPng(sourcePdfFile, stagingCoverFile)
-
-            val canonicalIndexJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalIndexFromRoom(
-                workspace = stagedWorkspace,
-                book = initialBundle.book,
-                units = initialBundle.units,
-                lessons = initialBundle.lessons
-            )
-            stagingCanonicalIndexFile.parentFile?.mkdirs()
-            stagingCanonicalIndexFile.writeText(canonicalIndexJson, Charsets.UTF_8)
-            val canonicalIndexSha = sha256Full(canonicalIndexJson)
-
-            val partIndexHashes = linkedMapOf<String, String>()
-            val availableIndexHashes = linkedMapOf<String, String>()
-            availableIndexHashes[canonicalIndexRelPath.lowercase()] = canonicalIndexSha
-
-            if (approved.sourceLayout == com.example.data.workspace.IndexSourceLayout.MERGED_PARTS_FILE) {
-                val presentParts = initialBundle.units.mapNotNull { it.partKey?.uppercase() }.distinct()
-                    .filter { it == "P01" || it == "P02" }
-                for (part in presentParts) {
-                    val partUnits = initialBundle.units.filter { it.partKey.equals(part, ignoreCase = true) }
-                    if (partUnits.isEmpty()) continue
-                    val partIndexJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalIndexFromRoom(
-                        workspace = stagedWorkspace,
-                        book = initialBundle.book,
-                        units = initialBundle.units,
-                        lessons = initialBundle.lessons,
-                        filterPartKey = part
-                    )
-                    val partIndexFile = File(stagingBookRootDir, "$part/index.json").apply { parentFile?.mkdirs() }
-                    partIndexFile.writeText(partIndexJson, Charsets.UTF_8)
-                    val partSha = sha256Full(partIndexJson)
-                    partIndexHashes["$part/index.json"] = partSha
-                    availableIndexHashes["${identity.bookRootRel}/$part/index.json".lowercase()] = partSha
-                }
-            }
-
-            val manifestCanonicalPath = if (approved.sourceLayout == com.example.data.workspace.IndexSourceLayout.SINGLE_PART_FILE) {
-                "${initialBundle.book.partKey}/index.json"
-            } else {
-                "index.json"
-            }
-            val canonicalManifestJson = com.example.data.workspace.RoomBookIndexProjection.serializeCanonicalManifestFromRoom(
-                workspace = stagedWorkspace,
-                book = initialBundle.book,
-                canonicalIndexPath = manifestCanonicalPath,
-                canonicalIndexSha256 = canonicalIndexSha,
-                partIndexSha256ByRelativePath = partIndexHashes,
-                coverRelativePath = if (coverSaved) "cover.png" else null
-            )
-            stagingCanonicalManifestFile.parentFile?.mkdirs()
-            stagingCanonicalManifestFile.writeText(canonicalManifestJson, Charsets.UTF_8)
-            val canonicalManifestSha = sha256Full(canonicalManifestJson)
+            onProgress("تجهيز سجل Room وتحويل صفحات الكتاب إلى صور", 40)
 
             // Slice into isolated stagingDir while resolving Room entity paths to live destDir.
             val splitResult = splitter.splitApprovedBookFromDatabase(
@@ -847,41 +1567,47 @@ class EduMiniRepository(
                 onProgress = onProgress
             )
 
-            onProgress("التحقق التعاقدي من المخرجات قبل التثبيت النهائي", 94)
-            val availableRelativePaths = stagingDir.walkTopDown()
-                .filter { it.isFile }
-                .map { stagingDir.toPath().relativize(it.toPath()).toString().replace('\\', '/') }
-                .toSet()
-            val contractCheck = com.example.data.workspace.WorkspaceContractValidator.validate(
-                indexRaw = canonicalIndexJson,
-                manifestRaw = canonicalManifestJson,
-                expectedGrade = identity.gradeKey,
-                expectedSubject = identity.subjectKey,
-                bookRelativePath = identity.canonicalBookRel,
-                availableRelativePaths = availableRelativePaths,
-                availableIndexSha256 = availableIndexHashes
-            )
-            val blockingContractErrors = (contractCheck.errors + contractCheck.reviewRequiredErrors).distinct()
-            if (blockingContractErrors.isNotEmpty()) {
-                throw IllegalStateException(
-                    "فشل التحقق التعاقدي من مخرجات الكتاب قبل الاعتماد:\n" +
-                        blockingContractErrors.joinToString("\n") { "• $it" }
-                )
+            onProgress("التحقق من صور الصفحات ونطاقات الدروس", 94)
+            val expectedPageImages = splitResult.updatedLessons.flatMap { lesson ->
+                com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
+                    identity.canonicalBookRel,
+                    lesson.pdfPageStart,
+                    lesson.pdfPageEnd
+                ).map { it.substringAfter("${identity.canonicalBookRel}/") }
+            }.distinct()
+            require(expectedPageImages.isNotEmpty()) { "لم يتم ربط أي صور صفحات بدروس الكتاب المعتمد." }
+            expectedPageImages.forEach { relative ->
+                val image = File(stagingCanonicalBookDir, relative)
+                check(image.isFile && image.length() > 0L) {
+                    "صورة صفحة مطلوبة غير موجودة بعد التحويل: $relative"
+                }
             }
-
-            val mergedWarnings = (splitResult.warnings + contractCheck.warnings).distinct()
+            val stagedArtifacts = stagingCanonicalBookDir.walkTopDown().filter { it.isFile }.toList()
+            check(stagedArtifacts.isNotEmpty() && stagedArtifacts.all {
+                it.parentFile?.canonicalFile == stagingCanonicalBookDir.canonicalFile &&
+                    it.extension.equals("png", ignoreCase = true)
+            }) {
+                "مساحة الكتاب المرحلية يجب أن تحتوي cover.png وصور PNG المرقمة مباشرة داخل مجلد الجزء."
+            }
+            val canonicalIndexSha = roomCatalogFingerprint(
+                splitResult.updatedBook,
+                initialBundle.units,
+                splitResult.updatedLessons
+            )
+            val canonicalManifestSha = directoryFingerprint(stagingCanonicalBookDir)
+            val mergedWarnings = splitResult.warnings.distinct()
             val indexRecord = WorkspaceIndexEntity(
                 workspaceId = workspaceId,
                 bookKey = splitResult.updatedBook.bookKey,
-                indexUri = finalCanonicalIndexFile.absolutePath,
-                indexRelativePath = canonicalIndexRelPath,
-                manifestUri = finalCanonicalManifestFile.absolutePath,
-                manifestRelativePath = canonicalManifestRelPath,
+                indexUri = "",
+                indexRelativePath = "",
+                manifestUri = null,
+                manifestRelativePath = null,
                 indexSha256 = canonicalIndexSha,
                 manifestSha256 = canonicalManifestSha,
                 sourceSha256 = splitResult.updatedBook.sourceSha256,
-                indexSchemaVersion = "edu.book_index.v2",
-                manifestVersion = "edu.book_manifest.v2",
+                indexSchemaVersion = "room.catalog.v1",
+                manifestVersion = null,
                 lastSyncedAt = System.currentTimeMillis()
             )
 
@@ -901,7 +1627,8 @@ class EduMiniRepository(
             writeApprovalJournal(
                 approvalJournalFile, workspaceId, splitResult.updatedBook.bookKey,
                 finalCanonicalBookDir, backupBookDir, stagingDir,
-                canonicalIndexSha, canonicalManifestSha, existedBeforePromotion, previousBookSha, "PREPARED"
+                canonicalIndexSha, canonicalManifestSha, existedBeforePromotion, previousBookSha, "PREPARED",
+                catalogOnly = true
             )
 
             try {
@@ -913,28 +1640,10 @@ class EduMiniRepository(
                 finalCanonicalBookDir.parentFile?.mkdirs()
                 moveOrCopyDirectory(stagingCanonicalBookDir, finalCanonicalBookDir)
 
-                verifyInstalledBookFiles(
-                    finalCanonicalBookDir, finalCanonicalIndexFile, finalCanonicalManifestFile,
-                    canonicalIndexSha, canonicalManifestSha, splitResult.updatedLessons,
+                verifyInstalledBookImages(
+                    finalCanonicalBookDir, canonicalManifestSha, splitResult.updatedLessons,
                     expectedBookFiles
                 )
-                val installedRelativePaths = destDir.walkTopDown()
-                    .filter { it.isFile && !isBackupEntry(destDir, it) }
-                    .map { destDir.toPath().relativize(it.toPath()).toString().replace(File.separatorChar, '/') }
-                    .toSet()
-                val installedContract = com.example.data.workspace.WorkspaceContractValidator.validate(
-                    indexRaw = canonicalIndexJson,
-                    manifestRaw = canonicalManifestJson,
-                    expectedGrade = identity.gradeKey,
-                    expectedSubject = identity.subjectKey,
-                    bookRelativePath = identity.canonicalBookRel,
-                    availableRelativePaths = installedRelativePaths,
-                    availableIndexSha256 = availableIndexHashes
-                )
-                check((installedContract.errors + installedContract.reviewRequiredErrors).isEmpty()) {
-                    "فشل التحقق التعاقدي بعد تثبيت الملفات: " +
-                        (installedContract.errors + installedContract.reviewRequiredErrors).distinct().joinToString("؛ ")
-                }
                 updateApprovalJournalPhase(approvalJournalFile, "PROMOTED")
 
                 val actualFilesCount = destDir.walkTopDown().count { it.isFile && !isBackupEntry(destDir, it) }
@@ -964,9 +1673,9 @@ class EduMiniRepository(
                 check(committedIndex?.indexSha256 == canonicalIndexSha) {
                     "لم يثبت تطابق سجل Room مع بصمة الفهرس بعد الاعتماد."
                 }
-                verifyInstalledBookFiles(
-                    finalCanonicalBookDir, finalCanonicalIndexFile, finalCanonicalManifestFile,
-                    canonicalIndexSha, canonicalManifestSha,
+                verifyInstalledBookImages(
+                    finalCanonicalBookDir,
+                    canonicalManifestSha,
                     dao.getLessonsForBookSnapshot(workspaceId, splitResult.updatedBook.bookKey),
                     snapshotFiles(finalCanonicalBookDir)
                 )
@@ -1002,7 +1711,7 @@ class EduMiniRepository(
                     filesCount = finalizedWorkspace.filesCount,
                     warnings = mergedWarnings,
                     importedAt = finalizedWorkspace.importedAt,
-                    indexRecords = listOf(indexRecord.toModel()),
+                    indexRecords = emptyList(),
                     units = savedUnits
                 )
             } catch (commitError: Throwable) {
@@ -1073,7 +1782,7 @@ class EduMiniRepository(
     private fun writeApprovalJournal(
         file: File, workspaceId: String, bookKey: String, finalDir: File, backupDir: File?,
         stagingDir: File, indexSha: String, manifestSha: String, hadPrevious: Boolean,
-        previousBookSha: String, phase: String
+        previousBookSha: String, phase: String, catalogOnly: Boolean = false
     ) {
         val props = Properties().apply {
             setProperty("workspaceId", workspaceId)
@@ -1083,6 +1792,7 @@ class EduMiniRepository(
             setProperty("stagingDir", stagingDir.absolutePath)
             setProperty("indexSha256", indexSha)
             setProperty("manifestSha256", manifestSha)
+            setProperty("catalogOnly", catalogOnly.toString())
             setProperty("hadPrevious", hadPrevious.toString())
             setProperty("previousBookSha256", previousBookSha)
             setProperty("phase", phase)
@@ -1110,6 +1820,23 @@ class EduMiniRepository(
 
     private suspend fun ensureApprovalRecovery() = approvalOperationMutex.withLock {
         recoverApprovalJournalUnderLock()
+        recoverBookRegistrationJournalsUnderLock()
+        workspaceImporter.recoverInterruptedBookImageImports()
+    }
+
+    private suspend fun recoverBookRegistrationJournalsUnderLock() = withContext(Dispatchers.IO) {
+        if (registrationRecoveryComplete) return@withContext
+        val context = appContext ?: run { registrationRecoveryComplete = true; return@withContext }
+        val dir = File(context.filesDir, "edumini/book-registration-recovery")
+        dir.listFiles { candidate -> candidate.isFile && candidate.name.endsWith(".tmp") }
+            .orEmpty().forEach { stale ->
+                check(stale.delete() || !stale.exists()) {
+                    "تعذر تنظيف ملف سجل استعادة تسجيل كتاب غير مكتمل: ${stale.name}"
+                }
+            }
+        dir.listFiles { candidate -> candidate.isFile && candidate.name.endsWith(".properties") }
+            .orEmpty().forEach { recoverBookRegistrationJournal(it) }
+        registrationRecoveryComplete = true
     }
 
     private suspend fun recoverApprovalJournalUnderLock() = withContext(Dispatchers.IO) {
@@ -1131,6 +1858,7 @@ class EduMiniRepository(
                 val stagingDir = File(props.getProperty("stagingDir").orEmpty())
                 val expectedIndexSha = props.getProperty("indexSha256").orEmpty()
                 val expectedManifestSha = props.getProperty("manifestSha256").orEmpty()
+                val catalogOnly = props.getProperty("catalogOnly", "false").toBoolean()
                 val expectedPreviousBookSha = props.getProperty("previousBookSha256").orEmpty()
                 val hadPrevious = props.getProperty("hadPrevious", "false").toBoolean()
                 require(workspaceId.isNotBlank() && bookKey.isNotBlank() &&
@@ -1148,14 +1876,24 @@ class EduMiniRepository(
                     }
                 }
                 val roomIndex = dao.getWorkspaceIndexForBook(workspaceId, bookKey)
-                if (roomIndex?.indexSha256 == expectedIndexSha) {
+                if (catalogOnly && roomIndex?.indexSha256 == expectedIndexSha) {
+                    val book = dao.getBookSnapshot(workspaceId, bookKey)
+                        ?: error("سجل الكتاب غير موجود في Room أثناء استعادة اعتماد الصور.")
+                    val units = dao.getWorkspaceUnitsForBookSnapshot(workspaceId, bookKey)
+                    val lessons = dao.getLessonsForBookSnapshot(workspaceId, bookKey)
+                    check(roomCatalogFingerprint(book, units, lessons) == expectedIndexSha) {
+                        "بصمة كتالوج Room لا تطابق سجل الاستعادة؛ تم الاحتفاظ بالنسخة الاحتياطية."
+                    }
+                    verifyInstalledBookImages(finalDir, expectedManifestSha, lessons, snapshotFiles(finalDir))
+                    backupDir?.let { if (it.exists()) check(it.deleteRecursively()) }
+                } else if (!catalogOnly && roomIndex?.indexSha256 == expectedIndexSha) {
                     val lessons = dao.getLessonsForBookSnapshot(workspaceId, bookKey)
                     val indexFile = File(finalDir, "index.json").takeIf { it.isFile }
                         ?: finalDir.walkTopDown().firstOrNull { it.isFile && it.name == "index.json" }
                     val manifestFile = File(finalDir, "book_manifest.json").takeIf { it.isFile }
                         ?: finalDir.walkTopDown().firstOrNull { it.isFile && it.name == "book_manifest.json" }
                     check(indexFile != null && manifestFile != null) {
-                        "Room يشير إلى الفهرس الجديد لكن ملفات index/manifest غير موجودة. حُفظت النسخة الاحتياطية وسجل الاستعادة دون حذفهما."
+                        "Room يشير إلى الفهرس القديم لكن ملفات index/manifest غير موجودة. حُفظت النسخة الاحتياطية وسجل الاستعادة دون حذفهما."
                     }
                     verifyInstalledBookFiles(
                         finalDir, indexFile, manifestFile, expectedIndexSha, expectedManifestSha,
@@ -1219,6 +1957,74 @@ class EduMiniRepository(
         return sha256Full(entries)
     }
 
+    private fun roomCatalogFingerprint(
+        book: BookEntity,
+        units: List<WorkspaceUnitEntity>,
+        lessons: List<LessonEntity>
+    ): String = sha256Full(buildString {
+        append(book.bookKey).append('|').append(book.editionKey).append('|')
+            .append(book.title).append('|').append(book.subjectKey).append('|')
+            .append(book.componentKey.orEmpty()).append('|').append(book.relativePath).append('|')
+            .append(book.partKey.orEmpty()).append('|').append(book.offset).append('|')
+            .append(book.approvalStatus).append('|').append(book.requiresReview).append('|')
+            .append(book.sourceSha256.orEmpty()).append('\n')
+        units.sortedWith(compareBy<WorkspaceUnitEntity> { it.sortOrder }.thenBy { it.unitKey }).forEach { unit ->
+            append(unit.unitKey).append('|').append(unit.title).append('|')
+                .append(unit.partKey.orEmpty()).append('|').append(unit.proposedPartKey.orEmpty()).append('|')
+                .append(unit.assignmentStatus).append('|').append(unit.assignmentSource).append('|')
+                .append(unit.assignmentEvidence).append('\n')
+        }
+        lessons.sortedWith(compareBy<LessonEntity> { it.sortOrder }.thenBy { it.unitKey }.thenBy { it.lessonKey }).forEach { lesson ->
+            append(lesson.unitKey).append('|').append(lesson.lessonKey).append('|')
+                .append(lesson.title).append('|').append(lesson.partKey.orEmpty()).append('|')
+                .append(lesson.printedPageStart ?: 0).append('|').append(lesson.printedPageEnd ?: 0).append('|')
+                .append(lesson.pdfPageStart ?: 0).append('|').append(lesson.pdfPageEnd ?: 0).append('|')
+                .append(lesson.sortOrder).append('\n')
+        }
+    })
+
+    private fun verifyInstalledBookImages(
+        bookDir: File,
+        expectedImagesFingerprint: String,
+        lessons: List<LessonEntity>,
+        expectedFiles: Map<String, Pair<Long, String>>
+    ) {
+        check(bookDir.isDirectory) { "مجلد صور الكتاب غير موجود بعد التثبيت." }
+        check(directoryFingerprint(bookDir) == expectedImagesFingerprint) {
+            "فشلت مطابقة بصمة صور صفحات الكتاب بعد التثبيت."
+        }
+        check(snapshotFiles(bookDir) == expectedFiles) {
+            "تغيرت صور الكتاب أثناء النقل إلى مساحة العمل النشطة."
+        }
+        val files = expectedFiles.keys
+        check(files.isNotEmpty() && files.all { path ->
+            !path.contains('/') && path.endsWith(".png", ignoreCase = true)
+        }) { "مجلد الكتاب يحتوي ملفات غير صور PNG ضمن عقد Workspace الجديد." }
+
+        val root = bookDir.canonicalFile
+        val numbering = com.example.data.workspace.PdfImageNumbering()
+        lessons.forEach { lesson ->
+            val startPage = lesson.pdfPageStart
+                ?: throw IllegalStateException("بداية نطاق صفحات الدرس مفقودة: ${lesson.title}.")
+            val endPage = lesson.pdfPageEnd
+                ?: throw IllegalStateException("نهاية نطاق صفحات الدرس مفقودة: ${lesson.title}.")
+            check(startPage >= 2 && endPage >= startPage) {
+                "نطاق صفحات المصدر غير صالح للدرس: ${lesson.title}"
+            }
+            val imageNumbers = (startPage..endPage).mapNotNull(numbering::imageSequenceForPdfPage)
+            check(imageNumbers.isNotEmpty()) {
+                "لا يحتوي نطاق الدرس ${lesson.title} صفحات مرقمة قابلة للعرض."
+            }
+            imageNumbers.forEach { imageNumber ->
+                val image = File(root, "$imageNumber.png")
+                check(image.isFile && image.length() > 0L &&
+                    image.canonicalPath.startsWith(root.path + File.separator)) {
+                    "صورة صفحة الدرس غير موجودة أو خارج مجلد الكتاب: ${lesson.title} • $imageNumber.png"
+                }
+            }
+        }
+    }
+
     private fun verifyInstalledBookFiles(
         bookDir: File, indexFile: File, manifestFile: File, expectedIndexSha: String,
         expectedManifestSha: String, lessons: List<LessonEntity>,
@@ -1232,38 +2038,24 @@ class EduMiniRepository(
         }
         check(snapshotFiles(bookDir) == expectedFiles) { "تغيرت ملفات الكتاب أثناء النقل إلى المساحة النشطة." }
         val root = bookDir.canonicalFile
-        appContext?.let { PDFBoxResourceLoader.init(it.applicationContext) }
+        val numbering = com.example.data.workspace.PdfImageNumbering()
         lessons.forEach { lesson ->
-            val pdf = lesson.pdfPath?.let(::File)
-                ?: throw IllegalStateException("مسار PDF مفقود للدرس ${lesson.title}.")
-            check(pdf.isFile && pdf.length() > 0L &&
-                pdf.canonicalPath.startsWith(root.path + File.separator)) {
-                "ملف PDF للدرس غير موجود أو خارج مجلد الكتاب: ${lesson.title}"
+            val startPage = lesson.pdfPageStart
+                ?: throw IllegalStateException("بداية نطاق صفحات الدرس مفقودة: ${lesson.title}.")
+            val endPage = lesson.pdfPageEnd
+                ?: throw IllegalStateException("نهاية نطاق صفحات الدرس مفقودة: ${lesson.title}.")
+            check(startPage >= 2 && endPage >= startPage) {
+                "نطاق صفحات المصدر غير صالح للدرس: ${lesson.title}"
             }
-            pdf.inputStream().use { input ->
-                val signature = ByteArray(5)
-                check(input.read(signature) == 5 && String(signature, Charsets.US_ASCII) == "%PDF-") {
-                    "ملف PDF للدرس غير قابل للقراءة أو تالف: ${lesson.title}"
-                }
+            val imageNumbers = (startPage..endPage).mapNotNull(numbering::imageSequenceForPdfPage)
+            check(imageNumbers.isNotEmpty()) {
+                "لا يحتوي نطاق الدرس ${lesson.title} صفحات مرقمة قابلة للعرض."
             }
-            if (appContext != null) {
-                val actualPages = runCatching {
-                    PDDocument.load(pdf, MemoryUsageSetting.setupTempFileOnly()).use { it.numberOfPages }
-                }.getOrElse { err ->
-                    throw IllegalStateException(
-                        "تعذر قراءة بنية PDF للدرس ${lesson.title}: ${err.message ?: "ملف تالف"}",
-                        err
-                    )
-                }
-                val startPage = lesson.pdfPageStart
-                val endPage = lesson.pdfPageEnd
-                if (startPage != null && endPage != null && endPage >= startPage) {
-                    val expectedPages = endPage - startPage + 1
-                    check(actualPages == expectedPages) {
-                        "عدد صفحات ملف PDF للدرس ${lesson.title} لا يطابق الفهرس (المتوقع $expectedPages، الفعلي $actualPages)."
-                    }
-                } else {
-                    check(actualPages > 0) { "ملف PDF للدرس ${lesson.title} لا يحتوي أي صفحات." }
+            imageNumbers.forEach { imageNumber ->
+                val image = File(root, "$imageNumber.png")
+                check(image.isFile && image.length() > 0L &&
+                    image.canonicalPath.startsWith(root.path + File.separator)) {
+                    "صورة صفحة الدرس غير موجودة أو خارج مجلد الكتاب: ${lesson.title} • $imageNumber.png"
                 }
             }
         }
@@ -1341,7 +2133,66 @@ class EduMiniRepository(
         }
     }
 
-    private fun toWorkspaceCatalogGraph(imported: ImportedWorkspace): WorkspaceCatalogGraph {
+    private suspend fun toWorkspaceCatalogGraph(imported: ImportedWorkspace): WorkspaceCatalogGraph {
+        // Validate every imported BookRef against the same canonical identity used by
+        // PDF approval, direct binding and ZIP parsing. Never persist a valid year with
+        // a legacy or mismatched bookKey: dependent Room rows are isolated by this key.
+        val canonicalBookKeys = imported.books.map { book ->
+            val edition = requireNotNull(
+                com.example.data.workspace.WorkspacePathContract.normalizeEditionYear(book.editionKey)
+            ) {
+                "كتاب مستورد بلا سنة طبعة صالحة: ${book.relativePath}"
+            }
+            val parsedResult = curriculumCatalogDao?.let { CurriculumCatalogPathResolver(it).parse(book.relativePath) }
+                ?: com.example.data.workspace.WorkspacePathContract.parse(book.relativePath)
+            val parsedPath = parsedResult as? com.example.data.workspace.WorkspacePathContract.ParseResult.Resolved
+                ?: throw IllegalArgumentException("مسار الكتاب المستورد لا يطابق عقد الصف/الطبعة/المادة/القسم/الجزء أو ارتباطه في كتالوج Room: ${book.relativePath}")
+            val pathIdentity = parsedPath.value
+            require(book.partKey.equals(pathIdentity.partKey, ignoreCase = true)) {
+                "مفتاح الجزء في بيانات الكتاب لا يطابق مساره: ${book.relativePath}"
+            }
+            require(pathIdentity.gradeKey.equals(imported.gradeKey, ignoreCase = true)) {
+                "الصف في مسار الكتاب لا يطابق مساحة العمل: ${book.relativePath}"
+            }
+            require(pathIdentity.editionKey == edition) {
+                "سنة الطبعة في مسار الكتاب لا تطابق بياناته: ${book.relativePath}"
+            }
+            require(pathIdentity.subjectKey.equals(book.subjectKey, ignoreCase = true) &&
+                pathIdentity.componentKey.equals(book.componentKey, ignoreCase = true)
+            ) {
+                "المادة أو المكوّن في مسار الكتاب لا يطابق بياناته: ${book.relativePath}"
+            }
+            val layout = if (pathIdentity.partKey == "BOTH") {
+                com.example.data.workspace.IndexSourceLayout.MERGED_PARTS_FILE
+            } else {
+                com.example.data.workspace.IndexSourceLayout.SINGLE_PART_FILE
+            }
+            val identity = com.example.data.workspace.RoomBookIndexProjection.canonicalBookIdentity(
+                gradeKey = pathIdentity.gradeKey,
+                editionKey = edition,
+                subjectKey = pathIdentity.subjectKey,
+                componentKey = pathIdentity.componentKey,
+                sourceLayout = layout,
+                partKey = pathIdentity.partKey
+            )
+            require(book.bookKey == identity.bookKey) {
+                "مفتاح الكتاب لا يطابق هويته المركبة. المتوقع ${identity.bookKey}، المستلم ${book.bookKey}."
+            }
+            identity.bookKey
+        }.toSet()
+        require(canonicalBookKeys.size == imported.books.size) {
+            "توجد هويات كتب مكررة داخل مساحة العمل المستوردة."
+        }
+        require(imported.lessons.all { it.bookKey in canonicalBookKeys }) {
+            "يوجد درس مرتبط بمفتاح كتاب غير موجود في مساحة العمل المستوردة."
+        }
+        require(imported.indexRecords.all { it.bookKey in canonicalBookKeys }) {
+            "يوجد فهرس مرتبط بمفتاح كتاب غير موجود في مساحة العمل المستوردة."
+        }
+        require(imported.units.all { it.bookKey in canonicalBookKeys }) {
+            "توجد وحدة مرتبطة بمفتاح كتاب غير موجود في مساحة العمل المستوردة."
+        }
+
         val workspaceEntity = WorkspaceEntity(
             workspaceId = imported.workspaceId,
             gradeKey = imported.gradeKey,
@@ -1355,6 +2206,9 @@ class EduMiniRepository(
             BookEntity(
                 workspaceId = imported.workspaceId,
                 bookKey = book.bookKey,
+                editionKey = requireNotNull(com.example.data.workspace.WorkspacePathContract.normalizeEditionYear(book.editionKey)) {
+                    "كتاب مستورد بلا سنة طبعة صالحة: ${book.relativePath}"
+                },
                 title = book.title,
                 subjectKey = book.subjectKey,
                 componentKey = book.componentKey,
@@ -1392,8 +2246,6 @@ class EduMiniRepository(
                 title = lesson.title,
                 partKey = lesson.partKey,
                 pageRange = lesson.pageRange,
-                pdfPath = lesson.pdfPath,
-                sourceTextPath = lesson.sourceTextPath,
                 interactivePath = lesson.interactivePath,
                 printedPageRange = lesson.printedPageRange,
                 printedPageStart = lesson.printedPageStart,
@@ -1557,28 +2409,24 @@ class EduMiniRepository(
                 )
             }
             ?: DEFAULT_PROMPT_TEMPLATES.firstOrNull { it.task == task }
-        onProgress(18, "تجهيز ملف PDF الأصلي")
-        val attachmentMode = activeTemplate?.sourceAttachmentMode ?: "pdf_native"
+        onProgress(18, "تجهيز صور صفحات الدرس من مساحة العمل")
+        val attachmentMode = activeTemplate?.sourceAttachmentMode ?: "workspace_images"
         val shouldAttachSource = attachPdfPages && attachmentMode != "none"
-        val pdfPayload = if (shouldAttachSource && attachmentMode == "pdf_native" &&
-            selectedProvider == ProviderType.GEMINI &&
-            !lesson.pdfPath.isNullOrBlank()
-        ) {
-            aiGenerationService.extractLessonPdfBase64(lesson.pdfPath)
-        } else null
-        // OpenAI-compatible chat endpoints do not share a universal native-PDF contract.
-        // Rendered page images are retained as a compatibility fallback for those providers.
-        val needsRenderedPages = shouldAttachSource &&
-            !lesson.pdfPath.isNullOrBlank() && (
-                attachmentMode == "rendered_pages" ||
-                    selectedProvider == ProviderType.OPENAI_COMPATIBLE
-                )
-        val pageImages = if (needsRenderedPages) {
-            aiGenerationService.extractLessonPdfPageImagesBase64(lesson.pdfPath)
+        val book = dao.getBooksForWorkspaceSnapshot(workspaceId.ifBlank { lesson.workspaceId })
+            .firstOrNull { it.bookKey == lesson.bookKey }
+        // Lesson source attachments are read from the canonical image workspace for every provider.
+        // The original intake PDF is not a persisted lesson dependency.
+        val pageImages = if (shouldAttachSource && book != null) {
+            aiGenerationService.extractWorkspaceLessonPageImagesBase64(
+                workspaceRoot = lesson.rootPath,
+                bookRelativePath = book.relativePath,
+                pdfPageStart = lesson.pdfPageStart,
+                pdfPageEnd = lesson.pdfPageEnd
+            )
         } else emptyList()
-        onProgress(32, "تجهيز المرفقات ومخطط الاستجابة")
-        require(effectiveSource.isNotBlank() || pdfPayload != null || pageImages.isNotEmpty()) {
-            "لم يتم تجهيز نص أو ملف PDF صالح؛ تحقق من مسار ملف الدرس ثم أعد المحاولة."
+        onProgress(32, "تجهيز مرفقات الصور ومخطط الاستجابة")
+        require(effectiveSource.isNotBlank() || pageImages.isNotEmpty()) {
+            "لم يتم تجهيز نص أو صور صفحات صالحة؛ تحقق من ارتباط صور الدرس في مساحة العمل ثم أعد المحاولة."
         }
         // Question JSON is derived from the canonical question-content contract, not a second editable template schema.
         val responseSchema = when (task) {
@@ -1613,9 +2461,7 @@ class EduMiniRepository(
         }
         val schemaHash = sha256Full(responseSchema)
         val mappingHash = sha256Full(responseMapping)
-        val pdfHash = pdfPayload?.sha256 ?: if (shouldAttachSource && !lesson.pdfPath.isNullOrBlank()) {
-            aiGenerationService.sha256LessonPdf(lesson.pdfPath)
-        } else ""
+        val pdfHash = if (shouldAttachSource) book?.sourceSha256.orEmpty() else ""
         val requestSeed = listOf(
             activeTemplate?.id.orEmpty(),
             activeTemplate?.version?.toString().orEmpty(),
@@ -1666,7 +2512,7 @@ class EduMiniRepository(
                 questionCount = questionCount,
                 questionTypeIds = questionTypeIds,
                 questionLanguage = questionLanguage,
-                attachedPdfPagesCount = if (pdfPayload != null) 1 else pageImages.size,
+                attachedPdfPagesCount = pageImages.size,
                 questionStyleHint = questionStyleHint,
                 difficultyHint = difficultyHint,
                 responseSchemaJson = responseSchema,
@@ -1685,7 +2531,7 @@ class EduMiniRepository(
                 requestedProfileId = selectedProfileId,
                 modelFallbackIds = modelFallbackIds,
                 pdfPageImagesBase64 = pageImages,
-                pdfDocumentBase64 = pdfPayload?.base64,
+                pdfDocumentBase64 = null,
                 responseSchemaJson = responseSchema,
                 responseFormat = responseFormat,
                 templateId = activeTemplate?.id.orEmpty(),
@@ -2224,31 +3070,19 @@ class EduMiniRepository(
     }
 
     /**
-     * Reads the lesson's extracted text sidecar for learner presentation.
-     * Storage access stays in the data layer; Compose receives only the resolved text.
+     * Reads the approved lesson text from Room. Workspace sidecar TXT/Markdown files
+     * are not a content source in the image-only Workspace contract.
      */
     suspend fun readLessonSourceText(lesson: LessonRef): String? = withContext(Dispatchers.IO) {
-        val context = appContext ?: return@withContext null
-        val sourcePath = lesson.sourceTextPath?.takeIf { it.isNotBlank() }
-        val fromSource = sourcePath?.let { path ->
-            UriIO.readText(context, path)
-                ?.trim()
-                ?.takeIf { text -> text.isNotEmpty() }
-        }
-        if (!fromSource.isNullOrBlank()) return@withContext fromSource
-
-        val rawPdf = lesson.pdfPath
-            ?.takeIf { it.isNotBlank() && !UriIO.isContentUri(it) }
-            ?: return@withContext null
-        val pdfFile = File(rawPdf)
-        val parent = pdfFile.parentFile ?: return@withContext null
-        val txtSibling = File(parent, pdfFile.nameWithoutExtension + ".txt")
-        val mdSibling = File(parent, pdfFile.nameWithoutExtension + ".md")
-        when {
-            txtSibling.isFile -> txtSibling.readText(Charsets.UTF_8).trim().takeIf { it.isNotEmpty() }
-            mdSibling.isFile -> mdSibling.readText(Charsets.UTF_8).trim().takeIf { it.isNotEmpty() }
-            else -> null
-        }
+        val workspaceId = lesson.workspaceId.ifBlank { lesson.rootPath }
+        if (workspaceId.isBlank()) return@withContext null
+        dao.getLessonTextSnapshot(
+            workspaceId = workspaceId,
+            legacyRootPath = lesson.rootPath,
+            bookKey = lesson.bookKey,
+            unitKey = lesson.unitKey,
+            lessonKey = lesson.lessonKey
+        )?.content?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     suspend fun saveLessonText(
@@ -3090,41 +3924,13 @@ class EduMiniRepository(
         learnerProfiles: List<LearnerProfile> = emptyList(),
         activeLearnerId: String = LearnerProfile.DEFAULT_USER_ID
     ): ExportReceipt = withContext(Dispatchers.IO) {
-        val drafts = dao.observeDraftsForWorkspace(workspace.workspaceId, workspace.rootPath).first()
-        val questionEntities = dao.observeQuestionsForWorkspace(workspace.workspaceId).first()
-        val questions = questionEntities.map { it.toModel() }
-        val assessments = dao.observeAssessmentsForWorkspace(workspace.workspaceId).first()
-        val attempts = dao.observeAllAssessmentAttempts(workspace.workspaceId).first()
-        val qAttempts = dao.observeQuestionAttemptsForWorkspace(workspace.workspaceId).first()
-        val progress = dao.observeAllProgressForWorkspace(workspace.workspaceId).first()
-        val notes = dao.observeTeacherNotesForWorkspace(workspace.workspaceId).first()
-        val studyDays = dao.observeAllStudyDays().first()
-        val templates = dao.observePromptTemplates().first()
-        val lessonTexts = dao.observeLessonTextsForWorkspace(workspace.workspaceId, workspace.rootPath).first()
-        val fullBackup = WorkspaceExporter.serializeFullBackup(
-            workspaceId = workspace.workspaceId,
-            drafts = drafts,
-            questions = questionEntities,
-            assessments = assessments,
-            attempts = attempts,
-            progress = progress,
-            notes = notes,
-            studyDays = studyDays,
-            templates = templates,
-            questionAttempts = qAttempts,
-            learnerProfiles = learnerProfiles,
-            activeLearnerId = activeLearnerId,
-            lessonTexts = lessonTexts
-        )
-        WorkspaceExporter.exportLegacyWorkspaceZip(
+        val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب لتصدير صور مساحة العمل.")
+        // Workspace archive is intentionally image-only. Room catalog and learning
+        // records are exported separately through exportFullBackupJson().
+        WorkspaceExporter.exportWorkspaceImagesZip(
             outputStream = outputStream,
             workspace = workspace,
-            drafts = drafts,
-            questions = questions,
-            assessments = assessments,
-            fullBackupJson = fullBackup,
-            context = appContext,
-            lessonTexts = lessonTexts
+            context = context
         )
     }
 
@@ -3144,6 +3950,10 @@ class EduMiniRepository(
         val studyDays = dao.observeAllStudyDays().first()
         val templates = dao.observePromptTemplates().first()
         val lessonTexts = dao.observeLessonTextsForWorkspace(workspace.workspaceId, workspace.rootPath).first()
+        val workspaceCatalog = dao.getWorkspaceByIdSnapshot(workspace.workspaceId)
+        val catalogBooks = dao.getBooksForWorkspaceSnapshot(workspace.workspaceId)
+        val catalogUnits = dao.observeWorkspaceUnits(workspace.workspaceId).first()
+        val catalogLessons = dao.getLessonsForWorkspaceSnapshot(workspace.workspaceId)
         val payload = WorkspaceExporter.serializeFullBackup(
             workspaceId = workspace.workspaceId,
             drafts = drafts,
@@ -3157,21 +3967,116 @@ class EduMiniRepository(
             questionAttempts = qAttempts,
             learnerProfiles = learnerProfiles,
             activeLearnerId = activeLearnerId,
-            lessonTexts = lessonTexts
+            lessonTexts = lessonTexts,
+            workspace = workspaceCatalog,
+            books = catalogBooks,
+            units = catalogUnits,
+            lessons = catalogLessons
         )
         outputStream.writer(Charsets.UTF_8).use { writer ->
             writer.write(payload)
         }
-        drafts.size + questions.size + assessments.size + notes.size + qAttempts.size + lessonTexts.size
+        drafts.size + questions.size + assessments.size + notes.size + qAttempts.size + lessonTexts.size + catalogBooks.size + catalogUnits.size + catalogLessons.size
     }
 
     suspend fun importFullBackupJson(
         rawJson: String,
         targetWorkspaceId: String
     ): String = withContext(Dispatchers.IO) {
+        val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب لاستعادة النسخة الاحتياطية.")
         val bundle = WorkspaceExporter.parseFullBackup(rawJson)
         val wsId = targetWorkspaceId.ifBlank { bundle.workspaceId }
         val remapIds = wsId != bundle.workspaceId
+
+        bundle.workspaceCatalog?.let { catalog ->
+            val existingWorkspace = dao.getWorkspaceByIdSnapshot(wsId)
+            val localRoot = existingWorkspace?.rootPath
+                ?: java.io.File(context.filesDir, "edumini/workspaces/$wsId").absolutePath
+            val restoredWorkspace = WorkspaceEntity(
+                workspaceId = wsId,
+                gradeKey = catalog.gradeKey,
+                rootPath = localRoot,
+                title = catalog.title,
+                filesCount = catalog.filesCount,
+                warningsJson = catalog.warningsJson,
+                importedAt = System.currentTimeMillis()
+            )
+            val restoredBooks = bundle.books.map { book ->
+                BookEntity(
+                    workspaceId = wsId,
+                    bookKey = book.bookKey,
+                    editionKey = book.editionKey,
+                    title = book.title,
+                    subjectKey = book.subjectKey,
+                    componentKey = book.componentKey,
+                    relativePath = book.relativePath,
+                    lessonsCount = book.lessonsCount,
+                    coverPath = null,
+                    sourcePdfPath = null,
+                    subjectName = book.subjectName,
+                    schemaVersion = book.schemaVersion,
+                    gradeName = book.gradeName,
+                    sourceLayout = book.sourceLayout,
+                    sourceLayoutEvidence = book.sourceLayoutEvidence,
+                    partKey = book.partKey,
+                    offset = book.offset,
+                    approvalStatus = book.approvalStatus,
+                    requiresReview = book.requiresReview,
+                    totalPdfPages = book.totalPdfPages,
+                    tocPdfPageStart = book.tocPdfPageStart,
+                    tocPdfPageEnd = book.tocPdfPageEnd,
+                    sourceFileName = book.sourceFileName,
+                    sourceSha256 = book.sourceSha256,
+                    sourceReviewStatus = book.sourceReviewStatus
+                )
+            }
+            val restoredUnits = bundle.units.map { unit ->
+                WorkspaceUnitEntity(
+                    workspaceId = wsId,
+                    bookKey = unit.bookKey,
+                    unitKey = unit.unitKey,
+                    title = unit.title,
+                    partKey = unit.partKey,
+                    sortOrder = unit.sortOrder,
+                    sourceIndexPath = "",
+                    proposedPartKey = unit.proposedPartKey,
+                    assignmentStatus = unit.assignmentStatus,
+                    assignmentSource = unit.assignmentSource,
+                    assignmentEvidence = unit.assignmentEvidence
+                )
+            }
+            val restoredLessons = bundle.lessons.map { lesson ->
+                LessonEntity(
+                    workspaceId = wsId,
+                    grade = lesson.grade,
+                    rootPath = localRoot,
+                    bookKey = lesson.bookKey,
+                    bookTitle = lesson.bookTitle,
+                    subjectKey = lesson.subjectKey,
+                    componentKey = lesson.componentKey,
+                    unitKey = lesson.unitKey,
+                    unitTitle = lesson.unitTitle,
+                    lessonKey = lesson.lessonKey,
+                    title = lesson.title,
+                    partKey = lesson.partKey,
+                    pageRange = lesson.pageRange,
+                    interactivePath = null,
+                    printedPageRange = lesson.printedPageRange,
+                    printedPageStart = lesson.printedPageStart,
+                    printedPageEnd = lesson.printedPageEnd,
+                    pdfPageStart = lesson.pdfPageStart,
+                    pdfPageEnd = lesson.pdfPageEnd,
+                    sortOrder = lesson.sortOrder
+                )
+            }
+            dao.syncDirectWorkspaceCatalog(
+                workspace = restoredWorkspace,
+                books = restoredBooks,
+                lessons = restoredLessons,
+                indexes = emptyList(),
+                units = restoredUnits
+            )
+        }
         val draftIdMap = bundle.drafts.associate { it.id to if (remapIds) "draft-import-${UUID.randomUUID()}" else it.id }
         val questionIdMap = bundle.questions.associate { it.id to if (remapIds) "q-import-${UUID.randomUUID()}" else it.id }
         val assessmentIdMap = bundle.assessments.associate { it.id to if (remapIds) "assessment-import-${UUID.randomUUID()}" else it.id }
@@ -3934,6 +4839,7 @@ class EduMiniRepository(
 
     private fun BookEntity.toModel() = BookRef(
         bookKey = bookKey,
+        editionKey = editionKey,
         title = title,
         subjectKey = subjectKey,
         componentKey = componentKey,
@@ -3952,6 +4858,8 @@ class EduMiniRepository(
         partKey = partKey,
         offset = offset,
         totalPdfPages = totalPdfPages,
+        tocPdfPageStart = tocPdfPageStart,
+        tocPdfPageEnd = tocPdfPageEnd,
         sourceFileName = sourceFileName,
         sourceSha256 = sourceSha256
     )
@@ -3969,9 +4877,7 @@ class EduMiniRepository(
         title = title,
         partKey = partKey,
         pageRange = pageRange,
-        pdfPath = pdfPath,
         workspaceId = wsId,
-        sourceTextPath = sourceTextPath,
         interactivePath = interactivePath,
         printedPageRange = printedPageRange,
         printedPageStart = printedPageStart,

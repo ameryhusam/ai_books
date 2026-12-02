@@ -26,6 +26,7 @@ class BookIndexReviewEditorTest {
         bookTitle = "العلوم للصف السادس",
         gradeKey = "G06",
         gradeName = "الصف السادس الأساسي",
+        editionKey = "2026",
         subjectKey = "SCI",
         subjectName = "العلوم",
         componentKey = null,
@@ -231,6 +232,7 @@ class BookIndexReviewEditorTest {
 
         assertFalse(merged.reviewerConfirmed)
         assertEquals("العلوم المعتمد من المراجع", merged.bookTitle)
+        assertEquals("2026", merged.editionKey)
         assertEquals(4, merged.offset)
         assertEquals(IndexSourceLayout.MERGED_PARTS_FILE, merged.sourceLayout)
         assertEquals(3, merged.units.size)
@@ -246,6 +248,7 @@ class BookIndexReviewEditorTest {
             preserveConfirmedEdits = false
         )
         assertEquals("عنوان مقترح من AI", overwritten.bookTitle)
+        assertEquals("2026", overwritten.editionKey)
         assertEquals(1, overwritten.offset)
         assertEquals(2, overwritten.units.size)
     }

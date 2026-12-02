@@ -12,8 +12,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.room.Transaction
 import androidx.room.migration.Migration
+import androidx.room.Transaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
@@ -32,13 +32,15 @@ data class WorkspaceEntity(
     tableName = "books",
     indices = [
         Index(value = ["workspaceId"]),
-        Index(name = "index_books_workspaceId_bookKey", value = ["workspaceId", "bookKey"], unique = true)
+        Index(name = "index_books_workspaceId_bookKey", value = ["workspaceId", "bookKey"], unique = true),
+        Index(name = "index_books_workspaceId_editionKey", value = ["workspaceId", "editionKey"])
     ]
 )
 data class BookEntity(
     @PrimaryKey(autoGenerate = true) val rowId: Long = 0,
     val workspaceId: String,
     val bookKey: String,
+    val editionKey: String,
     val title: String,
     val subjectKey: String,
     val componentKey: String?,
@@ -58,6 +60,8 @@ data class BookEntity(
     @ColumnInfo(defaultValue = "'LEGACY_UNVERIFIED'") val approvalStatus: String = "LEGACY_UNVERIFIED",
     @ColumnInfo(defaultValue = "1") val requiresReview: Boolean = true,
     @ColumnInfo(defaultValue = "0") val totalPdfPages: Int = 0,
+    @ColumnInfo(defaultValue = "NULL") val tocPdfPageStart: Int? = null,
+    @ColumnInfo(defaultValue = "NULL") val tocPdfPageEnd: Int? = null,
     val sourceFileName: String? = null,
     val sourceSha256: String? = null,
     @ColumnInfo(defaultValue = "'UNKNOWN'") val sourceReviewStatus: String = "UNKNOWN"
@@ -93,8 +97,6 @@ data class LessonEntity(
     val title: String,
     val partKey: String?,
     val pageRange: String?,
-    val pdfPath: String?,
-    @ColumnInfo(name = "source_text_path") val sourceTextPath: String? = null,
     @ColumnInfo(name = "interactive_path") val interactivePath: String? = null,
     @ColumnInfo(name = "printed_page_range") val printedPageRange: String? = null,
     @ColumnInfo(name = "printed_page_start") val printedPageStart: Int? = null,
@@ -495,7 +497,13 @@ interface EduMiniDao {
         }
         val existingBooksByKey = existingBooks.associateBy { it.bookKey }
         val stableBooks = incomingBooks.map { incoming ->
-            existingBooksByKey[incoming.bookKey]?.let { incoming.copy(rowId = it.rowId) } ?: incoming
+            existingBooksByKey[incoming.bookKey]?.let { existing ->
+                incoming.copy(
+                    rowId = existing.rowId,
+                    tocPdfPageStart = existing.tocPdfPageStart,
+                    tocPdfPageEnd = existing.tocPdfPageEnd
+                )
+            } ?: incoming
         }
 
         val existingLessons = getLessonsForWorkspaceSnapshot(workspace.workspaceId)
@@ -555,6 +563,9 @@ interface EduMiniDao {
     @Query("SELECT * FROM books WHERE workspaceId = :workspaceId AND bookKey = :bookKey LIMIT 1")
     suspend fun getBookSnapshot(workspaceId: String, bookKey: String): BookEntity?
 
+    @Query("UPDATE books SET tocPdfPageStart = :startPage, tocPdfPageEnd = :endPage WHERE workspaceId = :workspaceId AND bookKey = :bookKey")
+    suspend fun updateBookTocPageRange(workspaceId: String, bookKey: String, startPage: Int, endPage: Int): Int
+
     @Query("SELECT * FROM workspace_units WHERE workspace_id = :workspaceId AND book_key = :bookKey ORDER BY sort_order ASC")
     suspend fun getWorkspaceUnitsForBookSnapshot(workspaceId: String, bookKey: String): List<WorkspaceUnitEntity>
 
@@ -577,8 +588,12 @@ interface EduMiniDao {
     ) {
         insertWorkspace(workspace)
         val existingBook = getBookSnapshot(workspace.workspaceId, book.bookKey)
-        val bookToSave = if (existingBook != null && book.rowId == 0L) {
-            book.copy(rowId = existingBook.rowId)
+        val bookToSave = if (existingBook != null) {
+            book.copy(
+                rowId = if (book.rowId == 0L) existingBook.rowId else book.rowId,
+                tocPdfPageStart = existingBook.tocPdfPageStart,
+                tocPdfPageEnd = existingBook.tocPdfPageEnd
+            )
         } else {
             book
         }
@@ -1071,538 +1086,106 @@ interface EduMiniDao {
         AssessmentEntity::class,
         AssessmentAttemptEntity::class,
         TeacherNoteEntity::class,
-        PromptTemplateEntity::class
+        PromptTemplateEntity::class,
+        CurriculumCatalogEntryEntity::class,
+        CurriculumCatalogAliasEntity::class,
+        CurriculumSubjectComponentEntity::class
     ],
-    version = 20,
+    version = 26,
     exportSchema = true
 )
 abstract class EduMiniDatabase : RoomDatabase() {
     abstract fun eduMiniDao(): EduMiniDao
+    abstract fun curriculumCatalogDao(): CurriculumCatalogDao
 
     companion object {
+        val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS curriculum_subject_components (subject_key TEXT NOT NULL, component_key TEXT NOT NULL, PRIMARY KEY(subject_key, component_key))"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_curriculum_subject_components_component_key ON curriculum_subject_components(component_key)"
+                )
+            }
+        }
+
+        val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS lessons_new")
+                db.execSQL(
+                    """
+                    CREATE TABLE lessons_new (
+                        rowId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        workspaceId TEXT NOT NULL,
+                        grade TEXT NOT NULL,
+                        rootPath TEXT NOT NULL,
+                        bookKey TEXT NOT NULL,
+                        bookTitle TEXT NOT NULL,
+                        subjectKey TEXT NOT NULL,
+                        componentKey TEXT,
+                        unitKey TEXT NOT NULL,
+                        unitTitle TEXT NOT NULL,
+                        lessonKey TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        partKey TEXT,
+                        pageRange TEXT,
+                        interactive_path TEXT,
+                        printed_page_range TEXT,
+                        printed_page_start INTEGER,
+                        printed_page_end INTEGER,
+                        pdf_page_start INTEGER,
+                        pdf_page_end INTEGER,
+                        sort_order INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO lessons_new (
+                        rowId, workspaceId, grade, rootPath, bookKey, bookTitle, subjectKey,
+                        componentKey, unitKey, unitTitle, lessonKey, title, partKey, pageRange,
+                        interactive_path, printed_page_range, printed_page_start, printed_page_end,
+                        pdf_page_start, pdf_page_end, sort_order
+                    )
+                    SELECT
+                        rowId, workspaceId, grade, rootPath, bookKey, bookTitle, subjectKey,
+                        componentKey, unitKey, unitTitle, lessonKey, title, partKey, pageRange,
+                        interactive_path, printed_page_range, printed_page_start, printed_page_end,
+                        pdf_page_start, pdf_page_end, sort_order
+                    FROM lessons
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE lessons")
+                db.execSQL("ALTER TABLE lessons_new RENAME TO lessons")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_lessons_workspaceId_bookKey ON lessons(workspaceId, bookKey)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_lessons_workspaceId_bookKey_unitKey_lessonKey ON lessons(workspaceId, bookKey, unitKey, lessonKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_lessons_workspace_book_unit_sort ON lessons(workspaceId, bookKey, unitKey, sort_order)")
+            }
+        }
+
+        val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // These were provisional example links, not verified curriculum facts.
+                // Membership is now created explicitly by an administrator in Room.
+                db.execSQL("""
+                    DELETE FROM curriculum_subject_components
+                    WHERE (subject_key = 'SOC' AND component_key IN ('GEO', 'HIST', 'TARBIA'))
+                       OR (subject_key = 'ENG' AND component_key IN ('COURSE', 'WORKBOOK'))
+                       OR (subject_key = 'SCI' AND component_key = 'COURSE')
+                """.trimIndent())
+            }
+        }
+
+        val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE books ADD COLUMN tocPdfPageStart INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE books ADD COLUMN tocPdfPageEnd INTEGER DEFAULT NULL")
+            }
+        }
+
         @Volatile
         private var instance: EduMiniDatabase? = null
-
-        val MIGRATION_1_2 = object : Migration(1, 2) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE generation_drafts ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
-                db.execSQL("ALTER TABLE generation_drafts ADD COLUMN source_pages TEXT")
-                db.execSQL("ALTER TABLE generation_drafts ADD COLUMN source_hash TEXT")
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS interactive_packages (
-                        id TEXT NOT NULL PRIMARY KEY,
-                        workspace_id TEXT NOT NULL,
-                        grade_key TEXT NOT NULL,
-                        book_key TEXT NOT NULL,
-                        unit_key TEXT NOT NULL,
-                        lesson_key TEXT NOT NULL,
-                        kind TEXT NOT NULL,
-                        title TEXT NOT NULL,
-                        root_dir TEXT NOT NULL,
-                        entry_file TEXT NOT NULL,
-                        source_pages TEXT,
-                        version INTEGER NOT NULL,
-                        status TEXT NOT NULL,
-                        published_for_students INTEGER NOT NULL,
-                        report_json TEXT NOT NULL,
-                        created_at TEXT NOT NULL
-                    )
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    """
-                    CREATE INDEX IF NOT EXISTS idx_packages_lesson
-                    ON interactive_packages (workspace_id, book_key, unit_key, lesson_key, version)
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS generation_runs (
-                        id TEXT NOT NULL PRIMARY KEY,
-                        workspace_id TEXT NOT NULL,
-                        lesson_key TEXT NOT NULL,
-                        task TEXT NOT NULL,
-                        provider_label TEXT NOT NULL,
-                        model TEXT NOT NULL,
-                        status TEXT NOT NULL,
-                        error_summary TEXT,
-                        created_at TEXT NOT NULL
-                    )
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    """
-                    CREATE INDEX IF NOT EXISTS idx_runs_created
-                    ON generation_runs (created_at)
-                    """.trimIndent()
-                )
-            }
-        }
-
-        val MIGRATION_2_3 = object : Migration(2, 3) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS lesson_progress (
-                        workspace_id TEXT NOT NULL,
-                        book_key TEXT NOT NULL,
-                        unit_key TEXT NOT NULL,
-                        lesson_key TEXT NOT NULL,
-                        completed INTEGER NOT NULL DEFAULT 0,
-                        points_earned INTEGER NOT NULL DEFAULT 0,
-                        completed_at TEXT,
-                        PRIMARY KEY (workspace_id, book_key, unit_key, lesson_key)
-                    )
-                    """.trimIndent()
-                )
-            }
-        }
-
-        val MIGRATION_3_4 = object : Migration(3, 4) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS study_days (
-                        activity_date TEXT NOT NULL PRIMARY KEY,
-                        actions_count INTEGER NOT NULL DEFAULT 1,
-                        last_updated_at TEXT NOT NULL
-                    )
-                    """.trimIndent()
-                )
-            }
-        }
-
-        val MIGRATION_4_5 = object : Migration(4, 5) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS questions (
-                        id TEXT NOT NULL PRIMARY KEY,
-                        workspace_id TEXT NOT NULL,
-                        grade_key TEXT NOT NULL,
-                        book_key TEXT NOT NULL,
-                        unit_key TEXT NOT NULL,
-                        lesson_key TEXT NOT NULL,
-                        lesson_title TEXT NOT NULL,
-                        type TEXT NOT NULL,
-                        prompt TEXT NOT NULL,
-                        options_json TEXT NOT NULL,
-                        correct_answer TEXT NOT NULL,
-                        rationale TEXT NOT NULL,
-                        difficulty TEXT NOT NULL,
-                        source_pages TEXT,
-                        fingerprint TEXT NOT NULL,
-                        reviewed INTEGER NOT NULL DEFAULT 0,
-                        created_at TEXT NOT NULL
-                    )
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    """
-                    CREATE INDEX IF NOT EXISTS idx_questions_workspace_lesson
-                    ON questions (workspace_id, book_key, unit_key, lesson_key)
-                    """.trimIndent()
-                )
-            }
-        }
-
-        val MIGRATION_5_6 = object : Migration(5, 6) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS assessments (
-                        id TEXT NOT NULL PRIMARY KEY,
-                        workspace_id TEXT NOT NULL,
-                        title TEXT NOT NULL,
-                        kind TEXT NOT NULL,
-                        question_ids_json TEXT NOT NULL,
-                        time_limit_minutes INTEGER NOT NULL,
-                        pass_score_percent INTEGER NOT NULL,
-                        created_at TEXT NOT NULL
-                    )
-                    """.trimIndent()
-                )
-                db.execSQL("CREATE INDEX IF NOT EXISTS idx_assessments_ws ON assessments (workspace_id)")
-
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS assessment_attempts (
-                        id TEXT NOT NULL PRIMARY KEY,
-                        assessment_id TEXT NOT NULL,
-                        assessment_title TEXT NOT NULL,
-                        workspace_id TEXT NOT NULL,
-                        correct_count INTEGER NOT NULL,
-                        total_questions INTEGER NOT NULL,
-                        score_percent INTEGER NOT NULL,
-                        passed INTEGER NOT NULL,
-                        duration_seconds INTEGER NOT NULL,
-                        earned_xp INTEGER NOT NULL,
-                        completed_at TEXT NOT NULL
-                    )
-                    """.trimIndent()
-                )
-                db.execSQL("CREATE INDEX IF NOT EXISTS idx_attempts_ws ON assessment_attempts (workspace_id, completed_at)")
-
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS teacher_notes (
-                        workspace_id TEXT NOT NULL,
-                        book_key TEXT NOT NULL,
-                        unit_key TEXT NOT NULL,
-                        lesson_key TEXT NOT NULL,
-                        note_text TEXT NOT NULL,
-                        bookmarked INTEGER NOT NULL DEFAULT 0,
-                        updated_at TEXT NOT NULL,
-                        PRIMARY KEY (workspace_id, book_key, unit_key, lesson_key)
-                    )
-                    """.trimIndent()
-                )
-
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS prompt_templates (
-                        id TEXT NOT NULL PRIMARY KEY,
-                        title TEXT NOT NULL,
-                        task TEXT NOT NULL,
-                        instructions TEXT NOT NULL,
-                        created_at TEXT NOT NULL
-                    )
-                    """.trimIndent()
-                )
-            }
-        }
-
-        val MIGRATION_6_7 = object : Migration(6, 7) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE books ADD COLUMN coverPath TEXT")
-                db.execSQL("ALTER TABLE books ADD COLUMN sourcePdfPath TEXT")
-            }
-        }
-
-        val MIGRATION_7_8 = object : Migration(7, 8) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE lessons ADD COLUMN source_text_path TEXT")
-                db.execSQL("ALTER TABLE lessons ADD COLUMN interactive_path TEXT")
-                db.execSQL("ALTER TABLE generation_runs ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE generation_runs ADD COLUMN tokens_used INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE questions ADD COLUMN concept_tag TEXT NOT NULL DEFAULT ''")
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS question_attempts (
-                        id TEXT NOT NULL PRIMARY KEY,
-                        workspace_id TEXT NOT NULL,
-                        question_id TEXT NOT NULL,
-                        concept_tag TEXT NOT NULL,
-                        selected_answer TEXT NOT NULL,
-                        is_correct INTEGER NOT NULL,
-                        source_mode TEXT NOT NULL DEFAULT 'lesson_quiz',
-                        answered_at TEXT NOT NULL
-                    )
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    """
-                    CREATE INDEX IF NOT EXISTS idx_q_attempts_ws_question
-                    ON question_attempts (workspace_id, question_id, answered_at)
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    """
-                    CREATE INDEX IF NOT EXISTS idx_q_attempts_ws_concept
-                    ON question_attempts (workspace_id, concept_tag)
-                    """.trimIndent()
-                )
-            }
-        }
-
-        val MIGRATION_8_9 = object : Migration(8, 9) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE question_attempts ADD COLUMN user_id TEXT NOT NULL DEFAULT 'learner_default'")
-                db.execSQL(
-                    """
-                    CREATE INDEX IF NOT EXISTS idx_q_attempts_ws_user
-                    ON question_attempts (workspace_id, user_id, answered_at)
-                    """.trimIndent()
-                )
-            }
-        }
-
-        val MIGRATION_9_10 = object : Migration(9, 10) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS workspace_indexes (
-                        workspace_id TEXT NOT NULL,
-                        book_key TEXT NOT NULL,
-                        index_uri TEXT NOT NULL,
-                        index_relative_path TEXT NOT NULL,
-                        manifest_uri TEXT,
-                        manifest_relative_path TEXT,
-                        index_sha256 TEXT NOT NULL,
-                        manifest_sha256 TEXT,
-                        index_schema_version TEXT,
-                        manifest_version TEXT,
-                        last_synced_at INTEGER NOT NULL,
-                        PRIMARY KEY(workspace_id, book_key)
-                    )
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS workspace_units (
-                        workspace_id TEXT NOT NULL,
-                        book_key TEXT NOT NULL,
-                        unit_key TEXT NOT NULL,
-                        title TEXT NOT NULL,
-                        part_key TEXT,
-                        sort_order INTEGER NOT NULL,
-                        source_index_path TEXT NOT NULL,
-                        PRIMARY KEY(workspace_id, book_key, unit_key)
-                    )
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    """
-                    CREATE INDEX IF NOT EXISTS idx_workspace_units_part
-                    ON workspace_units (workspace_id, book_key, part_key)
-                    """.trimIndent()
-                )
-            }
-        }
-
-        val MIGRATION_10_11 = object : Migration(10, 11) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE books ADD COLUMN subjectName TEXT")
-            }
-        }
-
-        val MIGRATION_11_12 = object : Migration(11, 12) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE lessons ADD COLUMN printed_page_range TEXT")
-            }
-        }
-
-        val MIGRATION_12_13 = object : Migration(12, 13) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE workspace_indexes ADD COLUMN source_sha256 TEXT")
-            }
-        }
-
-        val MIGRATION_13_14 = object : Migration(13, 14) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                // Keep the oldest row for each stable workspace/book identity.
-                db.execSQL(
-                    """
-                    DELETE FROM books
-                    WHERE rowId NOT IN (
-                        SELECT MIN(rowId)
-                        FROM books
-                        GROUP BY workspaceId, bookKey
-                    )
-                    """.trimIndent()
-                )
-                // A lesson is identified within its workspace, book and unit.
-                db.execSQL(
-                    """
-                    DELETE FROM lessons
-                    WHERE rowId NOT IN (
-                        SELECT MIN(rowId)
-                        FROM lessons
-                        GROUP BY workspaceId, bookKey, unitKey, lessonKey
-                    )
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    """
-                    CREATE UNIQUE INDEX IF NOT EXISTS index_books_workspaceId_bookKey
-                    ON books (workspaceId, bookKey)
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    """
-                    CREATE UNIQUE INDEX IF NOT EXISTS index_lessons_workspaceId_bookKey_unitKey_lessonKey
-                    ON lessons (workspaceId, bookKey, unitKey, lessonKey)
-                    """.trimIndent()
-                )
-            }
-        }
-
-        val MIGRATION_14_15 = object : Migration(14, 15) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                // Preserve legacy learning history under the default local learner.
-                db.execSQL("""
-                    CREATE TABLE IF NOT EXISTS lesson_progress_new (
-                        workspace_id TEXT NOT NULL,
-                        book_key TEXT NOT NULL,
-                        unit_key TEXT NOT NULL,
-                        lesson_key TEXT NOT NULL,
-                        completed INTEGER NOT NULL,
-                        points_earned INTEGER NOT NULL,
-                        completed_at TEXT,
-                        user_id TEXT NOT NULL DEFAULT 'learner_default',
-                        PRIMARY KEY(workspace_id, book_key, unit_key, lesson_key, user_id)
-                    )
-                """.trimIndent())
-                db.execSQL("""
-                    INSERT INTO lesson_progress_new
-                    (workspace_id, book_key, unit_key, lesson_key, completed, points_earned, completed_at, user_id)
-                    SELECT workspace_id, book_key, unit_key, lesson_key, completed, points_earned, completed_at, 'learner_default'
-                    FROM lesson_progress
-                """.trimIndent())
-                db.execSQL("DROP TABLE lesson_progress")
-                db.execSQL("ALTER TABLE lesson_progress_new RENAME TO lesson_progress")
-
-                db.execSQL("""
-                    CREATE TABLE IF NOT EXISTS study_days_new (
-                        activity_date TEXT NOT NULL,
-                        actions_count INTEGER NOT NULL,
-                        last_updated_at TEXT NOT NULL,
-                        user_id TEXT NOT NULL DEFAULT 'learner_default',
-                        PRIMARY KEY(activity_date, user_id)
-                    )
-                """.trimIndent())
-                db.execSQL("""
-                    INSERT INTO study_days_new (activity_date, actions_count, last_updated_at, user_id)
-                    SELECT activity_date, actions_count, last_updated_at, 'learner_default' FROM study_days
-                """.trimIndent())
-                db.execSQL("DROP TABLE study_days")
-                db.execSQL("ALTER TABLE study_days_new RENAME TO study_days")
-                db.execSQL("""
-                    CREATE INDEX IF NOT EXISTS idx_lesson_progress_ws_user
-                    ON lesson_progress (workspace_id, user_id)
-                """.trimIndent())
-                db.execSQL("""
-                    CREATE INDEX IF NOT EXISTS idx_study_days_user_date
-                    ON study_days (user_id, activity_date)
-                """.trimIndent())
-
-                db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN user_id TEXT NOT NULL DEFAULT 'learner_default'")
-                db.execSQL("""
-                    CREATE INDEX IF NOT EXISTS idx_attempts_ws_user
-                    ON assessment_attempts (workspace_id, user_id, completed_at)
-                """.trimIndent())
-            }
-        }
-
-        val MIGRATION_15_16 = object : Migration(15, 16) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE prompt_templates ADD COLUMN response_schema_json TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE prompt_templates ADD COLUMN response_mapping_json TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE prompt_templates ADD COLUMN response_format TEXT NOT NULL DEFAULT 'text'")
-                db.execSQL("ALTER TABLE prompt_templates ADD COLUMN source_attachment_mode TEXT NOT NULL DEFAULT 'pdf_native'")
-                db.execSQL("ALTER TABLE prompt_templates ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
-
-                db.execSQL("ALTER TABLE generation_drafts ADD COLUMN template_id TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE generation_drafts ADD COLUMN template_version INTEGER NOT NULL DEFAULT 1")
-                db.execSQL("ALTER TABLE generation_drafts ADD COLUMN response_schema_hash TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE generation_drafts ADD COLUMN request_fingerprint TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE generation_drafts ADD COLUMN content_hash TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE generation_drafts ADD COLUMN source_pdf_hash TEXT NOT NULL DEFAULT ''")
-            }
-        }
-
-        val MIGRATION_16_17 = object : Migration(16, 17) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE generation_drafts ADD COLUMN prompt_used TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE generation_drafts ADD COLUMN response_schema_json TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE generation_drafts ADD COLUMN source_index_sha256 TEXT NOT NULL DEFAULT ''")
-
-                db.execSQL("ALTER TABLE questions ADD COLUMN draft_id TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE questions ADD COLUMN template_id TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE questions ADD COLUMN prompt_used TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE questions ADD COLUMN response_schema_json TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE questions ADD COLUMN source_index_sha256 TEXT NOT NULL DEFAULT ''")
-
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS lesson_texts (
-                        workspace_id TEXT NOT NULL,
-                        grade_key TEXT NOT NULL,
-                        book_key TEXT NOT NULL,
-                        unit_key TEXT NOT NULL,
-                        lesson_key TEXT NOT NULL,
-                        lesson_title TEXT NOT NULL,
-                        content TEXT NOT NULL,
-                        extraction_method TEXT NOT NULL DEFAULT 'manual',
-                        source_pages TEXT,
-                        source_pdf_hash TEXT NOT NULL DEFAULT '',
-                        source_index_sha256 TEXT NOT NULL DEFAULT '',
-                        template_id TEXT NOT NULL DEFAULT '',
-                        prompt_used TEXT NOT NULL DEFAULT '',
-                        response_schema_json TEXT NOT NULL DEFAULT '',
-                        content_hash TEXT NOT NULL DEFAULT '',
-                        version INTEGER NOT NULL DEFAULT 1,
-                        updated_at TEXT NOT NULL,
-                        PRIMARY KEY(workspace_id, book_key, unit_key, lesson_key)
-                    )
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    """
-                    CREATE INDEX IF NOT EXISTS idx_lesson_texts_ws
-                    ON lesson_texts (workspace_id)
-                    """.trimIndent()
-                )
-            }
-        }
-
-        val MIGRATION_17_18 = object : Migration(17, 18) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                // Book-level fields from edu.book_index.v2 and book_manifest.v2.
-                // Legacy records retain an unknown/needs-review state; no page mapping is inferred.
-                db.execSQL("ALTER TABLE books ADD COLUMN schemaVersion TEXT NOT NULL DEFAULT 'edu.book_index.v2'")
-                db.execSQL("ALTER TABLE books ADD COLUMN gradeName TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE books ADD COLUMN sourceLayout TEXT NOT NULL DEFAULT 'UNKNOWN'")
-                db.execSQL("ALTER TABLE books ADD COLUMN sourceLayoutEvidence TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE books ADD COLUMN partKey TEXT")
-                db.execSQL("ALTER TABLE books ADD COLUMN offset INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE books ADD COLUMN approvalStatus TEXT NOT NULL DEFAULT 'LEGACY_UNVERIFIED'")
-                db.execSQL("ALTER TABLE books ADD COLUMN requiresReview INTEGER NOT NULL DEFAULT 1")
-                db.execSQL("ALTER TABLE books ADD COLUMN totalPdfPages INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE books ADD COLUMN sourceFileName TEXT")
-                db.execSQL("ALTER TABLE books ADD COLUMN sourceSha256 TEXT")
-                db.execSQL("ALTER TABLE books ADD COLUMN sourceReviewStatus TEXT NOT NULL DEFAULT 'UNKNOWN'")
-
-                // Unit assignment provenance. Old assignments are not promoted to trusted evidence.
-                db.execSQL("ALTER TABLE workspace_units ADD COLUMN proposed_part_key TEXT")
-                db.execSQL("ALTER TABLE workspace_units ADD COLUMN assignment_status TEXT NOT NULL DEFAULT 'need_review'")
-                db.execSQL("ALTER TABLE workspace_units ADD COLUMN assignment_source TEXT NOT NULL DEFAULT 'LEGACY_UNVERIFIED'")
-                db.execSQL("ALTER TABLE workspace_units ADD COLUMN assignment_evidence TEXT NOT NULL DEFAULT ''")
-
-                // Preserve legacy textual ranges; numeric coordinates remain NULL until reviewed/mapped.
-                db.execSQL("ALTER TABLE lessons ADD COLUMN printed_page_start INTEGER")
-                db.execSQL("ALTER TABLE lessons ADD COLUMN printed_page_end INTEGER")
-                db.execSQL("ALTER TABLE lessons ADD COLUMN pdf_page_start INTEGER")
-                db.execSQL("ALTER TABLE lessons ADD COLUMN pdf_page_end INTEGER")
-                db.execSQL("ALTER TABLE lessons ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
-
-                db.execSQL(
-                    """
-                    CREATE INDEX IF NOT EXISTS idx_lessons_workspace_book_unit_sort
-                    ON lessons (workspaceId, bookKey, unitKey, sort_order)
-                    """.trimIndent()
-                )
-            }
-        }
-
-        val MIGRATION_18_19 = object : Migration(18, 19) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                // Existing questions have no reliable source evidence; preserve that uncertainty.
-                db.execSQL("ALTER TABLE questions ADD COLUMN source_type TEXT NOT NULL DEFAULT 'LEGACY_UNKNOWN'")
-            }
-        }
-
-        val MIGRATION_19_20 = object : Migration(19, 20) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE assessments ADD COLUMN proctored INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE assessments ADD COLUMN ai_questions_only INTEGER NOT NULL DEFAULT 1")
-                db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN proctored INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN focus_loss_count INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN proctoring_status TEXT NOT NULL DEFAULT 'UNPROCTORED'")
-                db.execSQL("ALTER TABLE assessment_attempts ADD COLUMN proctoring_notes TEXT NOT NULL DEFAULT ''")
-            }
-        }
 
         fun getInstance(context: Context): EduMiniDatabase {
             return instance ?: synchronized(this) {
@@ -1611,27 +1194,10 @@ abstract class EduMiniDatabase : RoomDatabase() {
                     EduMiniDatabase::class.java,
                     "edu-mini-local.db"
                 )
-                    .addMigrations(
-                        MIGRATION_1_2,
-                        MIGRATION_2_3,
-                        MIGRATION_3_4,
-                        MIGRATION_4_5,
-                        MIGRATION_5_6,
-                        MIGRATION_6_7,
-                        MIGRATION_7_8,
-                        MIGRATION_8_9,
-                        MIGRATION_9_10,
-                        MIGRATION_10_11,
-                        MIGRATION_11_12,
-                        MIGRATION_12_13,
-                        MIGRATION_13_14,
-                        MIGRATION_14_15,
-                        MIGRATION_15_16,
-                        MIGRATION_16_17,
-                        MIGRATION_17_18,
-                        MIGRATION_18_19,
-                        MIGRATION_19_20
-                    )
+                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26)
+                    .fallbackToDestructiveMigration()
+                    .fallbackToDestructiveMigrationOnDowngrade()
+                    .addCallback(CurriculumCatalogSeedCallback())
                     .build()
                     .also { instance = it }
             }

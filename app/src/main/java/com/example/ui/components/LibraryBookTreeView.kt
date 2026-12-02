@@ -163,7 +163,7 @@ fun LibraryBookTreeView(
                     LibraryPartFilter.ALL -> true
                     LibraryPartFilter.P01 -> lesson.partKey.equals("P01", ignoreCase = true)
                     LibraryPartFilter.P02 -> lesson.partKey.equals("P02", ignoreCase = true)
-                    LibraryPartFilter.WITH_PDF -> !lesson.pdfPath.isNullOrBlank()
+                    LibraryPartFilter.WITH_IMAGES -> lesson.pdfPageStart != null && lesson.pdfPageEnd != null
                     LibraryPartFilter.NEEDS_COMPLETION -> (readiness?.readinessPercent ?: 0) < 100
                     LibraryPartFilter.NEEDS_REVIEW -> true
                 }
@@ -809,16 +809,9 @@ fun LibraryBookTreeView(
                                                                     selectedLesson.lessonKey == lesson.lessonKey,
                                                                 onOpenInStudio = { onOpenLessonInStudio(lesson) },
                                                                 onOpenStudentStudy = { onOpenStudentStudy(lesson) },
-                                                                onPreviewPdf = lesson.pdfPath?.takeIf { it.isNotBlank() }?.let { pdf ->
-                                                                    {
-                                                                        val metaSubtitle = listOfNotNull(
-                                                                            lesson.bookTitle,
-                                                                            lesson.unitTitle,
-                                                                            lesson.pageRange?.let { "ص $it" }
-                                                                        ).joinToString(" • ")
-                                                                        onPreviewPdf(pdf, lesson.title, metaSubtitle)
-                                                                    }
-                                                                }
+                                                                 onPreviewPdf = if (lesson.pdfPageStart != null && lesson.pdfPageEnd != null) {
+                                                                     { onOpenStudentStudy(lesson) }
+                                                                 } else null
                                                             )
                                                         }
                                                     }

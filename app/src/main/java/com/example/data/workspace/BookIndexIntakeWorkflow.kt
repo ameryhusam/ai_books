@@ -84,7 +84,8 @@ data class BookIndexIntakeDraft(
     val units: List<BookIndexUnitDraft> = emptyList(),
     val reviewerConfirmed: Boolean = false,
     val reviewerId: String? = null,
-    val reviewNotes: String = ""
+    val reviewNotes: String = "",
+    val editionKey: String = ""
 ) {
     fun physicalStartPage(lesson: BookIndexLessonDraft): Int? =
         lesson.pdfPageStart ?: lesson.printedPageStart?.plus(offset)
@@ -101,6 +102,9 @@ data class BookIndexIntakeDraft(
         }
         if (bookTitle.isBlank()) add("عنوان الكتاب مطلوب")
         if (gradeKey.isBlank()) add("مفتاح الصف مطلوب")
+        if (WorkspacePathContract.normalizeEditionYear(editionKey) == null) {
+            add("سنة الطبعة مطلوبة ويجب أن تكون أربعة أرقام، مثل 2026")
+        }
         if (subjectKey.isBlank()) add("مفتاح المادة مطلوب")
         if (subjectName.isBlank()) add("اسم المادة مطلوب")
         if (sourceLayout == IndexSourceLayout.UNKNOWN) add("يجب تحديد بنية المصدر: جزء مستقل أم ملف مدمج")
@@ -143,8 +147,8 @@ data class BookIndexIntakeDraft(
                 if (lesson.title.isBlank()) add("اسم الدرس مطلوب في الوحدة ${unit.title}")
                 val start = physicalStartPage(lesson)
                 val end = physicalEndPage(lesson)
-                if (start == null || end == null || start < 1 || end < start || end > totalPdfPages) {
-                    add("نطاق صفحات PDF غير صالح للدرس ${lesson.title} في الوحدة ${unit.title}")
+                if (start == null || end == null || start < 2 || end < start || end > totalPdfPages) {
+                    add("نطاق صفحات PDF غير صالح للدرس ${lesson.title} في الوحدة ${unit.title}؛ يجب ألا يتضمن صفحة الغلاف (PDF 1)")
                 } else {
                     val label = "${unit.title.ifBlank { unit.unitKey }} › ${lesson.title.ifBlank { lesson.lessonKey }} ($start–$end)"
                     validRanges += Triple(start, end, label)
@@ -308,6 +312,7 @@ object BookIndexAiResponseParser {
             bookTitle = root.text("bookTitle"),
             gradeKey = root.text("gradeKey"),
             gradeName = root.text("gradeName"),
+            editionKey = "",
             subjectKey = root.text("subjectKey"),
             subjectName = root.text("subjectName"),
             componentKey = root.text("componentKey").ifBlank { null },

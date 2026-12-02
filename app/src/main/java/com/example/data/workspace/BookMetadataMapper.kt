@@ -3,15 +3,15 @@ package com.example.data.workspace
 import java.util.Locale
 
 /**
- * Canonical Indexer2 curriculum metadata catalog.
+ * Canonical curriculum metadata defaults and key validation.
  *
  * Keys are identifiers, not display labels. Unknown keys are never guessed,
  * normalized from arbitrary text, or replaced with a default subject/grade.
- * Update this catalog only when the Indexer2 detection rules or a canonical
- * template establish a new key.
+ * Add built-in keys only when the curriculum model explicitly defines them; administrator aliases
+ * are stored separately in Room and never change canonical identifiers.
  */
 object BookMetadataMapper {
-    const val CATALOG_VERSION = "indexer2-curriculum-catalog.v2"
+    const val CATALOG_VERSION = "curriculum-catalog.v3"
 
     data class BookDisplayMetadata(
         val gradeKey: String?,
@@ -52,16 +52,27 @@ object BookMetadataMapper {
         "SCI" to "العلوم"
     )
 
-    // These component keys are evidenced by Indexer2 detection rules and/or
-    // canonical template filenames. No display-only or legacy aliases are admitted.
+    // These component keys are evidenced by curriculum catalog detection rules and/or
+    // canonical curriculum definitions. Aliases are managed separately in Room.
     private val components = linkedMapOf(
         "GEO" to "الجغرافيا",
         "HIST" to "التاريخ",
         "TARBIA" to "التربية الوطنية",
-        "COURSE" to "كتاب الطالب (Course)"
+        "COURSE" to "كتاب الطالب (Course)",
+        "WORKBOOK" to "كتاب الأنشطة (Workbook)"
     )
 
+    /**
+     * Component-to-subject membership is intentionally not hard-coded here.
+     * Room's curriculum_subject_components relation is the sole authority.
+     */
+    fun defaultComponentsForSubject(subjectKey: String?): Map<String, String> = emptyMap()
+
+    fun isDefaultComponentForSubject(subjectKey: String?, componentKey: String?): Boolean = false
+
+
     private val basicGrades = (1..9).map { "G%02d".format(Locale.ROOT, it) }.toSet()
+    private val COMPONENT_KEY_REGEX = Regex("^[A-Z][A-Z0-9_]{1,31}$")
     private val secondaryGrades = setOf("G10", "G11", "G12")
 
     fun allGrades(): Map<String, String> = grades.toMap()
@@ -88,7 +99,7 @@ object BookMetadataMapper {
     fun normalizeComponentKey(raw: String?): String? {
         val clean = raw?.trim()?.uppercase(Locale.ROOT).orEmpty()
         if (clean.isEmpty() || clean == "NONE") return null
-        return clean.takeIf { components.containsKey(it) }
+        return clean.takeIf { COMPONENT_KEY_REGEX.matches(it) }
     }
 
     fun gradeDisplayName(gradeKey: String?, declaredGradeName: String? = null): String? {
@@ -115,8 +126,6 @@ object BookMetadataMapper {
 
         if (subject == "SCI" && grade !in basicGrades) return false
         if (subject in setOf("BIO", "CHEM", "PHYS") && grade !in secondaryGrades) return false
-        if (component in setOf("GEO", "HIST", "TARBIA") && subject != "SOC") return false
-        if (component == "COURSE" && subject != "ENG") return false
         return true
     }
 

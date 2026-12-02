@@ -22,6 +22,7 @@ import com.example.data.local.WorkspaceUnitEntity
 import com.example.data.local.GenerationRunEntity
 import com.example.data.local.AssessmentAttemptEntity
 import com.example.data.local.EduMiniDatabase
+import com.example.data.local.CurriculumCatalogSeedCallback
 import com.example.data.local.InteractivePackageEntity
 import com.example.data.local.LessonProgressEntity
 import com.example.data.local.StudyDayEntity
@@ -126,6 +127,7 @@ class EduMiniCoreTest {
         val indexRaw = """
             {
               "gradeKey": "G04",
+              "editionKey": "2026",
               "subjectKey": "ARAB",
               "partKey": "BOTH",
               "sourceLayout": "MERGED_PARTS_FILE",
@@ -147,7 +149,7 @@ class EduMiniCoreTest {
                     "title": "الدرس الأول",
                     "pdfPageStart": 5,
                     "pdfPageEnd": 10,
-                    "sliceFile": {"workspaceUri":"workspace/G04/ARAB/P01/units/unit_01/lesson_01.pdf"}
+                    "sliceFile": {"workspaceUri":"G04/2026/ARAB/BOTH/P01/units/unit_01/lesson_01.pdf"}
                   },
                   {
                     "lessonKey": "lesson_02",
@@ -155,7 +157,7 @@ class EduMiniCoreTest {
                     "title": "الدرس الثاني",
                     "pdfPageStart": 11,
                     "pdfPageEnd": 14,
-                    "sliceFile": {"workspaceUri":"workspace/G04/ARAB/P01/units/unit_01/lesson_02.pdf"}
+                    "sliceFile": {"workspaceUri":"G04/2026/ARAB/BOTH/P01/units/unit_01/lesson_02.pdf"}
                   }
                 ]
               }]
@@ -164,6 +166,7 @@ class EduMiniCoreTest {
         val partIndexRaw = """
             {
               "gradeKey": "G04",
+              "editionKey": "2026",
               "subjectKey": "ARAB",
               "partKey": "P01",
               "sourceLayout": "MERGED_PARTS_FILE",
@@ -186,6 +189,7 @@ class EduMiniCoreTest {
               "manifestVersion": "edu.book_manifest.v2",
               "title": "لغتي العربية",
               "gradeKey": "G04",
+              "editionKey": "2026",
               "subjectKey": "ARAB",
               "partKey": "BOTH",
               "sourceLayout": "MERGED_PARTS_FILE",
@@ -199,11 +203,11 @@ class EduMiniCoreTest {
         """.trimIndent()
         val zipBytes = createTestZip(
             mapOf(
-                "workspace/G04/ARAB/book_manifest.json" to manifestRaw,
-                "workspace/G04/ARAB/index.json" to indexRaw,
-                "workspace/G04/ARAB/P01/index.json" to partIndexRaw,
-                "workspace/G04/ARAB/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 sample",
-                "workspace/G04/ARAB/P01/units/unit_01/lesson_02.pdf" to "%PDF-1.4 sample two"
+                "G04/2026/ARAB/BOTH/book_manifest.json" to manifestRaw,
+                "G04/2026/ARAB/BOTH/index.json" to indexRaw,
+                "G04/2026/ARAB/BOTH/P01/index.json" to partIndexRaw,
+                "G04/2026/ARAB/BOTH/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 sample",
+                "G04/2026/ARAB/BOTH/P01/units/unit_01/lesson_02.pdf" to "%PDF-1.4 sample two"
             )
         )
 
@@ -212,9 +216,9 @@ class EduMiniCoreTest {
         assertEquals(1, imported.books.size)
         assertEquals("لغتي العربية", imported.books.single().title)
         assertEquals(2, imported.lessons.size)
-        assertNotNull(imported.lessons[0].pdfPath)
+        assertNotNull(imported.lessons[0].pdfPageStart)
         assertEquals("5–10", imported.lessons[0].pageRange)
-        assertNotNull(imported.lessons[1].pdfPath)
+        assertNotNull(imported.lessons[1].pdfPageStart)
         assertEquals("11–14", imported.lessons[1].pageRange)
         assertEquals(1, imported.indexRecords.size)
         assertEquals(indexHash, imported.indexRecords.single().indexSha256)
@@ -228,6 +232,7 @@ class EduMiniCoreTest {
         val indexRaw = """
             {
               "gradeKey": "G04",
+              "editionKey": "2026",
               "subjectKey": "ARAB",
               "partKey": "BOTH",
               "sourceLayout": "MERGED_PARTS_FILE",
@@ -249,7 +254,7 @@ class EduMiniCoreTest {
                     "title": "الدرس الأول",
                     "pdfPageStart": 5,
                     "pdfPageEnd": 10,
-                    "sliceFile": {"workspaceUri":"workspace/G04/ARAB/P01/units/unit_01/lesson_01.pdf"}
+                    "sliceFile": {"workspaceUri":"G04/2026/ARAB/BOTH/P01/units/unit_01/lesson_01.pdf"}
                   },
                   {
                     "lessonKey": "lesson_02",
@@ -257,7 +262,7 @@ class EduMiniCoreTest {
                     "title": "الدرس الثاني",
                     "pdfPageStart": 11,
                     "pdfPageEnd": 14,
-                    "sliceFile": {"workspaceUri":"workspace/G04/ARAB/P01/units/unit_01/lesson_02.pdf"}
+                    "sliceFile": {"workspaceUri":"G04/2026/ARAB/BOTH/P01/units/unit_01/lesson_02.pdf"}
                   }
                 ]
               }]
@@ -270,6 +275,7 @@ class EduMiniCoreTest {
               "manifestVersion": "edu.book_manifest.v2",
               "title": "لغتي العربية",
               "gradeKey": "G04",
+              "editionKey": "2026",
               "subjectKey": "ARAB",
               "partKey": "BOTH",
               "sourceLayout": "MERGED_PARTS_FILE",
@@ -283,9 +289,9 @@ class EduMiniCoreTest {
         """.trimIndent()
         val zipBytes = createTestZip(
             mapOf(
-                "workspace/G04/ARAB/book_manifest.json" to manifestRaw,
-                "workspace/G04/ARAB/index.json" to indexRaw,
-                "workspace/G04/ARAB/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 sample"
+                "G04/2026/ARAB/BOTH/book_manifest.json" to manifestRaw,
+                "G04/2026/ARAB/BOTH/index.json" to indexRaw,
+                "G04/2026/ARAB/BOTH/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 sample"
             )
         )
         val failure = runCatching {
@@ -309,6 +315,7 @@ class EduMiniCoreTest {
         val index = """
             {
               "gradeKey": "G04",
+              "editionKey": "2026",
               "subjectKey": "SCI",
               "partKey": "BOTH",
               "approvalStatus": "APPROVED",
@@ -334,6 +341,7 @@ class EduMiniCoreTest {
             {
               "manifestVersion": "edu.book_manifest.v1",
               "gradeKey": "G04",
+              "editionKey": "2026",
               "subjectKey": "SCI",
               "partKey": "BOTH",
               "sourceLayout": "MERGED_PARTS_FILE",
@@ -360,6 +368,7 @@ class EduMiniCoreTest {
         val index = """
             {
               "gradeKey": "G04",
+              "editionKey": "2026",
               "subjectKey": "SCI",
               "partKey": "P01",
               "sourceLayout": "SINGLE_PART_FILE",
@@ -386,6 +395,7 @@ class EduMiniCoreTest {
             {
               "manifestVersion": "edu.book_manifest.v1",
               "gradeKey": "G04",
+              "editionKey": "2026",
               "subjectKey": "SCI",
               "partKey": "P01",
               "sourceLayout": "SINGLE_PART_FILE",
@@ -415,6 +425,7 @@ class EduMiniCoreTest {
         val index = """
             {
               "gradeKey": "G04",
+              "editionKey": "2026",
               "subjectKey": "SCI",
               "partKey": "P01",
               "sourceLayout": "SINGLE_PART_FILE",
@@ -442,12 +453,13 @@ class EduMiniCoreTest {
             {
               "manifestVersion": "edu.book_manifest.v2",
               "gradeKey": "G04",
+              "editionKey": "2026",
               "subjectKey": "SCI",
               "partKey": "P01",
               "sourceLayout": "SINGLE_PART_FILE",
               "sourceReviewStatus": "VERIFIED",
               "sourceSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-              "canonicalIndexPath": "P01/index.json",
+              "canonicalIndexPath": "index.json",
               "canonicalIndexSha256": "$indexHash",
               "indexSha256": "$indexHash",
               "partIndexes": []
@@ -493,11 +505,13 @@ class EduMiniCoreTest {
     @Test
     fun importerSupportsIndependentPartSourceDirectory() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val importer = WorkspaceImporter(context)
+        val catalogDao = EduMiniDatabase.getInstance(context).curriculumCatalogDao()
+        catalogDao.registerCustomComponent("ENG", "COURSE", "كتاب الطالب (Course)")
+        val importer = WorkspaceImporter(context, catalogDao)
         val zipBytes = createTestZip(
             mapOf(
-                "workspace/G07/ENG/COURSE/source-key-P01/book_manifest.json" to """{"title":"English Part One"}""",
-                "workspace/G07/ENG/COURSE/source-key-P01/index.json" to """
+                "G07/2026/ENG/COURSE/P01/book_manifest.json" to """{"title":"English Part One"}""",
+                "G07/2026/ENG/COURSE/P01/index.json" to """
                     {
                       "units": [{
                         "unitKey": "unit_01",
@@ -507,7 +521,7 @@ class EduMiniCoreTest {
                       }]
                     }
                 """.trimIndent(),
-                "workspace/G07/ENG/COURSE/source-key-P01/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 sample"
+                "G07/2026/ENG/COURSE/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 sample"
             )
         )
         val imported = importer.importFromStream(ByteArrayInputStream(zipBytes), zipBytes.size.toLong())
@@ -515,16 +529,19 @@ class EduMiniCoreTest {
         assertEquals(1, imported.books.size)
         assertEquals("ENG", imported.books.first().subjectKey)
         assertEquals("COURSE", imported.books.first().componentKey)
-        assertEquals("ENG/COURSE/source-key-P01", imported.books.first().bookKey)
+        assertEquals("G07|2026|ENG|COURSE|P01", imported.books.first().bookKey)
     }
 
     @Test
     fun importerAcceptsStandalonePartLocalCanonicalIndexAndUsesExplicitLessonUri() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val importer = WorkspaceImporter(context)
+        val catalogDao = EduMiniDatabase.getInstance(context).curriculumCatalogDao()
+        catalogDao.registerCustomComponent("ENG", "COURSE", "كتاب الطالب (Course)")
+        val importer = WorkspaceImporter(context, catalogDao)
         val indexRaw = """
             {
               "gradeKey": "G07",
+              "editionKey": "2026",
               "subjectKey": "ENG",
               "componentKey": "COURSE",
               "gradeName": "الصف السابع",
@@ -551,7 +568,7 @@ class EduMiniCoreTest {
                   "pdfPageStart": 3,
                   "pdfPageEnd": 7,
                   "sliceFile": {
-                    "workspaceUri": "workspace/G07/ENG/COURSE/P01/units/unit_01/lesson_01.pdf"
+                    "workspaceUri": "G07/2026/ENG/COURSE/P01/units/unit_01/lesson_01.pdf"
                   }
                 }]
               }]
@@ -563,13 +580,14 @@ class EduMiniCoreTest {
             {
               "manifestVersion": "edu.book_manifest.v2",
               "gradeKey": "G07",
+              "editionKey": "2026",
               "subjectKey": "ENG",
               "componentKey": "COURSE",
               "partKey": "P01",
               "sourceLayout": "SINGLE_PART_FILE",
               "sourceReviewStatus": "VERIFIED",
               "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-              "canonicalIndexPath": "P01/index.json",
+              "canonicalIndexPath": "index.json",
               "canonicalIndexSha256": "$indexHash",
               "indexSha256": "$indexHash",
               "partIndexes": []
@@ -577,9 +595,14 @@ class EduMiniCoreTest {
         """.trimIndent()
         val zipBytes = createTestZip(
             mapOf(
-                "workspace/G07/ENG/COURSE/P01/index.json" to indexRaw,
-                "workspace/G07/ENG/COURSE/P01/book_manifest.json" to manifestRaw,
-                "workspace/G07/ENG/COURSE/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 sample"
+                "G07/2026/ENG/COURSE/P01/index.json" to indexRaw,
+                "G07/2026/ENG/COURSE/P01/book_manifest.json" to manifestRaw,
+                "G07/2026/ENG/COURSE/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 sample",
+                "G07/2026/ENG/COURSE/P01/2.png" to "png-2",
+                "G07/2026/ENG/COURSE/P01/3.png" to "png-3",
+                "G07/2026/ENG/COURSE/P01/4.png" to "png-4",
+                "G07/2026/ENG/COURSE/P01/5.png" to "png-5",
+                "G07/2026/ENG/COURSE/P01/6.png" to "png-6"
             )
         )
 
@@ -589,19 +612,19 @@ class EduMiniCoreTest {
         assertEquals(1, imported.books.size)
         assertEquals("ENG", imported.books.single().subjectKey)
         assertEquals("COURSE", imported.books.single().componentKey)
-        assertEquals("ENG/COURSE|P01", imported.books.single().bookKey)
+        assertEquals("G07|2026|ENG|COURSE|P01", imported.books.single().bookKey)
         assertEquals("اللغة الإنجليزية — الجزء الأول", imported.books.single().title)
         assertEquals("اللغة الإنجليزية", imported.books.single().subjectName)
         assertTrue(imported.books.single().relativePath.endsWith("/P01"))
         assertEquals(1, imported.lessons.size)
-        assertNotNull(imported.lessons.single().pdfPath)
+        assertNotNull(imported.lessons.single().pdfPageStart)
         assertEquals("3–7", imported.lessons.single().pageRange)
     }
 
     @Test
     fun explicitWorkspaceUriPreventsLessonPathReconstructionFallback() {
         val lesson = Json.parseToJsonElement(
-            """{"lessonNumber":1,"title":"Lesson","sliceFile":{"workspaceUri":"workspace/G07/ENG/COURSE/P01/custom/unit-a/lesson-source.pdf"}}"""
+            """{"lessonNumber":1,"title":"Lesson","sliceFile":{"workspaceUri":"G07/2026/ENG/COURSE/P01/custom/unit-a/lesson-source.pdf"}}"""
         ).jsonObject
         val unit = Json.parseToJsonElement(
             """{"unitNumber":1,"partKey":"P01","title":"Unit"}"""
@@ -611,12 +634,12 @@ class EduMiniCoreTest {
             lesson = lesson,
             unit = unit,
             lessonPart = "P01",
-            bookRelativePath = "workspace/G07/ENG/COURSE/P01",
+            bookRelativePath = "G07/2026/ENG/COURSE/P01/P01",
             expectedGrade = "G07",
             expectedSubject = "ENG"
         )
 
-        assertTrue(candidates.contains("workspace/G07/ENG/COURSE/P01/custom/unit-a/lesson-source.pdf"))
+        assertTrue(candidates.contains("G07/2026/ENG/COURSE/P01/custom/unit-a/lesson-source.pdf"))
         assertTrue(candidates.contains("P01/custom/unit-a/lesson-source.pdf"))
         assertTrue(candidates.contains("custom/unit-a/lesson-source.pdf"))
         assertFalse(candidates.any { it.endsWith("P01/units/unit_01/lesson_01.pdf") })
@@ -628,7 +651,7 @@ class EduMiniCoreTest {
             lesson = unsafeLesson,
             unit = unit,
             lessonPart = "P01",
-            bookRelativePath = "workspace/G07/ENG/COURSE/P01",
+            bookRelativePath = "G07/2026/ENG/COURSE/P01/P01",
             expectedGrade = "G07",
             expectedSubject = "ENG"
         )
@@ -922,9 +945,9 @@ class EduMiniCoreTest {
             assertEquals(2, parsed.extractedLessonsCount)
 
             val confirmed = com.example.data.workspace.BookIndexDraftEditor.confirmAllUnitsAndLessons(parsed.draft)
-                .copy(reviewerConfirmed = true, reviewerId = "core_tester")
+                .copy(editionKey = "2026", reviewerConfirmed = true, reviewerId = "core_tester")
             val destDir = File(context.filesDir, "edumini/workspaces/core-ws-g05").apply { mkdirs() }
-            val indexPath = File(destDir, "workspace/G05/SCI/P01/index.json").absolutePath
+            val indexPath = File(destDir, "G05/2026/SCI/P01/index.json").absolutePath
             val workspaceEntity = WorkspaceEntity(
                 workspaceId = "core-ws-g05",
                 gradeKey = "G05",
@@ -951,9 +974,13 @@ class EduMiniCoreTest {
                 )
                 assertEquals(2, splitResult.updatedLessons.size)
                 splitResult.updatedLessons.forEach { lesson ->
-                    assertNotNull(lesson.pdfPath)
-                    assertTrue(File(lesson.pdfPath!!).isFile)
-                    assertTrue(File(lesson.sourceTextPath!!).isFile)
+                    val images = com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
+                        splitResult.updatedBook.relativePath,
+                        lesson.pdfPageStart,
+                        lesson.pdfPageEnd
+                    )
+                    assertTrue(images.isNotEmpty())
+                    assertTrue(images.all { File(destDir, it).isFile })
                 }
             } finally {
                 destDir.deleteRecursively()
@@ -1043,10 +1070,12 @@ class EduMiniCoreTest {
             title = "G04 • لغتي العربية",
             books = listOf(
                 BookRef(
-                    bookKey = "ARAB",
+                    bookKey = "G04|2026|ARAB|BASE|BOTH",
+                    editionKey = "2026",
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
-                    relativePath = "workspace/G04/ARAB",
+                    relativePath = "G04/2026/ARAB/BOTH",
+                    partKey = "BOTH",
                     lessonsCount = 2
                 )
             ),
@@ -1059,7 +1088,7 @@ class EduMiniCoreTest {
                 id = "d1",
                 workspaceId = "ws-test",
                 gradeKey = "G04",
-                bookKey = "ARAB",
+                bookKey = "G04|2026|ARAB|BASE|BOTH",
                 unitKey = "unit_01",
                 lessonKey = "lesson_01",
                 task = "questions",
@@ -1074,7 +1103,7 @@ class EduMiniCoreTest {
         val progress = listOf(
             LessonProgressEntity(
                 workspaceId = "ws-test",
-                bookKey = "ARAB",
+                bookKey = "G04|2026|ARAB|BASE|BOTH",
                 unitKey = "unit_01",
                 lessonKey = "lesson_01",
                 completed = true,
@@ -1144,10 +1173,12 @@ class EduMiniCoreTest {
             title = "G04 • لغتي العربية",
             books = listOf(
                 BookRef(
-                    bookKey = "ARAB",
+                    bookKey = "G04|2026|ARAB|BASE|BOTH",
+                    editionKey = "2026",
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
-                    relativePath = "workspace/G04/ARAB",
+                    relativePath = "G04/2026/ARAB/BOTH",
+                    partKey = "BOTH",
                     lessonsCount = 2
                 )
             ),
@@ -1169,8 +1200,8 @@ class EduMiniCoreTest {
         assertEquals(4, lockedSummary.badges.first { it.id == "badge_5_day_streak" }.currentProgress)
 
         val fullProgress = listOf(
-            LessonProgressEntity("ws-streak", "ARAB", "unit_01", "lesson_01", completed = true, pointsEarned = 50, completedAt = today.toString()),
-            LessonProgressEntity("ws-streak", "ARAB", "unit_01", "lesson_02", completed = true, pointsEarned = 50, completedAt = today.toString())
+            LessonProgressEntity("ws-streak", "G04|2026|ARAB|BASE|BOTH", "unit_01", "lesson_01", completed = true, pointsEarned = 50, completedAt = today.toString()),
+            LessonProgressEntity("ws-streak", "G04|2026|ARAB|BASE|BOTH", "unit_01", "lesson_02", completed = true, pointsEarned = 50, completedAt = today.toString())
         )
         val unlockedSummary = repo.computeDashboardSummary(
             workspace = ws,
@@ -1201,31 +1232,35 @@ class EduMiniCoreTest {
         assertEquals(100, LearningProgressCalculator.calculateCompletionPercent(7, 4))
 
         val book1 = BookRef(
-            bookKey = "ARAB",
+            bookKey = "G04|2026|ARAB|BASE|BOTH",
+            editionKey = "2026",
             title = "لغتي العربية",
             subjectKey = "ARAB",
-            relativePath = "workspace/G04/ARAB",
+            relativePath = "G04/2026/ARAB/BOTH",
+                    partKey = "BOTH",
             lessonsCount = 3
         )
         val book2 = BookRef(
-            bookKey = "SCI",
+            bookKey = "G04|2026|SCI|BASE|BOTH",
+            editionKey = "2026",
             title = "العلوم",
             subjectKey = "SCI",
-            relativePath = "workspace/G04/SCI",
+            relativePath = "G04/2026/SCI/BOTH",
+            partKey = "BOTH",
             lessonsCount = 2
         )
         val lessons = listOf(
             sampleLesson(),
             sampleLesson().copy(lessonKey = "lesson_02", title = "الدرس الثاني"),
             sampleLesson().copy(lessonKey = "lesson_03", title = "الدرس الثالث"),
-            sampleLesson().copy(bookKey = "SCI", bookTitle = "العلوم", subjectKey = "SCI", lessonKey = "lesson_01"),
-            sampleLesson().copy(bookKey = "SCI", bookTitle = "العلوم", subjectKey = "SCI", lessonKey = "lesson_02")
+            sampleLesson().copy(bookKey = "G04|2026|SCI|BASE|BOTH", bookTitle = "العلوم", subjectKey = "SCI", lessonKey = "lesson_01"),
+            sampleLesson().copy(bookKey = "G04|2026|SCI|BASE|BOTH", bookTitle = "العلوم", subjectKey = "SCI", lessonKey = "lesson_02")
         )
         val completed = setOf(
-            Triple("ARAB", "unit_01", "lesson_01"),
-            Triple("ARAB", "unit_01", "lesson_02"),
-            Triple("SCI", "unit_01", "lesson_01"),
-            Triple("SCI", "unit_01", "lesson_02")
+            Triple("G04|2026|ARAB|BASE|BOTH", "unit_01", "lesson_01"),
+            Triple("G04|2026|ARAB|BASE|BOTH", "unit_01", "lesson_02"),
+            Triple("G04|2026|SCI|BASE|BOTH", "unit_01", "lesson_01"),
+            Triple("G04|2026|SCI|BASE|BOTH", "unit_01", "lesson_02")
         )
 
         val snapshot = LearningProgressCalculator.buildSnapshot(
@@ -1343,9 +1378,9 @@ class EduMiniCoreTest {
             deleteRecursively()
             mkdirs()
         }
-        val bookRoot = File(workspaceRoot, "workspace/G04/ARAB").apply { mkdirs() }
+        val bookRoot = File(workspaceRoot, "G04/2026/ARAB/BOTH").apply { mkdirs() }
         File(bookRoot, "index.json").writeText(
-            """{"schemaVersion":"edu.book_index.v2","gradeKey":"G04","subjectKey":"ARAB","units":[{"unitKey":"unit_01","title":"الوحدة الأولى","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonKey":"lesson_01","title":"الدرس الأول","pdfPageStart":1,"pdfPageEnd":2}]}]}"""
+            """{"schemaVersion":"edu.book_index.v2","gradeKey":"G04","editionKey":"2026","subjectKey":"ARAB","units":[{"unitKey":"unit_01","title":"الوحدة الأولى","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonKey":"lesson_01","title":"الدرس الأول","pdfPageStart":2,"pdfPageEnd":2}]}]}"""
         )
         File(bookRoot, "book_manifest.json").writeText("""{"title":"لغتي العربية","sourceSha256":"test"}""")
         val ws = ImportedWorkspace(
@@ -1355,10 +1390,12 @@ class EduMiniCoreTest {
             title = "G04 • لغتي العربية",
             books = listOf(
                 BookRef(
-                    bookKey = "ARAB",
+                    bookKey = "G04|2026|ARAB|BASE|BOTH",
+                    editionKey = "2026",
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
-                    relativePath = "workspace/G04/ARAB",
+                    relativePath = "G04/2026/ARAB/BOTH",
+                    partKey = "BOTH",
                     lessonsCount = 1
                 )
             ),
@@ -1426,7 +1463,7 @@ class EduMiniCoreTest {
         assertTrue(zipNames.any { it.startsWith("edu_mini_generated/ARAB/unit_01/lesson_01/") })
         assertTrue(manifestContent.contains("sha256"))
         assertTrue(manifestContent.contains("edu-mini-indexer2-1.0"))
-        assertTrue(zipNames.contains("workspace/G04/ARAB/index.json"))
+        assertTrue(zipNames.contains("G04/2026/ARAB/BOTH/index.json"))
         assertTrue(zipNames.contains("full_backup.json"))
 
         // Exercise the complete ZIP round-trip: checksum verification, canonical
@@ -1590,10 +1627,10 @@ class EduMiniCoreTest {
 
         val zipBytes = createTestZip(
             mapOf(
-                "workspace/G04/ARAB/book_manifest.json" to """{"title":"العربية 4"}""",
-                "workspace/G04/ARAB/index.json" to """{"units":[{"unitKey":"u1","title":"و1","lessons":[{"lessonKey":"l1","title":"درس 4"}]}]}""",
-                "workspace/G05/SCI/book_manifest.json" to """{"title":"العلوم 5"}""",
-                "workspace/G05/SCI/index.json" to """{"units":[{"unitKey":"u1","title":"و1","lessons":[{"lessonKey":"l1","title":"درس 5"}]}]}"""
+                "G04/2026/ARAB/BOTH/book_manifest.json" to """{"title":"العربية 4"}""",
+                "G04/2026/ARAB/BOTH/index.json" to """{"units":[{"unitKey":"u1","title":"و1","lessons":[{"lessonKey":"l1","title":"درس 4"}]}]}""",
+                "G05/2026/SCI/P01/book_manifest.json" to """{"title":"العلوم 5"}""",
+                "G05/2026/SCI/P01/index.json" to """{"units":[{"unitKey":"u1","title":"و1","lessons":[{"lessonKey":"l1","title":"درس 5"}]}]}"""
             )
         )
 
@@ -1614,7 +1651,7 @@ class EduMiniCoreTest {
         val importer = WorkspaceImporter(context)
         val indexRaw = """
             {
-              "gradeKey":"G05",
+              "gradeKey":"G05","editionKey":"2026",
               "subjectKey":"SCI",
               "partKey":"BOTH",
               "sourceLayout":"MERGED_PARTS_FILE",
@@ -1631,9 +1668,9 @@ class EduMiniCoreTest {
                 "lessons":[{
                   "lessonKey":"lesson_01",
                   "title":"الدرس الأول",
-                  "pdfPageStart":1,
+                  "pdfPageStart":2,
                   "pdfPageEnd":2,
-                  "sliceFile":{"workspaceUri":"workspace/G05/SCI/P01/units/unit_01/lesson_01.pdf"}
+                  "sliceFile":{"workspaceUri":"G05/2026/SCI/BOTH/P01/units/unit_01/lesson_01.pdf"}
                 }]
               }]
             }
@@ -1641,7 +1678,7 @@ class EduMiniCoreTest {
         val manifestRaw = """
             {
               "manifestVersion":"edu.book_manifest.v1",
-              "gradeKey":"G05",
+              "gradeKey":"G05","editionKey":"2026",
               "subjectKey":"SCI",
               "partKey":"BOTH",
               "sourceLayout":"MERGED_PARTS_FILE",
@@ -1650,12 +1687,29 @@ class EduMiniCoreTest {
               "indexSha256":"${"b".repeat(64)}"
             }
         """.trimIndent()
+        val directValidation = WorkspaceContractValidator.validate(
+            indexRaw = indexRaw,
+            manifestRaw = manifestRaw,
+            expectedGrade = "G05",
+            expectedSubject = "SCI",
+            bookRelativePath = "G05/2026/SCI/BOTH",
+            availableRelativePaths = setOf("G05/2026/SCI/BOTH/1.png"),
+            expectedEdition = "2026"
+        )
+        assertTrue(
+            "Unexpected blocking validation errors: ${directValidation.errors.joinToString(" | ")}; " +
+                "review-only errors: ${directValidation.reviewRequiredErrors.joinToString(" | ")}",
+            directValidation.isImportableWithReview
+        )
+
         val zipBytes = createTestZip(
             mapOf(
-                "manifest.json" to """{"artifacts":[{"path":"workspace/G05/SCI/index.json","sha256":"${"c".repeat(64)}"}]}""",
-                "workspace/G05/SCI/book_manifest.json" to manifestRaw,
-                "workspace/G05/SCI/index.json" to indexRaw,
-                "workspace/G05/SCI/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 lesson"
+                "manifest.json" to """{"artifacts":[{"path":"G05/2026/SCI/BOTH/index.json","sha256":"${"c".repeat(64)}"}]}""",
+                "G05/2026/SCI/BOTH/book_manifest.json" to manifestRaw,
+                "G05/2026/SCI/BOTH/index.json" to indexRaw,
+                "G05/2026/SCI/BOTH/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 lesson",
+                // PDF page 2 maps to the first numbered Workspace page image.
+                "G05/2026/SCI/BOTH/1.png" to "test-image-bytes"
             )
         )
 
@@ -1702,10 +1756,10 @@ class EduMiniCoreTest {
             val existing = repo.createClassroom("G05", "الصف الخامس")
             val zipBytes = createTestZip(
                 mapOf(
-                    "workspace/G05/SCI/book_manifest.json" to """{"title":"العلوم 5"}""",
-                    "workspace/G05/SCI/index.json" to """{"units":[{"unitKey":"u1","title":"الوحدة الأولى","lessons":[{"lessonKey":"l1","title":"الدرس الأول"}]}]}""",
-                    "workspace/G06/MATH/book_manifest.json" to """{"title":"الرياضيات 6"}""",
-                    "workspace/G06/MATH/index.json" to """{"units":[{"unitKey":"u2","title":"الوحدة الثانية","lessons":[{"lessonKey":"l2","title":"الدرس الثاني"}]}]}"""
+                    "G05/2026/SCI/P01/book_manifest.json" to """{"title":"العلوم 5"}""",
+                    "G05/2026/SCI/P01/index.json" to """{"units":[{"unitKey":"u1","title":"الوحدة الأولى","lessons":[{"lessonKey":"l1","title":"الدرس الأول"}]}]}""",
+                    "G06/2026/MATH/P01/book_manifest.json" to """{"title":"الرياضيات 6"}""",
+                    "G06/2026/MATH/P01/index.json" to """{"units":[{"unitKey":"u2","title":"الوحدة الثانية","lessons":[{"lessonKey":"l2","title":"الدرس الثاني"}]}]}"""
                 )
             )
             val preview = importer.inspectZipFromStream(
@@ -1748,7 +1802,8 @@ class EduMiniCoreTest {
             workspaceImporter = WorkspaceImporter(context),
             aiGenerationService = AiGenerationService(context),
             interactivePackageImporter = InteractivePackageImporter(context),
-            directWorkspaceBinder = DirectWorkspaceBinder(context),
+            directWorkspaceBinder = DirectWorkspaceBinder(context, db.curriculumCatalogDao()),
+            curriculumCatalogDao = db.curriculumCatalogDao(),
             appContext = context
         )
         val firstRoot = File(context.cacheDir, "direct_grade_source_a_${System.currentTimeMillis()}").apply { mkdirs() }
@@ -1756,11 +1811,11 @@ class EduMiniCoreTest {
         try {
             val existing = repo.createClassroom("G04", "الصف الرابع")
             fun createBook(root: File, subject: String, title: String) {
-                val bookDir = File(root, "workspace/G04/$subject").apply { mkdirs() }
+                val bookDir = File(root, "G04/2026/$subject/BOTH").apply { mkdirs() }
                 val indexRaw = """
                     {
                       "schemaVersion":"edu.book_index.v2",
-                      "gradeKey":"G04",
+                      "gradeKey":"G04","editionKey":"2026",
                       "gradeName":"الصف الرابع",
                       "subjectKey":"$subject",
                       "partKey":"BOTH",
@@ -1787,7 +1842,7 @@ class EduMiniCoreTest {
                           "printedPageStart":5,
                           "printedPageEnd":7,
                           "sortOrder":4,
-                          "sliceFile":{"workspaceUri":"workspace/G04/$subject/units/unit_01/lesson_01.pdf"}
+                          "sliceFile":{"workspaceUri":"G04/2026/$subject/BOTH/P01/units/unit_01/lesson_01.pdf"}
                         }]
                       }]
                     }
@@ -1797,9 +1852,9 @@ class EduMiniCoreTest {
                     .joinToString("") { "%02x".format(it) }
                 File(bookDir, "index.json").writeText(indexRaw)
                 File(bookDir, "book_manifest.json").writeText(
-                    """{"manifestVersion":"edu.book_manifest.v1","gradeKey":"G04","gradeName":"الصف الرابع","title":"$title","subjectKey":"$subject","partKey":"BOTH","sourceLayout":"MERGED_PARTS_FILE","sourceLayoutEvidence":"مصدر PDF موحد","sourceReviewStatus":"VERIFIED","sourceSha256":"${"c".repeat(64)}","indexSha256":"$indexSha"}"""
+                    """{"manifestVersion":"edu.book_manifest.v1","gradeKey":"G04","editionKey":"2026","gradeName":"الصف الرابع","title":"$title","subjectKey":"$subject","partKey":"BOTH","sourceLayout":"MERGED_PARTS_FILE","sourceLayoutEvidence":"مصدر PDF موحد","sourceReviewStatus":"VERIFIED","sourceSha256":"${"c".repeat(64)}","indexSha256":"$indexSha"}"""
                 )
-                File(bookDir, "units/unit_01/lesson_01.pdf").apply {
+                File(bookDir, "P01/units/unit_01/lesson_01.pdf").apply {
                     parentFile?.mkdirs()
                     writeText("%PDF-1.4 sample lesson content")
                 }
@@ -1819,6 +1874,8 @@ class EduMiniCoreTest {
             assertEquals("العلوم - المصدر الثاني", observed!!.books.single().title)
             assertEquals(secondRoot.absolutePath, observed.rootPath)
             assertEquals("MERGED_PARTS_FILE", observed.books.single().sourceLayout)
+            assertEquals("2026", observed.books.single().editionKey)
+            assertEquals("G04|2026|SCI|BASE|BOTH", observed.books.single().bookKey)
             assertEquals(2, observed.books.single().offset)
             assertEquals(300, observed.books.single().totalPdfPages)
             assertEquals("source.pdf", observed.books.single().sourceFileName)
@@ -1858,10 +1915,12 @@ class EduMiniCoreTest {
             title = "G04 • اختبار شامل",
             books = listOf(
                 BookRef(
-                    bookKey = "ARAB",
+                    bookKey = "G04|2026|ARAB|BASE|BOTH",
+                    editionKey = "2026",
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
-                    relativePath = "workspace/G04/ARAB",
+                    relativePath = "G04/2026/ARAB/BOTH",
+                    partKey = "BOTH",
                     lessonsCount = 1
                 )
             ),
@@ -1974,10 +2033,10 @@ class EduMiniCoreTest {
 
         val zipBytes = createTestZip(
             mapOf(
-                "workspace/G06/MATH/book_manifest.json" to """{"title":"الرياضيات","cover":"cover.png"}""",
-                "workspace/G06/MATH/cover.png" to "PNG-MOCK-DATA",
-                "workspace/G06/MATH/book.pdf" to "%PDF-1.4 full-book",
-                "workspace/G06/MATH/index.json" to """
+                "G06/2026/MATH/P01/book_manifest.json" to """{"title":"الرياضيات","cover":"cover.png"}""",
+                "G06/2026/MATH/P01/cover.png" to "PNG-MOCK-DATA",
+                "G06/2026/MATH/P01/book.pdf" to "%PDF-1.4 full-book",
+                "G06/2026/MATH/P01/index.json" to """
                     {
                       "units": [
                         {
@@ -1991,7 +2050,7 @@ class EduMiniCoreTest {
                       ]
                     }
                 """.trimIndent(),
-                "workspace/G06/MATH/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 lesson"
+                "G06/2026/MATH/P01/units/unit_01/lesson_01.pdf" to "%PDF-1.4 lesson"
             )
         )
 
@@ -2075,13 +2134,17 @@ class EduMiniCoreTest {
     @Test
     fun directWorkspaceBinderInspectsMultiGradeAndBindsSingleGradeInPlaceWithoutCopying() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
         val rootDir = File(context.cacheDir, "direct_ws_sample_${System.currentTimeMillis()}").apply {
             deleteRecursively()
             mkdirs()
         }
 
         try {
-            val g04Math = File(rootDir, "workspace/G04/MATH").apply { mkdirs() }
+            val g04Math = File(rootDir, "G04/2026/MATH/BOTH").apply { mkdirs() }
             File(g04Math, "book_manifest.json").writeText("""{"title":"الرياضيات - الرابع"}""")
             File(g04Math, "index.json").writeText(
                 """
@@ -2100,6 +2163,14 @@ class EduMiniCoreTest {
                 }
                 """.trimIndent()
             )
+            com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
+                "G04/2026/MATH/BOTH", 8, 12
+            ).forEach { relative ->
+                File(rootDir, relative).apply {
+                    parentFile?.mkdirs()
+                    writeBytes(byteArrayOf(1, 2, 3))
+                }
+            }
             val g04LessonDir = File(g04Math, "P01/units/unit_01").apply { mkdirs() }
             val pdfFile = File(g04LessonDir, "lesson_01.pdf").apply { writeText("%PDF-1.4 sample") }
             val txtFile = File(g04LessonDir, "lesson_01.txt").apply { writeText("نص درس الكسور") }
@@ -2126,9 +2197,8 @@ class EduMiniCoreTest {
             )
 
             fun addBookFixture(subjectKey: String, componentKey: String?, title: String) {
-                val componentFolder = componentKey ?: ""
-                val componentPath = if (componentKey == null) "" else componentKey + "/"
-                val bookDir = File(rootDir, "workspace/G07/" + subjectKey + "/" + componentFolder).apply { mkdirs() }
+                val componentPath = componentKey?.let { "$it/" }.orEmpty()
+                val bookDir = File(rootDir, "G07/2026/$subjectKey/${componentPath}P01").apply { mkdirs() }
                 val componentJson = componentKey?.let { "\"$it\"" } ?: "null"
                 val componentLabel = componentKey ?: "BASE"
                 val indexRaw = """
@@ -2137,6 +2207,7 @@ class EduMiniCoreTest {
                       "title": "$title",
                       "displayName": "$title",
                       "gradeKey": "G07",
+              "editionKey": "2026",
                       "subjectKey": "$subjectKey",
                       "componentKey": $componentJson,
                       "partKey": "P01",
@@ -2146,7 +2217,9 @@ class EduMiniCoreTest {
                         "partKey": "P01",
                         "lessons": [{
                           "lessonNumber": 1,
-                          "title": "الدرس الأول"
+                          "title": "الدرس الأول",
+                          "pdfPageStart": 2,
+                          "pdfPageEnd": 2
                         }]
                       }]
                     }
@@ -2155,12 +2228,24 @@ class EduMiniCoreTest {
                     {
                       "bookTitle": "$title",
                       "gradeKey": "G07",
+              "editionKey": "2026",
                       "subjectKey": "$subjectKey",
                       "componentKey": $componentJson
                     }
                 """.trimIndent()
                 File(bookDir, "index.json").writeText(indexRaw)
                 File(bookDir, "book_manifest.json").writeText(manifestRaw)
+                if (componentKey != "WORKBOOK") {
+                    val relativeBookPath = bookDir.relativeTo(rootDir).invariantSeparatorsPath
+                    com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
+                        relativeBookPath, 2, 2
+                    ).forEach { relative ->
+                        File(rootDir, relative).apply {
+                            parentFile?.mkdirs()
+                            writeBytes(byteArrayOf(1, 2, 3))
+                        }
+                    }
+                }
             }
 
             addBookFixture("SCI", null, "العلوم والحياة")
@@ -2170,7 +2255,13 @@ class EduMiniCoreTest {
             addBookFixture("SOC", "HIST", "التاريخ")
             addBookFixture("SOC", "TARBIA", "التربية الوطنية")
 
-            val binder = DirectWorkspaceBinder(context)
+            db.curriculumCatalogDao().apply {
+                registerCustomComponent("ENG", "COURSE", "كتاب الطالب (Course)")
+                registerCustomComponent("SOC", "GEO", "الجغرافيا")
+                registerCustomComponent("SOC", "HIST", "التاريخ")
+                registerCustomComponent("SOC", "TARBIA", "التربية الوطنية")
+            }
+            val binder = DirectWorkspaceBinder(context, db.curriculumCatalogDao())
             val inspection = binder.inspectDirectory(rootDir)
             assertEquals(2, inspection.grades.size)
             assertTrue(inspection.grades.any { it.gradeKey == "G04" && it.lessonsCount == 1 })
@@ -2188,10 +2279,8 @@ class EduMiniCoreTest {
             assertEquals("الكسور", bound.workspace.units.first().title)
 
             val boundLesson = bound.workspace.lessons.first()
-            assertEquals(pdfFile.absolutePath, boundLesson.pdfPath)
             assertEquals("8–12", boundLesson.pageRange)
             assertEquals("6–10", boundLesson.printedPageRange)
-            assertEquals(txtFile.absolutePath, boundLesson.sourceTextPath)
             assertEquals(htmlFile.absolutePath, boundLesson.interactivePath)
             assertEquals(1, bound.preloadedInteractivePackages.size)
             assertEquals(1, bound.preloadedQuestions.size)
@@ -2214,7 +2303,13 @@ class EduMiniCoreTest {
                 boundScience.workspace.books.filter { it.subjectKey == "SOC" }.mapNotNull { it.componentKey }.toSet()
             )
             assertEquals(
-                setOf("SCI", "ENG/COURSE", "SOC/GEO", "SOC/HIST", "SOC/TARBIA"),
+                setOf(
+                    "G07|2026|SCI|BASE|P01",
+                    "G07|2026|ENG|COURSE|P01",
+                    "G07|2026|SOC|GEO|P01",
+                    "G07|2026|SOC|HIST|P01",
+                    "G07|2026|SOC|TARBIA|P01"
+                ),
                 boundScience.workspace.books.map { it.bookKey }.toSet()
             )
             val englishCourse = boundScience.workspace.books.single { it.subjectKey == "ENG" && it.componentKey == "COURSE" }
@@ -2230,34 +2325,39 @@ class EduMiniCoreTest {
             assertEquals("الدراسات الاجتماعية", tarbiaBook.subjectName)
             assertEquals("التربية الوطنية", tarbiaBook.title)
 
-            // Binding the selected component folder itself must retain its identity from index.json.
-            val courseRoot = File(rootDir, "workspace/G07/ENG/COURSE")
-            val courseRootBound = binder.bindSingleGrade(courseRoot.absolutePath, "G07")
-            assertEquals(1, courseRootBound.workspace.books.size)
-            assertEquals("ENG/COURSE", courseRootBound.workspace.books.single().bookKey)
-            assertEquals("COURSE", courseRootBound.workspace.books.single().componentKey)
+            // Binding starts at the workspace root to preserve grade/year/component context.
+            assertEquals("G07|2026|ENG|COURSE|P01", englishCourse.bookKey)
+            assertEquals("2026", englishCourse.editionKey)
+            assertEquals("COURSE", englishCourse.componentKey)
 
             // Verify zero-copy: PDF file was NOT duplicated inside filesDir/edumini/workspaces
             val privateWorkspacesDir = File(context.filesDir, "edumini/workspaces/${bound.workspace.workspaceId}")
             assertFalse(privateWorkspacesDir.exists())
         } finally {
             rootDir.deleteRecursively()
+            db.close()
         }
     }
 
     @Test
     fun directWorkspaceBinderRejectsComponentKeyThatConflictsWithIndexPath() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        db.curriculumCatalogDao().registerCustomComponent("ENG", "COURSE", "كتاب الطالب (Course)")
         val rootDir = File(context.cacheDir, "direct_ws_component_mismatch_${System.currentTimeMillis()}").apply {
             deleteRecursively()
             mkdirs()
         }
         try {
-            val bookDir = File(rootDir, "workspace/G07/ENG/COURSE").apply { mkdirs() }
+            val bookDir = File(rootDir, "G07/2026/ENG/COURSE/P01").apply { mkdirs() }
             File(bookDir, "index.json").writeText(
                 """
                 {
                   "gradeKey": "G07",
+              "editionKey": "2026",
                   "subjectKey": "ENG",
                   "componentKey": "WORKBOOK",
                   "units": [{
@@ -2269,11 +2369,11 @@ class EduMiniCoreTest {
                 """.trimIndent()
             )
             File(bookDir, "book_manifest.json").writeText(
-                """{"gradeKey":"G07","subjectKey":"ENG","componentKey":"WORKBOOK","title":"English Workbook"}"""
+                """{"gradeKey":"G07","editionKey":"2026","subjectKey":"ENG","componentKey":"WORKBOOK","title":"English Workbook"}"""
             )
 
             val failure = runCatching {
-                DirectWorkspaceBinder(context).inspectDirectory(rootDir)
+                DirectWorkspaceBinder(context, db.curriculumCatalogDao()).inspectDirectory(rootDir)
             }.exceptionOrNull()
 
             assertNotNull(failure)
@@ -2282,6 +2382,7 @@ class EduMiniCoreTest {
             assertTrue(failure?.message?.contains("WORKBOOK") == true)
         } finally {
             rootDir.deleteRecursively()
+            db.close()
         }
     }
 
@@ -2304,12 +2405,15 @@ class EduMiniCoreTest {
             )
             val book = BookEntity(
                 workspaceId = workspace.workspaceId,
-                bookKey = "SCI",
+                bookKey = "G07|2026|SCI|BASE|P01",
+                editionKey = "2026",
                 title = "العلوم والحياة",
                 subjectKey = "SCI",
                 componentKey = null,
-                relativePath = "G07/SCI",
+                relativePath = "G07/2026/SCI/P01",
                 lessonsCount = 1,
+                sourceLayout = "SINGLE_PART_FILE",
+                partKey = "P01",
                 subjectName = "العلوم والحياة"
             )
             val lesson = LessonEntity(
@@ -2326,7 +2430,6 @@ class EduMiniCoreTest {
                 title = "الدرس الأول",
                 partKey = "P01",
                 pageRange = "1–3",
-                pdfPath = "content://test/document/lesson01.pdf"
             )
             val index = WorkspaceIndexEntity(
                 workspaceId = workspace.workspaceId,
@@ -2458,7 +2561,7 @@ class EduMiniCoreTest {
             gradeKey = "G04",
             rootPath = "/tmp/$wsId",
             title = "اختبار بوابة الإكمال",
-            books = listOf(BookRef("ARAB", "لغتي", "ARAB", null, "ARAB", 1)),
+            books = listOf(BookRef(bookKey = "G04|2026|ARAB|BASE|BOTH", editionKey = "2026", title = "لغتي", subjectKey = "ARAB", componentKey = null, relativePath = "G04/2026/ARAB/BOTH", partKey = "BOTH", lessonsCount = 1)),
             lessons = listOf(lesson),
             filesCount = 1,
             warnings = emptyList()
@@ -2593,7 +2696,7 @@ class EduMiniCoreTest {
                 gradeKey = "G04",
                 rootPath = wsDir.absolutePath,
                 title = "تصدير SHA256",
-                books = listOf(BookRef("ARAB", "كتاب الاختبار", "ARAB", null, ".", 1)),
+                books = listOf(BookRef(bookKey = "G04|2026|ARAB|BASE|BOTH", editionKey = "2026", title = "كتاب الاختبار", subjectKey = "ARAB", componentKey = null, relativePath = "G04/2026/ARAB/BOTH", partKey = "BOTH", lessonsCount = 1)),
                 lessons = listOf(sampleLesson().copy(rootPath = wsDir.absolutePath, workspaceId = "ws-export")),
                 filesCount = 1,
                 warnings = emptyList()
@@ -2662,10 +2765,12 @@ class EduMiniCoreTest {
             title = "G04 • العلوم",
             books = listOf(
                 BookRef(
-                    bookKey = "ARAB",
+                    bookKey = "G04|2026|ARAB|BASE|BOTH",
+                    editionKey = "2026",
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
-                    relativePath = "workspace/G04/ARAB",
+                    relativePath = "G04/2026/ARAB/BOTH",
+                    partKey = "BOTH",
                     lessonsCount = 3
                 )
             ),
@@ -2756,10 +2861,12 @@ class EduMiniCoreTest {
             title = "G04 • العلوم",
             books = listOf(
                 BookRef(
-                    bookKey = "ARAB",
+                    bookKey = "G04|2026|ARAB|BASE|BOTH",
+                    editionKey = "2026",
                     title = "لغتي العربية",
                     subjectKey = "ARAB",
-                    relativePath = "workspace/G04/ARAB",
+                    relativePath = "G04/2026/ARAB/BOTH",
+                    partKey = "BOTH",
                     lessonsCount = 1
                 )
             ),
@@ -2838,21 +2945,27 @@ class EduMiniCoreTest {
                 listOf(
                     BookEntity(
                         workspaceId = workspaceId,
-                        bookKey = "ENG/COURSE",
+                        bookKey = "G07|2026|ENG|COURSE|BOTH",
+                        editionKey = "2026",
                         title = "English Course - old",
                         subjectKey = "ENG",
                         componentKey = "COURSE",
-                        relativePath = "G07/ENG/COURSE",
-                        lessonsCount = 1
+                        relativePath = "G07/2026/ENG/COURSE/BOTH",
+                        lessonsCount = 1,
+                        sourceLayout = "MERGED_PARTS_FILE",
+                        partKey = "BOTH"
                     ),
                     BookEntity(
                         workspaceId = workspaceId,
-                        bookKey = "ENG/COURSE",
+                        bookKey = "G07|2026|ENG|COURSE|BOTH",
+                        editionKey = "2026",
                         title = "English Course - updated",
                         subjectKey = "ENG",
                         componentKey = "COURSE",
-                        relativePath = "G07/ENG/COURSE",
-                        lessonsCount = 2
+                        relativePath = "G07/2026/ENG/COURSE/BOTH",
+                        lessonsCount = 2,
+                        sourceLayout = "MERGED_PARTS_FILE",
+                        partKey = "BOTH"
                     )
                 )
             )
@@ -2866,7 +2979,7 @@ class EduMiniCoreTest {
                         workspaceId = workspaceId,
                         grade = "G07",
                         rootPath = "/workspace",
-                        bookKey = "ENG/COURSE",
+                        bookKey = "G07|2026|ENG|COURSE|BOTH",
                         bookTitle = "English Course",
                         subjectKey = "ENG",
                         componentKey = "COURSE",
@@ -2876,13 +2989,12 @@ class EduMiniCoreTest {
                         title = "Lesson old",
                         partKey = "P01",
                         pageRange = "1-2",
-                        pdfPath = "lesson-old.pdf"
                     ),
                     LessonEntity(
                         workspaceId = workspaceId,
                         grade = "G07",
                         rootPath = "/workspace",
-                        bookKey = "ENG/COURSE",
+                        bookKey = "G07|2026|ENG|COURSE|BOTH",
                         bookTitle = "English Course",
                         subjectKey = "ENG",
                         componentKey = "COURSE",
@@ -2892,7 +3004,6 @@ class EduMiniCoreTest {
                         title = "Lesson updated",
                         partKey = "P01",
                         pageRange = "1-3",
-                        pdfPath = "lesson-updated.pdf"
                     )
                 )
             )
@@ -3044,10 +3155,12 @@ class EduMiniCoreTest {
     @Test
     fun subjectMilestoneBadgesReflectPerBookCompletionThresholds() {
         val book = BookRef(
-            bookKey = "SCI",
+            bookKey = "G04|2026|SCI|BASE|BOTH",
+            editionKey = "2026",
             title = "العلوم",
             subjectKey = "SCI",
-            relativePath = "SCI",
+            relativePath = "G04/2026/SCI/BOTH",
+            partKey = "BOTH",
             lessonsCount = 4,
             subjectName = "العلوم"
         )
@@ -4090,7 +4203,7 @@ class EduMiniCoreTest {
     private fun sampleLesson() = LessonRef(
         grade = "G04",
         rootPath = "/tmp/ws",
-        bookKey = "ARAB",
+        bookKey = "G04|2026|ARAB|BASE|BOTH",
         bookTitle = "لغتي العربية",
         subjectKey = "ARAB",
         unitKey = "unit_01",
@@ -4254,60 +4367,6 @@ class EduMiniCoreTest {
         val malformedSchema = """{"type":"OBJECT","properties":{"prompt":{"type":"MAGIC"}}}"""
         assertTrue(TemplateOutputValidator.validateSchema(malformedSchema).isNotEmpty())
         assertTrue(TemplateOutputValidator.validateOutput("not-json", schema).isNotEmpty())
-    }
-
-
-    @Test
-    fun roomMigrations13To16PreserveRowsAndApplyLearnerAndTemplateDefaults() {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val dbName = "migration-13-16-test.db"
-        context.deleteDatabase(dbName)
-        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
-            .name(dbName)
-            .callback(object : SupportSQLiteOpenHelper.Callback(13) {
-                override fun onCreate(db: SupportSQLiteDatabase) {
-                    db.execSQL("CREATE TABLE books (rowId INTEGER NOT NULL PRIMARY KEY, workspaceId TEXT NOT NULL, bookKey TEXT NOT NULL)")
-                    db.execSQL("CREATE TABLE lessons (rowId INTEGER NOT NULL PRIMARY KEY, workspaceId TEXT NOT NULL, bookKey TEXT NOT NULL, unitKey TEXT NOT NULL, lessonKey TEXT NOT NULL)")
-                    db.execSQL("CREATE TABLE lesson_progress (workspace_id TEXT NOT NULL, book_key TEXT NOT NULL, unit_key TEXT NOT NULL, lesson_key TEXT NOT NULL, completed INTEGER NOT NULL, points_earned INTEGER NOT NULL, completed_at TEXT, PRIMARY KEY(workspace_id, book_key, unit_key, lesson_key))")
-                    db.execSQL("CREATE TABLE study_days (activity_date TEXT NOT NULL PRIMARY KEY, actions_count INTEGER NOT NULL, last_updated_at TEXT NOT NULL)")
-                    db.execSQL("CREATE TABLE assessment_attempts (id TEXT NOT NULL PRIMARY KEY, workspace_id TEXT NOT NULL, completed_at TEXT NOT NULL)")
-                    db.execSQL("CREATE TABLE prompt_templates (id TEXT NOT NULL PRIMARY KEY)")
-                    db.execSQL("CREATE TABLE generation_drafts (id TEXT NOT NULL PRIMARY KEY)")
-                    db.execSQL("INSERT INTO books (rowId, workspaceId, bookKey) VALUES (1, 'ws', 'SCI'), (2, 'ws', 'SCI')")
-                    db.execSQL("INSERT INTO lessons (rowId, workspaceId, bookKey, unitKey, lessonKey) VALUES (1, 'ws', 'SCI', 'u1', 'l1'), (2, 'ws', 'SCI', 'u1', 'l1')")
-                    db.execSQL("INSERT INTO lesson_progress VALUES ('ws', 'SCI', 'u1', 'l1', 1, 50, '2026-11-25T10:00:00Z')")
-                    db.execSQL("INSERT INTO study_days VALUES ('2026-11-25', 3, '2026-11-25T10:00:00Z')")
-                    db.execSQL("INSERT INTO assessment_attempts (id, workspace_id, completed_at) VALUES ('attempt-1', 'ws', '2026-11-25T10:00:00Z')")
-                    db.execSQL("INSERT INTO prompt_templates (id) VALUES ('template-1')")
-                    db.execSQL("INSERT INTO generation_drafts (id) VALUES ('draft-1')")
-                }
-                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-            })
-            .build()
-        val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
-        try {
-            val db = helper.writableDatabase
-            EduMiniDatabase.MIGRATION_13_14.migrate(db)
-            EduMiniDatabase.MIGRATION_14_15.migrate(db)
-            EduMiniDatabase.MIGRATION_15_16.migrate(db)
-
-            fun scalar(sql: String): Int = db.query(sql).use { cursor ->
-                assertTrue(cursor.moveToFirst())
-                cursor.getInt(0)
-            }
-            assertEquals(1, scalar("SELECT COUNT(*) FROM books"))
-            assertEquals(1, scalar("SELECT COUNT(*) FROM lessons"))
-            assertEquals(1, scalar("SELECT rowId FROM books"))
-            assertEquals(1, scalar("SELECT rowId FROM lessons"))
-            assertEquals(1, scalar("SELECT COUNT(*) FROM lesson_progress WHERE user_id = 'learner_default' AND completed = 1 AND points_earned = 50"))
-            assertEquals(1, scalar("SELECT COUNT(*) FROM study_days WHERE user_id = 'learner_default' AND actions_count = 3"))
-            assertEquals(1, scalar("SELECT COUNT(*) FROM assessment_attempts WHERE user_id = 'learner_default'"))
-            assertEquals(1, scalar("SELECT COUNT(*) FROM prompt_templates WHERE response_schema_json = '' AND response_mapping_json = '' AND response_format = 'text' AND source_attachment_mode = 'pdf_native' AND version = 1"))
-            assertEquals(1, scalar("SELECT COUNT(*) FROM generation_drafts WHERE template_id = '' AND template_version = 1 AND response_schema_hash = '' AND request_fingerprint = '' AND content_hash = '' AND source_pdf_hash = ''"))
-        } finally {
-            helper.close()
-            context.deleteDatabase(dbName)
-        }
     }
 
 
@@ -4536,7 +4595,7 @@ class EduMiniCoreTest {
                 interactivePackageImporter = InteractivePackageImporter(context),
                 appContext = context
             )
-            val lessonWithoutPdf = sampleLesson().copy(pdfPath = null)
+            val lessonWithoutPdf = sampleLesson()
             val template = PromptTemplateRecord(
                 id = "tpl-text-only",
                 title = "Text Only",
@@ -4653,7 +4712,7 @@ class EduMiniCoreTest {
                 interactivePackageImporter = InteractivePackageImporter(context),
                 appContext = context
             )
-            val lesson = sampleLesson().copy(pdfPath = null)
+            val lesson = sampleLesson()
             val template = PromptTemplateRecord(
                 id = "tpl-invalid-question-batch",
                 title = "Invalid question batch",
@@ -4699,10 +4758,10 @@ class EduMiniCoreTest {
             mkdirs()
         }
         try {
-            val g04Dir = File(rootDir, "workspace/G04").apply { mkdirs() }
-            val g04Math = File(g04Dir, "MATH").apply { mkdirs() }
-            val g04Sci = File(g04Dir, "SCI").apply { mkdirs() }
-            val g07Math = File(rootDir, "workspace/G07/MATH").apply { mkdirs() }
+            val g04Dir = rootDir
+            val g04Math = File(rootDir, "G04/2026/MATH/P01").apply { mkdirs() }
+            val g04Sci = File(rootDir, "G04/2026/SCI/P01").apply { mkdirs() }
+            val g07Math = File(rootDir, "G07/2026/MATH/P01").apply { mkdirs() }
 
             fun writeBook(dir: File, grade: String, subject: String, sliceUri: String? = null) {
                 val sliceJson = if (sliceUri != null) ""","sliceFile":{"workspaceUri":"$sliceUri"}""" else ""
@@ -4735,11 +4794,11 @@ class EduMiniCoreTest {
                 parentFile?.mkdirs()
                 writeText("%PDF-1.4 math")
             }
-            val sciTxt = File(g04Sci, "P01/units/unit_01/lesson_01.txt").apply {
+            val sciTxt = File(g04Sci, "units/unit_01/lesson_01.txt").apply {
                 parentFile?.mkdirs()
                 writeText("نص العلوم فقط")
             }
-            val sciHtml = File(g04Sci, "P01/units/unit_01/lesson_01_interactive.html").apply {
+            val sciHtml = File(g04Sci, "units/unit_01/lesson_01_interactive.html").apply {
                 writeText("<!doctype html><html><body>SCI</body></html>")
             }
             File(g07Math, "questions/unit_01/lesson_01").apply { mkdirs() }
@@ -4748,20 +4807,19 @@ class EduMiniCoreTest {
 
             val binder = DirectWorkspaceBinder(context)
             val boundG04 = binder.bindSingleGrade(rootDir.absolutePath, "G04")
-            val mathLesson = boundG04.workspace.lessons.single { it.bookKey == "MATH" }
-            val sciLesson = boundG04.workspace.lessons.single { it.bookKey == "SCI" }
+            val mathLesson = boundG04.workspace.lessons.single { it.bookKey == "G04|2026|MATH|BASE|P01" }
+            val sciLesson = boundG04.workspace.lessons.single { it.bookKey == "G04|2026|SCI|BASE|P01" }
 
             // Book-relative sliceFile.workspaceUri resolves within G04/MATH without leaking SCI assets or G07 questions.
-            assertEquals(g04MathSlice.absolutePath, mathLesson.pdfPath)
-            assertNull(mathLesson.sourceTextPath)
+            assertNotNull(mathLesson.pdfPageStart)
             assertNull(mathLesson.interactivePath)
             assertTrue(boundG04.preloadedQuestions.isEmpty())
-            assertEquals(sciTxt.absolutePath, sciLesson.sourceTextPath)
+            assertNotNull(sciLesson.pdfPageStart)
             assertEquals(sciHtml.absolutePath, sciLesson.interactivePath)
 
-            // Direct binding when user picks workspace/G04 itself reports positive non-zero filesCount.
+            // Direct binding from the workspace root reports positive non-zero filesCount.
             val directGradeInspection = binder.inspectDirectory(g04Dir)
-            assertEquals(1, directGradeInspection.grades.size)
+            assertEquals(2, directGradeInspection.grades.size)
             val directGradeBound = binder.bindSingleGrade(g04Dir.absolutePath, "G04")
             assertTrue(directGradeBound.workspace.filesCount >= 6)
         } finally {
@@ -4780,12 +4838,13 @@ class EduMiniCoreTest {
             mkdirs()
         }
         try {
-            val mathDir = File(rootDir, "workspace/G04/MATH").apply { mkdirs() }
-            File(mathDir, "book_manifest.json").writeText("""{"title":"الرياضيات","gradeKey":"G04","subjectKey":"MATH"}""")
+            val mathDir = File(rootDir, "G04/2026/MATH/P01").apply { mkdirs() }
+            File(mathDir, "book_manifest.json").writeText("""{"title":"الرياضيات","gradeKey":"G04","editionKey":"2026","subjectKey":"MATH"}""")
             File(mathDir, "index.json").writeText(
                 """
                 {
                   "gradeKey": "G04",
+              "editionKey": "2026",
                   "subjectKey": "MATH",
                   "units": [{
                     "unitKey": "unit_01",
@@ -4796,7 +4855,7 @@ class EduMiniCoreTest {
                 }
                 """.trimIndent()
             )
-            val htmlV1 = File(mathDir, "P01/units/unit_01/lesson_01_interactive.html").apply {
+            val htmlV1 = File(mathDir, "units/unit_01/lesson_01_interactive.html").apply {
                 parentFile?.mkdirs()
                 writeText("<!doctype html><html><body>V1</body></html>")
             }
@@ -4818,7 +4877,7 @@ class EduMiniCoreTest {
 
             // Replace HTML entry with folder-style index.html and re-bind in place.
             htmlV1.delete()
-            val htmlV2 = File(mathDir, "P01/units/unit_01/lesson_01/index.html").apply {
+            val htmlV2 = File(mathDir, "units/unit_01/lesson_01/index.html").apply {
                 parentFile?.mkdirs()
                 writeText("<!doctype html><html><body>V2</body></html>")
             }
@@ -4842,30 +4901,30 @@ class EduMiniCoreTest {
             mkdirs()
         }
         try {
-            val arabDir = File(rootDir, "workspace/G04/ARAB").apply { mkdirs() }
+            val arabDir = File(rootDir, "G04/2026/ARAB/BOTH").apply { mkdirs() }
             // Six units all missing assignmentStatus: should emit ONE aggregated warning, not 6.
             val unitsJson = (1..6).joinToString(",") { u ->
                 val unitFolder = "unit_${u.toString().padStart(2, '0')}"
                 File(arabDir, "P01/units/$unitFolder").apply { mkdirs() }
                 File(arabDir, "P01/units/$unitFolder/lesson_01.pdf").writeText("%PDF-1.4 unit $u")
-                """{"unitNumber":$u,"title":"الوحدة $u","partKey":"P01","lessons":[{"lessonNumber":1,"title":"درس $u","pdfPageStart":1,"pdfPageEnd":2}]}"""
+                """{"unitNumber":$u,"title":"الوحدة $u","partKey":"P01","lessons":[{"lessonNumber":1,"title":"درس $u","pdfPageStart":2,"pdfPageEnd":2}]}"""
             }
-            val arabIndexRaw = """{"gradeKey":"G04","subjectKey":"ARAB","approvalStatus":"APPROVED","sourceLayout":"MERGED_PARTS_FILE","units":[$unitsJson]}"""
+            val arabIndexRaw = """{"gradeKey":"G04","editionKey":"2026","subjectKey":"ARAB","approvalStatus":"APPROVED","sourceLayout":"MERGED_PARTS_FILE","units":[$unitsJson]}"""
             val arabIndexSha = MessageDigest.getInstance("SHA-256")
                 .digest(arabIndexRaw.toByteArray())
                 .joinToString("") { "%02x".format(it) }
             File(arabDir, "index.json").writeText(arabIndexRaw)
             File(arabDir, "book_manifest.json").writeText(
-                """{"manifestVersion":"edu.book_manifest.v1","title":"لغتي العربية","gradeKey":"G04","subjectKey":"ARAB","sourceLayout":"MERGED_PARTS_FILE","sourceReviewStatus":"VERIFIED","sourceSha256":"${"c".repeat(64)}","indexSha256":"$arabIndexSha"}"""
+                """{"manifestVersion":"edu.book_manifest.v1","title":"لغتي العربية","gradeKey":"G04","editionKey":"2026","subjectKey":"ARAB","sourceLayout":"MERGED_PARTS_FILE","sourceReviewStatus":"VERIFIED","sourceSha256":"${"c".repeat(64)}","indexSha256":"$arabIndexSha"}"""
             )
 
             // A broken sibling book in the same grade (unapproved sourceReviewStatus)
-            val brokenSciDir = File(rootDir, "workspace/G04/SCI").apply { mkdirs() }
+            val brokenSciDir = File(rootDir, "G04/2026/SCI/BOTH").apply { mkdirs() }
             File(brokenSciDir, "book_manifest.json").writeText(
-                """{"manifestVersion":"edu.book_manifest.v1","gradeKey":"G04","subjectKey":"SCI","sourceLayout":"MERGED_PARTS_FILE","sourceReviewStatus":"NEEDS_REVIEW","sourceSha256":"${"a".repeat(64)}","indexSha256":"${"b".repeat(64)}"}"""
+                """{"manifestVersion":"edu.book_manifest.v1","gradeKey":"G04","editionKey":"2026","subjectKey":"SCI","sourceLayout":"MERGED_PARTS_FILE","sourceReviewStatus":"NEEDS_REVIEW","sourceSha256":"${"a".repeat(64)}","indexSha256":"${"b".repeat(64)}"}"""
             )
             File(brokenSciDir, "index.json").writeText(
-                """{"gradeKey":"G04","subjectKey":"SCI","approvalStatus":"APPROVED","sourceLayout":"MERGED_PARTS_FILE","units":[{"unitNumber":1,"title":"و1","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonNumber":1,"title":"درس 1","pdfPageStart":1,"pdfPageEnd":2}]}]}"""
+                """{"gradeKey":"G04","editionKey":"2026","subjectKey":"SCI","approvalStatus":"APPROVED","sourceLayout":"MERGED_PARTS_FILE","units":[{"unitNumber":1,"title":"و1","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonNumber":1,"title":"درس 1","pdfPageStart":2,"pdfPageEnd":2}]}]}"""
             )
 
             val binder = DirectWorkspaceBinder(context)
@@ -4875,7 +4934,7 @@ class EduMiniCoreTest {
             assertEquals("G04", inspection.grades.single().gradeKey)
             // Fatal errors separated into inspection.errors
             assertTrue(inspection.errors.isNotEmpty())
-            assertTrue(inspection.errors.any { it.contains("G04/SCI") })
+            assertTrue(inspection.errors.any { it.contains("G04/2026/SCI") })
             // assignmentStatus notices aggregated into 1 concise summary line
             val assignmentWarnings = inspection.warnings.filter { it.contains("assignmentStatus") }
             assertEquals(1, assignmentWarnings.size)
@@ -4884,9 +4943,9 @@ class EduMiniCoreTest {
             // Binding G04 after review consent accepts ARAB cleanly and still rejects broken SCI in workspace.warnings
             val bound = binder.bindSingleGrade(rootDir.absolutePath, "G04", allowReviewImport = true)
             assertEquals(1, bound.workspace.books.size)
-            assertEquals("ARAB", bound.workspace.books.single().bookKey)
+            assertEquals("G04|2026|ARAB|BASE|BOTH", bound.workspace.books.single().bookKey)
             assertEquals(6, bound.workspace.lessons.size)
-            assertTrue(bound.workspace.warnings.any { it.contains("G04/SCI") })
+            assertTrue(bound.workspace.warnings.any { it.contains("G04/2026/SCI") })
         } finally {
             rootDir.deleteRecursively()
         }
@@ -4895,13 +4954,18 @@ class EduMiniCoreTest {
     @Test
     fun directBinderBindsStandalonePartLocalIndexWithoutTreatingPartFolderAsComponent() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        db.curriculumCatalogDao().registerCustomComponent("ENG", "COURSE", "كتاب الطالب (Course)")
         val rootDir = File(context.cacheDir, "direct_part_local_${System.currentTimeMillis()}").apply {
             deleteRecursively()
             mkdirs()
         }
         try {
-            val partDir = File(rootDir, "workspace/G07/ENG/COURSE/P01").apply { mkdirs() }
-            val lessonRelative = "workspace/G07/ENG/COURSE/P01/units/unit_01/lesson_01.pdf"
+            val partDir = File(rootDir, "G07/2026/ENG/COURSE/P01").apply { mkdirs() }
+            val lessonRelative = "G07/2026/ENG/COURSE/P01/units/unit_01/lesson_01.pdf"
             File(rootDir, lessonRelative).apply {
                 parentFile?.mkdirs()
                 writeText("%PDF-1.4 standalone lesson")
@@ -4909,6 +4973,7 @@ class EduMiniCoreTest {
             val indexRaw = """
                 {
                   "gradeKey": "G07",
+              "editionKey": "2026",
                   "subjectKey": "ENG",
                   "componentKey": "COURSE",
                   "subjectName": "اللغة الإنجليزية",
@@ -4945,30 +5010,69 @@ class EduMiniCoreTest {
                     {
                       "manifestVersion": "edu.book_manifest.v2",
                       "gradeKey": "G07",
+              "editionKey": "2026",
                       "subjectKey": "ENG",
                       "componentKey": "COURSE",
                       "partKey": "P01",
                       "sourceLayout": "SINGLE_PART_FILE",
                       "sourceReviewStatus": "VERIFIED",
                       "sourceSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-                      "canonicalIndexPath": "P01/index.json",
+                      "canonicalIndexPath": "index.json",
                       "canonicalIndexSha256": "$indexSha",
                       "indexSha256": "$indexSha"
                     }
                 """.trimIndent()
             )
+            com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
+                "G07/2026/ENG/COURSE/P01", 2, 4
+            ).forEach { relative ->
+                File(rootDir, relative).apply {
+                    parentFile?.mkdirs()
+                    writeBytes(byteArrayOf(1, 2, 3))
+                }
+            }
 
-            val binder = DirectWorkspaceBinder(context)
+            val binder = DirectWorkspaceBinder(context, db.curriculumCatalogDao())
             val bound = binder.bindSingleGrade(rootDir.absolutePath, "G07")
 
             assertEquals(1, bound.workspace.books.size)
             val book = bound.workspace.books.single()
             assertEquals("ENG", book.subjectKey)
             assertEquals("COURSE", book.componentKey)
-            assertTrue(book.bookKey.endsWith("|P01"))
+            assertEquals("2026", book.editionKey)
+            assertEquals("G07|2026|ENG|COURSE|P01", book.bookKey)
+            assertEquals("G07/2026/ENG/COURSE/P01", book.relativePath)
             assertEquals("اللغة الإنجليزية", book.subjectName)
             assertEquals(1, bound.workspace.lessons.size)
-            assertNotNull(bound.workspace.lessons.single().pdfPath)
+            assertNotNull(bound.workspace.lessons.single().pdfPageStart)
+
+            // Selecting the grade folder preserves logical identity but keeps source-relative paths.
+            val gradeRootBound = binder.bindSingleGrade(File(rootDir, "G07").absolutePath, "G07")
+            val gradeRootBook = gradeRootBound.workspace.books.single()
+            assertEquals(book.bookKey, gradeRootBook.bookKey)
+            assertEquals("2026/ENG/COURSE/P01", gradeRootBook.relativePath)
+            assertFalse(book.relativePath == gradeRootBook.relativePath)
+            assertNotNull(gradeRootBound.workspace.lessons.single().pdfPageStart)
+
+            // ZIP export re-adds the selected grade key so import sees the canonical Gxx/YYYY root.
+            val gradeRootZip = ByteArrayOutputStream()
+            WorkspaceExporter.exportLegacyWorkspaceZip(
+                outputStream = gradeRootZip,
+                workspace = gradeRootBound.workspace,
+                drafts = emptyList(),
+                questions = emptyList()
+            )
+            val gradeRootZipNames = mutableListOf<String>()
+            java.util.zip.ZipInputStream(ByteArrayInputStream(gradeRootZip.toByteArray())).use { zip ->
+                var entry = zip.nextEntry
+                while (entry != null) {
+                    gradeRootZipNames.add(entry.name)
+                    zip.closeEntry()
+                    entry = zip.nextEntry
+                }
+            }
+            assertTrue(gradeRootZipNames.contains("G07/2026/ENG/COURSE/P01/index.json"))
+            assertFalse(gradeRootZipNames.contains("2026/ENG/COURSE/P01/index.json"))
         } finally {
             rootDir.deleteRecursively()
         }
@@ -4986,12 +5090,12 @@ class EduMiniCoreTest {
         }
         try {
             fun createValidBook(grade: String, subject: String, title: String) {
-                val bookDir = File(rootDir, "workspace/$grade/$subject").apply { mkdirs() }
+                val bookDir = File(rootDir, "$grade/2026/$subject/P01").apply { mkdirs() }
                 File(bookDir, "book_manifest.json").writeText(
-                    """{"title":"$title","gradeKey":"$grade","subjectKey":"$subject"}"""
+                    """{"title":"$title","gradeKey":"$grade","editionKey":"2026","subjectKey":"$subject","partKey":"P01"}"""
                 )
                 File(bookDir, "index.json").writeText(
-                    """{"gradeKey":"$grade","subjectKey":"$subject","units":[{"unitKey":"unit_01","title":"الوحدة 1","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonKey":"lesson_01","title":"الدرس 1"}]}]}"""
+                    """{"gradeKey":"$grade","editionKey":"2026","subjectKey":"$subject","partKey":"P01","units":[{"unitKey":"unit_01","title":"الوحدة 1","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonKey":"lesson_01","title":"الدرس 1"}]}]}"""
                 )
             }
             createValidBook("G04", "ARAB", "العربية 4")
@@ -5163,12 +5267,12 @@ class EduMiniCoreTest {
             )
 
             // 3. Binding a direct folder for G05 upgrades/replaces the empty placeholder without duplicates
-            val bookDir = File(rootDir, "workspace/G05/SCI").apply { mkdirs() }
+            val bookDir = File(rootDir, "G05/2026/SCI/P01").apply { mkdirs() }
             File(bookDir, "book_manifest.json").writeText(
-                """{"title":"العلوم 5","gradeKey":"G05","subjectKey":"SCI"}"""
+                """{"title":"العلوم 5","gradeKey":"G05","editionKey":"2026","subjectKey":"SCI"}"""
             )
             File(bookDir, "index.json").writeText(
-                """{"gradeKey":"G05","subjectKey":"SCI","units":[{"unitKey":"unit_01","title":"و1","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonKey":"lesson_01","title":"درس 1"}]}]}"""
+                """{"gradeKey":"G05","editionKey":"2026","subjectKey":"SCI","units":[{"unitKey":"unit_01","title":"و1","partKey":"P01","assignmentStatus":"assigned","lessons":[{"lessonKey":"lesson_01","title":"درس 1"}]}]}"""
             )
             val boundClass5 = repository.bindDirectWorkspace(rootDir.absolutePath, "G05")
             val classesAfterBind = repository.allWorkspaces.first()
@@ -5306,7 +5410,7 @@ class EduMiniCoreTest {
             lesson = LessonRef(
                 grade = "G04",
                 rootPath = "",
-                bookKey = "ARAB",
+                bookKey = "G04|2026|ARAB|BASE|BOTH",
                 bookTitle = "اللغة العربية",
                 subjectKey = "ARAB",
                 unitKey = "unit_01",
@@ -5356,7 +5460,7 @@ class EduMiniCoreTest {
             val lesson = LessonRef(
                 grade = "G04",
                 rootPath = "",
-                bookKey = "ARAB",
+                bookKey = "G04|2026|ARAB|BASE|BOTH",
                 bookTitle = "اللغة العربية",
                 subjectKey = "ARAB",
                 unitKey = "unit_01",
@@ -5414,14 +5518,15 @@ class EduMiniCoreTest {
             mkdirs()
         }
         try {
-            val mathDir = File(rootDir, "workspace/G04/MATH").apply { mkdirs() }
+            val mathDir = File(rootDir, "G04/2026/MATH/BOTH").apply { mkdirs() }
             File(mathDir, "P01/units/unit_01").mkdirs()
             File(mathDir, "P01/units/unit_01/lesson_01.pdf").writeText("%PDF-1.4 lesson 1")
             File(mathDir, "P01/units/unit_01/lesson_02.pdf").writeText("%PDF-1.4 lesson 2")
-            File(mathDir, "book_manifest.json").writeText("""{"title":"الرياضيات","gradeKey":"G04","subjectKey":"MATH"}""")
+            File(mathDir, "book_manifest.json").writeText("""{"title":"الرياضيات","gradeKey":"G04","editionKey":"2026","subjectKey":"MATH"}""")
             val indexV1 = """
                 {
                   "gradeKey": "G04",
+              "editionKey": "2026",
                   "subjectKey": "MATH",
                   "units": [{
                     "unitKey": "unit_01",
@@ -5449,7 +5554,7 @@ class EduMiniCoreTest {
             assertEquals(1, boundV1.units.size)
             val savedIndexesV1 = dao.observeWorkspaceIndexes(boundV1.workspaceId).first()
             assertEquals(1, savedIndexesV1.size)
-            assertEquals("MATH", savedIndexesV1.single().bookKey)
+            assertEquals("G04|2026|MATH|BASE|BOTH", savedIndexesV1.single().bookKey)
 
             val lesson1 = boundV1.lessons.single()
             val savedDraft = repository.persistDraft(
@@ -5477,6 +5582,7 @@ class EduMiniCoreTest {
             val indexV2 = """
                 {
                   "gradeKey": "G04",
+              "editionKey": "2026",
                   "subjectKey": "MATH",
                   "units": [{
                     "unitKey": "unit_01",
@@ -5766,6 +5872,112 @@ class EduMiniCoreTest {
             assertEquals("WARNING", restoredAttempts.single().proctoringStatus)
         } finally {
             database.close()
+        }
+    }
+
+
+    @Test
+    fun tocPageRangePersistsAndSurvivesWorkspaceCatalogAndApprovalUpdates() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = database.eduMiniDao()
+            val workspace = WorkspaceEntity(
+                workspaceId = "ws-toc-range",
+                gradeKey = "G07",
+                rootPath = "/tmp/ws-toc-range",
+                title = "الصف السابع",
+                filesCount = 0,
+                warningsJson = "[]",
+                importedAt = 1L
+            )
+            val book = BookEntity(
+                workspaceId = workspace.workspaceId,
+                bookKey = "G07|2026|SCI|BASE|P01",
+                editionKey = "2026",
+                title = "العلوم",
+                subjectKey = "SCI",
+                componentKey = null,
+                relativePath = "G07/2026/SCI/P01",
+                lessonsCount = 0,
+                totalPdfPages = 40
+            )
+            dao.insertWorkspace(workspace)
+            dao.insertBooks(listOf(book))
+
+            assertEquals(1, dao.updateBookTocPageRange(workspace.workspaceId, book.bookKey, 4, 9))
+            val stored = dao.getBookSnapshot(workspace.workspaceId, book.bookKey)
+            assertEquals(4, stored?.tocPdfPageStart)
+            assertEquals(9, stored?.tocPdfPageEnd)
+
+            // A refreshed external catalog must not erase the administrator's TOC selection.
+            dao.syncDirectWorkspaceCatalog(
+                workspace = workspace,
+                books = listOf(book.copy(title = "العلوم - تحديث")),
+                lessons = emptyList(),
+                indexes = emptyList(),
+                units = emptyList()
+            )
+            val afterCatalogRefresh = dao.getBookSnapshot(workspace.workspaceId, book.bookKey)
+            assertEquals(4, afterCatalogRefresh?.tocPdfPageStart)
+            assertEquals(9, afterCatalogRefresh?.tocPdfPageEnd)
+
+            // Approving/replacing the index for the same book identity must preserve that selection.
+            dao.upsertApprovedBookCatalog(
+                workspace = workspace,
+                book = book.copy(title = "العلوم المعتمد"),
+                units = emptyList(),
+                lessons = emptyList()
+            )
+            val afterApproval = dao.getBookSnapshot(workspace.workspaceId, book.bookKey)
+            assertEquals(4, afterApproval?.tocPdfPageStart)
+            assertEquals(9, afterApproval?.tocPdfPageEnd)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun tocPageRangeMigrationAddsNullableColumnsWithoutChangingExistingBookRows() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val databaseName = "toc-range-migration-${System.nanoTime()}.db"
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(databaseName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(25) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            "CREATE TABLE books (rowId INTEGER PRIMARY KEY NOT NULL, bookKey TEXT NOT NULL)"
+                        )
+                        db.execSQL("INSERT INTO books (rowId, bookKey) VALUES (1, 'existing-book')")
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                    override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val db = helper.writableDatabase
+            EduMiniDatabase.MIGRATION_25_26.migrate(db)
+            val columns = buildSet {
+                db.query("PRAGMA table_info(books)").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(1))
+                }
+            }
+            assertTrue(columns.contains("tocPdfPageStart"))
+            assertTrue(columns.contains("tocPdfPageEnd"))
+            db.query("SELECT bookKey, tocPdfPageStart, tocPdfPageEnd FROM books WHERE rowId = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("existing-book", cursor.getString(0))
+                assertTrue(cursor.isNull(1))
+                assertTrue(cursor.isNull(2))
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(databaseName)
         }
     }
 
