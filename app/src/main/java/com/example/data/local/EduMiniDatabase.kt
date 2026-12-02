@@ -1030,7 +1030,12 @@ interface EduMiniDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertQuestionConceptMappings(mappings: List<QuestionConceptEntity>)
 
-    @Query("SELECT concept_id FROM question_concepts WHERE question_id = :questionId ORDER BY concept_id")
+    @Query("""
+        SELECT qc.concept_id FROM question_concepts qc
+        INNER JOIN concepts c ON c.id = qc.concept_id AND c.workspace_id = qc.workspace_id
+        WHERE qc.question_id = :questionId AND c.review_status = 'APPROVED'
+        ORDER BY qc.concept_id
+    """)
     suspend fun getApprovedConceptIdsForQuestion(questionId: String): List<String>
 
     @Query("SELECT * FROM question_responses WHERE workspace_id = :workspaceId AND grading_status IN ('PENDING_REVIEW', 'AI_SUGGESTED', 'RETURNED_FOR_REVIEW') ORDER BY submitted_at ASC")
@@ -1038,6 +1043,9 @@ interface EduMiniDao {
 
     @Query("SELECT * FROM question_responses WHERE workspace_id = :workspaceId AND user_id = :userId ORDER BY submitted_at DESC")
     fun observeQuestionResponsesForUser(workspaceId: String, userId: String): Flow<List<QuestionResponseEntity>>
+
+    @Query("SELECT * FROM question_responses WHERE workspace_id = :workspaceId ORDER BY submitted_at DESC")
+    suspend fun getQuestionResponsesForWorkspace(workspaceId: String): List<QuestionResponseEntity>
 
     @Query("SELECT * FROM question_concepts WHERE workspace_id = :workspaceId")
     fun observeQuestionConceptMappingsForWorkspace(workspaceId: String): Flow<List<QuestionConceptEntity>>
