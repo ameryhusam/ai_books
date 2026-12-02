@@ -1,5 +1,22 @@
 # Book Indexing and Workspace Preparation Algorithm
 
+## Current image-first contract (supersedes older PDF-first sequence below)
+
+The active Issue #13 workflow is not a single PDF-upload → AI → lesson-splitting transaction. Treat these as independent stages:
+
+- **Register:** convert PDF physical page 1 to `cover.png`, physical page 2 to `1.png`, and subsequent pages to sequential images. Validate the staged archive, commit one Room book/source record, then remove the original PDF only after successful commit/recovery.
+- **Import images:** ZIP/SAF import targets an existing Room-registered book. It validates the complete expected image sequence before staged replacement; it cannot create a new book identity.
+- **Browse and select TOC:** the registered archive viewer uses image sequence paths and excludes the cover. The selected contiguous range is persisted separately from the AI request.
+- **Discover and approve:** AI indexing uses only the selected registered TOC images through the shared task-neutral AI service. The parsed response is a review draft; Room canonical index records are written only after explicit approval. AI output cannot change the identity established by Room/catalog mapping.
+- **Assign lesson ranges:** approved lesson ranges use the index version's explicit coordinate system. `edu.book_index.v3` uses direct image sequence numbers; legacy indexes use physical PDF pages, with the cover rejected. The offset is never applied to an already physical range.
+- **Attach lesson source:** Generation Studio may attach the exact approved page images, or (Gemini only) one temporary PDF assembled from exactly those same images in order. The temporary PDF is request-only and is never written as a canonical Workspace artifact. Unsupported/oversized requests fail explicitly; no page sampling or silent fallback is permitted.
+- **Export:** the Room-backed grade ZIP includes canonical page images and the grade-scoped Room snapshot; it excludes unlinked source PDFs and device-specific absolute paths.
+
+OCR on registered PNG archives (Phase 4A) is intentionally deferred under the current owner decision. Do not infer that the older PDF OCR code fulfills that separate image-archive capability.
+
+**Documentation precedence:** this current contract takes precedence over legacy PDF-first examples and status notes in the sections below. Those remain only as compatibility history until fully reconciled.
+
+
 ## 1. Responsibility boundary
 
 This document defines the indexing workflow owned and executed by ai_books. The application owns PDF discovery, curriculum identity, source-layout classification, unit-part assignment, index review, page calibration, lesson slicing, file paths, manifests and hashes.
