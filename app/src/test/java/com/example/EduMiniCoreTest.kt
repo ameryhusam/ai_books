@@ -1375,7 +1375,8 @@ class EduMiniCoreTest {
             aiGenerationService = AiGenerationService(),
             pdfBookSplitter = PdfBookSplitter(context),
             interactivePackageImporter = InteractivePackageImporter(context),
-            appContext = context
+            appContext = context,
+            roomDatabase = db
         )
 
         val lesson = sampleLesson().copy(pdfPageStart = 2, pdfPageEnd = 3)
@@ -5762,7 +5763,8 @@ class EduMiniCoreTest {
                 aiGenerationService = AiGenerationService(context),
                 interactivePackageImporter = InteractivePackageImporter(context),
                 directWorkspaceBinder = DirectWorkspaceBinder(context),
-                appContext = context
+                appContext = context,
+                roomDatabase = database
             )
 
             val boundV1 = repository.bindDirectWorkspace(rootDir.absolutePath, "G04")
