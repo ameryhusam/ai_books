@@ -132,6 +132,7 @@ class EduMiniDatabaseFreshSchemaTest {
     @Test
     fun migration2627PreservesExistingAssessmentAttemptAndAddsReviewDefaults() {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase("migration-26-27-test.db")
         val helper = FrameworkSQLiteOpenHelperFactory().create(
             SupportSQLiteOpenHelper.Configuration.builder(context)
                 .name("migration-26-27-test.db")
@@ -160,6 +161,7 @@ class EduMiniDatabaseFreshSchemaTest {
             }
         } finally {
             helper.close()
+            context.deleteDatabase("migration-26-27-test.db")
         }
     }
 
