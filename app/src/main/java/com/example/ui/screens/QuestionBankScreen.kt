@@ -640,9 +640,9 @@ fun QuestionBankScreen(
             questions = playableQuestions.take(15),
             questionStats = questionStats,
             onDismiss = { showQuizDialog = false },
-            onFinished = { correct, total, xp, recordedAnswers ->
+            onFinished = { correct, total, xp, recordedAnswers, pendingReviewCount ->
                 onRecordQuestionAttempts(playableQuestions.take(15), recordedAnswers, "bank_quiz")
-                onQuizCompleted(correct, total, xp)
+                onQuizCompleted(correct, total, xp, pendingReviewCount)
             }
         )
     }
