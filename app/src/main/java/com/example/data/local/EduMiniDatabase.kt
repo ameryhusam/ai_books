@@ -1076,8 +1076,8 @@ interface EduMiniDao {
     @Query("SELECT * FROM question_responses WHERE assessment_attempt_id = :assessmentAttemptId ORDER BY submitted_at")
     suspend fun getResponsesForAssessmentAttempt(assessmentAttemptId: String): List<QuestionResponseEntity>
 
-    @Query("UPDATE assessment_attempts SET correct_count = :correctCount, score_percent = :scorePercent, passed = :passed, earned_xp = CASE WHEN :gradingStatus = 'FINALIZED' AND :passed = 1 THEN pending_earned_xp ELSE 0 END, pending_earned_xp = CASE WHEN :gradingStatus = 'FINALIZED' THEN 0 ELSE pending_earned_xp END, grading_status = :gradingStatus, pending_review_count = :pendingReviewCount WHERE id = :attemptId")
-    suspend fun updateAssessmentAttemptGrading(attemptId: String, correctCount: Int, scorePercent: Int, passed: Boolean, gradingStatus: String, pendingReviewCount: Int): Int
+    @Query("UPDATE assessment_attempts SET correct_count = :correctCount, score_percent = :scorePercent, passed = :passed, earned_xp = CASE WHEN :gradingStatus = 'FINALIZED' AND :passed = 1 THEN :finalEarnedXp ELSE 0 END, pending_earned_xp = CASE WHEN :gradingStatus = 'FINALIZED' THEN 0 ELSE pending_earned_xp END, grading_status = :gradingStatus, pending_review_count = :pendingReviewCount WHERE id = :attemptId")
+    suspend fun updateAssessmentAttemptGrading(attemptId: String, correctCount: Int, scorePercent: Int, passed: Boolean, finalEarnedXp: Int, gradingStatus: String, pendingReviewCount: Int): Int
 
     @Query("DELETE FROM question_attempts WHERE workspace_id = :workspaceId")
     suspend fun deleteQuestionAttemptsByWorkspace(workspaceId: String)
