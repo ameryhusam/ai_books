@@ -4102,10 +4102,14 @@ class EduMiniRepository(
                 units = restoredUnits
             )
         }
-        val draftIdMap = bundle.drafts.associate { it.id to if (remapIds) "draft-import-${UUID.randomUUID()}" else it.id }
-        val questionIdMap = bundle.questions.associate { it.id to if (remapIds) "q-import-${UUID.randomUUID()}" else it.id }
-        val assessmentIdMap = bundle.assessments.associate { it.id to if (remapIds) "assessment-import-${UUID.randomUUID()}" else it.id }
-        val attemptIdMap = bundle.attempts.associate { it.id to if (remapIds) "attempt-import-${UUID.randomUUID()}" else it.id }
+        fun stableImportedId(kind: String, sourceId: String): String {
+            val identity = wsId + "|" + kind + "|" + sourceId
+            return kind + "-import-" + UUID.nameUUIDFromBytes(identity.toByteArray(Charsets.UTF_8)).toString()
+        }
+        val draftIdMap = bundle.drafts.associate { it.id to if (remapIds) stableImportedId("draft", it.id) else it.id }
+        val questionIdMap = bundle.questions.associate { it.id to if (remapIds) stableImportedId("question", it.id) else it.id }
+        val assessmentIdMap = bundle.assessments.associate { it.id to if (remapIds) stableImportedId("assessment", it.id) else it.id }
+        val attemptIdMap = bundle.attempts.associate { it.id to if (remapIds) stableImportedId("attempt", it.id) else it.id }
         bundle.drafts.forEach { d ->
             dao.insertDraft(
                 DraftEntity(
@@ -4173,7 +4177,7 @@ class EduMiniRepository(
             dao.insertQuestionAttempts(
                 bundle.questionAttempts.map { qa ->
                     QuestionAttemptEntity(
-                        id = if (remapIds) "qa-import-${UUID.randomUUID()}" else qa.id,
+                        id = if (remapIds) stableImportedId("question-attempt", qa.id) else qa.id,
                         workspaceId = wsId.ifBlank { qa.workspaceId },
                         userId = qa.userId.ifBlank { LearnerProfile.DEFAULT_USER_ID },
                         questionId = questionIdMap[qa.questionId] ?: qa.questionId,
