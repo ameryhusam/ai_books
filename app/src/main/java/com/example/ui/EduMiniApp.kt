@@ -224,7 +224,8 @@ fun EduMiniApp(
                                     pdfBookSplitter = PdfBookSplitter(app.applicationContext),
                                     interactivePackageImporter = InteractivePackageImporter(app),
                                     directWorkspaceBinder = DirectWorkspaceBinder(app, EduMiniDatabase.getInstance(app).curriculumCatalogDao()),
-                                    appContext = app
+                                    appContext = app,
+                                    roomDatabase = EduMiniDatabase.getInstance(app)
                                 )
                                 val firestoreSync = FirestoreSyncRepository(firestoreDb, firebaseAuthForSync)
                                 val analyticsTracker = AnalyticsTracker(app)
