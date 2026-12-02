@@ -6275,4 +6275,97 @@ class RobolectricAndroidAesKeyGeneratorSpi : javax.crypto.KeyGeneratorSpi() {
         testKeyStoreMap[alias] = secretKey
         return secretKey
     }
+
+    @Test
+    fun stagedWorkspaceRestoreRollsBackCatalogWhenBackupWriteFails() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val importer = WorkspaceImporter(context)
+        val repo = EduMiniRepository(
+            dao = db.eduMiniDao(),
+            providerStorage = ProviderStorage(context),
+            workspaceImporter = importer,
+            aiGenerationService = AiGenerationService(context),
+            interactivePackageImporter = InteractivePackageImporter(context),
+            appContext = context,
+            roomDatabase = db
+        )
+        try {
+            val existing = repo.createClassroom("G05", "الصف الخامس الأصلي")
+            val backupWorkspace = WorkspaceEntity(
+                workspaceId = "backup-source",
+                gradeKey = "G05",
+                rootPath = "backup-root",
+                title = "نسخة الصف الخامس",
+                filesCount = 0,
+                warningsJson = "[]",
+                importedAt = 1L
+            )
+            val backupDraft = DraftEntity(
+                id = "draft-restore-failure",
+                workspaceId = "backup-source",
+                gradeKey = "G05",
+                bookKey = "G05|2026|SCI|BASE|P01",
+                unitKey = "unit_01",
+                lessonKey = "lesson_01",
+                task = "questions",
+                title = "مسودة اختبار",
+                provider = "Gemini",
+                model = "gemini-3.5-flash",
+                createdAt = "2026-12-02T10:00:00Z",
+                content = "[]",
+                status = "DRAFT"
+            )
+            val backupJson = WorkspaceExporter.serializeFullBackup(
+                workspaceId = "backup-source",
+                drafts = listOf(backupDraft),
+                questions = emptyList(),
+                assessments = emptyList(),
+                attempts = emptyList(),
+                progress = emptyList(),
+                notes = emptyList(),
+                studyDays = emptyList(),
+                templates = emptyList(),
+                workspace = backupWorkspace,
+                backupScope = "WORKSPACE"
+            )
+            val zipBytes = createTestZip(
+                mapOf(
+                    "full_backup.json" to backupJson,
+                    "G05/2026/SCI/P01/book_manifest.json" to """{"title":"العلوم"}""",
+                    "G05/2026/SCI/P01/index.json" to """{"units":[{"unitKey":"u1","title":"الوحدة الأولى","lessons":[{"lessonKey":"l1","title":"الدرس الأول"}]}]}"""
+                )
+            )
+            val preview = importer.inspectZipFromStream(
+                ByteArrayInputStream(zipBytes),
+                zipBytes.size.toLong()
+            )
+            db.openHelper.writableDatabase.execSQL(
+                """
+                CREATE TRIGGER fail_workspace_restore_draft
+                BEFORE INSERT ON generation_drafts
+                BEGIN
+                    SELECT RAISE(ABORT, 'injected Room restore failure');
+                END
+                """.trimIndent()
+            )
+
+            val failure = runCatching {
+                repo.commitStagedWorkspaces(preview, listOf("G05"))
+            }.exceptionOrNull()
+
+            assertNotNull("The injected Room failure must abort the import", failure)
+            val workspaces = db.eduMiniDao().observeAllWorkspaces().first()
+            assertEquals(1, workspaces.size)
+            assertEquals(existing.workspaceId, workspaces.single().workspaceId)
+            assertEquals("الصف الخامس الأصلي", workspaces.single().title)
+            assertTrue(db.eduMiniDao().getBooksForWorkspaceSnapshot(existing.workspaceId).isEmpty())
+            assertTrue(db.eduMiniDao().observeDraftsForWorkspace(existing.workspaceId, existing.rootPath).first().isEmpty())
+        } finally {
+            db.close()
+        }
+    }
+
 }
