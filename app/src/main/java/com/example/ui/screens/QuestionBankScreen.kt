@@ -139,7 +139,7 @@ fun QuestionBankScreen(
     onRecordQuestionAttempts: (List<QuestionItem>, Map<String, String>, String) -> Unit = { _, _, _ -> },
     onCreateAssessment: (String, AssessmentKind, List<String>, Int, Int, Boolean, Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
     onDeleteAssessment: (String) -> Unit = {},
-    onRecordAssessmentAttempt: (AssessmentRecord, Int, Int, Int, Int, Int, Boolean, Int, String, String) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+    onRecordAssessmentAttempt: (AssessmentRecord, List<QuestionItem>, Map<String, String>, Int, Int, Int, Int, Int, Boolean, Int, String, String) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
     onExportAssessmentMarkdown: (AssessmentRecord) -> Unit = {},
     onOpenStudio: () -> Unit,
     modifier: Modifier = Modifier
@@ -650,9 +650,10 @@ fun QuestionBankScreen(
                 questionStats = questionStats,
                 onDismiss = { activeTimedAssessment = null },
                 onCompleted = { correct, total, percent, elapsedSec, xp, recordedAnswers, proctored, focusLossCount, proctoringStatus, proctoringNotes ->
-                    onRecordQuestionAttempts(examQuestions, recordedAnswers, "timed_assessment")
                     onRecordAssessmentAttempt(
                         asm,
+                        examQuestions,
+                        recordedAnswers,
                         correct,
                         total,
                         percent,
