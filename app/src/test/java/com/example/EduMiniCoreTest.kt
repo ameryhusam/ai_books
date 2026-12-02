@@ -1566,8 +1566,8 @@ class EduMiniCoreTest {
             )
         )
         assertTrue(repo.recentRuns.first().any { it.workspaceId == imported.workspaceId })
-        repo.deleteWorkspace(imported.workspaceId, imported.rootPath)
-        assertFalse(repo.recentRuns.first().any { it.workspaceId == imported.workspaceId })
+        repo.deleteWorkspace(reimported.workspaceId, reimported.rootPath)
+        assertFalse(repo.recentRuns.first().any { it.workspaceId == reimported.workspaceId })
     }
 
     @Test
