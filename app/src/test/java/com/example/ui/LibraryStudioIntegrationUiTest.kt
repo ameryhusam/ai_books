@@ -356,7 +356,11 @@ class LibraryStudioIntegrationUiTest {
         // Selected book SCI_P01 exposes direct Studio handoff buttons
         composeRule.onNodeWithTag("library_screen_scroll")
             .performScrollToNode(hasTestTag("book_bulk_questions_SCI_P01"))
-        composeRule.onNodeWithTag("book_bulk_questions_SCI_P01").performClick()
+        composeRule.onNodeWithTag("book_bulk_questions_SCI_P01")
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performClick()
+        composeRule.waitForIdle()
         assertEquals("SCI_P01", openedBookKey)
         assertEquals(StudioGenerationMode.BULK_QUESTIONS, openedMode)
 
@@ -427,10 +431,20 @@ class LibraryStudioIntegrationUiTest {
             composeRule.waitUntil(5_000) {
                 composeRule.onAllNodesWithText("صفحة PDF 2 من 3").fetchSemanticsNodes().isNotEmpty()
             }
-            composeRule.onNodeWithTag("toc_set_start_page").performClick()
+            composeRule.onNodeWithTag("toc_set_start_page")
+                .assertIsDisplayed()
+                .assertIsEnabled()
+                .performScrollTo()
+                .performClick()
+            composeRule.waitForIdle()
             assertEquals(null, savedRange)
 
-            composeRule.onNodeWithTag("toc_image_next_page").performClick()
+            composeRule.onNodeWithTag("toc_image_next_page")
+                .assertIsDisplayed()
+                .assertIsEnabled()
+                .performScrollTo()
+                .performClick()
+            composeRule.waitForIdle()
             composeRule.waitUntil(5_000) {
                 composeRule.onAllNodesWithText("صفحة PDF 3 من 3").fetchSemanticsNodes().isNotEmpty()
             }
