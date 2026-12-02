@@ -3929,12 +3929,18 @@ class EduMiniRepository(
         activeLearnerId: String = LearnerProfile.DEFAULT_USER_ID
     ): ExportReceipt = withContext(Dispatchers.IO) {
         val context = appContext ?: throw IllegalStateException("سياق التطبيق مطلوب لتصدير صور مساحة العمل.")
-        // Workspace archive is intentionally image-only. Room catalog and learning
-        // records are exported separately through exportFullBackupJson().
+        val backupBuffer = java.io.ByteArrayOutputStream()
+        exportFullBackupJson(
+            outputStream = backupBuffer,
+            workspace = workspace,
+            learnerProfiles = learnerProfiles,
+            activeLearnerId = activeLearnerId
+        )
         WorkspaceExporter.exportWorkspaceImagesZip(
             outputStream = outputStream,
             workspace = workspace,
-            context = context
+            context = context,
+            fullBackupJson = backupBuffer.toString(Charsets.UTF_8.name())
         )
     }
 
