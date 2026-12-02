@@ -18,6 +18,7 @@ import com.example.data.repository.InteractiveLessonParser
 import com.example.data.repository.LearningProgressAnalytics
 import com.example.data.repository.LessonSequenceGate
 import com.example.data.repository.QuestionBankEngine
+import com.example.data.repository.QuestionResponseReviewRecord
 import com.example.data.workspace.BookIndexAiResponseParser
 import com.example.data.workspace.BookIndexDiscoveryAuditRecord
 import com.example.data.workspace.BookIndexDraftEditor
@@ -4081,6 +4082,8 @@ class MainViewModel(
 
     fun recordAssessmentAttempt(
         assessment: AssessmentRecord,
+        questions: List<QuestionItem>,
+        answers: Map<String, String>,
         correctCount: Int,
         totalQuestions: Int,
         scorePercent: Int,
@@ -4104,9 +4107,15 @@ class MainViewModel(
                 proctored = proctored,
                 focusLossCount = focusLossCount,
                 proctoringStatus = proctoringStatus,
-                proctoringNotes = proctoringNotes
+                proctoringNotes = proctoringNotes,
+                questions = questions,
+                answers = answers
             )
-            val passLabel = if (record.passed) "اجتزت التقييم بنجاح" else "لم تصل لدرجة النجاح (${assessment.passScorePercent}%)"
+            val passLabel = when {
+                record.gradingStatus == "PENDING_REVIEW" -> "تم تسليم التقييم وبانتظار تصحيح ${record.pendingReviewCount} إجابة تحليلية"
+                record.passed -> "اجتزت التقييم بنجاح"
+                else -> "لم تصل لدرجة النجاح (${assessment.passScorePercent}%)"
+            }
             val proctoringLabel = if (record.proctored && record.focusLossCount > 0) {
                 " • تنبيه مراقبة (${record.focusLossCount} خروج)"
             } else if (record.proctored) {
