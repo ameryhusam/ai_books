@@ -338,7 +338,7 @@ object WorkspaceExporter {
         var prefixGrade = false
         ZipOutputStream(outputStream).use { zos ->
             fun writeImage(relativePath: String, input: java.io.InputStream) {
-                val normalized = relativePath.replace('\\\\', '/').trimStart('/')
+                val normalized = relativePath.replace('\\', '/').trimStart('/')
                 val archivePath = prefixGradePath(normalized, workspace.gradeKey, prefixGrade)
                 val safePath = WorkspacePathContract.normalizeRelativePath(archivePath)
                 if (safePath == null || !isCanonicalPageImagePath(safePath) ||
@@ -370,7 +370,7 @@ object WorkspaceExporter {
                     require(file.canonicalPath.startsWith(canonicalRoot)) {
                         "Workspace contains a file outside its root: " + file.path
                     }
-                    val relative = rootPath.relativize(file.toPath()).toString().replace('\\\\', '/')
+                    val relative = rootPath.relativize(file.toPath()).toString().replace('\\', '/')
                     writeImage(relative, file.inputStream().buffered())
                 }
             }
