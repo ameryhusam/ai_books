@@ -143,6 +143,9 @@ class EduMiniRepository(
     private val approvalRecoveryMutex = Mutex()
     @Volatile private var approvalRecoveryComplete = false
     val questionBankService = QuestionBankService(dao, json)
+    private val questionGradingService = QuestionGradingService(dao, json) { workspaceId, lessonKey, request ->
+        executeAiTask(workspaceId, "teacher_question_grading", lessonKey, request)
+    }
     private val _parentLinksVersion = MutableStateFlow(0L)
     val parentLinksVersion: StateFlow<Long> = _parentLinksVersion.asStateFlow()
 
@@ -3545,6 +3548,37 @@ class EduMiniRepository(
         return questionBankService.observeUserAttempts(workspaceId, userId)
     }
 
+    fun observePendingQuestionResponses(workspaceId: String): Flow<List<QuestionResponseReviewRecord>> =
+        questionGradingService.observePendingResponses(workspaceId)
+
+    suspend fun finalizeQuestionResponseGrade(
+        responseId: String, awardedPoints: Double, feedback: String, teacherId: String,
+        overrideReason: String = "", acceptAiSuggestion: Boolean = false
+    ) = questionGradingService.finalizeGrade(
+        responseId, awardedPoints, feedback, teacherId, overrideReason, acceptAiSuggestion
+    )
+
+    suspend fun requestAiQuestionGrade(
+        responseId: String, providers: List<ProviderConfig>, selectedProvider: ProviderType,
+        modelId: String, profileId: String
+    ): AiGradeSuggestion = questionGradingService.requestAiSuggestion(
+        responseId, providers, selectedProvider, modelId, profileId
+    )
+
+    suspend fun createConceptDraft(
+        workspaceId: String, conceptKey: String, title: String, description: String,
+        sourceEvidence: String, createdBy: String
+    ): String = questionGradingService.createConceptDraft(
+        workspaceId, conceptKey, title, description, sourceEvidence, createdBy
+    )
+
+    suspend fun approveConcept(conceptId: String, teacherId: String) =
+        questionGradingService.approveConcept(conceptId, teacherId)
+
+    suspend fun mapQuestionToApprovedConcepts(
+        workspaceId: String, questionId: String, conceptIds: List<String>, teacherId: String
+    ) = questionGradingService.mapQuestionToApprovedConcepts(workspaceId, questionId, conceptIds, teacherId)
+
     suspend fun recordLessonQuizAttempt(
         workspaceId: String,
         lesson: LessonRef,
@@ -3635,16 +3669,16 @@ class EduMiniRepository(
         sourceMode: String,
         userId: String = LearnerProfile.DEFAULT_USER_ID
     ) {
-        val recorded = questionBankService.recordBatchAttemptsForUser(
+        val recorded = questionGradingService.recordResponses(
             workspaceId = workspaceId,
-            userId = userId,
+            userId = userId.ifBlank { LearnerProfile.DEFAULT_USER_ID },
             questions = questions,
-            selectedAnswers = selectedAnswers,
+            answers = selectedAnswers,
             sourceMode = sourceMode
         )
         val activityRecordedByParent = sourceMode.equals("timed_assessment", ignoreCase = true) ||
             sourceMode.equals("bank_quiz", ignoreCase = true)
-        if (recorded.isNotEmpty() && !activityRecordedByParent) {
+        if (questions.isNotEmpty() && !activityRecordedByParent) {
             recordStudyActivity(userId = userId)
         }
     }
@@ -4595,25 +4629,49 @@ class EduMiniRepository(
         proctored: Boolean = assessment.proctored,
         focusLossCount: Int = 0,
         proctoringStatus: String = if (assessment.proctored) "CLEAN" else "UNPROCTORED",
-        proctoringNotes: String = ""
+        proctoringNotes: String = "",
+        questions: List<QuestionItem> = emptyList(),
+        answers: Map<String, String> = emptyMap()
     ): AssessmentAttemptRecord {
-        val passed = scorePercent >= assessment.passScorePercent
+        val attemptId = "att-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}"
+        val safeUserId = userId.ifBlank { LearnerProfile.DEFAULT_USER_ID }
+        val responseSummary = if (questions.isNotEmpty()) {
+            questionGradingService.recordResponses(
+                workspaceId = assessment.workspaceId,
+                userId = safeUserId,
+                questions = questions,
+                answers = answers,
+                sourceMode = "timed_assessment",
+                attemptGroupId = attemptId,
+                assessmentAttemptId = attemptId
+            )
+        } else {
+            ResponseRecordingSummary(0, correctCount.toDouble(), totalQuestions.toDouble(), correctCount)
+        }
+        val finalScore = if (responseSummary.maxPoints > 0.0) {
+            QuestionGradingEngine.scorePercent(responseSummary.awardedPoints, responseSummary.maxPoints)
+        } else scorePercent
+        val pending = responseSummary.pendingReviewCount
+        val finalized = pending == 0
+        val passed = finalized && finalScore >= assessment.passScorePercent
         val record = AssessmentAttemptRecord(
-            id = "att-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}",
+            id = attemptId,
             assessmentId = assessment.id,
             assessmentTitle = assessment.title,
             workspaceId = assessment.workspaceId,
-            correctCount = correctCount,
-            totalQuestions = totalQuestions,
-            scorePercent = scorePercent,
+            correctCount = if (questions.isNotEmpty()) responseSummary.fullyCorrectCount else correctCount,
+            totalQuestions = if (questions.isNotEmpty()) questions.size else totalQuestions,
+            scorePercent = finalScore,
             passed = passed,
             durationSeconds = durationSeconds,
-            earnedXp = earnedXp,
+            earnedXp = if (finalized && passed) earnedXp else 0,
             completedAt = Instant.now().toString(),
             proctored = proctored,
             focusLossCount = focusLossCount,
             proctoringStatus = proctoringStatus,
-            proctoringNotes = proctoringNotes
+            proctoringNotes = proctoringNotes,
+            gradingStatus = if (finalized) "FINALIZED" else "PENDING_REVIEW",
+            pendingReviewCount = pending
         )
         dao.insertAssessmentAttempt(
             AssessmentAttemptEntity(
@@ -4628,14 +4686,18 @@ class EduMiniRepository(
                 durationSeconds = record.durationSeconds,
                 earnedXp = record.earnedXp,
                 completedAt = record.completedAt,
-                userId = userId.ifBlank { LearnerProfile.DEFAULT_USER_ID },
+                userId = safeUserId,
                 proctored = record.proctored,
                 focusLossCount = record.focusLossCount,
                 proctoringStatus = record.proctoringStatus,
-                proctoringNotes = record.proctoringNotes
+                proctoringNotes = record.proctoringNotes,
+                gradingStatus = record.gradingStatus,
+                pendingReviewCount = record.pendingReviewCount,
+                pendingEarnedXp = if (pending > 0) earnedXp else 0,
+                passScorePercent = assessment.passScorePercent
             )
         )
-        recordStudyActivity(userId = userId)
+        recordStudyActivity(userId = safeUserId)
         return record
     }
 
