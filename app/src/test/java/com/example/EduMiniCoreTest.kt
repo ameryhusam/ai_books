@@ -1373,7 +1373,7 @@ class EduMiniCoreTest {
             interactivePackageImporter = InteractivePackageImporter(context)
         )
 
-        val lesson = sampleLesson()
+        val lesson = sampleLesson().copy(pdfPageStart = 2, pdfPageEnd = 2)
         val workspaceRoot = File(context.cacheDir, "ws-qb-export").apply {
             deleteRecursively()
             mkdirs()
