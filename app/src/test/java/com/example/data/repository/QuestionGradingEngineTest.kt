@@ -66,7 +66,7 @@ class QuestionGradingEngineTest {
 
     @Test
     fun aiSuggestionRejectsInvalidMaximumAndInconsistentCriteria() {
-        val wrongMaximum = validSuggestion().replace("\"maxPoints\": 1.0", "\"maxPoints\": 2.0")
+        val wrongMaximum = validSuggestion().replace("\"maxPoints\":1.0", "\"maxPoints\":2.0")
         assertThrows(IllegalArgumentException::class.java) {
             AiGradeSuggestion.parse(wrongMaximum, 1.0)
         }
