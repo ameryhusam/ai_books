@@ -1536,6 +1536,9 @@ class EduMiniCoreTest {
         val reimported = repo.commitStagedWorkspaces(secondPreview, listOf("G04")).single()
         assertEquals(imported.workspaceId, reimported.workspaceId)
         assertEquals(2, repo.observeQuestionsForWorkspace(reimported.workspaceId).first().size)
+        assertEquals(1, repo.observeDraftsForWorkspace(reimported.workspaceId, reimported.rootPath).first().size)
+        assertEquals(1, db.eduMiniDao().observeBooksForWorkspace(reimported.workspaceId).first().size)
+        assertEquals(1, db.eduMiniDao().observeLessonsForWorkspace(reimported.workspaceId).first().size)
         assertEquals(1, db.eduMiniDao().observeWorkspaceUnits(reimported.workspaceId).first().size)
 
         val duplicateImport = runCatching { repo.importWorkspaceZip(zipUri) }.exceptionOrNull()
