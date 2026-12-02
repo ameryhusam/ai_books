@@ -1,6 +1,6 @@
 # Concept Mastery and Critical-Thinking Challenge — Implementation Contract
 
-Status: implementation specification for `feat/lesson-concepts-critical-thinking-cycle`. This document does not claim that the feature is implemented.
+Status: implementation specification for `feat/lesson-concepts-critical-thinking-cycle`. This document is an implementation contract; code delivery is tracked separately and any implemented subset must be stated explicitly.
 
 ## 1. Existing baseline verified on main
 
@@ -21,7 +21,6 @@ Status: implementation specification for `feat/lesson-concepts-critical-thinking
 5. Preserve `conceptTag` as a backward-compatibility hint. New mappings use IDs and can support many-to-many relationships.
 6. Keep existing question attempts and assessment attempts readable. Add detailed records alongside them; do not destructively reinterpret historical aggregates.
 7. Recommendation generation must be evidence-backed and auditable. A recommendation is not considered an intervention until assigned, and an intervention is not considered effective until a follow-up measurement exists.
-8. Challenge content is not a normal quiz question. It is a structured critical-thinking activity with a hidden correction and a staged hint sequence.
 9. All workflows must work offline after content has been generated, reviewed, and published. AI generation itself requires connectivity/provider access.
 10. Keep interactive package storage unchanged.
 
@@ -168,29 +167,26 @@ Answer and scoring:
 - Question mapping edits do not rewrite historical concept snapshots.
 - Recommendation thresholds are tested against mixed lesson, exam, and challenge evidence.
 
-### Critical-thinking
-- Generated challenge has one declared error and a source-backed correction.
+### Error-analysis questions
+- Generated `FIND_ERROR` and `CORRECT_ERROR` items contain one intended error and a source-backed correction.
 - Extra/unverifiable errors fail validation or require teacher correction.
-- Student APIs/UI never expose correction or private error metadata before reveal.
-- Hints appear in order and each reveal is logged once.
-- Timer is advisory/default 20 minutes and survives app pause/restart.
-- Difficulty progression uses rubric scores and hint usage; weak performance does not force escalation.
-- Teacher can reject/edit/approve/archive and learner sees only published challenges.
-- Attempt persistence is idempotent and scoped by learner + challenge + attempt number.
+- Student UI never exposes the answer key or rationale before submission.
+- Teacher can reject/edit/approve/archive; only approved questions are eligible for assessments.
+- Attempts are recorded through existing question/assessment flows without a separate challenge-attempt model.
 
 ## 7. Implementation order
 
-1. Add entities, DAOs, migration, schema export, and backup/restore support.
+1. Add stable concept entities, mappings, DAOs, migration, schema export, and backup/restore support.
 2. Add repository APIs and pure domain logic for concept identity, mastery evidence, and recommendation lifecycle.
-3. Extend AI response contracts and parsing for concept extraction and challenge generation; retain the shared AI service.
-4. Add teacher review/mapping workflows for concepts and challenges.
-5. Add exam answer-detail persistence and update exam completion transaction.
-6. Connect concept-aware analytics, recommendation history, and parent/admin reports.
-7. Add the minimal learner answer UI and feedback for the two question types using existing quiz/exam flows.
+3. Extend AI response contracts and parsing for concept extraction and the two error-analysis question types; retain the shared AI service.
+4. Add teacher review and approved-concept mapping workflows.
+5. Add per-question exam answer persistence and update exam completion transaction.
+6. Connect concept-aware analytics, evidence-backed recommendation history, and parent/admin reports.
+7. Complete learner scoring/feedback for the two question types using existing quiz/exam flows.
 8. Run focused unit tests, Room migration tests, backup/restore tests, then full unit tests and Android build.
 
 ## 8. Reference: Fuben-eki / NUS
 
-The NUS article describes students spending 20 minutes each week reviewing an analysis containing one mistake, explaining why it is misleading, correcting it, and reviewing other analyses; the mistakes become subtler over time. It reports that 55% of project teams documented their AI-output checking process, compared with 18% the previous year. For this project, adopt only the core question pattern (identify/correct a deliberate error). Do not reproduce the weekly challenge session or claim to reproduce the study or its measured outcome.
+The NUS article describes a recurring classroom exercise in which students identify and correct a deliberate error in AI-generated analysis. For this project, adopt only the core question pattern as two ordinary question types (`FIND_ERROR` and `CORRECT_ERROR`). Do not reproduce a separate weekly challenge session or claim to reproduce the study or its measured outcome.
 
 Source: https://news.nus.edu.sg/the-joy-of-learning-nus-educators-reimagine-teaching-with-ai/
