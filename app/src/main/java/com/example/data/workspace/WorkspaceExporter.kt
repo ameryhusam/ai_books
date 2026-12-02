@@ -335,6 +335,7 @@ object WorkspaceExporter {
     ): ExportReceipt {
         var entriesCount = 0
         val writtenPaths = HashSet<String>()
+        var prefixGrade = false
         ZipOutputStream(outputStream).use { zos ->
             fun writeImage(relativePath: String, input: java.io.InputStream) {
                 val normalized = relativePath.replace('\\\\', '/').trimStart('/')
@@ -352,7 +353,6 @@ object WorkspaceExporter {
                 entriesCount++
             }
 
-            var prefixGrade = false
             if (UriIO.isContentUri(workspace.rootPath)) {
                 val treeUri = android.net.Uri.parse(workspace.rootPath)
                 val rootDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
