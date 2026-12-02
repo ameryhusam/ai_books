@@ -1461,20 +1461,36 @@ class EduMiniCoreTest {
         assertTrue(current.first { it.id == savedFromDraft.first().id }.reviewed)
 
         val baos = ByteArrayOutputStream()
-        val receipt = repo.exportLegacyWorkspaceZip(baos, ws)
+        val receipt = repo.exportLegacyWorkspaceZip(
+            baos,
+            ws,
+            learnerProfiles = listOf(LearnerProfile(userId = "device-only-learner", displayName = "متعلم الجهاز")),
+            activeLearnerId = "device-only-learner"
+        )
         assertTrue(receipt.entriesCount >= 2)
         assertEquals(1, receipt.draftsCount)
         assertEquals(2, receipt.questionsCount)
 
         val zipNames = mutableListOf<String>()
+        var embeddedBackupJson = ""
         java.util.zip.ZipInputStream(ByteArrayInputStream(baos.toByteArray())).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
                 zipNames.add(entry.name)
+                val bytes = zis.readBytes()
+                if (entry.name == "full_backup.json") {
+                    embeddedBackupJson = bytes.toString(Charsets.UTF_8)
+                }
                 zis.closeEntry()
                 entry = zis.nextEntry
             }
         }
+        val embeddedBackup = WorkspaceExporter.parseFullBackup(embeddedBackupJson)
+        assertEquals("WORKSPACE", embeddedBackup.backupScope)
+        assertTrue(embeddedBackup.learnerProfiles.isEmpty())
+        assertEquals(LearnerProfile.DEFAULT_USER_ID, embeddedBackup.activeLearnerId)
+        assertTrue(embeddedBackup.studyDayRecords.isEmpty())
+        assertTrue(embeddedBackup.promptTemplates.isEmpty())
 
         assertTrue(zipNames.contains("G04/2026/ARAB/BOTH/1.png"))
         assertTrue(zipNames.contains("G04/2026/ARAB/BOTH/2.png"))
