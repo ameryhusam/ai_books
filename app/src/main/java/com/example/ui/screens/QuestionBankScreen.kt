@@ -141,6 +141,10 @@ fun QuestionBankScreen(
     onDeleteAssessment: (String) -> Unit = {},
     onRecordAssessmentAttempt: (AssessmentRecord, List<QuestionItem>, Map<String, String>, Int, Int, Int, Int, Int, Boolean, Int, String, String) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
     onExportAssessmentMarkdown: (AssessmentRecord) -> Unit = {},
+    pendingResponses: List<com.example.data.repository.QuestionResponseReviewRecord> = emptyList(),
+    canGradeResponses: Boolean = false,
+    onFinalizeResponseGrade: (String, Double, String, String, Boolean) -> Unit = { _, _, _, _, _ -> },
+    onRequestAiResponseGrade: (String) -> Unit = {},
     onOpenStudio: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -249,6 +253,14 @@ fun QuestionBankScreen(
                                 onClick = { activeTab = 1 },
                                 testTag = "qb_tab_assessments"
                             )
+                            if (canGradeResponses) {
+                                EduPill(
+                                    text = "مراجعة الإجابات (${pendingResponses.size})",
+                                    active = activeTab == 2,
+                                    onClick = { activeTab = 2 },
+                                    testTag = "qb_tab_grading"
+                                )
+                            }
                         }
                         if (activeTab == 0) {
                             Row(
@@ -465,7 +477,7 @@ fun QuestionBankScreen(
                         )
                     }
                 }
-            } else {
+            } else if (activeTab == 1) {
                 if (assessments.isEmpty()) {
                     item(key = "asm_empty") {
                         EduPanel(modifier = Modifier.fillMaxWidth()) {
@@ -552,7 +564,11 @@ fun QuestionBankScreen(
                                     color = if (att.passed) EduMint else EduOrange.copy(alpha = 0.16f)
                                 ) {
                                     Text(
-                                        text = if (att.passed) "ناجح" else "يحتاج مراجعة",
+                                        text = when {
+                                            att.gradingStatus == "PENDING_REVIEW" -> "بانتظار تصحيح ${att.pendingReviewCount}"
+                                            att.passed -> "ناجح"
+                                            else -> "لم يجتز"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (att.passed) EduGreenDark else EduOrange,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -560,6 +576,25 @@ fun QuestionBankScreen(
                                 }
                             }
                         }
+                    }
+                }
+            } else if (activeTab == 2 && canGradeResponses) {
+                if (pendingResponses.isEmpty()) {
+                    item(key = "grading_queue_empty") {
+                        EduPanel(modifier = Modifier.fillMaxWidth()) {
+                            Text("لا توجد إجابات بانتظار التصحيح", style = MaterialTheme.typography.titleSmall, color = EduInk)
+                            Text("ستظهر هنا إجابات أسئلة اكتشف الخطأ وصحّح الخطأ بعد تسليمها.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                        }
+                    }
+                } else {
+                    items(items = pendingResponses, key = { "response_${it.responseId}" }) { response ->
+                        TeacherResponseReviewCard(
+                            response = response,
+                            onRequestAi = { onRequestAiResponseGrade(response.responseId) },
+                            onFinalize = { points, feedback, override, acceptAi ->
+                                onFinalizeResponseGrade(response.responseId, points, feedback, override, acceptAi)
+                            }
+                        )
                     }
                 }
             }
