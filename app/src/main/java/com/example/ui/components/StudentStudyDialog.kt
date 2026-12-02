@@ -675,10 +675,23 @@ private fun StudentLessonQuizTab(
     val answers = remember(lesson.lessonKey, questions) { mutableStateMapOf<String, String>() }
     var submitted by remember(lesson.lessonKey, questions) { mutableStateOf(false) }
 
+    val currentQuestionIds = remember(questions) { questions.map { it.id }.toSet() }
+    val latestFinalizedAttempt = remember(gradedFeedback, currentQuestionIds, lesson.lessonKey) {
+        gradedFeedback
+            .filter { it.sourceMode == "lesson_quiz" && it.questionId in currentQuestionIds }
+            .groupBy { it.attemptGroupId }
+            .values
+            .filter { group -> group.map { it.questionId }.toSet().containsAll(currentQuestionIds) }
+            .maxByOrNull { group -> group.maxOfOrNull { it.submittedAt } ?: "" }
+    }
+
     LaunchedEffect(lastQuizResult?.lessonKey, lastQuizResult?.scorePercent) {
         if (lastQuizResult != null && lastQuizResult.lessonKey == lesson.lessonKey) {
             submitted = true
         }
+    }
+    LaunchedEffect(latestFinalizedAttempt?.maxOfOrNull { it.submittedAt }) {
+        if (latestFinalizedAttempt != null) submitted = true
     }
 
     Column(
@@ -716,13 +729,28 @@ private fun StudentLessonQuizTab(
 
         if (submitted) {
             val graded = QuestionBankEngine.gradeQuiz(questions, answers)
-            val displayPercent = lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.scorePercent ?: graded.scorePercent
-            val displayCorrect = lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.correctCount ?: graded.correctCount
-            val displayTotal = lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.totalQuestions ?: graded.totalQuestions
-            val displayXp = lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.earnedXp ?: graded.earnedXp
-            val pendingReviewCount = lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.pendingReviewCount
-                ?: questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
-            val finalizedAfterTeacherReview = isCompleted && pendingReviewCount > 0
+            val approvedAttempt = latestFinalizedAttempt
+            val approvedCorrect = approvedAttempt?.count { it.awardedPoints >= it.maxPoints }
+            val approvedPercent = approvedAttempt?.let { group ->
+                val maximum = group.sumOf { it.maxPoints }
+                if (maximum > 0.0) QuestionGradingEngine.scorePercent(group.sumOf { it.awardedPoints }, maximum) else 0
+            }
+            val displayPercent = approvedPercent
+                ?: lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.scorePercent
+                ?: graded.scorePercent
+            val displayCorrect = approvedCorrect
+                ?: lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.correctCount
+                ?: graded.correctCount
+            val displayTotal = approvedAttempt?.size
+                ?: lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.totalQuestions
+                ?: graded.totalQuestions
+            val pendingReviewCount = if (approvedAttempt != null) 0 else
+                lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.pendingReviewCount
+                    ?: questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
+            val finalizedAfterTeacherReview = isCompleted && approvedAttempt != null &&
+                (lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.pendingReviewCount ?: 0) > 0
+            val displayXp = if (finalizedAfterTeacherReview) 50 + (approvedCorrect ?: 0) * 5 else
+                lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.earnedXp ?: graded.earnedXp
             val passed = isCompleted || (
                 pendingReviewCount == 0 && displayPercent >= EduMiniRepository.LESSON_QUIZ_PASS_PERCENT
             )
@@ -783,6 +811,29 @@ private fun StudentLessonQuizTab(
                         style = MaterialTheme.typography.bodySmall,
                         color = EduGreenDark
                     )
+                }
+
+                approvedAttempt.orEmpty().filter { it.feedback.isNotBlank() }.forEach { feedback ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = EduWhite,
+                        border = BorderStroke(1.dp, EduLine),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("ملاحظات المعلم على إجابتك", style = MaterialTheme.typography.labelMedium, color = EduGreenDark)
+                            Text(feedback.questionPrompt, style = MaterialTheme.typography.bodySmall, color = EduInk)
+                            Text(
+                                "درجتك: ${feedback.awardedPoints}/${feedback.maxPoints}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = EduGreenDark
+                            )
+                            Text(feedback.feedback, style = MaterialTheme.typography.bodySmall, color = EduInk)
+                        }
+                    }
                 }
 
                 val weak = lastQuizResult?.weakConcepts.orEmpty()
