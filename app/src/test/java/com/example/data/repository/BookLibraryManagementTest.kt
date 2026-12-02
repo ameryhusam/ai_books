@@ -301,12 +301,14 @@ class BookLibraryManagementTest {
 
         // Populate workspace into uiState directly via selectWorkspace or reflection-free helper
         vm.selectWorkspace("ws-g07")
-        // Wait briefly for coroutine to load workspace from in-memory DB
+        // Robolectric's main looper must be drained while viewModelScope observes Room.
         var attempts = 0
         while (vm.uiState.value.workspace == null && attempts < 20) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             kotlinx.coroutines.delay(25)
             attempts++
         }
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals("ws-g07", vm.uiState.value.workspace?.workspaceId)
 
         vm.openBookInStudio(
