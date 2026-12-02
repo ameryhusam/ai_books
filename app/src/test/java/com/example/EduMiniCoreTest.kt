@@ -1480,6 +1480,7 @@ class EduMiniCoreTest {
         assertFalse(zipNames.contains("G04/2026/ARAB/BOTH/source.pdf"))
         assertTrue(zipNames.contains("full_backup.json"))
         assertFalse(zipNames.any { it.endsWith("/index.json") || it == "index.json" })
+        assertFalse(zipNames.any { it.endsWith("/book_manifest.json") })
 
         val corruptedArchive = ByteArrayOutputStream()
         java.util.zip.ZipInputStream(ByteArrayInputStream(baos.toByteArray())).use { source ->
