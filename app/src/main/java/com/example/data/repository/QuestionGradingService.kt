@@ -54,6 +54,34 @@ class QuestionGradingService(
         }
     }
 
+    fun observePublishedFeedback(workspaceId: String, userId: String): Flow<List<StudentQuestionFeedbackRecord>> {
+        if (workspaceId.isBlank() || userId.isBlank()) return flowOf(emptyList())
+        return combine(
+            dao.observeFinalQuestionResponsesForUser(workspaceId, userId),
+            dao.observeQuestionsForWorkspace(workspaceId)
+        ) { responses, questions ->
+            val byId = questions.associateBy { it.id }
+            responses.mapNotNull { response ->
+                val question = byId[response.questionId] ?: return@mapNotNull null
+                val points = response.awardedPoints ?: return@mapNotNull null
+                StudentQuestionFeedbackRecord(
+                    attemptGroupId = response.attemptGroupId,
+                    questionId = response.questionId,
+                    questionPrompt = question.prompt,
+                    learnerResponse = response.responseText,
+                    awardedPoints = points,
+                    maxPoints = response.maxPoints,
+                    feedback = response.feedback,
+                    gradingMode = ResponseGradingMode.entries.firstOrNull { it.id == response.gradingMode }
+                        ?: ResponseGradingMode.MANUAL,
+                    gradedAt = response.gradedAt,
+                    submittedAt = response.submittedAt,
+                    sourceMode = response.sourceMode
+                )
+            }
+        }
+    }
+
     fun observePendingResponses(workspaceId: String): Flow<List<QuestionResponseReviewRecord>> {
         if (workspaceId.isBlank()) return flowOf(emptyList())
         return combine(dao.observePendingQuestionResponses(workspaceId), dao.observeQuestionsForWorkspace(workspaceId)) { responses, questions ->
