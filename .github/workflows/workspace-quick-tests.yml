@@ -123,6 +123,7 @@ jobs:
           --tests 'com.example.EduMiniCoreTest.tocPageRangePersistsAndSurvivesWorkspaceCatalogAndApprovalUpdates'
           --tests 'com.example.EduMiniCoreTest.tocPageRangeMigrationAddsNullableColumnsWithoutChangingExistingBookRows'
           --tests 'com.example.EduMiniCoreTest.repositoryQuestionBankCrudAndRoomWorkspaceZip'
+          --tests 'com.example.EduMiniCoreTest.repositoryAssessmentsNotesTemplatesAndFullBackupRoundtrip'
           --tests 'com.example.EduMiniCoreTest.bindWorkspacePersistsSubjectIndexesAndPreservesLinkedGeneratedContentOnRebind'
           -PallowMissingGoogleServices=true
 
