@@ -4618,32 +4618,82 @@ class EduMiniRepository(
     ): AssessmentAttemptRecord {
         val attemptId = "att-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}"
         val safeUserId = userId.ifBlank { LearnerProfile.DEFAULT_USER_ID }
-        val responseSummary = if (questions.isNotEmpty()) {
-            questionGradingService.recordResponses(
-                workspaceId = assessment.workspaceId,
-                userId = safeUserId,
-                questions = questions,
-                answers = answers,
-                sourceMode = "timed_assessment",
-                attemptGroupId = attemptId,
-                assessmentAttemptId = attemptId
+        val total = if (questions.isNotEmpty()) questions.size else totalQuestions
+        val estimatedPending = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
+        var finalScore = scorePercent
+        var finalCorrectCount = correctCount
+        var pending = estimatedPending
+        var finalized = estimatedPending == 0
+        var passed = false
+
+        suspend fun persistAttemptAndAnswers() {
+            dao.insertAssessmentAttempt(
+                AssessmentAttemptEntity(
+                    id = attemptId,
+                    assessmentId = assessment.id,
+                    assessmentTitle = assessment.title,
+                    workspaceId = assessment.workspaceId,
+                    correctCount = 0,
+                    totalQuestions = total,
+                    scorePercent = 0,
+                    passed = false,
+                    durationSeconds = durationSeconds,
+                    earnedXp = 0,
+                    completedAt = Instant.now().toString(),
+                    userId = safeUserId,
+                    proctored = proctored,
+                    focusLossCount = focusLossCount,
+                    proctoringStatus = proctoringStatus,
+                    proctoringNotes = proctoringNotes,
+                    gradingStatus = if (estimatedPending > 0) "PENDING_REVIEW" else "FINALIZED",
+                    pendingReviewCount = estimatedPending,
+                    pendingEarnedXp = earnedXp,
+                    passScorePercent = assessment.passScorePercent
+                )
             )
-        } else {
-            ResponseRecordingSummary(0, correctCount.toDouble(), totalQuestions.toDouble(), correctCount)
+            val summary = if (questions.isNotEmpty()) {
+                questionGradingService.recordResponses(
+                    workspaceId = assessment.workspaceId,
+                    userId = safeUserId,
+                    questions = questions,
+                    answers = answers,
+                    sourceMode = "timed_assessment",
+                    attemptGroupId = attemptId,
+                    assessmentAttemptId = attemptId
+                )
+            } else {
+                ResponseRecordingSummary(0, correctCount.toDouble(), totalQuestions.toDouble(), correctCount)
+            }
+            pending = summary.pendingReviewCount
+            finalized = pending == 0
+            finalScore = if (questions.isNotEmpty() && summary.maxPoints > 0.0) {
+                QuestionGradingEngine.scorePercent(summary.awardedPoints, summary.maxPoints)
+            } else scorePercent
+            finalCorrectCount = if (questions.isNotEmpty()) summary.fullyCorrectCount else correctCount
+            passed = finalized && finalScore >= assessment.passScorePercent
+            dao.updateAssessmentAttemptGrading(
+                attemptId = attemptId,
+                correctCount = finalCorrectCount,
+                scorePercent = finalScore,
+                passed = passed,
+                gradingStatus = if (finalized) "FINALIZED" else "PENDING_REVIEW",
+                pendingReviewCount = pending
+            )
         }
-        val finalScore = if (responseSummary.maxPoints > 0.0) {
-            QuestionGradingEngine.scorePercent(responseSummary.awardedPoints, responseSummary.maxPoints)
-        } else scorePercent
-        val pending = responseSummary.pendingReviewCount
-        val finalized = pending == 0
-        val passed = finalized && finalScore >= assessment.passScorePercent
+
+        if (roomDatabase != null) {
+            roomDatabase.withTransaction { persistAttemptAndAnswers() }
+        } else {
+            persistAttemptAndAnswers()
+        }
+
         val record = AssessmentAttemptRecord(
             id = attemptId,
             assessmentId = assessment.id,
             assessmentTitle = assessment.title,
             workspaceId = assessment.workspaceId,
-            correctCount = if (questions.isNotEmpty()) responseSummary.fullyCorrectCount else correctCount,
-            totalQuestions = if (questions.isNotEmpty()) questions.size else totalQuestions,
+            correctCount = finalCorrectCount,
+            totalQuestions = total,
             scorePercent = finalScore,
             passed = passed,
             durationSeconds = durationSeconds,
@@ -4655,30 +4705,6 @@ class EduMiniRepository(
             proctoringNotes = proctoringNotes,
             gradingStatus = if (finalized) "FINALIZED" else "PENDING_REVIEW",
             pendingReviewCount = pending
-        )
-        dao.insertAssessmentAttempt(
-            AssessmentAttemptEntity(
-                id = record.id,
-                assessmentId = record.assessmentId,
-                assessmentTitle = record.assessmentTitle,
-                workspaceId = record.workspaceId,
-                correctCount = record.correctCount,
-                totalQuestions = record.totalQuestions,
-                scorePercent = record.scorePercent,
-                passed = record.passed,
-                durationSeconds = record.durationSeconds,
-                earnedXp = record.earnedXp,
-                completedAt = record.completedAt,
-                userId = safeUserId,
-                proctored = record.proctored,
-                focusLossCount = record.focusLossCount,
-                proctoringStatus = record.proctoringStatus,
-                proctoringNotes = record.proctoringNotes,
-                gradingStatus = record.gradingStatus,
-                pendingReviewCount = record.pendingReviewCount,
-                pendingEarnedXp = if (pending > 0) earnedXp else 0,
-                passScorePercent = assessment.passScorePercent
-            )
         )
         recordStudyActivity(userId = safeUserId)
         return record
