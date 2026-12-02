@@ -339,9 +339,9 @@ object WorkspaceExporter {
             fun writeAsset(relativePath: String, input: java.io.InputStream) {
                 val normalized = relativePath.replace('\\', '/').trimStart('/')
                 val archivePath = prefixGradePath(normalized, workspace.gradeKey, prefixGrade)
-                val fileName = archivePath.substringAfterLast('/').lowercase(Locale.ROOT)
+                val fileName = archivePath.substringAfterLast('/').lowercase(java.util.Locale.ROOT)
                 if (!isWorkspaceBookAssetPath(archivePath) ||
-                    fileName in setOf("index.json", "book_manifest.json", "manifest.json", "full_backup.json")
+                    fileName in setOf("index.json", "book_manifest.json", "manifest.json", "full_backup.json", "book.pdf", "source.pdf", "original.pdf")
                 ) {
                     input.close()
                     return
@@ -349,7 +349,7 @@ object WorkspaceExporter {
                 val safeArchivePath = requireNotNull(WorkspacePathContract.normalizeRelativePath(archivePath)) {
                     "مسار أصل غير صالح داخل مساحة العمل: " + archivePath
                 }
-                if (!writtenPaths.add(safeArchivePath.lowercase(Locale.ROOT))) {
+                if (!writtenPaths.add(safeArchivePath.lowercase(java.util.Locale.ROOT))) {
                     input.close()
                     return
                 }
@@ -398,8 +398,8 @@ object WorkspaceExporter {
         if (BookMetadataMapper.normalizeGradeKey(segments[0]) == null) return false
         if (WorkspacePathContract.normalizeEditionYear(segments[1]) == null) return false
         val partIndex = when {
-            segments.getOrNull(3) in setOf("P01", "P02", "BOTH") -> 3
-            segments.getOrNull(4) in setOf("P01", "P02", "BOTH") -> 4
+            segments.getOrNull(3)?.let { it in setOf("P01", "P02", "BOTH") } == true -> 3
+            segments.getOrNull(4)?.let { it in setOf("P01", "P02", "BOTH") } == true -> 4
             else -> return false
         }
         return segments.size > partIndex + 1
