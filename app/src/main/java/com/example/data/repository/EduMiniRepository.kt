@@ -3642,7 +3642,8 @@ class EduMiniRepository(
             lessonMarkedCompleted = existingProgress?.completed == true || passed,
             earnedXp = bonusXp + if (passed && existingProgress?.completed != true) POINTS_LESSON_COMPLETED else 0,
             weakConcepts = conceptSummaries.filter { it.status == MasteryStatus.NEEDS_REINFORCEMENT },
-            masteredConcepts = conceptSummaries.filter { it.status == MasteryStatus.MASTERED }
+            masteredConcepts = conceptSummaries.filter { it.status == MasteryStatus.MASTERED },
+            pendingReviewCount = recorded.pendingReviewCount
         )
     }
 
