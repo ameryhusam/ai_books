@@ -6376,3 +6376,4 @@ class RobolectricAndroidAesKeyGeneratorSpi : javax.crypto.KeyGeneratorSpi() {
         testKeyStoreMap[alias] = secretKey
         return secretKey
     }
+}
