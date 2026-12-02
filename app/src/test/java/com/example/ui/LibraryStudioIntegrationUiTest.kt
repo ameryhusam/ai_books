@@ -681,6 +681,7 @@ class LibraryStudioIntegrationUiTest {
             db.close()
             context.deleteDatabase(databaseName)
         }
+        Unit
     }
 
 }
