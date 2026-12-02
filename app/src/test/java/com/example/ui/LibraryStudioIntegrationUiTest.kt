@@ -357,6 +357,7 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onNodeWithTag("library_screen_scroll")
             .performScrollToNode(hasTestTag("book_bulk_questions_SCI_P01"))
         composeRule.onNodeWithTag("book_bulk_questions_SCI_P01")
+            .performScrollTo()
             .assertIsDisplayed()
             .assertIsEnabled()
             .performClick()
@@ -432,9 +433,9 @@ class LibraryStudioIntegrationUiTest {
                 composeRule.onAllNodesWithText("صفحة PDF 2 من 3").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNodeWithTag("toc_set_start_page")
+                .performScrollTo()
                 .assertIsDisplayed()
                 .assertIsEnabled()
-                .performScrollTo()
                 .performClick()
             composeRule.waitForIdle()
             assertEquals(null, savedRange)
