@@ -1461,6 +1461,26 @@ class EduMiniCoreTest {
         assertTrue(zipNames.contains("full_backup.json"))
         assertFalse(zipNames.any { it.endsWith("/index.json") || it == "index.json" })
 
+        val corruptedArchive = ByteArrayOutputStream()
+        java.util.zip.ZipInputStream(ByteArrayInputStream(baos.toByteArray())).use { source ->
+            ZipOutputStream(corruptedArchive).use { target ->
+                var entry = source.nextEntry
+                while (entry != null) {
+                    val bytes = source.readBytes()
+                    target.putNextEntry(ZipEntry(entry.name))
+                    target.write(if (entry.name.endsWith("/1.png")) byteArrayOf(1, 2, 3) else bytes)
+                    target.closeEntry()
+                    source.closeEntry()
+                    entry = source.nextEntry
+                }
+            }
+        }
+        val corruptImageError = runCatching {
+            WorkspaceImporter(context).inspectZipFromStream(ByteArrayInputStream(corruptedArchive.toByteArray()))
+        }.exceptionOrNull()
+        assertNotNull(corruptImageError)
+        assertTrue(corruptImageError?.message.orEmpty().contains("غير قابل للقراءة"))
+
         // Exercise the complete Room-only ZIP round trip and the duplicate-grade guard.
         repo.deleteWorkspace(ws.workspaceId, ws.rootPath)
         val zipFile = File(context.cacheDir, "room-workspace-roundtrip.zip").apply {
