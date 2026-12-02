@@ -6204,19 +6204,6 @@ class EduMiniCoreTest {
         }
     }
 
-}
-
-private val testKeyStoreMap = java.util.concurrent.ConcurrentHashMap<String, java.security.Key>()
-
-internal fun ensureTestAndroidKeyStore() {
-    if (java.security.Security.getProvider("AndroidKeyStore") != null) return
-    val provider = object : java.security.Provider("AndroidKeyStore", 1.0, "Robolectric in-memory KeyStore") {
-        init {
-            put("KeyStore.AndroidKeyStore", RobolectricAndroidKeyStoreSpi::class.java.name)
-            put("KeyGenerator.AES", RobolectricAndroidAesKeyGeneratorSpi::class.java.name)
-        }
-    }
-    java.security.Security.addProvider(provider)
     @Test
     fun stagedWorkspaceRestoreRollsBackCatalogWhenBackupWriteFails() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -6308,8 +6295,20 @@ internal fun ensureTestAndroidKeyStore() {
             db.close()
         }
     }
-
 }
+
+private val testKeyStoreMap = java.util.concurrent.ConcurrentHashMap<String, java.security.Key>()
+
+internal fun ensureTestAndroidKeyStore() {
+    if (java.security.Security.getProvider("AndroidKeyStore") != null) return
+    val provider = object : java.security.Provider("AndroidKeyStore", 1.0, "Robolectric in-memory KeyStore") {
+        init {
+            put("KeyStore.AndroidKeyStore", RobolectricAndroidKeyStoreSpi::class.java.name)
+            put("KeyGenerator.AES", RobolectricAndroidAesKeyGeneratorSpi::class.java.name)
+        }
+    }
+    java.security.Security.addProvider(provider)
+
 }
 
 class RobolectricAndroidKeyStoreSpi : java.security.KeyStoreSpi() {
