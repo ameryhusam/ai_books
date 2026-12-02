@@ -290,6 +290,14 @@ object QuestionBankEngine {
                         "السؤال رقم ${index + 1} من نوع ${type.labelAr} يحتاج عنصرين على الأقل."
                     }
                 }
+                QuestionType.FIND_ERROR, QuestionType.CORRECT_ERROR -> {
+                    require(options.isEmpty()) {
+                        "سؤال ${type.labelAr} رقم ${index + 1} لا يستخدم خيارات متعددة؛ يجب أن يكتب الطالب تحليله أو تصحيحه."
+                    }
+                    require(payload.rationale.isNotBlank()) {
+                        "سؤال ${type.labelAr} رقم ${index + 1} يحتاج تفسيراً يوضح الخطأ أو سبب التصحيح."
+                    }
+                }
                 QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER -> Unit
             }
             payload.copy(
