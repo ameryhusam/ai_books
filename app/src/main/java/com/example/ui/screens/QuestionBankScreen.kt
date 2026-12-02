@@ -146,6 +146,7 @@ fun QuestionBankScreen(
     canGradeResponses: Boolean = false,
     onFinalizeResponseGrade: (String, Double, String, String, Boolean) -> Unit = { _, _, _, _, _ -> },
     onRequestAiResponseGrade: (String) -> Unit = {},
+    onRejectAiResponseGrade: (String) -> Unit = {},
     concepts: List<com.example.data.local.ConceptEntity> = emptyList(),
     canManageConcepts: Boolean = false,
     onCreateConceptDraft: (String, String, String, String) -> Unit = { _, _, _, _ -> },
@@ -607,6 +608,7 @@ fun QuestionBankScreen(
                         TeacherResponseReviewCard(
                             response = response,
                             onRequestAi = { onRequestAiResponseGrade(response.responseId) },
+                            onRejectAi = { onRejectAiResponseGrade(response.responseId) },
                             onFinalize = { points, feedback, override, acceptAi ->
                                 onFinalizeResponseGrade(response.responseId, points, feedback, override, acceptAi)
                             }
@@ -2020,6 +2022,7 @@ private fun TimedExamRunnerDialog(
 private fun TeacherResponseReviewCard(
     response: com.example.data.repository.QuestionResponseReviewRecord,
     onRequestAi: () -> Unit,
+    onRejectAi: () -> Unit,
     onFinalize: (Double, String, String, Boolean) -> Unit
 ) {
     var pointsText by remember(response.responseId, response.aiSuggestedPoints) {
@@ -2068,6 +2071,9 @@ private fun TeacherResponseReviewCard(
                             Text("طلب AI مراجعة بشرية؛ لا يمكن اعتماد اقتراحه مباشرة.", style = MaterialTheme.typography.labelSmall, color = EduOrange)
                         }
                     }
+                }
+                OutlinedButton(onClick = onRejectAi, modifier = Modifier.fillMaxWidth()) {
+                    Text("رفض اقتراح AI والانتقال للتصحيح اليدوي")
                 }
             }
             OutlinedTextField(
