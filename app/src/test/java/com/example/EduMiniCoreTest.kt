@@ -25,6 +25,8 @@ import com.example.data.local.EduMiniDatabase
 import com.example.data.local.CurriculumCatalogSeedCallback
 import com.example.data.local.InteractivePackageEntity
 import com.example.data.local.LessonProgressEntity
+import com.example.data.local.LessonTextEntity
+import com.example.data.local.QuestionAttemptEntity
 import com.example.data.local.StudyDayEntity
 import com.example.data.packageimport.InteractivePackageImporter
 import com.example.data.repository.ConceptMasteryEngine
@@ -1983,7 +1985,8 @@ class EduMiniCoreTest {
             workspaceImporter = WorkspaceImporter(context),
             aiGenerationService = AiGenerationService(),
             pdfBookSplitter = PdfBookSplitter(context),
-            interactivePackageImporter = InteractivePackageImporter(context)
+            interactivePackageImporter = InteractivePackageImporter(context),
+            appContext = context
         )
 
         val lesson = sampleLesson().copy(workspaceId = "ws-v6-test")
@@ -2028,6 +2031,47 @@ class EduMiniCoreTest {
             passScorePercent = 60
         )
         repo.recordAssessmentAttempt(asm, 1, 1, 100, 42, 30)
+        db.eduMiniDao().insertQuestionAttempts(
+            listOf(
+                QuestionAttemptEntity(
+                    id = "backup-question-attempt",
+                    workspaceId = ws.workspaceId,
+                    userId = "learner-a",
+                    questionId = q.id,
+                    conceptTag = "geography",
+                    selectedAnswer = "القاهرة",
+                    isCorrect = true,
+                    sourceMode = "lesson_quiz",
+                    answeredAt = "2026-11-25T10:02:00Z"
+                )
+            )
+        )
+        db.eduMiniDao().upsertLessonProgress(
+            LessonProgressEntity(
+                workspaceId = ws.workspaceId,
+                bookKey = lesson.bookKey,
+                unitKey = lesson.unitKey,
+                lessonKey = lesson.lessonKey,
+                completed = true,
+                pointsEarned = 25,
+                completedAt = "2026-11-25T10:03:00Z",
+                userId = "learner-a"
+            )
+        )
+        db.eduMiniDao().upsertLessonText(
+            LessonTextEntity(
+                workspaceId = ws.workspaceId,
+                gradeKey = "G04",
+                bookKey = lesson.bookKey,
+                unitKey = lesson.unitKey,
+                lessonKey = lesson.lessonKey,
+                lessonTitle = lesson.title,
+                content = "نص الدرس المستعاد",
+                extractionMethod = "manual",
+                sourcePages = "2–3",
+                updatedAt = "2026-11-25T10:04:00Z"
+            )
+        )
         repo.saveTeacherNote(ws.workspaceId, lesson, "مراجعة القاعدة النحوية أولاً", bookmarked = true)
         repo.savePromptTemplate(
             "خريطة مفاهيم",
@@ -2053,6 +2097,18 @@ class EduMiniCoreTest {
         val restoredAssessments = repo.observeAssessmentsForWorkspace(ws.workspaceId).first()
         assertEquals(1, restoredAssessments.size)
         assertEquals("اختبار تشخيصي", restoredAssessments.first().title)
+        val restoredAssessmentAttempts = db.eduMiniDao().observeAllAssessmentAttempts(ws.workspaceId).first()
+        assertEquals(1, restoredAssessmentAttempts.size)
+        assertEquals(100, restoredAssessmentAttempts.single().scorePercent)
+        val restoredQuestionAttempts = db.eduMiniDao().observeQuestionAttemptsForWorkspace(ws.workspaceId).first()
+        assertEquals(1, restoredQuestionAttempts.size)
+        assertEquals("learner-a", restoredQuestionAttempts.single().userId)
+        assertEquals(q.id, restoredQuestionAttempts.single().questionId)
+        val restoredProgress = db.eduMiniDao().observeAllProgressForWorkspace(ws.workspaceId).first()
+        assertEquals(1, restoredProgress.size)
+        assertEquals(25, restoredProgress.single().pointsEarned)
+        val restoredLessonText = db.eduMiniDao().observeLessonTextsForWorkspace(ws.workspaceId).first().single()
+        assertEquals("نص الدرس المستعاد", restoredLessonText.content)
 
         val restoredNote = repo.observeTeacherNote(ws.workspaceId, lesson).first()
         assertNotNull(restoredNote)
