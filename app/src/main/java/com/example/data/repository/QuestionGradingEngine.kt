@@ -7,6 +7,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+class QuestionGradingOutputException(message: String) : IllegalArgumentException(message)
+
 enum class ResponseGradingStatus(val id: String) {
     PENDING_REVIEW("PENDING_REVIEW"),
     AI_SUGGESTED("AI_SUGGESTED"),
