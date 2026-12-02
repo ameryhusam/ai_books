@@ -223,7 +223,10 @@ class WorkspaceImageAiAttachmentTest {
                     pdfPageEnd = 2
                 )
             }.exceptionOrNull()
-            assertTrue(error is IllegalArgumentException)
+            assertTrue(
+                "Expected IllegalArgumentException for corrupt image, actual=${error?.javaClass?.name}, message=${error?.message}",
+                error is IllegalArgumentException
+            )
             assertTrue(error?.message.orEmpty().contains("ملف صورة الصفحة تالف"))
         } finally {
             root.deleteRecursively()
