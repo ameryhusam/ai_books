@@ -47,6 +47,15 @@ class WorkspaceImagePdfConverterTest {
             val document = PDDocument.load(pdfBytes)
             try {
                 assertEquals(2, document.numberOfPages)
+
+                // The caller deliberately supplies page 2 before page 1. Distinct source
+                // dimensions let this test verify actual PDF page order, not just page count.
+                val firstPage = document.getPage(0).mediaBox
+                val secondPage = document.getPage(1).mediaBox
+                assertEquals(14f, firstPage.width, 0.1f)
+                assertEquals(18f, firstPage.height, 0.1f)
+                assertEquals(13f, secondPage.width, 0.1f)
+                assertEquals(17f, secondPage.height, 0.1f)
             } finally {
                 document.close()
             }
