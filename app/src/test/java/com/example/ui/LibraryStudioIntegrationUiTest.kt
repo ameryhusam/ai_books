@@ -293,6 +293,8 @@ class LibraryStudioIntegrationUiTest {
 
         // Maintenance tools stay collapsed by default until toggled, while Sync remains accessible
         composeRule.onAllNodesWithTag("delete_workspace_button").assertCountEquals(0)
+        composeRule.onNodeWithTag("library_screen_scroll")
+            .performScrollToNode(hasTestTag("library_sync_cloud_button"))
         composeRule.onNodeWithTag("library_sync_cloud_button").assertExists()
     }
 
@@ -313,6 +315,7 @@ class LibraryStudioIntegrationUiTest {
                         selectedBookKey = "SCI_P01",
                         selectedLesson = null,
                         activeProvidersCount = 1,
+                        isAdmin = true,
                         bookContentProgress = progress,
                         lessonContentReadiness = mapOf(
                             Triple("SCI_P01", "unit_01", "lesson_01") to LessonContentReadiness(
@@ -415,7 +418,12 @@ class LibraryStudioIntegrationUiTest {
 
             composeRule.onNodeWithTag("library_screen_scroll")
                 .performScrollToNode(hasTestTag("open_registered_book_archive_button"))
-            composeRule.onNodeWithTag("open_registered_book_archive_button").assertIsEnabled().performClick()
+            composeRule.onNodeWithTag("open_registered_book_archive_button")
+                .assertIsDisplayed()
+                .assertIsEnabled()
+                .performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("استعراض أرشيف العلوم").assertExists()
             composeRule.waitUntil(5_000) {
                 composeRule.onAllNodesWithText("صفحة PDF 2 من 3").fetchSemanticsNodes().isNotEmpty()
             }
@@ -497,6 +505,8 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onNodeWithTag("studio_screen_scroll")
             .performScrollToNode(hasTestTag("studio_mode_single_lesson"))
         composeRule.onNodeWithTag("studio_mode_single_lesson").assertIsDisplayed()
+        composeRule.onNodeWithTag("studio_screen_scroll")
+            .performScrollToNode(hasTestTag("task_pill_explanation"))
         composeRule.onNodeWithTag("task_pill_explanation").assertIsDisplayed()
         composeRule.onNodeWithTag("source_input").assertExists()
 
