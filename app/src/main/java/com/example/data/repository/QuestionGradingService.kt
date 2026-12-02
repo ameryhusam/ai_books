@@ -106,7 +106,9 @@ class QuestionGradingService(
     suspend fun mapQuestionToApprovedConcepts(workspaceId: String, questionId: String, conceptIds: List<String>, teacherId: String) {
         require(workspaceId.isNotBlank() && questionId.isNotBlank() && teacherId.isNotBlank() && conceptIds.isNotEmpty())
         val question = dao.getQuestionById(questionId) ?: error("السؤال غير موجود.")
-        require(question.workspaceId == workspaceId) { "السؤال لا ينتمي إلى مساحة العمل الحالية." }
+        require(question.workspaceId == workspaceId && question.reviewed) {
+            "لا يمكن ربط مفهوم إلا بسؤال معتمد من مساحة العمل الحالية."
+        }
         val ids = conceptIds.distinct()
         val concepts = ids.map { dao.getConcept(it) ?: error("أحد المفاهيم المحددة غير موجود.") }
         require(concepts.all { it.workspaceId == workspaceId && it.reviewStatus == "APPROVED" }) {
@@ -123,7 +125,9 @@ class QuestionGradingService(
     ): ResponseRecordingSummary {
         require(workspaceId.isNotBlank() && userId.isNotBlank() && attemptGroupId.isNotBlank())
         require(questions.map { it.id }.distinct().size == questions.size) { "تحتوي المحاولة على سؤال مكرر." }
-        require(questions.all { it.workspaceId == workspaceId }) { "تحتوي المحاولة على سؤال من مساحة عمل أخرى." }
+        require(questions.all { it.workspaceId == workspaceId && it.reviewed }) {
+            "تحتوي المحاولة على سؤال غير معتمد أو من مساحة عمل أخرى."
+        }
         val now = Instant.now().toString()
         val responses = questions.map { question ->
             val answer = answers[question.id].orEmpty().trim()
@@ -175,6 +179,10 @@ class QuestionGradingService(
             ?: error("مفتاح AI المحدد غير متاح أو غير مفعّل.")
         require(modelId.isNotBlank())
         val question = dao.getQuestionById(response.questionId) ?: error("السؤال الأصلي غير موجود.")
+        require(question.reviewed) { "لا يمكن طلب تصحيح AI لسؤال لم يعتمد المعلم إجابته النموذجية." }
+        require(question.type == QuestionType.FIND_ERROR.id || question.type == QuestionType.CORRECT_ERROR.id) {
+            "التصحيح بمساعدة AI متاح حالياً لأسئلة التحليل النصي فقط."
+        }
         val conceptEvidence = runCatching {
             json.decodeFromString<List<String>>(response.conceptIdsSnapshotJson).mapNotNull { dao.getConcept(it) }
                 .filter { it.reviewStatus == "APPROVED" }
@@ -213,6 +221,18 @@ class QuestionGradingService(
             AiGradeSuggestion.parse(result.text, response.maxPoints)
         } catch (error: Exception) {
             throw QuestionGradingOutputException(error.message ?: "صيغة استجابة التصحيح غير صالحة.")
+        }
+        val expectedRubric = if (question.type == QuestionType.FIND_ERROR.id) {
+            mapOf("identify_error" to 0.4, "explain_reason" to 0.3, "provide_correction" to 0.3)
+        } else {
+            mapOf("provide_correction" to 0.7, "explain_reason" to 0.3)
+        }
+        val actualRubric = parsed.criteria.associate { it.criterionId to it.maxPoints }
+        if (actualRubric.keys != expectedRubric.keys || expectedRubric.any { (id, points) ->
+                kotlin.math.abs((actualRubric[id] ?: -1.0) - points) > 0.001
+            }
+        ) {
+            throw QuestionGradingOutputException("معايير التقييم التي أعادها AI لا تطابق سلم التصحيح المعتمد.")
         }
         check(dao.saveAiGradeSuggestion(
             responseId = response.id, suggestionJson = result.text,
