@@ -1,5 +1,12 @@
 # Workspace Binding and Import Contract
 
+## Current image-first Workspace precedence
+
+New-format Room-backed Workspace archives are authoritative for registered image-first books. Importing an image ZIP or SAF folder updates the image set of a book already registered in Room; it does not create a book. The selected source is staged and fully validated before replacement. SAF URIs are temporary input handles; validated images are copied into app-managed Workspace storage for normal operation and portable export.
+
+New-format grade export includes the canonical page-image archive and Room workspace snapshot, not the original unlinked source PDF, absolute paths, or transient SAF URIs. Legacy index/manifest/lesson-PDF layouts remain a compatibility path and must not be silently reinterpreted as new image-first archives.
+
+
 ## 1. Responsibility boundary
 
 **ai_books owns the complete content-authoring and workspace lifecycle.** The administrator device prepares and approves the curriculum locally; student devices consume grade-scoped content packages. No runtime, schema, API, database, or operational dependency on Indexer2 is permitted.
