@@ -2,6 +2,22 @@
 
 Status: implementation specification for `feat/lesson-concepts-critical-thinking-cycle`. This document is an implementation contract; code delivery is tracked separately and any implemented subset must be stated explicitly.
 
+## Implementation status on this branch
+
+Implemented in the current code slice:
+- Added `FIND_ERROR` and `CORRECT_ERROR` to the existing `QuestionType` enum; the persisted Room question row continues to store the type as text, so this addition does not require a schema migration.
+- Extended the existing AI question contract automatically through the enum-derived schema and added prompt rules for one source-grounded error, a correction, and a rationale.
+- Added parser checks that error-analysis questions have no multiple-choice options and include a non-empty rationale.
+- Added learner input guidance and teacher-editor support; AI-generated questions remain unreviewed drafts.
+- Added focused unit tests for type/schema recognition, parsing, validation, and normalized written-answer matching.
+
+Not implemented yet; these remain merge blockers for the complete concept-mastery feature:
+- Stable Room concept records and reviewed many-to-many question mappings.
+- Per-question exam answer persistence and concept snapshots for exam evidence.
+- A structured partial-credit rubric separating error detection, explanation, and correction. Current scoring reuses normalized short-answer matching and must not be represented as semantic or partial-credit grading.
+- Evidence-backed recommendation lifecycle/history and its reporting integration.
+- End-to-end migration, backup/restore, and UI tests for the new concept/assessment data.
+
 ## 1. Existing baseline verified on main
 
 - Room database version is **26**. New schema work must be a forward migration from 26; older notes referring to version 19 are stale.
