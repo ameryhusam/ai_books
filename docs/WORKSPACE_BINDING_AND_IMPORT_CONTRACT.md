@@ -9,7 +9,7 @@ New-format grade export includes the canonical page-image archive and Room works
 
 ## 1. Responsibility boundary
 
-**ai_books owns the complete content-authoring and workspace lifecycle.** The administrator device prepares and approves the curriculum locally; student devices consume grade-scoped content packages. No runtime, schema, API, database, or operational dependency on Indexer2 is permitted.
+**ai_books owns the complete content-authoring and workspace lifecycle.** The administrator device prepares and approves the curriculum locally; student devices consume grade-scoped content packages. No runtime, schema, API, database, or operational dependency on an external authoring system is permitted.
 
 ai_books is responsible for the full lifecycle:
 - ingesting the selected source PDF temporarily, extracting/reviewing the TOC, and approving the index;
