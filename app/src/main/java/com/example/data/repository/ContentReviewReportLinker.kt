@@ -5,6 +5,7 @@ import java.security.MessageDigest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -28,7 +29,7 @@ object ContentReviewReportLinker {
         }
         val target = buildJsonObject {
             put("taskId", reviewedTask.id)
-            put("draftId", reviewedDraftId?.takeIf { it.isNotBlank() }?.let(::kotlinx.serialization.json.JsonPrimitive) ?: JsonNull)
+            put("draftId", reviewedDraftId?.takeIf { it.isNotBlank() }?.let(::JsonPrimitive) ?: JsonNull)
             put("draftVersion", reviewedDraftVersion?.let(::kotlinx.serialization.json.JsonPrimitive) ?: JsonNull)
             put("contentSha256", sha256(reviewedContent))
         }
