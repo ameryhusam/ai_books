@@ -20,7 +20,7 @@ class ContentReviewContractTest {
             {
               "artifactType": "EDUMIN_CONTENT_REVIEW",
               "schemaVersion": "1",
-              "reviewedTask": "EXPLANATION",
+              "reviewedTask": "explanation",
               "verdict": "NEEDS_TEACHER_REVIEW",
               "findings": [{
                 "id": "finding-1",
