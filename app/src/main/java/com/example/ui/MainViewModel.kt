@@ -5296,12 +5296,59 @@ class MainViewModel(
                 append("\nأعد في bookQuestionIds المعرفات التي تخدم الدرس فقط، دون إنشاء معرفات جديدة.")
             }
         } else ""
-        val requestExtra = listOf(effectiveExtra, learnerEvidence, interactiveLessonQuestionContext)
-            .filter { it.isNotBlank() }.joinToString("\n\n")
         generationJob?.cancel()
         generationJob = viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, activeDraftId = "", generatedResult = "", generatedDisplayResult = "", generationProgressPercent = 2, generationStage = "بدء تجهيز الطلب") }
             try {
+                // Match bulk authoring: resolve the latest lesson-scoped objective and concept
+                // drafts from Room before building downstream single-lesson requests.
+                val workspace = snapshot.workspace
+                val lessonDrafts = if (workspace != null) {
+                    repository.getWorkspaceDraftsSnapshot(workspace.workspaceId, workspace.rootPath)
+                        .filter {
+                            it.bookKey == lesson.bookKey &&
+                                it.unitKey == lesson.unitKey &&
+                                it.lessonKey == lesson.lessonKey
+                        }
+                } else emptyList()
+                val latestByTask = lessonDrafts.groupBy { it.task }.mapValues { (_, drafts) ->
+                    drafts.maxByOrNull { it.version }
+                }
+                val objectiveContext = latestByTask[TaskType.OBJECTIVES]?.content.orEmpty()
+                val conceptContext = latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
+                val learningMapAwareTasks = setOf(
+                    TaskType.EXPLANATION,
+                    TaskType.SUMMARY,
+                    TaskType.VOCABULARY,
+                    TaskType.WORKED_EXAMPLES,
+                    TaskType.LESSON_REVIEW,
+                    TaskType.DIFFICULTY_ADAPTER,
+                    TaskType.QUESTIONS,
+                    TaskType.INTERACTIVE_LESSON,
+                    TaskType.EDUCATIONAL_ACTIVITIES,
+                    TaskType.ASSESSMENT,
+                    TaskType.REMEDIATION,
+                    TaskType.CONTENT_REVIEW
+                )
+                val requestExtra = buildString {
+                    listOf(effectiveExtra, learnerEvidence, interactiveLessonQuestionContext)
+                        .filter { it.isNotBlank() }
+                        .forEach { append(it).append("\n\n") }
+                    if (effectiveTask == TaskType.CONCEPTS && objectiveContext.isNotBlank()) {
+                        append("الأهداف التعليمية المتاحة للدرس. استخدم مفاتيحها كما هي عند ربط المفاهيم بها:\n")
+                        append(objectiveContext).append("\n\n")
+                    }
+                    if (effectiveTask in learningMapAwareTasks) {
+                        if (objectiveContext.isNotBlank()) {
+                            append("خريطة الأهداف التعليمية المتاحة للدرس. حافظ على مفاتيح الأهداف كما هي، واجعل المحتوى قابلاً للربط بها:\n")
+                            append(objectiveContext).append("\n\n")
+                        }
+                        if (conceptContext.isNotBlank()) {
+                            append("خريطة المفاهيم المتاحة للدرس. استخدم المفاتيح والعلاقات الواردة كما هي، ولا تنشئ مفاهيم مرجعية مكررة:\n")
+                            append(conceptContext).append("\n\n")
+                        }
+                    }
+                }.trim()
                 val out = repository.generateContent(
                     workspaceId = snapshot.workspace?.workspaceId.orEmpty(),
                     lesson = lesson,
