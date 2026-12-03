@@ -473,7 +473,7 @@ class UserLinksLibraryAndStudyUiTest {
     }
 
     @Test
-    fun studentStudyDialogRestoresPendingShortAnswerAndBlocksDuplicateRetry() {
+    fun studentStudyDialogExcludesManualReviewQuestionFromLessonPassQuiz() {
         val lesson = LessonRef(
             grade = "G04",
             rootPath = "/tmp/ws",
@@ -541,12 +541,10 @@ class UserLinksLibraryAndStudyUiTest {
         composeRule.onNodeWithTag("student_study_tab_3").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("lesson_quiz_result_panel").assertIsDisplayed()
-        composeRule.onNodeWithText("بانتظار مراجعة المعلم (1 سؤال)").assertIsDisplayed()
-        composeRule.onNodeWithTag("retry_lesson_quiz_button")
-            .performScrollTo()
+        composeRule.onAllNodesWithTag("lesson_quiz_result_panel").assertCountEquals(0)
+        composeRule.onNodeWithText("لا توجد أسئلة كتاب معتمدة لهذا الدرس بعد. أسئلة اجتياز الدرس تُعرض من أسئلة الكتاب الأصلية المراجَعة فقط.")
             .assertIsDisplayed()
-            .assertIsNotEnabled()
+        composeRule.onAllNodesWithTag("retry_lesson_quiz_button").assertCountEquals(0)
     }
 
     @Test
