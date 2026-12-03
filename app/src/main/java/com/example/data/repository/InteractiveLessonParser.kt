@@ -53,6 +53,7 @@ object InteractiveLessonParser {
             )
         }
         if (sections.size != sectionsArray.size) return null
+        if (sections.map { it.id }.distinct().size != sections.size) return null
         if (title.isBlank() || objective.isBlank() || introduction.isBlank() || sections.isEmpty()) return null
         val keyPoints = stringList(root["keyPoints"])
         val summary = string(root, "summary")
