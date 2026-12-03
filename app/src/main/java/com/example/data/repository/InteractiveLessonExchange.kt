@@ -128,6 +128,21 @@ object InteractiveLessonExchange {
     }
 
     /**
+     * Validates portable question references against the approved questions available
+     * in the target lesson. The exchange contract itself has no destination database.
+     */
+    fun validateQuestionReferences(
+        imported: ImportedInteractiveLesson,
+        allowedBookQuestionIds: Set<String>
+    ): ImportedInteractiveLesson {
+        val unresolved = imported.content.bookQuestionIds.filterNot { it in allowedBookQuestionIds }
+        require(unresolved.isEmpty()) {
+            "يتضمن الدرس معرفات أسئلة غير معتمدة أو غير موجودة في الدرس الهدف: ${unresolved.joinToString()}"
+        }
+        return imported
+    }
+
+    /**
      * Converts a validated staging import into the native draft JSON consumed by
      * InteractiveLessonParser. This does not persist or approve the draft.
      */
