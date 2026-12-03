@@ -9,6 +9,7 @@ import com.example.data.local.ConceptEntity
 import com.example.data.ai.AiModelDefinition
 import com.example.data.ai.BookIndexPromptRegistry
 import com.example.data.ai.LearningMapContextBuilder
+import com.example.data.repository.ContentReviewReportLinker
 import com.example.data.ai.AiModelCatalogDefaults
 import com.example.data.ai.AiExecutionException
 import com.example.data.ai.AiExecutionFailureKind
@@ -5315,6 +5316,10 @@ class MainViewModel(
                 val latestByTask = lessonDrafts.groupBy { it.task }.mapValues { (_, drafts) ->
                     drafts.maxByOrNull { it.version }
                 }
+                val reviewedDraft = if (operation == StudioGenerationOperation.REVIEW) {
+                    lessonDrafts.firstOrNull { it.id == snapshot.activeDraftId }
+                        ?: latestByTask[snapshot.task]?.takeIf { it.content == snapshot.generatedResult }
+                } else null
                 val objectiveContext = latestByTask[TaskType.OBJECTIVES]?.content.orEmpty()
                 val conceptContext = latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
                 val contextTask = if (operation == StudioGenerationOperation.REVIEW) snapshot.task else effectiveTask
@@ -5352,6 +5357,18 @@ class MainViewModel(
                         _uiState.update { it.copy(generationProgressPercent = percent, generationStage = stage) }
                     }
                 )
+                val outputText = if (effectiveTask == TaskType.CONTENT_REVIEW) {
+                    ContentReviewReportLinker.attachTarget(
+                        reportJson = out.text,
+                        reviewedTask = snapshot.task,
+                        reviewedDraftId = reviewedDraft?.id,
+                        reviewedDraftVersion = reviewedDraft?.version,
+                        reviewedContent = snapshot.generatedResult
+                    )
+                } else out.text
+                val outputGeneration = if (effectiveTask == TaskType.CONTENT_REVIEW) {
+                    out.copy(contentHash = ContentReviewReportLinker.contentSha256(outputText))
+                } else out
                 val wsId = snapshot.workspace?.workspaceId.orEmpty()
                 val sourceQuestionsParsed = if (effectiveTask == TaskType.SOURCE_QUESTIONS) {
                     runCatching { QuestionBankEngine.parseSourceQuestions(out.text, wsId, lesson) }.getOrNull()
@@ -5364,13 +5381,13 @@ class MainViewModel(
                 _uiState.update {
                     it.copy(
                         task = effectiveTask,
-                        generatedResult = out.text,
+                        generatedResult = outputText,
                         generatedDisplayResult = when (effectiveTask) {
-                            TaskType.LESSON_TEXT -> repository.extractLessonTextFromOutput(out.text)
-                            TaskType.QUESTIONS -> QuestionBankEngine.formatGeneratedQuestionsForPreview(out.text)
-                            TaskType.SOURCE_QUESTIONS -> runCatching { QuestionBankEngine.formatSourceQuestionsForPreview(out.text, wsId, lesson) }.getOrDefault(out.text)
-                            TaskType.INTERACTIVE_LESSON -> InteractiveLessonParser.formatForPreview(out.text)
-                            else -> out.text
+                            TaskType.LESSON_TEXT -> repository.extractLessonTextFromOutput(outputText)
+                            TaskType.QUESTIONS -> QuestionBankEngine.formatGeneratedQuestionsForPreview(outputText)
+                            TaskType.SOURCE_QUESTIONS -> runCatching { QuestionBankEngine.formatSourceQuestionsForPreview(outputText, wsId, lesson) }.getOrDefault(out.text)
+                            TaskType.INTERACTIVE_LESSON -> InteractiveLessonParser.formatForPreview(outputText)
+                            else -> outputText
                         },
                         generatedQuestionExpectedCount = if (effectiveTask == TaskType.QUESTIONS) snapshot.questionCount else null,
                         generatedQuestionExpectedTypeIds = if (effectiveTask == TaskType.QUESTIONS) snapshot.selectedQuestionTypeIds else emptyList(),
@@ -5383,7 +5400,7 @@ class MainViewModel(
                         activeDraftPromptUsed = out.promptUsed,
                         activeDraftResponseSchemaJson = out.responseSchemaJson,
                         activeDraftRequestFingerprint = out.requestFingerprint,
-                        activeDraftContentHash = out.contentHash,
+                        activeDraftContentHash = outputGeneration.contentHash,
                         activeDraftSourcePdfHash = out.sourcePdfHash,
                         generationProgressPercent = 94,
                         generationStage = "تم استلام المحتوى؛ جارٍ حفظ المسودة والتحقق"
@@ -5396,11 +5413,11 @@ class MainViewModel(
                         task = effectiveTask,
                         providerLabel = out.providerLabel,
                         model = out.model,
-                        text = out.text,
+                        text = outputText,
                         title = if (operation == StudioGenerationOperation.REVIEW) "مراجعة " + snapshot.task.labelAr else lesson.title,
                         sourceText = snapshot.sourceText,
                         status = DraftStatus.DRAFT,
-                        generation = out
+                        generation = outputGeneration
                     )
                 }.onFailure { if (it is CancellationException) throw it }
                 val persistedDraft = draftSaveResult.getOrNull()
@@ -5479,7 +5496,7 @@ class MainViewModel(
                 }
                 _uiState.update {
                     it.copy(
-                        generatedResult = out.text,
+                        generatedResult = outputText,
                         generatedQuestionExpectedCount = if (effectiveTask == TaskType.QUESTIONS) snapshot.questionCount else null,
                         generatedQuestionExpectedTypeIds = if (effectiveTask == TaskType.QUESTIONS) snapshot.selectedQuestionTypeIds else emptyList(),
                         generatedQuestionExpectedDifficultyId = if (effectiveTask == TaskType.QUESTIONS) snapshot.questionDifficulty.id else "",
