@@ -26,7 +26,9 @@
 
 ## المخرجات
 - أخرج JSON صالحاً فقط مطابقاً لمخطط الاستجابة.
-- يجب أن يحتوي كل section على title وexplanation. أضف conceptTag وvisualType وvisualDescription وworkedExample عند الحاجة.
+- امنح كل section معرفاً ثابتاً وفريداً في الحقل id (نص قصير مثل section-fractions-basics). لا تكرر المعرفات داخل الدرس.
+- عند تحديث درس موجود، احتفظ بمعرفات الأقسام التي بقي محتواها أو دورها التعليمي قائماً، ولا تغيّرها لمجرد تعديل الصياغة. أنشئ معرفاً جديداً للقسم الجديد فقط.
+- يجب أن يحتوي كل section على id وtitle وexplanation. أضف conceptTag وvisualType وvisualDescription وworkedExample عند الحاجة.
 - يمكن أن يحتوي section على checkpoint له question وoptions وanswer.
 - يجب أن يتضمن الخرج title وsections وkeyPoints وsummary وbookQuestionIds.
 - لا تضف HTML أو JavaScript أو Markdown خارج JSON.
