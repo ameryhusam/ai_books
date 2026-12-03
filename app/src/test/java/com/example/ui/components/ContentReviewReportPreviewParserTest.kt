@@ -48,7 +48,7 @@ class ContentReviewReportPreviewParserTest {
         assertEquals("draft-42", parsed?.reviewedDraftId)
         assertEquals(3, parsed?.reviewedDraftVersion)
         assertEquals("abc123", parsed?.reviewedContentHash)
-        assertEquals("f1", parsed?.findings?.single()?.let { "f1" })
+        assertEquals("f1", parsed?.findings?.single()?.id)
         assertEquals("q-existing-1", parsed?.duplicateCandidates?.single()?.comparedWith)
         assertTrue(parsed?.limitations?.single()?.contains("هذا الدرس") == true)
     }
