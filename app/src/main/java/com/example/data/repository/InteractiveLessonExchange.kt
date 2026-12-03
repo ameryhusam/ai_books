@@ -1,0 +1,178 @@
+package com.example.data.repository
+
+import com.example.model.InteractiveLessonModel
+import com.example.model.InteractiveLessonSection
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/**
+ * Portable, versioned interchange contract for one explanatory interactive lesson.
+ *
+ * This is intentionally separate from the full workspace backup and from executable
+ * HTML/ZIP packages. It carries lesson content and curriculum identity only; it never
+ * carries learner attempts, credentials, local file paths, or executable scripts.
+ */
+@Serializable
+data class InteractiveLessonExportV1(
+    val artifactType: String = ARTIFACT_TYPE,
+    val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
+    val lesson: InteractiveLessonIdentity,
+    val content: InteractiveLessonContentV1
+) {
+    companion object {
+        const val ARTIFACT_TYPE = "EDUMIN_INTERACTIVE_LESSON"
+        const val CURRENT_SCHEMA_VERSION = 1
+    }
+}
+
+@Serializable
+data class InteractiveLessonIdentity(
+    val gradeKey: String,
+    val bookKey: String,
+    val unitKey: String,
+    val lessonKey: String,
+    val title: String
+)
+
+@Serializable
+data class InteractiveLessonContentV1(
+    val title: String,
+    val objective: String,
+    val introduction: String,
+    val sections: List<InteractiveLessonSectionV1>,
+    val keyPoints: List<String>,
+    val summary: String,
+    val bookQuestionIds: List<String>
+)
+
+@Serializable
+data class InteractiveLessonSectionV1(
+    val title: String,
+    val conceptTag: String,
+    val explanation: String,
+    val visualType: String,
+    val visualDescription: String,
+    val workedExample: String,
+    val checkpointQuestion: String,
+    val checkpointOptions: List<String>,
+    val checkpointAnswer: String
+)
+
+data class ImportedInteractiveLesson(
+    val identity: InteractiveLessonIdentity,
+    val content: InteractiveLessonModel
+)
+
+object InteractiveLessonExchange {
+    private val json = Json {
+        prettyPrint = true
+        ignoreUnknownKeys = false
+        explicitNulls = false
+    }
+
+    fun exportJson(
+        gradeKey: String,
+        bookKey: String,
+        unitKey: String,
+        lessonKey: String,
+        lessonTitle: String,
+        content: InteractiveLessonModel
+    ): String {
+        require(gradeKey.isNotBlank() && bookKey.isNotBlank() &&
+            unitKey.isNotBlank() && lessonKey.isNotBlank()
+        ) { "يجب تحديد الصف والكتاب والوحدة والدرس قبل التصدير." }
+        validateContent(content)
+        val artifact = InteractiveLessonExportV1(
+            lesson = InteractiveLessonIdentity(
+                gradeKey = gradeKey.trim(),
+                bookKey = bookKey.trim(),
+                unitKey = unitKey.trim(),
+                lessonKey = lessonKey.trim(),
+                title = lessonTitle.trim().ifBlank { content.title }
+            ),
+            content = content.toExchangeContent()
+        )
+        return json.encodeToString(artifact)
+    }
+
+    /**
+     * Parses into a staging value only. The caller must resolve/remap the lesson
+     * identity and obtain teacher approval before persisting or publishing it.
+     */
+    fun importJson(rawJson: String): ImportedInteractiveLesson {
+        require(rawJson.isNotBlank()) { "ملف الدرس التفاعلي فارغ." }
+        val artifact = try {
+            json.decodeFromString<InteractiveLessonExportV1>(rawJson)
+        } catch (error: SerializationException) {
+            throw IllegalArgumentException("صيغة JSON للدرس التفاعلي غير صالحة: ${error.message}", error)
+        }
+        require(artifact.artifactType == InteractiveLessonExportV1.ARTIFACT_TYPE) {
+            "نوع الملف لا يمثل درساً تفاعلياً من EduMini."
+        }
+        require(artifact.schemaVersion == InteractiveLessonExportV1.CURRENT_SCHEMA_VERSION) {
+            "إصدار مخطط الدرس غير مدعوم: ${artifact.schemaVersion}."
+        }
+        val identity = artifact.lesson
+        require(identity.gradeKey.isNotBlank() && identity.bookKey.isNotBlank() &&
+            identity.unitKey.isNotBlank() && identity.lessonKey.isNotBlank()
+        ) { "هوية الدرس في ملف الاستيراد غير مكتملة." }
+        val content = artifact.content.toModel()
+        validateContent(content)
+        return ImportedInteractiveLesson(identity, content)
+    }
+
+    private fun validateContent(content: InteractiveLessonModel) {
+        require(content.title.isNotBlank() && content.objective.isNotBlank() &&
+            content.introduction.isNotBlank() && content.summary.isNotBlank()
+        ) { "عنوان الدرس وهدفه ومقدمته وملخصه حقول مطلوبة." }
+        require(content.sections.isNotEmpty()) { "يجب أن يحتوي الدرس على قسم تعليمي واحد على الأقل." }
+        require(content.keyPoints.isNotEmpty() && content.keyPoints.none { it.isBlank() }) {
+            "يجب توفير نقاط مذاكرة صالحة."
+        }
+        require(content.sections.all { section ->
+            section.title.isNotBlank() && section.explanation.isNotBlank() &&
+                (section.checkpointQuestion.isBlank() ||
+                    (section.checkpointOptions.size >= 2 &&
+                        section.checkpointAnswer in section.checkpointOptions))
+        }) { "يوجد قسم ناقص أو نقطة تحقق بإجابة غير موجودة ضمن الخيارات." }
+        require(content.bookQuestionIds.none { it.isBlank() } &&
+            content.bookQuestionIds.distinct().size == content.bookQuestionIds.size
+        ) { "معرفات أسئلة الكتاب فارغة أو مكررة." }
+    }
+
+    private fun InteractiveLessonModel.toExchangeContent() = InteractiveLessonContentV1(
+        title, objective, introduction,
+        sections.map {
+            InteractiveLessonSectionV1(
+                it.title, it.conceptTag, it.explanation, it.visualType,
+                it.visualDescription, it.workedExample, it.checkpointQuestion,
+                it.checkpointOptions, it.checkpointAnswer
+            )
+        },
+        keyPoints, summary, bookQuestionIds
+    )
+
+    private fun InteractiveLessonContentV1.toModel() = InteractiveLessonModel(
+        title = title,
+        objective = objective,
+        introduction = introduction,
+        sections = sections.map {
+            InteractiveLessonSection(
+                title = it.title,
+                conceptTag = it.conceptTag,
+                explanation = it.explanation,
+                visualType = it.visualType,
+                visualDescription = it.visualDescription,
+                workedExample = it.workedExample,
+                checkpointQuestion = it.checkpointQuestion,
+                checkpointOptions = it.checkpointOptions,
+                checkpointAnswer = it.checkpointAnswer
+            )
+        },
+        keyPoints = keyPoints,
+        summary = summary,
+        bookQuestionIds = bookQuestionIds
+    )
+}
