@@ -41,6 +41,7 @@ import com.example.data.repository.LessonSequenceGate
 import com.example.data.repository.MilestoneBadgeEngine
 import com.example.data.repository.QuestionBankEngine
 import com.example.data.repository.QuestionBankService
+import com.example.data.repository.QuestionGradingEngine
 import com.example.data.security.ProviderStorage
 import com.example.data.workspace.DirectWorkspaceBinder
 import com.example.data.workspace.PdfBookSplitter
@@ -1659,7 +1660,8 @@ class EduMiniCoreTest {
             rationale = "التبخر هو تحول السائل إلى غاز.",
             difficulty = QuestionDifficulty.EASY
         )
-        assertTrue(QuestionBankEngine.isAnswerCorrect(fillBlank, "التبخر!"))
+        assertTrue(QuestionGradingEngine.requiresTeacherReview(QuestionType.FILL_BLANK))
+        assertFalse(QuestionBankEngine.isAnswerCorrect(fillBlank, "التبخر!"))
         assertFalse(QuestionBankEngine.isAnswerCorrect(fillBlank, "التكثف"))
 
         val ordering = QuestionItem(
@@ -2917,7 +2919,7 @@ class EduMiniCoreTest {
             conceptTag = "علامات الإعراب"
         )
 
-        // Failing attempt (0/2 -> 0% < 60%) must NOT mark lesson completed
+        // Failing attempt (0/2 -> 0% < 90%) must NOT mark lesson completed
         val failResult = repo.recordLessonQuizAttempt(
             workspaceId = wsId,
             lesson = lesson,
@@ -2931,7 +2933,7 @@ class EduMiniCoreTest {
         val progressAfterFail = db.eduMiniDao().observeProgressForWorkspace(wsId).first()
         assertTrue(progressAfterFail.none { it.completed })
 
-        // Passing attempt (2/2 -> 100% >= 60%) MUST mark lesson completed & award XP
+        // Passing attempt (2/2 -> 100% >= 90%) MUST mark lesson completed & award XP
         val passResult = repo.recordLessonQuizAttempt(
             workspaceId = wsId,
             lesson = lesson,
@@ -2964,6 +2966,159 @@ class EduMiniCoreTest {
         val recordedAttempts = db.eduMiniDao().observeQuestionAttemptsForWorkspace(wsId).first()
         assertEquals(6, recordedAttempts.size)
         assertEquals(2, passResult.weakConcepts.size)
+    }
+
+    @Test
+    fun configurableLessonPassThresholdDefaultsTo90PersistsAndGatesManualReviewQuestions() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val prefs = context.getSharedPreferences(EduMiniRepository.APP_SETTINGS_PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val db = EduMiniDatabase.getInstance(context)
+        val repo = EduMiniRepository(
+            dao = db.eduMiniDao(),
+            providerStorage = ProviderStorage(context),
+            workspaceImporter = WorkspaceImporter(context),
+            aiGenerationService = AiGenerationService(context),
+            pdfBookSplitter = PdfBookSplitter(context),
+            interactivePackageImporter = InteractivePackageImporter(context),
+            directWorkspaceBinder = DirectWorkspaceBinder(context),
+            appContext = context
+        )
+
+        val wsId = "ws-pass-threshold-${System.currentTimeMillis()}"
+        val lessonA = sampleLesson().copy(workspaceId = wsId, lessonKey = "lesson_01")
+        val lessonB = sampleLesson().copy(workspaceId = wsId, lessonKey = "lesson_02", title = "الدرس الثاني")
+        val lessonC = sampleLesson().copy(workspaceId = wsId, lessonKey = "lesson_03", title = "الدرس الثالث")
+        val ws = ImportedWorkspace(
+            workspaceId = wsId,
+            gradeKey = "G04",
+            rootPath = "/tmp/$wsId",
+            title = "اختبار نسبة الاجتياز",
+            books = listOf(BookRef(bookKey = "G04|2026|ARAB|BASE|BOTH", editionKey = "2026", title = "لغتي", subjectKey = "ARAB", componentKey = null, relativePath = "G04/2026/ARAB/BOTH", partKey = "BOTH", lessonsCount = 3)),
+            lessons = listOf(lessonA, lessonB, lessonC),
+            filesCount = 1,
+            warnings = emptyList()
+        )
+        repo.saveImportedWorkspace(ws)
+
+        try {
+            assertEquals(90, repo.getLessonQuizPassPercent())
+            assertEquals(90, repo.lessonQuizPassPercent.value)
+
+            fun mcqFor(lesson: LessonRef, idx: Int) = QuestionItem(
+                id = "q-${lesson.lessonKey}-$idx-$wsId",
+                workspaceId = wsId,
+                gradeKey = "G04",
+                bookKey = lesson.bookKey,
+                unitKey = lesson.unitKey,
+                lessonKey = lesson.lessonKey,
+                lessonTitle = lesson.title,
+                type = QuestionType.MCQ,
+                prompt = "سؤال $idx",
+                options = listOf("أ", "ب"),
+                correctAnswer = "أ",
+                rationale = "تفسير $idx",
+                difficulty = QuestionDifficulty.EASY,
+                conceptTag = "المفهوم $idx",
+                reviewed = true
+            )
+
+            // 4/5 = 80% must fail under default 90% threshold
+            val questionsA = (1..5).map { mcqFor(lessonA, it) }
+            val resultAt90 = repo.recordLessonQuizAttempt(
+                workspaceId = wsId,
+                lesson = lessonA,
+                questions = questionsA,
+                selectedAnswers = mapOf(
+                    questionsA[0].id to "أ",
+                    questionsA[1].id to "أ",
+                    questionsA[2].id to "أ",
+                    questionsA[3].id to "أ",
+                    questionsA[4].id to "ب"
+                )
+            )
+            assertEquals(80, resultAt90.scorePercent)
+            assertFalse(resultAt90.passed)
+            assertFalse(resultAt90.lessonMarkedCompleted)
+
+            // Clamping and persistence across repository instances
+            repo.setLessonQuizPassPercent(10)
+            assertEquals(EduMiniRepository.MIN_LESSON_QUIZ_PASS_PERCENT, repo.getLessonQuizPassPercent())
+            repo.setLessonQuizPassPercent(150)
+            assertEquals(EduMiniRepository.MAX_LESSON_QUIZ_PASS_PERCENT, repo.getLessonQuizPassPercent())
+            repo.setLessonQuizPassPercent(80)
+            assertEquals(80, repo.getLessonQuizPassPercent())
+
+            val reloadedRepo = EduMiniRepository(
+                dao = db.eduMiniDao(),
+                providerStorage = ProviderStorage(context),
+                workspaceImporter = WorkspaceImporter(context),
+                aiGenerationService = AiGenerationService(context),
+                pdfBookSplitter = PdfBookSplitter(context),
+                interactivePackageImporter = InteractivePackageImporter(context),
+                directWorkspaceBinder = DirectWorkspaceBinder(context),
+                appContext = context
+            )
+            assertEquals(80, reloadedRepo.getLessonQuizPassPercent())
+
+            // Same 4/5 (80%) now passes when threshold is 80%
+            val questionsB = (1..5).map { mcqFor(lessonB, it) }
+            val resultAt80 = reloadedRepo.recordLessonQuizAttempt(
+                workspaceId = wsId,
+                lesson = lessonB,
+                questions = questionsB,
+                selectedAnswers = mapOf(
+                    questionsB[0].id to "أ",
+                    questionsB[1].id to "أ",
+                    questionsB[2].id to "أ",
+                    questionsB[3].id to "أ",
+                    questionsB[4].id to "ب"
+                )
+            )
+            assertEquals(80, resultAt80.scorePercent)
+            assertTrue(resultAt80.passed)
+            assertTrue(resultAt80.lessonMarkedCompleted)
+
+            // SHORT_ANSWER and FILL_BLANK stay pending manual teacher review and gate completion
+            val shortQ = reloadedRepo.addManualQuestion(
+                workspaceId = wsId,
+                lesson = lessonC,
+                type = QuestionType.SHORT_ANSWER,
+                prompt = "اشرح عملية التبخر",
+                options = emptyList(),
+                correctAnswer = "التبخر",
+                rationale = "تحول السائل إلى غاز",
+                difficulty = QuestionDifficulty.EASY,
+                conceptTag = "حالات المادة"
+            )
+            val fillQ = reloadedRepo.addManualQuestion(
+                workspaceId = wsId,
+                lesson = lessonC,
+                type = QuestionType.FILL_BLANK,
+                prompt = "تُسمى عملية تحول البخار إلى سائل ___.",
+                options = emptyList(),
+                correctAnswer = "التكثف",
+                rationale = "تحول الغاز إلى سائل",
+                difficulty = QuestionDifficulty.EASY,
+                conceptTag = "حالات المادة"
+            )
+            val manualResult = reloadedRepo.recordLessonQuizAttempt(
+                workspaceId = wsId,
+                lesson = lessonC,
+                questions = listOf(shortQ, fillQ),
+                selectedAnswers = mapOf(shortQ.id to "التبخر", fillQ.id to "التكثف")
+            )
+            assertEquals(2, manualResult.pendingReviewCount)
+            assertFalse(manualResult.passed)
+            assertFalse(manualResult.lessonMarkedCompleted)
+            val pendingQueue = reloadedRepo.observePendingQuestionResponses(wsId).first()
+            assertEquals(2, pendingQueue.size)
+            assertTrue(pendingQueue.any { it.questionType == QuestionType.SHORT_ANSWER })
+            assertTrue(pendingQueue.any { it.questionType == QuestionType.FILL_BLANK })
+        } finally {
+            prefs.edit().clear().commit()
+        }
     }
 
     @Test

@@ -4,16 +4,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -333,5 +336,63 @@ class AiSettingsUiTest {
         composeRule.onNodeWithTag("open_ai_model_catalog_button").assertIsDisplayed()
         scrollSettingsToTag("recent_runs_section")
         composeRule.onNodeWithTag("recent_runs_section").assertIsDisplayed()
+    }
+
+    @Test
+    fun lessonPassPercentCardUpdatesPresetsSteppersResetsAndRespectsReadOnlyRole() {
+        var passPercent by mutableIntStateOf(90)
+        var canManage by mutableStateOf(true)
+
+        composeRule.setContent {
+            EduMiniTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    SettingsScreen(
+                        form = ProviderFormState(),
+                        providers = sampleProviders(),
+                        selectedProvider = ProviderType.GEMINI,
+                        modelCatalog = emptyList(),
+                        canManageAiModels = canManage,
+                        lessonQuizPassPercent = passPercent,
+                        canManageLearningSettings = canManage,
+                        onUpdateLessonQuizPassPercent = { passPercent = it },
+                        onSelectDefaultProvider = {},
+                        recentRuns = emptyList(),
+                        onBackToLibrary = {},
+                        onSelectProviderType = {},
+                        onBaseUrlChange = {},
+                        onApiKeyChange = {},
+                        onAddOrUpdateProvider = {},
+                        onToggleProvider = {},
+                        onMoveProvider = { _, _ -> },
+                        onDeleteProvider = {}
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        scrollSettingsToTag("lesson_pass_percent_card")
+        composeRule.onNodeWithTag("lesson_pass_percent_value").assertTextContains("90%")
+
+        composeRule.onNodeWithTag("pass_percent_preset_70").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(70, passPercent)
+        composeRule.onNodeWithTag("lesson_pass_percent_value").assertTextContains("70%")
+
+        composeRule.onNodeWithTag("pass_percent_increase_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(75, passPercent)
+        composeRule.onNodeWithTag("lesson_pass_percent_value").assertTextContains("75%")
+
+        composeRule.onNodeWithTag("pass_percent_reset_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(90, passPercent)
+
+        // Read-only for non-admin learners/parents
+        canManage = false
+        composeRule.waitForIdle()
+        scrollSettingsToDescendantTag("lesson_pass_percent_readonly_badge")
+        composeRule.onNodeWithTag("lesson_pass_percent_readonly_badge").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("pass_percent_preset_70").assertCountEquals(0)
     }
 }

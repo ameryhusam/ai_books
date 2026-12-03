@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -24,9 +25,12 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.ai.AiGenerationService
 import com.example.data.local.CurriculumCatalogSeedCallback
 import com.example.data.local.EduMiniDatabase
+import com.example.data.local.QuestionResponseEntity
 import com.example.data.local.WorkspaceEntity
 import com.example.data.packageimport.InteractivePackageImporter
 import com.example.data.repository.EduMiniRepository
+import com.example.data.repository.QuestionResponseReviewRecord
+import com.example.data.repository.ResponseGradingStatus
 import com.example.data.security.ProviderStorage
 import com.example.data.workspace.WorkspaceImporter
 import com.example.model.BookProgressSummary
@@ -40,12 +44,17 @@ import com.example.model.LearningLessonNode
 import com.example.model.LearningNodeStatus
 import com.example.model.LearningUnitPath
 import com.example.model.LessonRef
+import com.example.model.QuestionDifficulty
+import com.example.model.QuestionItem
+import com.example.model.QuestionSourceType
+import com.example.model.QuestionType
 import com.example.model.TaskType
 import com.example.model.UnitCompletionStatus
 import com.example.model.UserRole
 import com.example.ui.components.LibraryBookTreeView
 import com.example.ui.components.StudentStudyDialog
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.QuestionBankScreen
 import com.example.ui.theme.EduMiniTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -461,5 +470,136 @@ class UserLinksLibraryAndStudyUiTest {
         composeRule.onNodeWithTag("student_book_card_${book.bookKey}").assertIsDisplayed()
         composeRule.onNodeWithTag("dashboard_next_pdf_button").assertTextContains("صفحات الدرس")
         composeRule.onAllNodesWithText("عرض PDF").assertCountEquals(0)
+    }
+
+    @Test
+    fun studentStudyDialogRestoresPendingShortAnswerAndBlocksDuplicateRetry() {
+        val lesson = LessonRef(
+            grade = "G04",
+            rootPath = "/tmp/ws",
+            bookKey = "G04_2026_ARAB_P01",
+            bookTitle = "اللغة العربية",
+            subjectKey = "ARAB",
+            unitKey = "U01",
+            unitTitle = "الوحدة الأولى",
+            lessonKey = "L01",
+            title = "الدرس الأول",
+            workspaceId = "ws_1"
+        )
+        val shortQ = QuestionItem(
+            id = "q_short_1",
+            workspaceId = "ws_1",
+            gradeKey = "G04",
+            bookKey = lesson.bookKey,
+            unitKey = lesson.unitKey,
+            lessonKey = lesson.lessonKey,
+            lessonTitle = lesson.title,
+            type = QuestionType.SHORT_ANSWER,
+            prompt = "اشرح سبب حدوث التبخر.",
+            options = emptyList(),
+            correctAnswer = "بسبب ارتفاع درجة الحرارة",
+            rationale = "الحرارة تزيد طاقة الجزيئات.",
+            difficulty = QuestionDifficulty.MEDIUM,
+            sourceType = QuestionSourceType.BOOK_EXTRACTED,
+            reviewed = true
+        )
+        val pendingResponse = QuestionResponseEntity(
+            id = "qr-lg1-q_short_1",
+            workspaceId = "ws_1",
+            userId = "learner_1",
+            questionId = shortQ.id,
+            attemptGroupId = "lg1",
+            sourceMode = "lesson_quiz",
+            responseText = "تتحول المادة بالحرارة",
+            conceptIdsSnapshotJson = "[]",
+            conceptTagSnapshot = "التبخر",
+            maxPoints = 1.0,
+            gradingStatus = ResponseGradingStatus.PENDING_REVIEW.id,
+            gradingMode = "MANUAL",
+            submittedAt = "2026-12-03T10:00:00Z",
+            updatedAt = "2026-12-03T10:00:00Z"
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    StudentStudyDialog(
+                        lesson = lesson,
+                        drafts = emptyList(),
+                        packages = emptyList(),
+                        lessonQuestions = listOf(shortQ),
+                        isCompleted = false,
+                        userQuestionResponses = listOf(pendingResponse),
+                        lessonQuizPassPercent = 90,
+                        onSubmitLessonQuiz = { _, _ -> },
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("student_study_tab_3").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("lesson_quiz_result_panel").assertIsDisplayed()
+        composeRule.onNodeWithText("بانتظار مراجعة المعلم (1 سؤال)").assertIsDisplayed()
+        composeRule.onNodeWithTag("retry_lesson_quiz_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+    }
+
+    @Test
+    fun teacherResponseReviewCardHidesAiButtonForShortAnswerAndShowsLearnerDisplayName() {
+        val pendingShort = QuestionResponseReviewRecord(
+            responseId = "resp_sa_1",
+            userId = "learner_ali",
+            questionId = "q_sa_1",
+            questionPrompt = "عرّف التبخر باختصار.",
+            questionType = QuestionType.SHORT_ANSWER,
+            approvedAnswerKey = "تحول السائل إلى غاز",
+            approvedRationale = "درس حالات المادة",
+            learnerResponse = "تحول الماء لبخار",
+            conceptTag = "حالات المادة",
+            maxPoints = 1.0,
+            gradingStatus = ResponseGradingStatus.PENDING_REVIEW,
+            aiSuggestedPoints = null,
+            aiRequiresManualReview = true,
+            aiSuggestionJson = "",
+            awardedPoints = null,
+            feedback = "",
+            submittedAt = "2026-12-03T10:00:00Z"
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    QuestionBankScreen(
+                        questions = emptyList(),
+                        selectedLesson = null,
+                        hasWorkspace = true,
+                        onAddManualQuestion = { _, _, _, _, _, _, _ -> },
+                        onToggleReviewed = { _, _ -> },
+                        onDeleteQuestion = {},
+                        onQuizCompleted = { _, _, _, _ -> },
+                        pendingResponses = listOf(pendingShort),
+                        canGradeResponses = true,
+                        learnerNamesById = mapOf("learner_ali" to "علي خالد"),
+                        onOpenStudio = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("qb_tab_grading").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("teacher_review_card_resp_sa_1").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("الطالب: علي خالد").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("request_ai_grade_button_resp_sa_1").assertCountEquals(0)
+        composeRule.onNodeWithTag("finalize_manual_grade_button_resp_sa_1")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
     }
 }

@@ -133,7 +133,10 @@ data class FinalGradeDecision(
 
 object QuestionGradingEngine {
     fun requiresTeacherReview(type: QuestionType): Boolean =
-        type == QuestionType.FIND_ERROR || type == QuestionType.CORRECT_ERROR
+        type == QuestionType.FIND_ERROR ||
+            type == QuestionType.CORRECT_ERROR ||
+            type == QuestionType.SHORT_ANSWER ||
+            type == QuestionType.FILL_BLANK
 
     fun validateFinalGrade(decision: FinalGradeDecision) {
         require(decision.gradedBy.isNotBlank()) { "يجب تحديد هوية المعلم الذي اعتمد التصحيح." }

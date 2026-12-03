@@ -170,6 +170,7 @@ data class MainUiState(
     val selectedProvider: ProviderType = ProviderType.GEMINI,
     val providerForm: ProviderFormState = ProviderFormState(),
     val recentRuns: List<GenerationRunRecord> = emptyList(),
+    val lessonQuizPassPercent: Int = com.example.data.repository.EduMiniRepository.LESSON_QUIZ_PASS_PERCENT,
     val isBusy: Boolean = false,
     val isTestingProvider: Boolean = false,
     val generationProgressPercent: Int? = null,

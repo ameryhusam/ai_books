@@ -111,17 +111,27 @@ class ErrorAnalysisQuestionTest {
     fun analyticalErrorQuestionTypesAreAlwaysHeldForTeacherReview() {
         assertTrue(QuestionGradingEngine.requiresTeacherReview(QuestionType.FIND_ERROR))
         assertTrue(QuestionGradingEngine.requiresTeacherReview(QuestionType.CORRECT_ERROR))
-        assertFalse(QuestionGradingEngine.requiresTeacherReview(QuestionType.SHORT_ANSWER))
+        assertTrue(QuestionGradingEngine.requiresTeacherReview(QuestionType.SHORT_ANSWER))
+        assertTrue(QuestionGradingEngine.requiresTeacherReview(QuestionType.FILL_BLANK))
         val findError = question(QuestionType.FIND_ERROR, "الخطأ في الناتج 54 والتصحيح 56")
         val correctError = question(QuestionType.CORRECT_ERROR, "180 درجة")
+        val shortAnswer = question(QuestionType.SHORT_ANSWER, "الطاقة الحركية")
+        val fillBlank = question(QuestionType.FILL_BLANK, "التبخر")
         assertFalse(QuestionBankEngine.isAnswerCorrect(findError, "الخطأ في الناتج 54 والتصحيح 56"))
         assertFalse(QuestionBankEngine.isAnswerCorrect(correctError, "180 درجة"))
+        assertFalse(QuestionBankEngine.isAnswerCorrect(shortAnswer, "الطاقة الحركية"))
+        assertFalse(QuestionBankEngine.isAnswerCorrect(fillBlank, "التبخر"))
         val provisional = QuestionBankEngine.gradeQuiz(
-            listOf(findError, correctError),
-            mapOf(findError.id to "الخطأ في الناتج 54", correctError.id to "180 درجة")
+            listOf(findError, correctError, shortAnswer, fillBlank),
+            mapOf(
+                findError.id to "الخطأ في الناتج 54",
+                correctError.id to "180 درجة",
+                shortAnswer.id to "الطاقة الحركية",
+                fillBlank.id to "التبخر"
+            )
         )
         assertEquals(0, provisional.correctCount)
-        assertEquals(2, provisional.totalQuestions)
+        assertEquals(4, provisional.totalQuestions)
         assertEquals(0, provisional.earnedXp)
     }
 

@@ -178,6 +178,7 @@ fun DashboardScreen(
     isCloudAuthenticated: Boolean = false,
     onSignOut: () -> Unit = {},
     onSwitchToRoleEntry: () -> Unit = {},
+    lessonQuizPassPercent: Int = EduMiniRepository.LESSON_QUIZ_PASS_PERCENT,
     modifier: Modifier = Modifier
 ) {
     var selectedBadge by remember { mutableStateOf<AchievementBadge?>(null) }
@@ -632,6 +633,7 @@ fun DashboardScreen(
                                     node = node,
                                     showApprovedOnly = isLearner,
                                     showStudioAction = !isLearner,
+                                    lessonQuizPassPercent = lessonQuizPassPercent,
                                     onOpenStudentStudy = {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onOpenStudentStudy(node.lesson)
@@ -2029,6 +2031,7 @@ private fun LearningPathNodeRow(
     node: LearningLessonNode,
     showApprovedOnly: Boolean,
     showStudioAction: Boolean,
+    lessonQuizPassPercent: Int = EduMiniRepository.LESSON_QUIZ_PASS_PERCENT,
     onOpenStudentStudy: () -> Unit,
     onPreviewPdf: (() -> Unit)?,
     onOpenInStudio: () -> Unit
@@ -2243,7 +2246,7 @@ private fun LearningPathNodeRow(
                     Text(
                         text = when {
                             node.isCompleted -> "مكتمل بالاختبار ✓"
-                            node.quizAttemptedCount > 0 -> "أعد الاختبار (${EduMiniRepository.LESSON_QUIZ_PASS_PERCENT}%+)"
+                            node.quizAttemptedCount > 0 -> "أعد الاختبار (${lessonQuizPassPercent}%+)"
                             else -> "يُكمل باجتياز الاختبار"
                         },
                         style = MaterialTheme.typography.labelSmall,

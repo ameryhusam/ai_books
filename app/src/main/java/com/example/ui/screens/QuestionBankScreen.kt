@@ -152,6 +152,8 @@ fun QuestionBankScreen(
     onCreateConceptDraft: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onApproveConcept: (String) -> Unit = {},
     onMapQuestionToConcept: (String, String) -> Unit = { _, _ -> },
+    lessonQuizPassPercent: Int = com.example.data.repository.EduMiniRepository.LESSON_QUIZ_PASS_PERCENT,
+    learnerNamesById: Map<String, String> = emptyMap(),
     onOpenStudio: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -600,13 +602,18 @@ fun QuestionBankScreen(
                     item(key = "grading_queue_empty") {
                         EduPanel(modifier = Modifier.fillMaxWidth()) {
                             Text("لا توجد إجابات بانتظار التصحيح", style = MaterialTheme.typography.titleSmall, color = EduInk)
-                            Text("ستظهر هنا إجابات أسئلة اكتشف الخطأ وصحّح الخطأ بعد تسليمها.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                            Text(
+                                "ستظهر هنا إجابات أسئلة الإجابة القصيرة وإكمال الفراغ واكتشف الخطأ وصحّح الخطأ بعد تسليمها.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduMuted
+                            )
                         }
                     }
                 } else {
                     items(items = pendingResponses, key = { "response_${it.responseId}" }) { response ->
                         TeacherResponseReviewCard(
                             response = response,
+                            learnerDisplayName = learnerNamesById[response.userId] ?: response.userId,
                             onRequestAi = { onRequestAiResponseGrade(response.responseId) },
                             onRejectAi = { onRejectAiResponseGrade(response.responseId) },
                             onFinalize = { points, feedback, override, acceptAi ->
@@ -738,6 +745,7 @@ fun QuestionBankScreen(
         InteractiveQuizDialog(
             questions = playableQuestions.take(15),
             questionStats = questionStats,
+            passPercent = lessonQuizPassPercent,
             onDismiss = { showQuizDialog = false },
             onFinished = { correct, total, xp, recordedAnswers, pendingReviewCount ->
                 onRecordQuestionAttempts(playableQuestions.take(15), recordedAnswers, "bank_quiz")
@@ -756,6 +764,7 @@ fun QuestionBankScreen(
     if (showCreateAssessmentDialog) {
         CreateAssessmentDialog(
             questions = questions.filter { it.reviewed },
+            defaultPassPercent = lessonQuizPassPercent,
             onDismiss = { showCreateAssessmentDialog = false },
             onSave = { title, kind, qIds, minutes, passPercent, proctored, aiQuestionsOnly ->
                 onCreateAssessment(title, kind, qIds, minutes, passPercent, proctored, aiQuestionsOnly)
@@ -1184,6 +1193,7 @@ private fun QuestionEditorDialog(
 private fun InteractiveQuizDialog(
     questions: List<QuestionItem>,
     questionStats: Map<String, QuestionMasteryStats>,
+    passPercent: Int = com.example.data.repository.EduMiniRepository.LESSON_QUIZ_PASS_PERCENT,
     onDismiss: () -> Unit,
     onFinished: (correct: Int, total: Int, xp: Int, answers: Map<String, String>, pendingReviewCount: Int) -> Unit
 ) {
@@ -1206,7 +1216,7 @@ private fun InteractiveQuizDialog(
         },
         text = {
             if (finished) {
-                val summary = QuestionBankEngine.gradeQuiz(questions, answers)
+                val summary = QuestionBankEngine.gradeQuiz(questions, answers, passPercent = passPercent)
                 val pendingReviewCount = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -1325,7 +1335,7 @@ private fun InteractiveQuizDialog(
                         index++
                         checkedCurrent = false
                     } else {
-                        val summary = QuestionBankEngine.gradeQuiz(questions, answers)
+                        val summary = QuestionBankEngine.gradeQuiz(questions, answers, passPercent = passPercent)
                         val pendingReviewCount = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
                         finished = true
                         onFinished(summary.correctCount, questions.size, summary.earnedXp, answers.toMap(), pendingReviewCount)
@@ -1539,13 +1549,14 @@ private fun AssessmentCard(
 @Composable
 private fun CreateAssessmentDialog(
     questions: List<QuestionItem>,
+    defaultPassPercent: Int = com.example.data.repository.EduMiniRepository.LESSON_QUIZ_PASS_PERCENT,
     onDismiss: () -> Unit,
     onSave: (String, AssessmentKind, List<String>, Int, Int, Boolean, Boolean) -> Unit
 ) {
     var title by remember { mutableStateOf("امتحان الدرس التكويني") }
     var kind by remember { mutableStateOf(AssessmentKind.FORMATIVE) }
     var minutesText by remember { mutableStateOf("10") }
-    var passText by remember { mutableStateOf("60") }
+    var passText by remember(defaultPassPercent) { mutableStateOf(defaultPassPercent.toString()) }
     var filterQuery by remember { mutableStateOf("") }
     var aiQuestionsOnly by remember { mutableStateOf(true) }
     var proctored by remember { mutableStateOf(true) }
@@ -1730,7 +1741,7 @@ private fun CreateAssessmentDialog(
                 enabled = title.isNotBlank() && selectedIds.isNotEmpty(),
                 onClick = {
                     val mins = minutesText.toIntOrNull() ?: 10
-                    val pass = passText.toIntOrNull() ?: 60
+                    val pass = passText.toIntOrNull() ?: defaultPassPercent
                     onSave(title, kind, selectedIds.toList(), mins, pass, proctored, aiQuestionsOnly)
                 }
             ) {
@@ -2030,6 +2041,7 @@ private fun TimedExamRunnerDialog(
 @Composable
 private fun TeacherResponseReviewCard(
     response: com.example.data.repository.QuestionResponseReviewRecord,
+    learnerDisplayName: String = response.userId,
     onRequestAi: () -> Unit,
     onRejectAi: () -> Unit,
     onFinalize: (Double, String, String, Boolean) -> Unit
@@ -2043,8 +2055,17 @@ private fun TeacherResponseReviewCard(
     val canSave = points != null && points.isFinite() && points in 0.0..response.maxPoints && feedback.isNotBlank()
     val hasSuggestion = response.aiSuggestedPoints != null
     val canAcceptSuggestion = hasSuggestion && !response.aiRequiresManualReview
+    val supportsAiSuggestion = response.questionType in setOf(
+        QuestionType.FIND_ERROR,
+        QuestionType.CORRECT_ERROR
+    )
 
-    EduPanel(modifier = Modifier.fillMaxWidth(), borderColor = EduPurple) {
+    EduPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("teacher_review_card_${response.responseId}"),
+        borderColor = EduPurple
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2067,9 +2088,21 @@ private fun TeacherResponseReviewCard(
                     }
                 }
             }
-            Text("الطالب: ${response.userId}", style = MaterialTheme.typography.labelSmall, color = EduMuted)
+            Text("الطالب: $learnerDisplayName", style = MaterialTheme.typography.labelSmall, color = EduMuted)
             Text("إجابة الطالب", style = MaterialTheme.typography.labelMedium, color = EduMuted)
             Text(response.learnerResponse.ifBlank { "لم يكتب الطالب إجابة." }, style = MaterialTheme.typography.bodyMedium, color = EduInk)
+            if (!supportsAiSuggestion) {
+                Surface(shape = RoundedCornerShape(8.dp), color = EduBg) {
+                    Text(
+                        text = "هذا السؤال يخضع للتصحيح اليدوي المباشر من المعلم (بدون اقتراح AI).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduMuted,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
             if (hasSuggestion) {
                 Surface(shape = RoundedCornerShape(10.dp), color = EduLilac.copy(alpha = 0.45f)) {
                     Column(
@@ -2101,7 +2134,12 @@ private fun TeacherResponseReviewCard(
                     }
                 }
                 if (response.gradingStatus == com.example.data.repository.ResponseGradingStatus.AI_SUGGESTED) {
-                    OutlinedButton(onClick = onRejectAi, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = onRejectAi,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                    ) {
                         Text("رفض اقتراح AI والانتقال للتصحيح اليدوي")
                     }
                 } else if (response.gradingStatus == com.example.data.repository.ResponseGradingStatus.RETURNED_FOR_REVIEW) {
@@ -2134,14 +2172,22 @@ private fun TeacherResponseReviewCard(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = onRequestAi,
-                    modifier = Modifier.weight(1f)
-                ) { Text(if (hasSuggestion) "إعادة طلب اقتراح AI" else "اقتراح تصحيح AI") }
+                if (supportsAiSuggestion) {
+                    OutlinedButton(
+                        onClick = onRequestAi,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("request_ai_grade_button_${response.responseId}")
+                    ) { Text(if (hasSuggestion) "إعادة طلب اقتراح AI" else "اقتراح تصحيح AI") }
+                }
                 Button(
                     onClick = { if (canSave && points != null) onFinalize(points, feedback, overrideReason, false) },
                     enabled = canSave,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("finalize_manual_grade_button_${response.responseId}")
                 ) { Text("اعتماد يدوياً") }
             }
             if (canAcceptSuggestion && canSave && points != null &&
@@ -2149,7 +2195,9 @@ private fun TeacherResponseReviewCard(
             ) {
                 OutlinedButton(
                     onClick = { onFinalize(points, feedback, overrideReason, true) },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
                 ) { Text("اعتماد اقتراح AI بعد المراجعة") }
             }
             if (hasSuggestion && canSave && points != null &&
@@ -2158,7 +2206,9 @@ private fun TeacherResponseReviewCard(
             ) {
                 OutlinedButton(
                     onClick = { onFinalize(points, feedback, overrideReason, true) },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
                 ) { Text("اعتماد الدرجة المعدّلة بمساعدة AI") }
             }
         }

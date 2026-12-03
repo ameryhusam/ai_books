@@ -366,6 +366,20 @@ class MainViewModel(
             initialValue = emptyList()
         )
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val learnerQuestionResponses: StateFlow<List<com.example.data.local.QuestionResponseEntity>> = combine(
+        _uiState.map { it.workspace?.workspaceId.orEmpty() }.distinctUntilChanged(),
+        _uiState.map { it.activeLearner.userId }.distinctUntilChanged()
+    ) { workspaceId, userId -> workspaceId to userId }
+        .flatMapLatest { (workspaceId, userId) ->
+            repository.observeUserQuestionResponses(workspaceId, userId)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
     val workspacePendingQuestionResponses: StateFlow<List<QuestionResponseReviewRecord>> = _uiState
         .map { it.workspace?.workspaceId.orEmpty() }
         .distinctUntilChanged()
@@ -676,6 +690,11 @@ class MainViewModel(
         viewModelScope.launch {
             repository.recentRuns.collect { runs ->
                 _uiState.update { it.copy(recentRuns = runs) }
+            }
+        }
+        viewModelScope.launch {
+            repository.lessonQuizPassPercent.collect { passPercent ->
+                _uiState.update { it.copy(lessonQuizPassPercent = passPercent) }
             }
         }
         @OptIn(ExperimentalCoroutinesApi::class)
@@ -3095,16 +3114,19 @@ class MainViewModel(
                 )
             }
 
+            val configuredPassPercent = _uiState.value.lessonQuizPassPercent
             _uiState.update {
                 it.copy(
                     lastLessonQuizResult = result,
                     toastMessage = when {
+                        result.pendingReviewCount > 0 ->
+                            "تم تسليم إجاباتك؛ ${result.pendingReviewCount} إجابة بانتظار تصحيح المعلم قبل اعتماد النتيجة."
                         completedWholeUnitNow ->
                             "🎉 مبروك! اجتزت الاختبار وأكملت وحدة «${unitBefore?.unitTitle}» بالكامل (+${result.earnedXp} XP)"
                         result.passed ->
                             "اجتزت الاختبار واكتمل الدرس (+${result.earnedXp} XP)"
                         else ->
-                            "نتيجتك ${result.scorePercent}% — أعد المحاولة (${EduMiniRepository.LESSON_QUIZ_PASS_PERCENT}%+) لإكمال الدرس"
+                            "نتيجتك ${result.scorePercent}% — أعد المحاولة (${configuredPassPercent}%+) لإكمال الدرس"
                     }
                 )
             }
@@ -3623,9 +3645,10 @@ class MainViewModel(
 
     fun toggleLessonCompletion(lesson: LessonRef, currentlyCompleted: Boolean) {
         if (!currentlyCompleted) {
+            val passThreshold = _uiState.value.lessonQuizPassPercent
             _uiState.update {
                 it.copy(
-                    toastMessage = "يكتمل الدرس تلقائياً فقط بعد اجتياز اختبار نهاية الدرس (${EduMiniRepository.LESSON_QUIZ_PASS_PERCENT}%+)"
+                    toastMessage = "يكتمل الدرس تلقائياً فقط بعد اجتياز اختبار نهاية الدرس (${passThreshold}%+)"
                 )
             }
             openStudentStudy(lesson)
@@ -4187,6 +4210,37 @@ class MainViewModel(
         }
     }
 
+    fun updateLessonQuizPassPercent(percent: Int) {
+        val snapshot = _uiState.value
+        val canManage = if (snapshot.isCloudAuthenticated) {
+            snapshot.authenticatedUserRole == UserRole.ADMIN
+        } else {
+            snapshot.userRole == UserRole.ADMIN
+        }
+        if (!canManage) {
+            _uiState.update {
+                it.copy(
+                    alert = AlertMessage(
+                        "صلاحية غير كافية",
+                        "تعديل نسبة اجتياز الدرس متاح للمدير أو المعلم فقط."
+                    )
+                )
+            }
+            return
+        }
+        val clamped = percent.coerceIn(
+            EduMiniRepository.MIN_LESSON_QUIZ_PASS_PERCENT,
+            EduMiniRepository.MAX_LESSON_QUIZ_PASS_PERCENT
+        )
+        repository.setLessonQuizPassPercent(clamped)
+        _uiState.update {
+            it.copy(
+                lessonQuizPassPercent = clamped,
+                toastMessage = "تم تحديث نسبة اجتياز الدرس إلى ${clamped}%"
+            )
+        }
+    }
+
     fun updateProviderType(type: ProviderType) {
         _uiState.update { state ->
             state.copy(providerForm = state.providerForm.copy(provider = type))
@@ -4456,12 +4510,13 @@ class MainViewModel(
         val activeUserId = _uiState.value.activeLearner.userId
         val selectedLessonKey = _uiState.value.selectedLesson?.lessonKey ?: "question_bank"
         val scorePercent = if (total > 0) ((correct * 100f) / total).toInt().coerceIn(0, 100) else 0
+        val passThreshold = _uiState.value.lessonQuizPassPercent
         viewModelScope.launch {
             repository.recordStudyActivity(userId = activeUserId)
             analyticsTracker?.trackQuizAttemptSubmitted(
                 lessonKey = selectedLessonKey,
                 score = scorePercent,
-                passed = pendingReviewCount == 0 && scorePercent >= EduMiniRepository.LESSON_QUIZ_PASS_PERCENT
+                passed = pendingReviewCount == 0 && scorePercent >= passThreshold
             )
             _uiState.update {
                 it.copy(

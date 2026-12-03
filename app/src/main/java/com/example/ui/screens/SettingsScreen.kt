@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudSync
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ai.AiModelDefinition
+import com.example.data.repository.EduMiniRepository
 import com.example.model.CloudDraft
 import com.example.model.GenerationRunRecord
 import com.example.model.LessonProgress
@@ -106,6 +108,9 @@ fun SettingsScreen(
     isTestingProvider: Boolean = false,
     modelCatalog: List<AiModelDefinition> = emptyList(),
     canManageAiModels: Boolean = false,
+    lessonQuizPassPercent: Int = EduMiniRepository.LESSON_QUIZ_PASS_PERCENT,
+    canManageLearningSettings: Boolean = canManageAiModels,
+    onUpdateLessonQuizPassPercent: (Int) -> Unit = {},
     onAddAiModel: (AiModelDefinition) -> Unit = {},
     onUpdateAiModel: (String, AiModelDefinition) -> Unit = { _, _ -> },
     onDeleteAiModel: (String) -> Unit = {},
@@ -168,6 +173,9 @@ fun SettingsScreen(
                 isTestingProvider = isTestingProvider,
                 modelCatalog = modelCatalog,
                 canManageAiModels = canManageAiModels,
+                lessonQuizPassPercent = lessonQuizPassPercent,
+                canManageLearningSettings = canManageLearningSettings,
+                onUpdateLessonQuizPassPercent = onUpdateLessonQuizPassPercent,
                 onOpenModelCatalog = { showModelCatalogSubScreen = true },
                 onSelectDefaultProvider = onSelectDefaultProvider,
                 recentRuns = recentRuns,
@@ -209,6 +217,9 @@ private fun SettingsHubContent(
     isTestingProvider: Boolean,
     modelCatalog: List<AiModelDefinition>,
     canManageAiModels: Boolean,
+    lessonQuizPassPercent: Int,
+    canManageLearningSettings: Boolean,
+    onUpdateLessonQuizPassPercent: (Int) -> Unit,
     onOpenModelCatalog: () -> Unit,
     onSelectDefaultProvider: (ProviderType) -> Unit,
     recentRuns: List<GenerationRunRecord>,
@@ -471,6 +482,172 @@ private fun SettingsHubContent(
                         Text(
                             text = stringResource(R.string.cloud_sync_now_cta),
                             fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            item(key = "lesson_pass_threshold_section") {
+                val presets = listOf(70, 80, 90, 100)
+                AiSettingsCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lesson_pass_percent_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "معايير اجتياز الدرس والتصحيح",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.onSurface
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = colors.primaryContainer
+                        ) {
+                            Text(
+                                text = "${lessonQuizPassPercent}%",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onPrimaryContainer,
+                                modifier = Modifier
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .testTag("lesson_pass_percent_value")
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "الافتراضي 90%. تُصحَّح أسئلة الإجابة القصيرة، إكمال الفراغ، اكتشف الخطأ، وصحّح الخطأ يدوياً من المعلم قبل اعتماد النجاح وإكمال الدرس.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant
+                    )
+
+                    if (canManageLearningSettings) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            presets.forEach { preset ->
+                                EduPill(
+                                    text = "$preset%",
+                                    active = lessonQuizPassPercent == preset,
+                                    onClick = { onUpdateLessonQuizPassPercent(preset) },
+                                    testTag = "pass_percent_preset_$preset"
+                                )
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    onUpdateLessonQuizPassPercent(
+                                        (lessonQuizPassPercent - 5).coerceIn(
+                                            EduMiniRepository.MIN_LESSON_QUIZ_PASS_PERCENT,
+                                            EduMiniRepository.MAX_LESSON_QUIZ_PASS_PERCENT
+                                        )
+                                    )
+                                },
+                                enabled = lessonQuizPassPercent > EduMiniRepository.MIN_LESSON_QUIZ_PASS_PERCENT,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("pass_percent_decrease_button")
+                            ) {
+                                Text("-5%", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onUpdateLessonQuizPassPercent(
+                                        (lessonQuizPassPercent - 1).coerceIn(
+                                            EduMiniRepository.MIN_LESSON_QUIZ_PASS_PERCENT,
+                                            EduMiniRepository.MAX_LESSON_QUIZ_PASS_PERCENT
+                                        )
+                                    )
+                                },
+                                enabled = lessonQuizPassPercent > EduMiniRepository.MIN_LESSON_QUIZ_PASS_PERCENT,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("pass_percent_step_down_button")
+                            ) {
+                                Text("-1%", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onUpdateLessonQuizPassPercent(
+                                        (lessonQuizPassPercent + 1).coerceIn(
+                                            EduMiniRepository.MIN_LESSON_QUIZ_PASS_PERCENT,
+                                            EduMiniRepository.MAX_LESSON_QUIZ_PASS_PERCENT
+                                        )
+                                    )
+                                },
+                                enabled = lessonQuizPassPercent < EduMiniRepository.MAX_LESSON_QUIZ_PASS_PERCENT,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("pass_percent_step_up_button")
+                            ) {
+                                Text("+1%", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onUpdateLessonQuizPassPercent(
+                                        (lessonQuizPassPercent + 5).coerceIn(
+                                            EduMiniRepository.MIN_LESSON_QUIZ_PASS_PERCENT,
+                                            EduMiniRepository.MAX_LESSON_QUIZ_PASS_PERCENT
+                                        )
+                                    )
+                                },
+                                enabled = lessonQuizPassPercent < EduMiniRepository.MAX_LESSON_QUIZ_PASS_PERCENT,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("pass_percent_increase_button")
+                            ) {
+                                Text("+5%", fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        if (lessonQuizPassPercent != EduMiniRepository.LESSON_QUIZ_PASS_PERCENT) {
+                            TextButton(
+                                onClick = {
+                                    onUpdateLessonQuizPassPercent(EduMiniRepository.LESSON_QUIZ_PASS_PERCENT)
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("pass_percent_reset_button")
+                            ) {
+                                Text(
+                                    text = "استعادة الافتراضي (${EduMiniRepository.LESSON_QUIZ_PASS_PERCENT}%)",
+                                    color = colors.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    } else {
+                        AiStatusBadge(
+                            text = "عرض فقط — يتطلب صلاحية المدير أو المعلم للتعديل",
+                            tone = AiBadgeTone.MUTED,
+                            modifier = Modifier.testTag("lesson_pass_percent_readonly_badge")
                         )
                     }
                 }

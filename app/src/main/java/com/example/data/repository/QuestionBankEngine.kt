@@ -573,7 +573,8 @@ object QuestionBankEngine {
 
     fun gradeQuiz(
         questions: List<QuestionItem>,
-        selectedAnswers: Map<String, String>
+        selectedAnswers: Map<String, String>,
+        passPercent: Int = EduMiniRepository.LESSON_QUIZ_PASS_PERCENT
     ): QuizResultSummary {
         if (questions.isEmpty()) {
             return QuizResultSummary(totalQuestions = 0, correctCount = 0, scorePercent = 0, earnedXp = 0)
@@ -586,7 +587,7 @@ object QuestionBankEngine {
         val percent = LearningProgressCalculator.calculateCompletionPercent(correct, questions.size)
         val pendingReviewCount = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
         val earnedXp = if (pendingReviewCount > 0) correct * 10
-            else (correct * 10) + if (percent >= 60) 15 else 5
+            else (correct * 10) + if (percent >= passPercent) 15 else 5
         return QuizResultSummary(
             totalQuestions = questions.size,
             correctCount = correct,
@@ -614,12 +615,10 @@ object QuestionBankEngine {
                 val expectedPairs = expected.split(";").map { normalizeForFingerprint(it) }.filter { it.isNotBlank() }.toSet()
                 pickedPairs.isNotEmpty() && pickedPairs == expectedPairs
             }
-            QuestionType.FIND_ERROR, QuestionType.CORRECT_ERROR -> false
-            QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER -> {
-                val normPicked = normalizeForFingerprint(picked)
-                val normExpected = normalizeForFingerprint(expected)
-                normPicked == normExpected || (normExpected.length > 3 && normPicked.contains(normExpected))
-            }
+            QuestionType.FIND_ERROR,
+            QuestionType.CORRECT_ERROR,
+            QuestionType.FILL_BLANK,
+            QuestionType.SHORT_ANSWER -> false
             else -> picked.equals(expected, ignoreCase = true) ||
                 normalizeForFingerprint(picked) == normalizeForFingerprint(expected)
         }

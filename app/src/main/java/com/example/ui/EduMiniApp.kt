@@ -410,6 +410,7 @@ private fun AuthenticatedEduMiniContent(
     val workspaceAttempts by viewModel.workspaceAttempts.collectAsStateWithLifecycle()
     val workspacePendingQuestionResponses by viewModel.workspacePendingQuestionResponses.collectAsStateWithLifecycle()
     val learnerQuestionFeedback by viewModel.learnerQuestionFeedback.collectAsStateWithLifecycle()
+    val learnerQuestionResponses by viewModel.learnerQuestionResponses.collectAsStateWithLifecycle()
     val workspaceConcepts by viewModel.workspaceConcepts.collectAsStateWithLifecycle()
     val workspaceTeacherNotes by viewModel.workspaceTeacherNotes.collectAsStateWithLifecycle()
     val currentTeacherNote by viewModel.currentTeacherNote.collectAsStateWithLifecycle()
@@ -712,7 +713,8 @@ private fun AuthenticatedEduMiniContent(
                                             onOpenLibrary = { viewModel.navigateTo(AppPage.LIBRARY) },
                                             isCloudAuthenticated = state.isCloudAuthenticated,
                                             onSignOut = onSignOut,
-                                            onSwitchToRoleEntry = viewModel::switchToRoleEntry
+                                            onSwitchToRoleEntry = viewModel::switchToRoleEntry,
+                                            lessonQuizPassPercent = state.lessonQuizPassPercent
                                         )
 
                                         AppPage.LEARNER_MASTERY -> LearnerMasteryScreen(
@@ -961,6 +963,8 @@ private fun AuthenticatedEduMiniContent(
                                                     .ifBlank { "assessment" }
                                                 exportAssessmentMdLauncher.launch("$safeName.md")
                                             },
+                                            lessonQuizPassPercent = state.lessonQuizPassPercent,
+                                            learnerNamesById = state.availableLearners.associate { it.userId to it.displayName },
                                             onOpenStudio = { viewModel.navigateTo(AppPage.STUDIO) }
                                         )
 
@@ -975,6 +979,13 @@ private fun AuthenticatedEduMiniContent(
                                             } else {
                                                 state.userRole == UserRole.ADMIN
                                             },
+                                            lessonQuizPassPercent = state.lessonQuizPassPercent,
+                                            canManageLearningSettings = if (state.isCloudAuthenticated) {
+                                                state.authenticatedUserRole == UserRole.ADMIN
+                                            } else {
+                                                state.userRole == UserRole.ADMIN
+                                            },
+                                            onUpdateLessonQuizPassPercent = viewModel::updateLessonQuizPassPercent,
                                             onAddAiModel = viewModel::addAiModel,
                                             onUpdateAiModel = viewModel::updateAiModel,
                                             onDeleteAiModel = viewModel::deleteAiModel,
@@ -1131,6 +1142,8 @@ private fun AuthenticatedEduMiniContent(
                         hasNextLesson = hasNextLesson,
                         lastQuizResult = state.lastLessonQuizResult,
                         gradedFeedback = learnerQuestionFeedback,
+                        userQuestionResponses = learnerQuestionResponses,
+                        lessonQuizPassPercent = state.lessonQuizPassPercent,
                         showAdminShortcuts = state.userRole == UserRole.ADMIN,
                         onOpenGenerateQuestions = { viewModel.openLessonQuestionsInStudio(studyLesson) },
                         onSubmitLessonQuiz = { questions, answers ->

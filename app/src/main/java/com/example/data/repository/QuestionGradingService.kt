@@ -34,6 +34,7 @@ data class ResponseRecordingSummary(
 class QuestionGradingService(
     private val dao: EduMiniDao,
     private val json: Json = Json { ignoreUnknownKeys = true },
+    private val lessonPassPercentProvider: () -> Int = { EduMiniRepository.LESSON_QUIZ_PASS_PERCENT },
     private val executeAiTask: suspend (workspaceId: String, lessonKey: String, request: AiExecutionRequest) -> com.example.model.GeneratedResult
 ) {
     fun observeConceptEvidence(workspaceId: String, userId: String): Flow<CanonicalConceptMasteryEvidence> {
@@ -52,6 +53,11 @@ class QuestionGradingService(
             }
             CanonicalConceptMasteryEvidence(responses, concepts, mappings, snapshots)
         }
+    }
+
+    fun observeUserResponses(workspaceId: String, userId: String): Flow<List<QuestionResponseEntity>> {
+        if (workspaceId.isBlank() || userId.isBlank()) return flowOf(emptyList())
+        return dao.observeQuestionResponsesForUser(workspaceId, userId)
     }
 
     fun observePublishedFeedback(workspaceId: String, userId: String): Flow<List<StudentQuestionFeedbackRecord>> {
@@ -324,7 +330,11 @@ class QuestionGradingService(
         val maximum = responses.sumOf { it.maxPoints }
         if (maximum <= 0.0) return
         val score = QuestionGradingEngine.scorePercent(responses.sumOf { it.awardedPoints ?: 0.0 }, maximum)
-        if (score < 60) return
+        val passPercent = lessonPassPercentProvider().coerceIn(
+            EduMiniRepository.MIN_LESSON_QUIZ_PASS_PERCENT,
+            EduMiniRepository.MAX_LESSON_QUIZ_PASS_PERCENT
+        )
+        if (score < passPercent) return
         val question = dao.getQuestionById(responses.first().questionId) ?: return
         val existing = dao.observeProgressForWorkspace(responses.first().workspaceId, responses.first().userId)
             .first()

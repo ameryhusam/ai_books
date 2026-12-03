@@ -158,8 +158,14 @@ class EduMiniRepository(
     private val approvalOperationMutex = Mutex()
     private val approvalRecoveryMutex = Mutex()
     @Volatile private var approvalRecoveryComplete = false
+    private val _lessonQuizPassPercent = MutableStateFlow(loadStoredLessonQuizPassPercent())
+    val lessonQuizPassPercent: StateFlow<Int> = _lessonQuizPassPercent.asStateFlow()
     val questionBankService = QuestionBankService(dao, json)
-    private val questionGradingService = QuestionGradingService(dao, json) { workspaceId, lessonKey, request ->
+    private val questionGradingService = QuestionGradingService(
+        dao = dao,
+        json = json,
+        lessonPassPercentProvider = { _lessonQuizPassPercent.value }
+    ) { workspaceId, lessonKey, request ->
         executeAiTask(workspaceId, "teacher_question_grading", lessonKey, request)
     }
     private val _parentLinksVersion = MutableStateFlow(0L)
@@ -167,6 +173,24 @@ class EduMiniRepository(
     private val userMigrationMutex = Mutex()
     private val draftPersistenceMutex = Mutex()
     @Volatile private var userMigrationComplete = false
+
+    private fun loadStoredLessonQuizPassPercent(): Int {
+        val raw = appContext?.getSharedPreferences(APP_SETTINGS_PREFS_NAME, Context.MODE_PRIVATE)
+            ?.getInt(KEY_LESSON_QUIZ_PASS_PERCENT, LESSON_QUIZ_PASS_PERCENT)
+            ?: LESSON_QUIZ_PASS_PERCENT
+        return raw.coerceIn(MIN_LESSON_QUIZ_PASS_PERCENT, MAX_LESSON_QUIZ_PASS_PERCENT)
+    }
+
+    fun getLessonQuizPassPercent(): Int = _lessonQuizPassPercent.value
+
+    fun setLessonQuizPassPercent(percent: Int) {
+        val clamped = percent.coerceIn(MIN_LESSON_QUIZ_PASS_PERCENT, MAX_LESSON_QUIZ_PASS_PERCENT)
+        _lessonQuizPassPercent.value = clamped
+        appContext?.getSharedPreferences(APP_SETTINGS_PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putInt(KEY_LESSON_QUIZ_PASS_PERCENT, clamped)
+            ?.apply()
+    }
 
     val allWorkspaces: Flow<List<WorkspaceSummary>> = dao.observeAllWorkspaces().map { entities ->
         ensureApprovalRecovery()
@@ -3923,6 +3947,9 @@ class EduMiniRepository(
     fun observePendingQuestionResponses(workspaceId: String): Flow<List<QuestionResponseReviewRecord>> =
         questionGradingService.observePendingResponses(workspaceId)
 
+    fun observeUserQuestionResponses(workspaceId: String, userId: String): Flow<List<QuestionResponseEntity>> =
+        questionGradingService.observeUserResponses(workspaceId, userId)
+
     fun observePublishedQuestionFeedback(workspaceId: String, userId: String): Flow<List<StudentQuestionFeedbackRecord>> =
         questionGradingService.observePublishedFeedback(workspaceId, userId)
 
@@ -3983,8 +4010,9 @@ class EduMiniRepository(
         val scorePercent = if (recorded.maxPoints > 0.0) {
             QuestionGradingEngine.scorePercent(recorded.awardedPoints, recorded.maxPoints)
         } else 0
+        val passThreshold = _lessonQuizPassPercent.value
         val passed = recorded.pendingReviewCount == 0 &&
-            questions.isNotEmpty() && scorePercent >= LESSON_QUIZ_PASS_PERCENT
+            questions.isNotEmpty() && scorePercent >= passThreshold
         val now = Instant.now().toString()
         val existingProgress = dao.observeProgressForWorkspace(canonicalWs, safeUserId).first()
             .firstOrNull {
@@ -6066,9 +6094,13 @@ class EduMiniRepository(
     }
 
     companion object {
+        const val APP_SETTINGS_PREFS_NAME = "edumini_app_settings"
+        const val KEY_LESSON_QUIZ_PASS_PERCENT = "lesson_quiz_pass_percent"
         const val PARENT_LINKS_PREFS_NAME = "edumini_parent_links"
         const val LOCAL_PARENT_ACCOUNT_ID = "parent_local"
-        const val LESSON_QUIZ_PASS_PERCENT = 60
+        const val LESSON_QUIZ_PASS_PERCENT = 90
+        const val MIN_LESSON_QUIZ_PASS_PERCENT = 50
+        const val MAX_LESSON_QUIZ_PASS_PERCENT = 100
         const val POINTS_LESSON_COMPLETED = 50
         const val POINTS_APPROVED_DRAFT = 20
         const val POINTS_DRAFT_CREATED = 10

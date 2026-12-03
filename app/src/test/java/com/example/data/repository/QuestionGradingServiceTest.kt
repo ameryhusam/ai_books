@@ -218,6 +218,141 @@ class QuestionGradingServiceTest {
         }
     }
 
+    @Test
+    fun shortAnswerAndFillBlankStayPendingUntilManualTeacherGradeAndRejectAiSuggestion() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = database.eduMiniDao()
+            val shortQ = question("q-short", QuestionType.SHORT_ANSWER)
+            val fillQ = question("q-fill", QuestionType.FILL_BLANK)
+            dao.insertQuestions(listOf(shortQ.toEntity(), fillQ.toEntity()))
+            val provider = ProviderConfig(
+                id = "provider-1",
+                provider = ProviderType.GEMINI,
+                label = "Gemini",
+                model = "test-model",
+                baseUrl = "",
+                apiKey = "test-key",
+                enabled = true,
+                createdAt = 1L
+            )
+            val service = QuestionGradingService(
+                dao = dao,
+                lessonPassPercentProvider = { 90 }
+            ) { _, _, _ ->
+                error("AI grading suggestion must be blocked for SHORT_ANSWER and FILL_BLANK")
+            }
+
+            val summary = service.recordResponses(
+                workspaceId = "ws-1",
+                userId = "student-1",
+                questions = listOf(shortQ, fillQ),
+                answers = mapOf(shortQ.id to "5", fillQ.id to "5"),
+                sourceMode = "lesson_quiz",
+                attemptGroupId = "lg-manual-1"
+            )
+
+            assertEquals(2, summary.pendingReviewCount)
+            assertEquals(0.0, summary.awardedPoints, 0.001)
+            assertEquals(2, service.observePendingResponses("ws-1").first().size)
+
+            val aiShort = runCatching {
+                service.requestAiSuggestion("qr-lg-manual-1-q-short", listOf(provider), ProviderType.GEMINI, "test-model", "provider-1")
+            }
+            assertTrue(aiShort.isFailure)
+            val aiFill = runCatching {
+                service.requestAiSuggestion("qr-lg-manual-1-q-fill", listOf(provider), ProviderType.GEMINI, "test-model", "provider-1")
+            }
+            assertTrue(aiFill.isFailure)
+
+            service.finalizeGrade(
+                responseId = "qr-lg-manual-1-q-short",
+                awardedPoints = 0.5,
+                feedback = "إجابة جزئية تحتاج توضيحاً.",
+                teacherId = "teacher-1"
+            )
+            service.finalizeGrade(
+                responseId = "qr-lg-manual-1-q-fill",
+                awardedPoints = 1.0,
+                feedback = "إجابة صحيحة.",
+                teacherId = "teacher-1"
+            )
+
+            // 1.5 / 2.0 = 75% < 90% default threshold -> lesson stays incomplete
+            assertTrue(dao.observePendingQuestionResponses("ws-1").first().isEmpty())
+            assertTrue(dao.observeProgressForWorkspace("ws-1", "student-1").first().none { it.completed })
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun recalculateLessonQuizGroupEnforcesConfigurablePassPercent() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = database.eduMiniDao()
+            val mcq1 = question("q-m1", QuestionType.MCQ)
+            val mcq2 = question("q-m2", QuestionType.MCQ)
+            val mcq3 = question("q-m3", QuestionType.MCQ)
+            val mcq4 = question("q-m4", QuestionType.MCQ)
+            val shortQ = question("q-sa1", QuestionType.SHORT_ANSWER)
+            val allQuestions = listOf(mcq1, mcq2, mcq3, mcq4, shortQ)
+            dao.insertQuestions(allQuestions.map { it.toEntity() })
+
+            var configuredThreshold = 90
+            val service = QuestionGradingService(
+                dao = dao,
+                lessonPassPercentProvider = { configuredThreshold }
+            ) { _, _, _ -> error("No AI call expected") }
+
+            // 4 objective correct (4.0) + 1 manual finalized to 0.0 -> 80%
+            service.recordResponses(
+                workspaceId = "ws-1",
+                userId = "student-1",
+                questions = allQuestions,
+                answers = mapOf(
+                    mcq1.id to "5",
+                    mcq2.id to "5",
+                    mcq3.id to "5",
+                    mcq4.id to "5",
+                    shortQ.id to "إجابة ناقصة"
+                ),
+                sourceMode = "lesson_quiz",
+                attemptGroupId = "lg-1"
+            )
+            service.finalizeGrade("qr-lg-1-q-sa1", 0.0, "غير مكتملة.", "teacher-1")
+            assertTrue(dao.observeProgressForWorkspace("ws-1", "student-1").first().none { it.completed })
+
+            // Lower threshold to 75% -> 80% attempt completes the lesson once teacher finalizes
+            configuredThreshold = 75
+            service.recordResponses(
+                workspaceId = "ws-1",
+                userId = "student-1",
+                questions = allQuestions,
+                answers = mapOf(
+                    mcq1.id to "5",
+                    mcq2.id to "5",
+                    mcq3.id to "5",
+                    mcq4.id to "5",
+                    shortQ.id to "إجابة ناقصة"
+                ),
+                sourceMode = "lesson_quiz",
+                attemptGroupId = "lg-2"
+            )
+            service.finalizeGrade("qr-lg-2-q-sa1", 0.0, "جيدة إجمالاً.", "teacher-1")
+            val completedProgress = dao.observeProgressForWorkspace("ws-1", "student-1").first()
+            assertTrue(completedProgress.any { it.lessonKey == "lesson-1" && it.completed })
+        } finally {
+            database.close()
+        }
+    }
+
     private fun question(id: String, type: QuestionType) = QuestionItem(
         id = id,
         workspaceId = "ws-1",
