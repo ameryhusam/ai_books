@@ -909,6 +909,23 @@ interface EduMiniDao {
     @Query("UPDATE generation_drafts SET status = :status WHERE id = :draftId")
     suspend fun updateDraftStatus(draftId: String, status: String)
 
+    @Transaction
+    suspend fun persistApprovedObjectives(draftId: String, objectives: List<LearningObjectiveEntity>) {
+        upsertLearningObjectives(objectives)
+        updateDraftStatus(draftId, "APPROVED")
+    }
+
+    @Transaction
+    suspend fun persistApprovedConceptMap(
+        draftId: String,
+        concepts: List<ConceptEntity>,
+        mappings: List<ObjectiveConceptEntity>
+    ) {
+        concepts.forEach { upsertConcept(it) }
+        insertObjectiveConceptMappings(mappings)
+        updateDraftStatus(draftId, "APPROVED")
+    }
+
     @Query("SELECT * FROM generation_drafts WHERE id = :draftId LIMIT 1")
     suspend fun getDraftById(draftId: String): DraftEntity?
 
@@ -1130,6 +1147,12 @@ interface EduMiniDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLearningObjective(objective: LearningObjectiveEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLearningObjectives(objectives: List<LearningObjectiveEntity>)
+
+    @Query("SELECT * FROM concepts WHERE workspace_id = :workspaceId AND concept_key = :conceptKey LIMIT 1")
+    suspend fun getConceptByWorkspaceKey(workspaceId: String, conceptKey: String): ConceptEntity?
 
     @Query("""
         SELECT * FROM learning_objectives
