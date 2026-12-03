@@ -7,6 +7,17 @@ import com.example.model.TaskType
  * Generation Studio; this class defines stage order and prerequisite planning only.
  */
 object LessonAuthoringOrchestrator {
+    const val MASTER_CONTRACT_VERSION = "1"
+
+    fun masterContext(task: TaskType): String = """
+        عقد التأليف الموحد EDUMIN_LESSON_AUTHORING_MASTER_V$MASTER_CONTRACT_VERSION
+        المهمة الحالية: ${task.id}. اتبع مخطط الاستجابة الخاص بهذه المهمة حرفياً ولا تخلط مخرجات المهام المختلفة.
+        استخدم مفاتيح الكتاب والوحدة والدرس والأهداف والمفاهيم كما وردت في السياق؛ لا تخترع معرفات أو أدلة أو أرقام صفحات.
+        اعتبر خريطة التعلم والمحتوى السابق سياقاً متاحاً لا اعتماداً نهائياً، وحافظ على المعرفات المستقرة عند التحديث.
+        لا تستبدل محتوى منشوراً ولا تغيّر حالة الاعتماد؛ كل مخرج جديد مسودة حتى يراجعه ويعتمده المعلم المخوّل.
+        المراجعة المستقلة تقدم أدلة ومرشحين وتوصيات فقط، ولا تعدّل الأصل ولا تحذف أو تدمج أسئلة تلقائياً.
+    """.trimIndent()
+
     fun fullLessonPlan(): List<TaskType> = listOf(
         TaskType.LESSON_TEXT,
         TaskType.OBJECTIVES,
