@@ -1187,6 +1187,12 @@ interface EduMiniDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertObjectiveConceptMappings(mappings: List<ObjectiveConceptEntity>)
 
+    @Query("SELECT * FROM learning_objectives WHERE workspace_id = :workspaceId ORDER BY book_key, unit_key, lesson_key, objective_key")
+    fun observeLearningObjectivesForWorkspace(workspaceId: String): Flow<List<LearningObjectiveEntity>>
+
+    @Query("SELECT * FROM objective_concepts WHERE workspace_id = :workspaceId ORDER BY objective_id, concept_id")
+    fun observeObjectiveConceptMappingsForWorkspace(workspaceId: String): Flow<List<ObjectiveConceptEntity>>
+
     @Query("""
         SELECT oc.* FROM objective_concepts oc
         INNER JOIN learning_objectives lo ON lo.id = oc.objective_id AND lo.workspace_id = oc.workspace_id
