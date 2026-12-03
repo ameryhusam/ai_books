@@ -52,6 +52,11 @@ class InteractiveLessonExchangeTest {
             section.copy(id = "section-${(index + 1).toString().padStart(4, '0')}")
         }), imported.content)
         assertEquals("section-0001", imported.content.sections.single().id)
+        val reviewableDraft = InteractiveLessonExchange.toDraftJson(imported)
+        assertEquals(
+            imported.content,
+            InteractiveLessonParser.parseStrictJson(reviewableDraft, setOf("q-1", "q-2"))
+        )
         assertTrue(json.contains("\"schemaVersion\": 1"))
         assertTrue(json.contains("\"artifactType\": \"EDUMIN_INTERACTIVE_LESSON\""))
     }
