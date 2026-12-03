@@ -151,6 +151,7 @@ import com.example.ui.theme.EduYellow
 @Composable
 fun StudioScreen(
     selectedLesson: LessonRef?,
+    allowedBookQuestionIds: Set<String> = emptySet(),
     workspaceBooks: List<BookRef> = emptyList(),
     selectedBookKey: String = "",
     studioGenerationMode: StudioGenerationMode = StudioGenerationMode.SINGLE_LESSON,
@@ -267,6 +268,7 @@ fun StudioScreen(
                 }
                 StudioWorkbench(
                     selectedLesson = selectedLesson,
+                    allowedBookQuestionIds = allowedBookQuestionIds,
                     activeBook = activeBook,
                     workspaceBooks = workspaceBooks,
                     workspaceLessons = workspaceLessons,
@@ -444,6 +446,7 @@ fun StudioScreen(
 @Composable
 private fun StudioWorkbench(
     selectedLesson: LessonRef?,
+    allowedBookQuestionIds: Set<String>,
     activeBook: BookRef?,
     workspaceBooks: List<BookRef>,
     workspaceLessons: List<LessonRef>,
@@ -547,7 +550,10 @@ private fun StudioWorkbench(
             runCatching {
                 val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                     ?: error("تعذر قراءة ملف JSON.")
-                val imported = InteractiveLessonExchange.importJson(raw)
+                val imported = InteractiveLessonExchange.validateQuestionReferences(
+                    InteractiveLessonExchange.importJson(raw),
+                    allowedBookQuestionIds
+                )
                 val target = selectedLesson ?: error("اختر درساً من المكتبة أولاً.")
                 require(imported.identity.gradeKey == target.grade &&
                     imported.identity.bookKey == target.bookKey &&
@@ -1530,7 +1536,7 @@ private fun StudioWorkbench(
                                                 onShowFeedback("اختر درساً قبل التصدير.")
                                             } else {
                                                 runCatching {
-                                                    val model = InteractiveLessonParser.parseStrictJson(generatedResult)
+                                                    val model = InteractiveLessonParser.parseStrictJson(generatedResult, allowedBookQuestionIds)
                                                         ?: error("الناتج الحالي لا يطابق مخطط الدرس التفاعلي.")
                                                     InteractiveLessonExchange.exportJson(
                                                         gradeKey = lesson.grade,
