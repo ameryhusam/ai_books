@@ -5647,7 +5647,7 @@ class MainViewModel(
                             )
                             if (originalTask in learningMapAwareTasks) {
                                 if (objectiveContext.isNotBlank()) {
-                                    append("\nخريطة الأهداف التعليمية المعتمدة/المتاحة للدرس. حافظ على مفاتيح الأهداف كما هي، واجعل المحتوى قابلاً للربط بها:\n")
+                                    append("\nخريطة الأهداف التعليمية المتاحة للدرس. حافظ على مفاتيح الأهداف كما هي، واجعل المحتوى قابلاً للربط بها:\n")
                                     append(objectiveContext)
                                 }
                                 if (conceptContext.isNotBlank()) {
