@@ -804,7 +804,7 @@ private fun StudentLessonQuizTab(
         if (questions.isEmpty()) {
             EduPanel(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "لا توجد أسئلة كتاب معتمدة لهذا الدرس بعد. أسئلة اجتياز الدرس تُعرض من أسئلة الكتاب الأصلية المراجَعة فقط.",
+                    text = "لا توجد أسئلة اجتياز مؤهلة من نوع الاختيار من متعدد أو صح/خطأ لهذا الدرس بعد.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = EduMuted
                 )
