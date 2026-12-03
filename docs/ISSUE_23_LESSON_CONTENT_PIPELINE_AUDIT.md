@@ -81,3 +81,18 @@ Workflow run: https://github.com/ameryhusam/ai_books/actions/runs/47147064135
 5. Add candidate near-duplicate detection without breaking existing source-aware exact deduplication.
 6. Add safe rendering of the typed interactive lesson through the existing offline presentation layer.
 7. Complete tests for AI review vs teacher approval, update rollback/published revision retention, offline JSON round-trip, RTL rendering and package security.
+## Verified follow-up implementation on PR #24
+
+After the baseline audit, the branch was extended with the following changes:
+
+- The CONTENT_REVIEW blueprint now declares a strict JSON response schema with a versioned report identity, bounded verdict values, evidence-bearing findings, objective/concept coverage entries, strengths, unresolved questions and limitations.
+- The review prompt now requires JSON only, forbids invented references and unsupported numeric scores, distinguishes unverified claims from confirmed errors, and explicitly states that a clean report is not teacher approval or publication permission.
+- EduMiniRepository.generateContent now selects the built-in review schema for CONTENT_REVIEW, forces JSON response mode and disables editable response-field mapping for this contract. The existing schema/output validator therefore rejects malformed review responses and records validation issues rather than silently adapting them.
+- Bulk authoring now passes the available objective and concept map context to explanation, summary, vocabulary, worked examples, lesson review, difficulty adaptation, questions, interactive lessons, activities, assessment and remediation. Concept extraction continues to receive objective context. This is context propagation, not a claim that the map is approved; teacher approval remains separate.
+- Added ContentReviewContractTest for schema validity, valid structured reports, rejection of an approval-like verdict, malformed Markdown and unknown fields.
+
+### Current validation caveat
+
+The prior Android CI run on 6602e8582f913e45fb2ac81c53c97ddf86a598cb completed with 308 tests and the same three failures listed above; the Debug APK build succeeded. The corresponding test source files on the PR branch are byte-identical to main, but this does not prove the failures are pre-existing because implementation dependencies (including repository/backup code) differ. A full Android test run on the main baseline is still required before classification.
+
+Do not mark this issue complete based on this follow-up slice. The master orchestration contract, lifecycle/revision safety, semantic duplicate candidate flow, complete portable asset manifest/reference remapping, typed offline renderer and end-to-end acceptance tests remain open.
