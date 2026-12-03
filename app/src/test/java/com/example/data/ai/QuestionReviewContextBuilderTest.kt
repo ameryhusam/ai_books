@@ -13,7 +13,10 @@ class QuestionReviewContextBuilderTest {
     private val lesson = LessonRef(
         grade = "G04",
         bookKey = "book-1",
+        bookTitle = "كتاب الرياضيات",
+        subjectKey = "MATH",
         unitKey = "unit-1",
+        unitTitle = "الوحدة الأولى",
         lessonKey = "lesson-1",
         title = "الكسور",
         rootPath = "/workspace"
