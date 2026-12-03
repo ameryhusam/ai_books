@@ -47,7 +47,9 @@ object InteractiveLessonParser {
                 workedExample = string(item, "workedExample"),
                 checkpointQuestion = checkpointQuestion,
                 checkpointOptions = checkpointOptions,
-                checkpointAnswer = checkpointAnswer
+                checkpointAnswer = checkpointAnswer,
+                // Keep an authored ID; provide a deterministic legacy fallback for older AI output.
+                id = string(item, "id").ifBlank { "section-${(index + 1).toString().padStart(4, '0')}" }
             )
         }
         if (sections.size != sectionsArray.size) return null
