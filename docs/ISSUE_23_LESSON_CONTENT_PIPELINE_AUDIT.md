@@ -140,3 +140,11 @@ Do not mark this issue complete based on this follow-up slice. The master orches
 - Added `QuestionReviewContextBuilder` to supply only same-lesson bank records (stable existing IDs, prompt/options/answer, concept, difficulty and source metadata) to CONTENT_REVIEW when reviewing a question draft.
 - The review prompt now instructs the model to return candidate question ordinals as `draft-question-NNN`, pair them only with exact existing bank IDs, explain semantic similarities and meaningful differences, and leave merge/keep decisions to the teacher. No question is automatically removed or merged.
 - Tests cover lesson scoping and context content. A dedicated teacher-facing structured report panel and explicit accept/reject actions for individual duplicate candidates are still not complete; the JSON report remains advisory.
+
+
+### Central stage planning and teacher-facing review presentation
+- Added `LessonAuthoringOrchestrator` as the canonical plan for full lesson authoring and question-bank prerequisites. It preserves the existing source-question extraction stage and orders learning-map creation before dependent content.
+- Generation Studio now consumes that shared plan instead of maintaining a second inline task list. The orchestrator defines ordering/dependency metadata; durable resumable work-item state is still outstanding.
+- Added a structured CONTENT_REVIEW preview in Studio. It renders verdict, findings with evidence/rationale/recommendation, coverage, question alignment, strengths, limitations and duplicate candidates.
+- When the report points to a saved draft, the preview resolves the exact task + draft ID + version and provides an action to reopen that reviewed draft. This keeps the report advisory and returns the teacher to the source content for correction.
+- Added parser tests for the review preview. Per-candidate accept/reject decisions are not yet persisted; the teacher must still decide manually and no automatic merge/delete occurs.
