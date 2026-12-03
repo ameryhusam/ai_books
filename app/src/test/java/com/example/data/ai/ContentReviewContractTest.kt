@@ -21,6 +21,12 @@ class ContentReviewContractTest {
               "artifactType": "EDUMIN_CONTENT_REVIEW",
               "schemaVersion": "1",
               "reviewedTask": "explanation",
+              "reviewedArtifact": {
+                "taskId": "explanation",
+                "draftId": "draft-123",
+                "draftVersion": 4,
+                "contentSha256": "0123456789abcdef"
+              },
               "verdict": "NEEDS_TEACHER_REVIEW",
               "findings": [{
                 "id": "finding-1",
