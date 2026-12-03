@@ -28,6 +28,8 @@ import com.example.data.local.GenerationRunEntity
 import com.example.data.local.InteractivePackageEntity
 import com.example.data.local.LessonEntity
 import com.example.data.local.LessonProgressEntity
+import com.example.data.local.ObjectiveConceptEntity
+import com.example.data.local.LearningObjectiveEntity
 import com.example.data.local.LessonTextEntity
 import com.example.data.local.ParentStudentLinkEntity
 import com.example.data.local.PromptTemplateEntity
@@ -3122,7 +3124,7 @@ class EduMiniRepository(
         )
     }
 
-    suspend fun approveDraft(draftId: String): Int {
+    suspend fun approveDraft(draftId: String, approvedBy: String = "local_teacher"): Int {
         val draft = dao.getDraftById(draftId) ?: return 0
         if (draft.status == DraftStatus.APPROVED.id || draft.status == DraftStatus.PUBLISHED.id) return 0
         val task = TaskType.fromId(draft.task)
@@ -3194,6 +3196,122 @@ class EduMiniRepository(
             }
             dao.updateDraftStatus(draftId, DraftStatus.APPROVED.id)
             return 0
+        }
+        if (task == TaskType.OBJECTIVES) {
+            require(approvedBy.isNotBlank()) { "يجب تحديد المعلم الذي يعتمد الأهداف." }
+            val sourceLesson = dao.getLessonsForWorkspaceSnapshot(draft.workspaceId).firstOrNull {
+                it.bookKey == draft.bookKey && it.unitKey == draft.unitKey && it.lessonKey == draft.lessonKey
+            } ?: throw IllegalArgumentException("لا يمكن اعتماد أهداف لدرس غير موجود في فهرس مساحة العمل.")
+            val payload = LearningMapParser.parseObjectives(draft.content)
+            val existing = dao.getLearningObjectivesForLesson(
+                draft.workspaceId, sourceLesson.bookKey, sourceLesson.unitKey, sourceLesson.lessonKey
+            )
+            val now = Instant.now().toString()
+            val approvedObjectives = payload.map { item ->
+                val key = LearningMapParser.normalizeKey(item.key)
+                val id = "objective-" + UUID.nameUUIDFromBytes(
+                    "${draft.workspaceId}|${draft.bookKey}|${draft.unitKey}|${draft.lessonKey}|$key".toByteArray()
+                ).toString()
+                val candidate = LearningObjectiveEntity(
+                    id = id,
+                    workspaceId = draft.workspaceId,
+                    bookKey = draft.bookKey,
+                    unitKey = draft.unitKey,
+                    lessonKey = draft.lessonKey,
+                    objectiveKey = key,
+                    title = item.title.trim(),
+                    description = item.description.trim(),
+                    performanceIndicator = item.performanceIndicator.trim(),
+                    cognitiveLevel = item.cognitiveLevel.trim(),
+                    sourceEvidence = item.sourceEvidence.trim(),
+                    priority = item.priority.uppercase(),
+                    reviewStatus = "APPROVED",
+                    createdAt = now,
+                    approvedAt = now,
+                    approvedBy = approvedBy
+                )
+                val previous = existing.firstOrNull { it.objectiveKey == key }
+                if (previous != null) {
+                    require(
+                        previous.title == candidate.title &&
+                        previous.description == candidate.description &&
+                        previous.performanceIndicator == candidate.performanceIndicator &&
+                        previous.cognitiveLevel == candidate.cognitiveLevel &&
+                        previous.sourceEvidence == candidate.sourceEvidence &&
+                        previous.priority == candidate.priority
+                    ) {
+                        "يوجد هدف معتمد بالمفتاح نفسه ومحتوى مختلف؛ لا تستبدل الهدف المعتمد تلقائياً."
+                    }
+                    previous
+                } else candidate
+            }
+            val newObjectives = approvedObjectives.filter { candidate ->
+                existing.none { it.id == candidate.id && it.reviewStatus == "APPROVED" }
+            }
+            dao.persistApprovedObjectives(draftId, newObjectives)
+            return approvedObjectives.size
+        }
+        if (task == TaskType.CONCEPTS) {
+            require(approvedBy.isNotBlank()) { "يجب تحديد المعلم الذي يعتمد المفاهيم." }
+            val sourceLesson = dao.getLessonsForWorkspaceSnapshot(draft.workspaceId).firstOrNull {
+                it.bookKey == draft.bookKey && it.unitKey == draft.unitKey && it.lessonKey == draft.lessonKey
+            } ?: throw IllegalArgumentException("لا يمكن اعتماد مفاهيم لدرس غير موجود في فهرس مساحة العمل.")
+            val objectives = dao.getLearningObjectivesForLesson(
+                draft.workspaceId, sourceLesson.bookKey, sourceLesson.unitKey, sourceLesson.lessonKey
+            ).filter { it.reviewStatus == "APPROVED" }
+            require(objectives.isNotEmpty()) {
+                "اعتمد أهداف الدرس أولاً قبل اعتماد المفاهيم وربطها بها."
+            }
+            val objectiveByKey = objectives.associateBy { it.objectiveKey }
+            val payload = LearningMapParser.parseConcepts(draft.content)
+            val now = Instant.now().toString()
+            val concepts = mutableListOf<ConceptEntity>()
+            val mappings = mutableListOf<ObjectiveConceptEntity>()
+            payload.forEach { item ->
+                val key = LearningMapParser.normalizeKey(item.key)
+                val linkedKeys = item.objectiveKeys.map(LearningMapParser::normalizeKey).distinct()
+                val linkedObjectives = linkedKeys.map { objectiveKey ->
+                    objectiveByKey[objectiveKey]
+                        ?: throw IllegalArgumentException("المفهوم «${item.title}» مرتبط بهدف غير معتمد أو غير موجود: $objectiveKey")
+                }
+                val existingConcept = dao.getConceptByWorkspaceKey(draft.workspaceId, key)
+                val concept = if (existingConcept != null) {
+                    require(
+                        existingConcept.title == item.title.trim() &&
+                        existingConcept.description == item.description.trim() &&
+                        existingConcept.sourceEvidence == item.sourceEvidence.trim() &&
+                        existingConcept.reviewStatus == "APPROVED"
+                    ) {
+                        "يوجد مفهوم معتمد بالمفتاح نفسه ومحتوى مختلف؛ لا تستبدل المفهوم المعتمد تلقائياً."
+                    }
+                    existingConcept
+                } else {
+                    ConceptEntity(
+                        id = "concept-${draft.workspaceId}-$key",
+                        workspaceId = draft.workspaceId,
+                        conceptKey = key,
+                        title = item.title.trim(),
+                        description = item.description.trim(),
+                        sourceEvidence = item.sourceEvidence.trim(),
+                        reviewStatus = "APPROVED",
+                        createdAt = now,
+                        approvedAt = now,
+                        approvedBy = approvedBy
+                    )
+                }
+                concepts += concept
+                linkedObjectives.forEach { objective ->
+                    mappings += ObjectiveConceptEntity(
+                        workspaceId = draft.workspaceId,
+                        objectiveId = objective.id,
+                        conceptId = concept.id,
+                        approvedAt = now,
+                        approvedBy = approvedBy
+                    )
+                }
+            }
+            dao.persistApprovedConceptMap(draftId, concepts.distinctBy { it.id }, mappings.distinctBy { it.objectiveId to it.conceptId })
+            return concepts.distinctBy { it.id }.size
         }
         if (task != TaskType.QUESTIONS && task != TaskType.EDUCATIONAL_ACTIVITIES) {
             dao.updateDraftStatus(draftId, DraftStatus.APPROVED.id)
