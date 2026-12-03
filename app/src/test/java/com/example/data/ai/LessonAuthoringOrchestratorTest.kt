@@ -37,6 +37,17 @@ class LessonAuthoringOrchestratorTest {
         )
     }
 
+
+    @Test
+    fun masterContractKeepsApprovalAndReviewAuthorityOutsideTheModel() {
+        val context = LessonAuthoringOrchestrator.masterContext(TaskType.CONTENT_REVIEW)
+
+        assertTrue(context.contains("EDUMIN_LESSON_AUTHORING_MASTER_V1"))
+        assertTrue(context.contains("لا تخلط مخرجات المهام"))
+        assertTrue(context.contains("المعلم المخوّل"))
+        assertTrue(context.contains("لا تعدّل الأصل"))
+    }
+
     @Test
     fun dependencyContractKeepsConceptsAndDownstreamTasksLinkedToMap() {
         assertEquals(setOf(TaskType.OBJECTIVES), LessonAuthoringOrchestrator.dependencies(TaskType.CONCEPTS))
