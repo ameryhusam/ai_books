@@ -124,3 +124,10 @@ Do not mark this issue complete based on this follow-up slice. The master orches
 - New tests cover the shared learning-map context builder and review-report provenance linker.
 - Latest changes have triggered a fresh CI cycle; record the final run IDs and outcomes here only after all four workflows complete.
 - PR #24 remains Draft and Issue #23 remains open. The remaining work includes revision compare-and-swap protection, semantic near-duplicate candidate review, import-time cross-workspace question-reference validation, safe typed offline lesson rendering, orchestration/resumability, and end-to-end acceptance coverage.
+
+
+### Draft revision compare-and-swap
+- `persistDraft` now accepts an optional expected latest version and checks it inside a Room transaction, serialized by a repository mutex.
+- Single and bulk Studio generation pass the version observed before dispatch. If another writer saves a newer revision while AI is running, the late response is rejected rather than being persisted as if it were current.
+- Added a repository integration assertion that a matching expected version advances the revision and a stale expected version throws `StaleDraftRevisionException`.
+- This guard is wired to the primary single/bulk Studio authoring paths. Other legacy/manual callers that omit `expectedLatestVersion` retain the compatibility behavior and should be audited before being treated as concurrency-safe.
