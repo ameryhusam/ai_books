@@ -205,6 +205,7 @@ object BookIndexPromptRegistry {
                       "items": {
                         "type": "OBJECT",
                         "properties": {
+                          "id": { "type": "STRING" },
                           "title": { "type": "STRING" },
                           "conceptTag": { "type": "STRING" },
                           "explanation": { "type": "STRING" },
@@ -222,7 +223,7 @@ object BookIndexPromptRegistry {
                             "additionalProperties": false
                           }
                         },
-                        "required": ["title", "explanation"],
+                        "required": ["id", "title", "explanation"],
                         "additionalProperties": false
                       }
                     },
