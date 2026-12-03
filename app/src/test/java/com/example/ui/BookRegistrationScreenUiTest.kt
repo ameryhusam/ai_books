@@ -166,7 +166,7 @@ class BookRegistrationScreenUiTest {
         composeRule.onNodeWithTag("review_grade_dropdown").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("المرحلة الأساسية (1–9)").assertIsDisplayed()
-        composeRule.onNodeWithText("المرحلة الثانوية (10–12)").assertExists()
+        composeRule.onNodeWithText("المرحلة الثانوية (10–12)").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("review_grade_pill_G07").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals("G07", reviewState.draft.gradeKey)
