@@ -11,6 +11,7 @@ object LessonAuthoringOrchestrator {
         TaskType.LESSON_TEXT,
         TaskType.OBJECTIVES,
         TaskType.CONCEPTS,
+        TaskType.SOURCE_QUESTIONS,
         TaskType.EXPLANATION,
         TaskType.SUMMARY,
         TaskType.VOCABULARY,
