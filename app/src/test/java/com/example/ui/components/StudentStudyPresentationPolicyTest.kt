@@ -5,6 +5,7 @@ import com.example.model.QuestionDifficulty
 import com.example.model.QuestionItem
 import com.example.model.QuestionSourceType
 import com.example.model.QuestionType
+import com.example.data.repository.QuestionGradingEngine
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -42,6 +43,49 @@ class StudentStudyPresentationPolicyTest {
     }
 
     @Test
+    fun lessonPassQuizContainsOnlyMultipleChoiceAndTrueFalseQuestions() {
+        val mcq = sampleQuestion("q-book-mcq", QuestionSourceType.BOOK_EXTRACTED, reviewed = true)
+        val trueFalse = sampleQuestion(
+            "q-book-tf", QuestionSourceType.BOOK_EXTRACTED, reviewed = true,
+            type = QuestionType.TRUE_FALSE
+        )
+        val shortAnswer = sampleQuestion(
+            "q-book-short", QuestionSourceType.BOOK_EXTRACTED, reviewed = true,
+            type = QuestionType.SHORT_ANSWER
+        )
+        val fillBlank = sampleQuestion(
+            "q-book-fill", QuestionSourceType.BOOK_EXTRACTED, reviewed = true,
+            type = QuestionType.FILL_BLANK
+        )
+        val findError = sampleQuestion(
+            "q-book-find-error", QuestionSourceType.BOOK_EXTRACTED, reviewed = true,
+            type = QuestionType.FIND_ERROR
+        )
+        val correctError = sampleQuestion(
+            "q-book-correct-error", QuestionSourceType.BOOK_EXTRACTED, reviewed = true,
+            type = QuestionType.CORRECT_ERROR
+        )
+        val interactiveCheckpoint = sampleQuestion(
+            "checkpoint-without-special-id", QuestionSourceType.INTERACTIVE_CHECKPOINT,
+            reviewed = true
+        )
+
+        val resolved = LessonQuizSourcePolicy.resolveLessonPassQuizQuestions(
+            lessonQuestions = listOf(
+                mcq, trueFalse, shortAnswer, fillBlank, findError, correctError, interactiveCheckpoint
+            )
+        )
+
+        assertEquals(listOf("q-book-mcq", "q-book-tf"), resolved.map { it.id })
+        // Keep manual review enabled for the separate exam/interactive grading flow.
+        assertEquals(
+            listOf(QuestionType.SHORT_ANSWER, QuestionType.FILL_BLANK, QuestionType.FIND_ERROR, QuestionType.CORRECT_ERROR),
+            listOf(QuestionType.SHORT_ANSWER, QuestionType.FILL_BLANK, QuestionType.FIND_ERROR, QuestionType.CORRECT_ERROR)
+                .filter(QuestionGradingEngine::requiresTeacherReview)
+        )
+    }
+
+    @Test
     fun formalExamPolicyDefaultsToReviewedAiQuestionsOnly() {
         val bookReviewed = sampleQuestion("q-book-1", QuestionSourceType.BOOK_EXTRACTED, reviewed = true)
         val aiReviewed = sampleQuestion("q-ai-1", QuestionSourceType.AI_GENERATED, reviewed = true)
@@ -64,7 +108,8 @@ class StudentStudyPresentationPolicyTest {
     private fun sampleQuestion(
         id: String,
         sourceType: QuestionSourceType,
-        reviewed: Boolean
+        reviewed: Boolean,
+        type: QuestionType = QuestionType.MCQ
     ) = QuestionItem(
         id = id,
         workspaceId = "ws-1",
@@ -73,7 +118,7 @@ class StudentStudyPresentationPolicyTest {
         unitKey = "unit_01",
         lessonKey = "lesson_01",
         lessonTitle = "المعادلات",
-        type = QuestionType.MCQ,
+        type = type,
         prompt = "سؤال $id",
         options = listOf("أ", "ب"),
         correctAnswer = "أ",

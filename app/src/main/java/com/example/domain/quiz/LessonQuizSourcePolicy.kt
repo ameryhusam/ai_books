@@ -3,6 +3,7 @@ package com.example.domain.quiz
 import com.example.model.AssessmentRecord
 import com.example.model.QuestionItem
 import com.example.model.QuestionSourceType
+import com.example.model.QuestionType
 
 data class ExamLaunchValidationResult(
     val eligibleQuestions: List<QuestionItem>,
@@ -47,10 +48,14 @@ object LessonQuizSourcePolicy {
         lessonQuestions: List<QuestionItem>,
         linkedBookQuestionIds: List<String> = emptyList()
     ): List<QuestionItem> {
+        // Lesson completion is a self-study gate: only objectively gradable book
+        // questions belong here. Manual-review question types stay in exams and
+        // interactive activities, never in the lesson-pass quiz.
         val reviewedBookQuestions = lessonQuestions.filter {
             it.sourceType == QuestionSourceType.BOOK_EXTRACTED &&
                 it.reviewed &&
-                !it.id.startsWith("q-int-")
+                !it.id.startsWith("q-int-") &&
+                it.type in setOf(QuestionType.MCQ, QuestionType.TRUE_FALSE)
         }
         if (reviewedBookQuestions.isEmpty()) return emptyList()
         val linkedIds = linkedBookQuestionIds.toSet()
