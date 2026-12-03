@@ -48,7 +48,10 @@ class InteractiveLessonExchangeTest {
         assertEquals("u-2", imported.identity.unitKey)
         assertEquals("l-3", imported.identity.lessonKey)
         assertEquals("الكسور الاعتيادية", imported.identity.title)
-        assertEquals(lesson, imported.content)
+        assertEquals(lesson.copy(sections = lesson.sections.mapIndexed { index, section ->
+            section.copy(id = "section-${(index + 1).toString().padStart(4, '0')}")
+        }), imported.content)
+        assertEquals("section-0001", imported.content.sections.single().id)
         assertTrue(json.contains("\"schemaVersion\": 1"))
         assertTrue(json.contains("\"artifactType\": \"EDUMIN_INTERACTIVE_LESSON\""))
     }
@@ -70,6 +73,17 @@ class InteractiveLessonExchangeTest {
         val unknown = validExport().replace("\"artifactType\":", "\"unexpected\": true,\n  \"artifactType\":")
         assertThrows(IllegalArgumentException::class.java) {
             InteractiveLessonExchange.importJson(unknown)
+        }
+    }
+
+    @Test
+    fun rejectsDuplicateStableSectionIds() {
+        val duplicateIds = lesson.copy(sections = listOf(
+            lesson.sections.single().copy(id = "same"),
+            lesson.sections.single().copy(id = "same", title = "مثال آخر")
+        ))
+        assertThrows(IllegalArgumentException::class.java) {
+            InteractiveLessonExchange.exportJson("G04", "b", "u", "l", "درس", duplicateIds)
         }
     }
 
