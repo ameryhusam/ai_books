@@ -191,7 +191,7 @@ Suggested grading states: `PENDING_REVIEW`, `AI_SUGGESTED`, `GRADED_MANUAL`, `GR
 ## 6. Required test matrix
 
 ### Migration and backup
-- 26→next migration preserves all existing rows and indexes.
+- 28→29 migration preserves all existing rows and creates the lesson objective and objective-concept tables.
 - Fresh database schema matches exported Room schema.
 - Full backup export/restore round-trip preserves concepts, links, question approvals, mappings, attempts, and answer details, recommendations, and events.
 - Re-import is idempotent and does not duplicate canonical IDs or append duplicate events.
@@ -221,10 +221,10 @@ Suggested grading states: `PENDING_REVIEW`, `AI_SUGGESTED`, `GRADED_MANUAL`, `GR
 
 ## 7. Implementation order
 
-1. Add stable concept entities, mappings, DAOs, migration, schema export, and backup/restore support.
+1. Reuse existing concept entities and question-concept mappings; persist lesson objectives and objective-concept links with migration and backup/restore support.
 2. Add repository APIs and pure domain logic for concept identity, mastery evidence, and recommendation lifecycle.
 3. Extend AI response contracts and parsing for concept extraction and the two error-analysis question types; retain the shared AI service.
-4. Add teacher review and approved-concept mapping workflows.
+4. Complete teacher review for objectives/concepts, then add approved question-to-objective mappings without duplicating question-concept links.
 5. Add per-question exam answer persistence and update exam completion transaction.
 6. Connect concept-aware analytics, evidence-backed recommendation history, and parent/admin reports.
 7. Complete learner scoring/feedback for the two question types using existing quiz/exam flows.
