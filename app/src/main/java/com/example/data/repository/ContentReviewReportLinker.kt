@@ -31,12 +31,12 @@ object ContentReviewReportLinker {
             put("taskId", reviewedTask.id)
             put("draftId", reviewedDraftId?.takeIf { it.isNotBlank() }?.let(::JsonPrimitive) ?: JsonNull)
             put("draftVersion", reviewedDraftVersion?.let(::kotlinx.serialization.json.JsonPrimitive) ?: JsonNull)
-            put("contentSha256", sha256(reviewedContent))
+            put("contentSha256", contentSha256(reviewedContent))
         }
         return JsonObject(report + ("reviewedArtifact" to target)).toString()
     }
 
-    private fun sha256(value: String): String =
+    fun contentSha256(value: String): String =
         MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
