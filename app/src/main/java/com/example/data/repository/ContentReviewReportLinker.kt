@@ -34,7 +34,7 @@ object ContentReviewReportLinker {
         val target = buildJsonObject {
             put("taskId", reviewedTask.id)
             put("draftId", reviewedDraftId?.takeIf { it.isNotBlank() }.orEmpty())
-            put("draftVersion", reviewedDraftVersion?.let(::kotlinx.serialization.json.JsonPrimitive) ?: JsonNull)
+            put("draftVersion", reviewedDraftVersion ?: 0)
             put("contentSha256", contentSha256(reviewedContent))
         }
         return JsonObject(report + ("reviewedArtifact" to target)).toString()
