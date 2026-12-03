@@ -330,7 +330,7 @@ object BookIndexPromptRegistry {
                   "properties": {
                     "artifactType": { "type": "STRING", "enum": ["EDUMIN_CONTENT_REVIEW"] },
                     "schemaVersion": { "type": "STRING", "enum": ["1"] },
-                    "reviewedTask": { "type": "STRING" },
+                    "reviewedTask": { "type": "STRING", "enum": ["explanation", "summary", "objectives", "vocabulary", "worked_examples", "lesson_review", "difficulty_adapter", "questions", "lesson_text", "concepts", "source_questions", "interactive_lesson", "educational_activities", "assessment", "remediation"] },
                     "verdict": { "type": "STRING", "enum": ["BLOCKED", "NEEDS_TEACHER_REVIEW", "NO_BLOCKERS_FOUND"] },
                     "findings": {
                       "type": "ARRAY",
@@ -350,6 +350,35 @@ object BookIndexPromptRegistry {
                       }
                     },
                     "strengths": { "type": "ARRAY", "items": { "type": "STRING" } },
+                    "questionAlignment": {
+                      "type": "ARRAY",
+                      "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                          "questionId": { "type": "STRING" },
+                          "objectiveKey": { "type": "STRING" },
+                          "conceptKey": { "type": "STRING" },
+                          "status": { "type": "STRING", "enum": ["ALIGNED", "PARTIAL", "MISALIGNED", "NOT_VERIFIABLE"] },
+                          "evidence": { "type": "STRING" }
+                        },
+                        "required": ["questionId", "objectiveKey", "conceptKey", "status", "evidence"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "duplicateCandidates": {
+                      "type": "ARRAY",
+                      "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                          "candidateId": { "type": "STRING" },
+                          "comparedWith": { "type": "STRING" },
+                          "similarityBasis": { "type": "STRING" },
+                          "decisionRequired": { "type": "STRING" }
+                        },
+                        "required": ["candidateId", "comparedWith", "similarityBasis", "decisionRequired"],
+                        "additionalProperties": false
+                      }
+                    },
                     "coverage": {
                       "type": "ARRAY",
                       "items": {
@@ -367,7 +396,7 @@ object BookIndexPromptRegistry {
                     "unresolvedQuestions": { "type": "ARRAY", "items": { "type": "STRING" } },
                     "limitations": { "type": "ARRAY", "items": { "type": "STRING" } }
                   },
-                  "required": ["artifactType", "schemaVersion", "reviewedTask", "verdict", "findings", "strengths", "coverage", "unresolvedQuestions", "limitations"],
+                  "required": ["artifactType", "schemaVersion", "reviewedTask", "verdict", "findings", "strengths", "questionAlignment", "duplicateCandidates", "coverage", "unresolvedQuestions", "limitations"],
                   "additionalProperties": false
                 }
             """.trimIndent(),
