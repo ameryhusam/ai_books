@@ -177,9 +177,10 @@ object InteractiveLessonExchange {
             content.introduction.isNotBlank() && content.summary.isNotBlank()
         ) { "عنوان الدرس وهدفه ومقدمته وملخصه حقول مطلوبة." }
         require(content.sections.isNotEmpty()) { "يجب أن يحتوي الدرس على قسم تعليمي واحد على الأقل." }
-        require(content.sections.all { it.id.isNotBlank() } &&
-            content.sections.map { it.id }.distinct().size == content.sections.size
-        ) { "معرفات الأقسام التعليمية فارغة أو مكررة." }
+        val explicitSectionIds = content.sections.map { it.id }.filter { it.isNotBlank() }
+        require(explicitSectionIds.distinct().size == explicitSectionIds.size) {
+            "معرفات الأقسام التعليمية مكررة."
+        }
         require(content.keyPoints.isNotEmpty() && content.keyPoints.none { it.isBlank() }) {
             "يجب توفير نقاط مذاكرة صالحة."
         }
