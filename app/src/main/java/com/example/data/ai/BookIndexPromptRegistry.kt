@@ -231,7 +231,7 @@ object BookIndexPromptRegistry {
                     "summary": { "type": "STRING" },
                     "bookQuestionIds": { "type": "ARRAY", "items": { "type": "STRING" } }
                   },
-                  "required": ["title", "objective", "introduction", "sections", "keyPoints", "summary", "bookQuestionIds"],
+                  "required": ["schemaVersion", "title", "objective", "introduction", "sections", "keyPoints", "summary", "bookQuestionIds"],
                   "additionalProperties": false
                 }
             """.trimIndent(),
