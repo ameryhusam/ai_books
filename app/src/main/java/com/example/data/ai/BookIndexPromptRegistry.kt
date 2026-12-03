@@ -323,8 +323,55 @@ object BookIndexPromptRegistry {
             subtitleAr = "تدقيق علمي وتربوي ومصدري دون تعديل المحتوى الأصلي",
             sourcePath = "prompts/book_indexing/content_review.prompt.md",
             roleInstruction = "مراجع تربوي وعلمي يفحص المحتوى بالأدلة",
-            outputContract = "الملاحظة، الموضع، الدليل، الشدة، السبب والتصحيح المقترح",
-            quickInstructions = "راجع المحتوى الحالي مقابل مصدر الدرس، وسجّل الملاحظات دون إعادة كتابة الأصل."
+            outputContract = "JSON منظم: verdict, findings[], strengths[], coverage[], unresolvedQuestions[], limitations[]",
+            schemaSnippet = """
+                {
+                  "type": "OBJECT",
+                  "properties": {
+                    "artifactType": { "type": "STRING", "enum": ["EDUMIN_CONTENT_REVIEW"] },
+                    "schemaVersion": { "type": "STRING", "enum": ["1"] },
+                    "reviewedTask": { "type": "STRING" },
+                    "verdict": { "type": "STRING", "enum": ["BLOCKED", "NEEDS_TEACHER_REVIEW", "NO_BLOCKERS_FOUND"] },
+                    "findings": {
+                      "type": "ARRAY",
+                      "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                          "id": { "type": "STRING" },
+                          "category": { "type": "STRING", "enum": ["FACTUAL_ERROR", "SOURCE_MISMATCH", "MISSING_COVERAGE", "CONTRADICTION", "AMBIGUITY", "PEDAGOGICAL_QUALITY", "SCHEMA_VIOLATION", "DUPLICATION", "UNSUPPORTED_CLAIM"] },
+                          "location": { "type": "STRING" },
+                          "evidence": { "type": "STRING" },
+                          "severity": { "type": "STRING", "enum": ["BLOCKER", "MAJOR", "MINOR", "SUGGESTION"] },
+                          "rationale": { "type": "STRING" },
+                          "recommendation": { "type": "STRING" }
+                        },
+                        "required": ["id", "category", "location", "evidence", "severity", "rationale", "recommendation"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "strengths": { "type": "ARRAY", "items": { "type": "STRING" } },
+                    "coverage": {
+                      "type": "ARRAY",
+                      "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                          "objectiveKey": { "type": "STRING" },
+                          "conceptKey": { "type": "STRING" },
+                          "status": { "type": "STRING", "enum": ["COVERED", "PARTIAL", "NOT_COVERED", "NOT_VERIFIABLE"] },
+                          "evidence": { "type": "STRING" }
+                        },
+                        "required": ["objectiveKey", "conceptKey", "status", "evidence"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "unresolvedQuestions": { "type": "ARRAY", "items": { "type": "STRING" } },
+                    "limitations": { "type": "ARRAY", "items": { "type": "STRING" } }
+                  },
+                  "required": ["artifactType", "schemaVersion", "reviewedTask", "verdict", "findings", "strengths", "coverage", "unresolvedQuestions", "limitations"],
+                  "additionalProperties": false
+                }
+            """.trimIndent(),
+            quickInstructions = "راجع المحتوى مقابل المصدر وخريطة التعلم والأسئلة؛ أخرج تقرير JSON وفق المخطط فقط، ولا تعدّل المحتوى أو تعتمد أو تنشر."
         ),
         PromptBlueprintSpec(
             id = "prompt_learner_report",
