@@ -131,3 +131,12 @@ Do not mark this issue complete based on this follow-up slice. The master orches
 - Single and bulk Studio generation pass the version observed before dispatch. If another writer saves a newer revision while AI is running, the late response is rejected rather than being persisted as if it were current.
 - Added a repository integration assertion that a matching expected version advances the revision and a stale expected version throws `StaleDraftRevisionException`.
 - This guard is wired to the primary single/bulk Studio authoring paths. Other legacy/manual callers that omit `expectedLatestVersion` retain the compatibility behavior and should be audited before being treated as concurrency-safe.
+
+
+### Typed lesson validation and semantic question candidates
+- Tightened `InteractiveLessonParser`: it validates schemaVersion when present, rejects unknown nested section/checkpoint keys, rejects invalid checkpoint option sets, rejects duplicate question references and non-string list values, while retaining a legacy path for older drafts that omitted schemaVersion.
+- New generation prompts and the provider schema now require integer `schemaVersion = 1`. Standalone exchange JSON remains independently versioned and strict.
+- The typed lesson continues to render through the app's native Compose learner UI from local draft data; this is the offline typed renderer. It remains deliberately separate from imported HTML/ZIP packages and their isolated WebView.
+- Added `QuestionReviewContextBuilder` to supply only same-lesson bank records (stable existing IDs, prompt/options/answer, concept, difficulty and source metadata) to CONTENT_REVIEW when reviewing a question draft.
+- The review prompt now instructs the model to return candidate question ordinals as `draft-question-NNN`, pair them only with exact existing bank IDs, explain semantic similarities and meaningful differences, and leave merge/keep decisions to the teacher. No question is automatically removed or merged.
+- Tests cover lesson scoping and context content. A dedicated teacher-facing structured report panel and explicit accept/reject actions for individual duplicate candidates are still not complete; the JSON report remains advisory.
