@@ -135,27 +135,27 @@ object InteractiveLessonExchange {
         validateContent(imported.content)
         val content = imported.content
         val draft = kotlinx.serialization.json.buildJsonObject {
-            put("schemaVersion", 1)
-            put("title", content.title)
-            put("objective", content.objective)
-            put("introduction", content.introduction)
+            put("schemaVersion", kotlinx.serialization.json.JsonPrimitive(1))
+            put("title", kotlinx.serialization.json.JsonPrimitive(content.title))
+            put("objective", kotlinx.serialization.json.JsonPrimitive(content.objective))
+            put("introduction", kotlinx.serialization.json.JsonPrimitive(content.introduction))
             put("sections", kotlinx.serialization.json.buildJsonArray {
                 content.sections.forEach { section ->
                     add(kotlinx.serialization.json.buildJsonObject {
-                        put("id", section.id)
-                        put("title", section.title)
-                        put("conceptTag", section.conceptTag)
-                        put("explanation", section.explanation)
-                        put("visualType", section.visualType)
-                        put("visualDescription", section.visualDescription)
-                        put("workedExample", section.workedExample)
+                        put("id", kotlinx.serialization.json.JsonPrimitive(section.id))
+                        put("title", kotlinx.serialization.json.JsonPrimitive(section.title))
+                        put("conceptTag", kotlinx.serialization.json.JsonPrimitive(section.conceptTag))
+                        put("explanation", kotlinx.serialization.json.JsonPrimitive(section.explanation))
+                        put("visualType", kotlinx.serialization.json.JsonPrimitive(section.visualType))
+                        put("visualDescription", kotlinx.serialization.json.JsonPrimitive(section.visualDescription))
+                        put("workedExample", kotlinx.serialization.json.JsonPrimitive(section.workedExample))
                         if (section.checkpointQuestion.isNotBlank()) {
                             put("checkpoint", kotlinx.serialization.json.buildJsonObject {
-                                put("question", section.checkpointQuestion)
+                                put("question", kotlinx.serialization.json.JsonPrimitive(section.checkpointQuestion))
                                 put("options", kotlinx.serialization.json.buildJsonArray {
                                     section.checkpointOptions.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
                                 })
-                                put("answer", section.checkpointAnswer)
+                                put("answer", kotlinx.serialization.json.JsonPrimitive(section.checkpointAnswer))
                             })
                         }
                     })
@@ -164,7 +164,7 @@ object InteractiveLessonExchange {
             put("keyPoints", kotlinx.serialization.json.buildJsonArray {
                 content.keyPoints.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
             })
-            put("summary", content.summary)
+            put("summary", kotlinx.serialization.json.JsonPrimitive(content.summary))
             put("bookQuestionIds", kotlinx.serialization.json.buildJsonArray {
                 content.bookQuestionIds.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
             })
