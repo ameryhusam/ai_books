@@ -82,7 +82,7 @@ class UserLinksLibraryAndStudyUiTest {
             )
             .commit()
         context.getSharedPreferences("edumini_parent_links", Context.MODE_PRIVATE).edit()
-            .putStringSet("linked_parent_local", setOf("learner_ali"))
+            .putString("links_parent_local", """["learner_ali"]""")
             .commit()
 
         try {
@@ -239,7 +239,7 @@ class UserLinksLibraryAndStudyUiTest {
             }
 
             // Switch to Interactive Lesson tab (index 1)
-            composeRule.onNodeWithTag("study_tab_1").performClick()
+            composeRule.onNodeWithTag("student_study_tab_1").performClick()
             composeRule.waitForIdle()
 
             // Side-by-side / pinned book page viewer is displayed alongside interactive content
