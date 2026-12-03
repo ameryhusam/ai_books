@@ -4444,6 +4444,8 @@ class EduMiniRepository(
         val qAttempts = dao.observeQuestionAttemptsForWorkspace(workspace.workspaceId).first()
         val concepts = dao.observeConcepts(workspace.workspaceId).first()
         val questionConcepts = dao.observeQuestionConceptMappingsForWorkspace(workspace.workspaceId).first()
+        val learningObjectives = dao.observeLearningObjectivesForWorkspace(workspace.workspaceId).first()
+        val objectiveConcepts = dao.observeObjectiveConceptMappingsForWorkspace(workspace.workspaceId).first()
         val questionResponses = dao.getQuestionResponsesForWorkspace(workspace.workspaceId)
         val progress = dao.observeAllProgressForWorkspace(workspace.workspaceId).first()
         val notes = dao.observeTeacherNotesForWorkspace(workspace.workspaceId).first()
@@ -4483,6 +4485,8 @@ class EduMiniRepository(
             questionAttempts = qAttempts,
             concepts = concepts,
             questionConcepts = questionConcepts,
+            learningObjectives = learningObjectives,
+            objectiveConcepts = objectiveConcepts,
             questionResponses = questionResponses,
             learnerProfiles = effectiveLearners,
             activeLearnerId = activeLearnerId,
@@ -4498,7 +4502,7 @@ class EduMiniRepository(
         outputStream.writer(Charsets.UTF_8).use { writer ->
             writer.write(payload)
         }
-        drafts.size + questions.size + assessments.size + notes.size + qAttempts.size + concepts.size + questionConcepts.size + questionResponses.size + lessonTexts.size + catalogBooks.size + catalogUnits.size + catalogLessons.size
+        drafts.size + questions.size + assessments.size + notes.size + qAttempts.size + concepts.size + questionConcepts.size + learningObjectives.size + objectiveConcepts.size + questionResponses.size + lessonTexts.size + catalogBooks.size + catalogUnits.size + catalogLessons.size
     }
 
     suspend fun importFullBackupJson(
@@ -4526,7 +4530,11 @@ class EduMiniRepository(
         requireUniqueBackupIds("محاولات التقييم", bundle.attempts.map { it.id })
         requireUniqueBackupIds("محاولات الأسئلة", bundle.questionAttempts.map { it.id })
         requireUniqueBackupIds("المفاهيم", bundle.concepts.map { it.id })
+        requireUniqueBackupIds("الأهداف التعليمية", bundle.learningObjectives.map { it.id })
         requireUniqueBackupIds("الإجابات", bundle.questionResponses.map { it.id })
+        require(bundle.objectiveConcepts.map { it.objectiveId to it.conceptId }.distinct().size == bundle.objectiveConcepts.size) {
+            "النسخة الاحتياطية تحتوي ربطاً مكرراً بين الأهداف والمفاهيم."
+        }
         require(bundle.questionConcepts.map { it.questionId to it.conceptId }.distinct().size == bundle.questionConcepts.size) {
             "النسخة الاحتياطية تحتوي ربطاً مكرراً بين الأسئلة والمفاهيم."
         }
@@ -4538,6 +4546,12 @@ class EduMiniRepository(
                 it.conceptId in bundle.concepts.map { concept -> concept.id }.toSet()
         }) {
             "النسخة الاحتياطية تحتوي ربطاً يشير إلى سؤال أو مفهوم غير موجود."
+        }
+        require(bundle.objectiveConcepts.all {
+            it.objectiveId in bundle.learningObjectives.map { objective -> objective.id }.toSet() &&
+                it.conceptId in bundle.concepts.map { concept -> concept.id }.toSet()
+        }) {
+            "النسخة الاحتياطية تحتوي ربطاً يشير إلى هدف أو مفهوم غير موجود."
         }
         require(bundle.questionResponses.all {
             it.questionId in bundle.questions.map { q -> q.id }.toSet() &&
@@ -4656,6 +4670,9 @@ class EduMiniRepository(
         val assessmentIdMap = bundle.assessments.associate { it.id to if (remapIds) stableImportedId("assessment", it.id) else it.id }
         val attemptIdMap = bundle.attempts.associate { it.id to if (remapIds) stableImportedId("attempt", it.id) else it.id }
         val conceptIdMap = bundle.concepts.associate { it.id to if (remapIds) stableImportedId("concept", it.id) else it.id }
+        val objectiveIdMap = bundle.learningObjectives.associate {
+            it.id to if (remapIds) stableImportedId("objective", it.id) else it.id
+        }
         val responseIdMap = bundle.questionResponses.associate {
             it.id to if (remapIds) stableImportedId("question-response", it.id) else it.id
         }
@@ -4756,6 +4773,41 @@ class EduMiniRepository(
                     approvedAt = concept.approvedAt,
                     approvedBy = concept.approvedBy
                 )
+            )
+        }
+        bundle.learningObjectives.forEach { objective ->
+            dao.upsertLearningObjective(
+                LearningObjectiveEntity(
+                    id = objectiveIdMap[objective.id] ?: objective.id,
+                    workspaceId = wsId.ifBlank { objective.workspaceId },
+                    bookKey = objective.bookKey,
+                    unitKey = objective.unitKey,
+                    lessonKey = objective.lessonKey,
+                    objectiveKey = objective.objectiveKey,
+                    title = objective.title,
+                    description = objective.description,
+                    performanceIndicator = objective.performanceIndicator,
+                    cognitiveLevel = objective.cognitiveLevel,
+                    sourceEvidence = objective.sourceEvidence,
+                    priority = objective.priority,
+                    reviewStatus = objective.reviewStatus,
+                    createdAt = objective.createdAt,
+                    approvedAt = objective.approvedAt,
+                    approvedBy = objective.approvedBy
+                )
+            )
+        }
+        if (bundle.objectiveConcepts.isNotEmpty()) {
+            dao.insertObjectiveConceptMappings(
+                bundle.objectiveConcepts.map { mapping ->
+                    ObjectiveConceptEntity(
+                        workspaceId = wsId.ifBlank { mapping.workspaceId },
+                        objectiveId = objectiveIdMap[mapping.objectiveId] ?: mapping.objectiveId,
+                        conceptId = conceptIdMap[mapping.conceptId] ?: mapping.conceptId,
+                        approvedAt = mapping.approvedAt,
+                        approvedBy = mapping.approvedBy
+                    )
+                }
             )
         }
         if (bundle.questionConcepts.isNotEmpty()) {
