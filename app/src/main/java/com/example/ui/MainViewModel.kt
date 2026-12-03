@@ -5711,6 +5711,18 @@ class MainViewModel(
                                     }
                                 }
                             )
+                            val outputText = if (effectiveTask == TaskType.CONTENT_REVIEW && existing != null) {
+                                ContentReviewReportLinker.attachTarget(
+                                    reportJson = output.text,
+                                    reviewedTask = originalTask,
+                                    reviewedDraftId = existing.id,
+                                    reviewedDraftVersion = existing.version,
+                                    reviewedContent = existing.content
+                                )
+                            } else output.text
+                            val outputGeneration = if (effectiveTask == TaskType.CONTENT_REVIEW) {
+                                output.copy(contentHash = ContentReviewReportLinker.contentSha256(outputText))
+                            } else output
                             val isQuestionOnlyPrerequisite =
                                 snapshot.studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS &&
                                     originalTask != TaskType.QUESTIONS
@@ -5721,14 +5733,14 @@ class MainViewModel(
                                     task = effectiveTask,
                                     providerLabel = output.providerLabel,
                                     model = output.model,
-                                    text = output.text,
+                                    text = outputText,
                                     title = if (operation == StudioGenerationOperation.REVIEW) "مراجعة " + originalTask.labelAr else lesson.title,
                                     sourceText = source.ifBlank { sourceForRequest },
                                     status = DraftStatus.DRAFT,
-                                    generation = output
+                                    generation = outputGeneration
                                 )
                                 savedCount++
-                                lastVisibleResult = output.text
+                                lastVisibleResult = outputText
                                 lastVisibleTask = effectiveTask
                                 if (isCloudAuthenticated) {
                                     runCatching { firestoreSync.upsertDraft(currentUserId, persisted) }
