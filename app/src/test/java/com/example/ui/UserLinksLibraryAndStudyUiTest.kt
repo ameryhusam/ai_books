@@ -542,7 +542,7 @@ class UserLinksLibraryAndStudyUiTest {
         composeRule.waitForIdle()
 
         composeRule.onAllNodesWithTag("lesson_quiz_result_panel").assertCountEquals(0)
-        composeRule.onNodeWithText("لا توجد أسئلة كتاب معتمدة لهذا الدرس بعد. أسئلة اجتياز الدرس تُعرض من أسئلة الكتاب الأصلية المراجَعة فقط.")
+        composeRule.onNodeWithText("لا توجد أسئلة اجتياز مؤهلة من نوع الاختيار من متعدد أو صح/خطأ لهذا الدرس بعد.")
             .assertIsDisplayed()
         composeRule.onAllNodesWithTag("retry_lesson_quiz_button").assertCountEquals(0)
     }
