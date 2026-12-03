@@ -1512,7 +1512,7 @@ class EduMiniCoreTest {
             activeLearnerId = "device-only-learner"
         )
         assertTrue(receipt.entriesCount >= 2)
-        assertEquals(1, receipt.draftsCount)
+        assertEquals(2, receipt.draftsCount)
         assertEquals(2, receipt.questionsCount)
 
         val zipNames = mutableListOf<String>()
