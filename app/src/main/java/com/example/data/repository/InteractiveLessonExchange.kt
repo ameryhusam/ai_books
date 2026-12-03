@@ -193,6 +193,9 @@ object InteractiveLessonExchange {
         require(content.bookQuestionIds.none { it.isBlank() } &&
             content.bookQuestionIds.distinct().size == content.bookQuestionIds.size
         ) { "معرفات أسئلة الكتاب فارغة أو مكررة." }
+        require(content.sections.any { it.checkpointQuestion.isNotBlank() } || content.bookQuestionIds.isNotEmpty()) {
+            "يجب أن يتضمن الدرس نقطة تحقق واحدة على الأقل أو يرتبط بسؤال كتاب معتمد."
+        }
     }
 
     private fun InteractiveLessonModel.toExchangeContent(): InteractiveLessonContentV1 {
