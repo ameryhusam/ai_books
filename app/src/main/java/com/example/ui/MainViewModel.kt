@@ -8,6 +8,7 @@ import com.example.data.firebase.AnalyticsTracker
 import com.example.data.local.ConceptEntity
 import com.example.data.ai.AiModelDefinition
 import com.example.data.ai.BookIndexPromptRegistry
+import com.example.data.ai.LearningMapContextBuilder
 import com.example.data.ai.AiModelCatalogDefaults
 import com.example.data.ai.AiExecutionException
 import com.example.data.ai.AiExecutionFailureKind
@@ -5316,38 +5317,16 @@ class MainViewModel(
                 }
                 val objectiveContext = latestByTask[TaskType.OBJECTIVES]?.content.orEmpty()
                 val conceptContext = latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
-                val learningMapAwareTasks = setOf(
-                    TaskType.EXPLANATION,
-                    TaskType.SUMMARY,
-                    TaskType.VOCABULARY,
-                    TaskType.WORKED_EXAMPLES,
-                    TaskType.LESSON_REVIEW,
-                    TaskType.DIFFICULTY_ADAPTER,
-                    TaskType.QUESTIONS,
-                    TaskType.INTERACTIVE_LESSON,
-                    TaskType.EDUCATIONAL_ACTIVITIES,
-                    TaskType.ASSESSMENT,
-                    TaskType.REMEDIATION,
-                    TaskType.CONTENT_REVIEW
+                val contextTask = if (operation == StudioGenerationOperation.REVIEW) snapshot.task else effectiveTask
+                val learningMapContext = LearningMapContextBuilder.build(
+                    task = contextTask,
+                    objectiveContext = objectiveContext,
+                    conceptContext = conceptContext
                 )
                 val requestExtra = buildString {
-                    listOf(effectiveExtra, learnerEvidence, interactiveLessonQuestionContext)
+                    listOf(effectiveExtra, learnerEvidence, interactiveLessonQuestionContext, learningMapContext)
                         .filter { it.isNotBlank() }
                         .forEach { append(it).append("\n\n") }
-                    if (effectiveTask == TaskType.CONCEPTS && objectiveContext.isNotBlank()) {
-                        append("الأهداف التعليمية المتاحة للدرس. استخدم مفاتيحها كما هي عند ربط المفاهيم بها:\n")
-                        append(objectiveContext).append("\n\n")
-                    }
-                    if (effectiveTask in learningMapAwareTasks) {
-                        if (objectiveContext.isNotBlank()) {
-                            append("خريطة الأهداف التعليمية المتاحة للدرس. حافظ على مفاتيح الأهداف كما هي، واجعل المحتوى قابلاً للربط بها:\n")
-                            append(objectiveContext).append("\n\n")
-                        }
-                        if (conceptContext.isNotBlank()) {
-                            append("خريطة المفاهيم المتاحة للدرس. استخدم المفاتيح والعلاقات الواردة كما هي، ولا تنشئ مفاهيم مرجعية مكررة:\n")
-                            append(conceptContext).append("\n\n")
-                        }
-                    }
                 }.trim()
                 val out = repository.generateContent(
                     workspaceId = snapshot.workspace?.workspaceId.orEmpty(),
@@ -5675,32 +5654,14 @@ class MainViewModel(
                                     append(existing?.content.orEmpty())
                                 }
                             }
-                            if (originalTask == TaskType.CONCEPTS && objectiveContext.isNotBlank()) {
-                                append("\nالأهداف التعليمية المقترحة للدرس. استخدم مفاتيحها كما هي عند ربط المفاهيم بها:\n")
-                                append(objectiveContext)
-                            }
-                            val learningMapAwareTasks = setOf(
-                                TaskType.EXPLANATION,
-                                TaskType.SUMMARY,
-                                TaskType.VOCABULARY,
-                                TaskType.WORKED_EXAMPLES,
-                                TaskType.LESSON_REVIEW,
-                                TaskType.DIFFICULTY_ADAPTER,
-                                TaskType.QUESTIONS,
-                                TaskType.INTERACTIVE_LESSON,
-                                TaskType.EDUCATIONAL_ACTIVITIES,
-                                TaskType.ASSESSMENT,
-                                TaskType.REMEDIATION
+                            val learningMapContext = LearningMapContextBuilder.build(
+                                task = originalTask,
+                                objectiveContext = objectiveContext,
+                                conceptContext = conceptContext
                             )
-                            if (originalTask in learningMapAwareTasks) {
-                                if (objectiveContext.isNotBlank()) {
-                                    append("\nخريطة الأهداف التعليمية المتاحة للدرس. حافظ على مفاتيح الأهداف كما هي، واجعل المحتوى قابلاً للربط بها:\n")
-                                    append(objectiveContext)
-                                }
-                                if (conceptContext.isNotBlank()) {
-                                    append("\nخريطة المفاهيم المرتبطة بالدرس. استخدم المفاتيح والعلاقات الواردة كما هي، ولا تنشئ مفاهيم مرجعية مكررة:\n")
-                                    append(conceptContext)
-                                }
+                            if (learningMapContext.isNotBlank()) {
+                                append("\n")
+                                append(learningMapContext)
                             }
                         }
                         val requestAttachPdf = sourceForRequest.isBlank() && lesson.pdfPageStart != null && lesson.pdfPageEnd != null && lesson.pdfPageEnd >= lesson.pdfPageStart
