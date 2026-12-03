@@ -529,7 +529,7 @@ private fun AuthenticatedEduMiniContent(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWide = maxWidth >= 720.dp
 
-                if (state.userRole == UserRole.ENTRY) {
+        if (state.userRole == UserRole.ENTRY) {
                     RoleEntryScreen(
                         workspace = state.workspace,
                         workspaces = state.workspaces,
