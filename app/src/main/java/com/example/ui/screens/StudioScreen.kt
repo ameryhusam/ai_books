@@ -350,6 +350,7 @@ fun StudioScreen(
             ) {
                 StudioWorkbench(
                     selectedLesson = selectedLesson,
+                    allowedBookQuestionIds = allowedBookQuestionIds,
                     activeBook = activeBook,
                     workspaceBooks = workspaceBooks,
                     workspaceLessons = workspaceLessons,
