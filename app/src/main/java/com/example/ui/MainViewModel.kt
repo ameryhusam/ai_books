@@ -10,6 +10,7 @@ import com.example.data.ai.AiModelDefinition
 import com.example.data.ai.BookIndexPromptRegistry
 import com.example.data.ai.LearningMapContextBuilder
 import com.example.data.ai.QuestionReviewContextBuilder
+import com.example.data.ai.LessonAuthoringOrchestrator
 import com.example.data.repository.ContentReviewReportLinker
 import com.example.data.ai.AiModelCatalogDefaults
 import com.example.data.ai.AiExecutionException
@@ -5583,12 +5584,7 @@ class MainViewModel(
 
         val plannedTasks = when (snapshot.studioGenerationMode) {
             StudioGenerationMode.BULK_QUESTIONS -> listOf(TaskType.QUESTIONS)
-            StudioGenerationMode.BULK_FULL_CONTENT -> listOf(
-                TaskType.LESSON_TEXT, TaskType.OBJECTIVES, TaskType.CONCEPTS, TaskType.SOURCE_QUESTIONS,
-                TaskType.EXPLANATION, TaskType.SUMMARY, TaskType.VOCABULARY, TaskType.WORKED_EXAMPLES,
-                TaskType.LESSON_REVIEW, TaskType.DIFFICULTY_ADAPTER, TaskType.QUESTIONS, TaskType.INTERACTIVE_LESSON,
-                TaskType.EDUCATIONAL_ACTIVITIES, TaskType.ASSESSMENT, TaskType.REMEDIATION
-            )
+            StudioGenerationMode.BULK_FULL_CONTENT -> LessonAuthoringOrchestrator.fullLessonPlan()
             StudioGenerationMode.SINGLE_LESSON -> emptyList()
         }
         val operation = snapshot.studioGenerationOperation
@@ -5622,12 +5618,11 @@ class MainViewModel(
                     var conceptContext = latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
                     var objectiveContext = latestByTask[TaskType.OBJECTIVES]?.content.orEmpty()
                     val lessonTaskPlan = if (snapshot.studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS) {
-                        buildList {
-                            if (source.isBlank()) add(TaskType.LESSON_TEXT)
-                            if (latestByTask[TaskType.OBJECTIVES] == null) add(TaskType.OBJECTIVES)
-                            if (latestByTask[TaskType.CONCEPTS] == null) add(TaskType.CONCEPTS)
-                            add(TaskType.QUESTIONS)
-                        }
+                        LessonAuthoringOrchestrator.questionBankPlan(
+                            hasStoredLessonText = source.isNotBlank(),
+                            hasObjectiveDraft = latestByTask[TaskType.OBJECTIVES] != null,
+                            hasConceptDraft = latestByTask[TaskType.CONCEPTS] != null
+                        )
                     } else plannedTasks
 
                     if (source.isBlank() && (lesson.pdfPageStart == null || lesson.pdfPageEnd == null || lesson.pdfPageEnd < lesson.pdfPageStart)) {
