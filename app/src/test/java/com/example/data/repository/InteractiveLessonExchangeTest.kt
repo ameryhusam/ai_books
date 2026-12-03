@@ -93,6 +93,21 @@ class InteractiveLessonExchangeTest {
     }
 
     @Test
+    fun rejectsLessonWithoutCheckpointOrLinkedBookQuestions() {
+        val invalid = lesson.copy(
+            sections = listOf(lesson.sections.single().copy(
+                checkpointQuestion = "",
+                checkpointOptions = emptyList(),
+                checkpointAnswer = ""
+            )),
+            bookQuestionIds = emptyList()
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            InteractiveLessonExchange.exportJson("G04", "b", "u", "l", "درس", invalid)
+        }
+    }
+
+    @Test
     fun rejectsInvalidCheckpointBeforeExport() {
         val invalid = lesson.copy(
             sections = listOf(lesson.sections.single().copy(checkpointAnswer = "غير موجود"))
