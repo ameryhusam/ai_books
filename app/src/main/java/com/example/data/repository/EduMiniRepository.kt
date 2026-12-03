@@ -3139,9 +3139,7 @@ class EduMiniRepository(
         val draft = dao.getDraftById(draftId) ?: return 0
         if (draft.status == DraftStatus.APPROVED.id || draft.status == DraftStatus.PUBLISHED.id) return 0
         val task = TaskType.fromId(draft.task)
-        check(task != TaskType.CONTENT_REVIEW) {
-            "تقارير مراجعة الذكاء الاصطناعي للقراءة والتدقيق فقط؛ لا يمكن اعتمادها أو نشرها كمحتوى تعليمي."
-        }
+        DraftLifecyclePolicy.requireApprovable(task)
         val lessonRef = dao.getLessonsForWorkspaceSnapshot(draft.workspaceId)
             .firstOrNull {
                 it.bookKey == draft.bookKey &&
@@ -3375,9 +3373,7 @@ class EduMiniRepository(
      */
     suspend fun publishDraft(draftId: String): Int {
         val initial = dao.getDraftById(draftId) ?: return 0
-        check(TaskType.fromId(initial.task) != TaskType.CONTENT_REVIEW) {
-            "تقرير مراجعة الذكاء الاصطناعي ليس محتوى قابلاً للنشر؛ اعتمد المحتوى الأصلي بعد مراجعته يدوياً."
-        }
+        DraftLifecyclePolicy.requirePublishable(TaskType.fromId(initial.task))
         if (initial.status == DraftStatus.PUBLISHED.id) return 0
         var syncedCount = 0
         if (initial.status == DraftStatus.DRAFT.id) {
