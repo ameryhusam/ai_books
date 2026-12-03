@@ -47,6 +47,40 @@ class InteractiveLessonParserTest {
         assertTrue(preview.contains("ملخص الدرس"))
     }
 
+
+    @Test
+    fun rejectsUnknownNestedFieldsAndUnsupportedSchemaVersions() {
+        val unknownSectionField = valid.replace(
+            "\"explanation\": \"الكسر يمثل جزءاً من كل.\",",
+            "\"explanation\": \"الكسر يمثل جزءاً من كل.\",\"untrustedScript\":\"alert(1)\","
+        )
+        assertNull(InteractiveLessonParser.parseStrictJson(unknownSectionField, setOf("book-q-1")))
+
+        val unknownCheckpointField = valid.replace(
+            "\"answer\": \"جزء واحد\"",
+            "\"answer\": \"جزء واحد\",\"unexpected\":true"
+        )
+        assertNull(InteractiveLessonParser.parseStrictJson(unknownCheckpointField, setOf("book-q-1")))
+
+        val unsupportedVersion = valid.replace("\"schemaVersion\": 1", "\"schemaVersion\": 2")
+        assertNull(InteractiveLessonParser.parseStrictJson(unsupportedVersion, setOf("book-q-1")))
+    }
+
+    @Test
+    fun rejectsDuplicateQuestionReferencesAndNonStringListValues() {
+        val duplicateIds = valid.replace(
+            "\"bookQuestionIds\": [\"book-q-1\"]",
+            "\"bookQuestionIds\": [\"book-q-1\", \"book-q-1\"]"
+        )
+        assertNull(InteractiveLessonParser.parseStrictJson(duplicateIds, setOf("book-q-1")))
+
+        val invalidKeyPoint = valid.replace(
+            "\"keyPoints\": [\"المقام يحدد عدد الأجزاء المتساوية.\"]",
+            "\"keyPoints\": [42]"
+        )
+        assertNull(InteractiveLessonParser.parseStrictJson(invalidKeyPoint, setOf("book-q-1")))
+    }
+
     @Test
     fun rejectsQuestionIdsOutsideApprovedBookQuestionSet() {
         assertNull(InteractiveLessonParser.parseStrictJson(valid, setOf("another-question")))
