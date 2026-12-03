@@ -32,6 +32,8 @@ class ContentReviewContractTest {
                 "recommendation": "اطلب مصدراً أو راجع العبارة مع المعلم."
               }],
               "strengths": ["الشرح مقسم إلى خطوات واضحة."],
+              "questionAlignment": [],
+              "duplicateCandidates": [],
               "coverage": [{
                 "objectiveKey": "objective-1",
                 "conceptKey": "concept-1",
@@ -59,6 +61,8 @@ class ContentReviewContractTest {
               "verdict": "APPROVED_FOR_PUBLICATION",
               "findings": [],
               "strengths": [],
+              "questionAlignment": [],
+              "duplicateCandidates": [],
               "coverage": [],
               "unresolvedQuestions": [],
               "limitations": []
