@@ -34,6 +34,7 @@ import com.example.data.local.StudyDayEntity
 import com.example.data.packageimport.InteractivePackageImporter
 import com.example.data.repository.ConceptMasteryEngine
 import com.example.data.repository.EduMiniRepository
+import com.example.data.repository.StaleDraftRevisionException
 import com.example.data.repository.InteractiveActivityParser
 import com.example.data.repository.LearningProgressAnalytics
 import com.example.data.repository.LessonSequenceGate
@@ -1454,6 +1455,33 @@ class EduMiniCoreTest {
             sourceText = "نص الدرس"
         )
         assertEquals("ws-qb-export", draft.workspaceId)
+
+        val nextRevision = repo.persistDraft(
+            workspaceId = ws.workspaceId,
+            lesson = lesson,
+            task = TaskType.QUESTIONS,
+            providerLabel = "Gemini",
+            model = "gemini-3.5-flash",
+            text = "نسخة أحدث من الأسئلة",
+            title = lesson.title,
+            sourceText = "نص الدرس",
+            expectedLatestVersion = draft.version
+        )
+        assertEquals(draft.version + 1, nextRevision.version)
+        val staleWrite = runCatching {
+            repo.persistDraft(
+                workspaceId = ws.workspaceId,
+                lesson = lesson,
+                task = TaskType.QUESTIONS,
+                providerLabel = "Gemini",
+                model = "gemini-3.5-flash",
+                text = "نسخة قديمة متأخرة",
+                title = lesson.title,
+                sourceText = "نص الدرس",
+                expectedLatestVersion = draft.version
+            )
+        }.exceptionOrNull()
+        assertTrue(staleWrite is StaleDraftRevisionException)
 
         val savedFromDraft = repo.saveQuestionsFromDraftText(ws.workspaceId, lesson, draft.content)
         assertEquals(1, savedFromDraft.size)
