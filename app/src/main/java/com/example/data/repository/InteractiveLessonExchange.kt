@@ -50,6 +50,7 @@ data class InteractiveLessonContentV1(
 
 @Serializable
 data class InteractiveLessonSectionV1(
+    val id: String,
     val title: String,
     val conceptTag: String,
     val explanation: String,
@@ -131,6 +132,9 @@ object InteractiveLessonExchange {
             content.introduction.isNotBlank() && content.summary.isNotBlank()
         ) { "عنوان الدرس وهدفه ومقدمته وملخصه حقول مطلوبة." }
         require(content.sections.isNotEmpty()) { "يجب أن يحتوي الدرس على قسم تعليمي واحد على الأقل." }
+        require(content.sections.all { it.id.isNotBlank() } &&
+            content.sections.map { it.id }.distinct().size == content.sections.size
+        ) { "معرفات الأقسام التعليمية فارغة أو مكررة." }
         require(content.keyPoints.isNotEmpty() && content.keyPoints.none { it.isBlank() }) {
             "يجب توفير نقاط مذاكرة صالحة."
         }
@@ -147,9 +151,10 @@ object InteractiveLessonExchange {
 
     private fun InteractiveLessonModel.toExchangeContent() = InteractiveLessonContentV1(
         title, objective, introduction,
-        sections.map {
+        sections.mapIndexed { index, section ->
             InteractiveLessonSectionV1(
-                it.title, it.conceptTag, it.explanation, it.visualType,
+                section.id.ifBlank { "section-${(index + 1).toString().padStart(4, '0')}" },
+                section.title, section.conceptTag, section.explanation, section.visualType,
                 it.visualDescription, it.workedExample, it.checkpointQuestion,
                 it.checkpointOptions, it.checkpointAnswer
             )
@@ -171,7 +176,8 @@ object InteractiveLessonExchange {
                 workedExample = it.workedExample,
                 checkpointQuestion = it.checkpointQuestion,
                 checkpointOptions = it.checkpointOptions,
-                checkpointAnswer = it.checkpointAnswer
+                checkpointAnswer = it.checkpointAnswer,
+                id = it.id
             )
         },
         keyPoints = keyPoints,
