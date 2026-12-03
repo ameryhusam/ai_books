@@ -16,8 +16,8 @@ import kotlinx.serialization.json.Json
  */
 @Serializable
 data class InteractiveLessonExportV1(
-    val artifactType: String = ARTIFACT_TYPE,
-    val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
+    val artifactType: String,
+    val schemaVersion: Int,
     val lesson: InteractiveLessonIdentity,
     val content: InteractiveLessonContentV1
 ) {
@@ -85,6 +85,8 @@ object InteractiveLessonExchange {
         ) { "يجب تحديد الصف والكتاب والوحدة والدرس قبل التصدير." }
         validateContent(content)
         val artifact = InteractiveLessonExportV1(
+            artifactType = InteractiveLessonExportV1.ARTIFACT_TYPE,
+            schemaVersion = InteractiveLessonExportV1.CURRENT_SCHEMA_VERSION,
             lesson = InteractiveLessonIdentity(
                 gradeKey = gradeKey.trim(),
                 bookKey = bookKey.trim(),
