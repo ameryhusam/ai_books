@@ -331,6 +331,17 @@ object BookIndexPromptRegistry {
                     "artifactType": { "type": "STRING", "enum": ["EDUMIN_CONTENT_REVIEW"] },
                     "schemaVersion": { "type": "STRING", "enum": ["1"] },
                     "reviewedTask": { "type": "STRING", "enum": ["explanation", "summary", "objectives", "vocabulary", "worked_examples", "lesson_review", "difficulty_adapter", "questions", "lesson_text", "concepts", "source_questions", "interactive_lesson", "educational_activities", "assessment", "remediation"] },
+                    "reviewedArtifact": {
+                      "type": "OBJECT",
+                      "properties": {
+                        "taskId": { "type": "STRING" },
+                        "draftId": { "type": ["STRING", "NULL"] },
+                        "draftVersion": { "type": ["INTEGER", "NULL"] },
+                        "contentSha256": { "type": "STRING" }
+                      },
+                      "required": ["taskId", "draftId", "draftVersion", "contentSha256"],
+                      "additionalProperties": false
+                    },
                     "verdict": { "type": "STRING", "enum": ["BLOCKED", "NEEDS_TEACHER_REVIEW", "NO_BLOCKERS_FOUND"] },
                     "findings": {
                       "type": "ARRAY",
