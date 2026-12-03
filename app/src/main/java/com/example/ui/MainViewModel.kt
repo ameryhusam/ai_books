@@ -5536,7 +5536,7 @@ class MainViewModel(
         val plannedTasks = when (snapshot.studioGenerationMode) {
             StudioGenerationMode.BULK_QUESTIONS -> listOf(TaskType.QUESTIONS)
             StudioGenerationMode.BULK_FULL_CONTENT -> listOf(
-                TaskType.LESSON_TEXT, TaskType.CONCEPTS, TaskType.OBJECTIVES, TaskType.SOURCE_QUESTIONS,
+                TaskType.LESSON_TEXT, TaskType.OBJECTIVES, TaskType.CONCEPTS, TaskType.SOURCE_QUESTIONS,
                 TaskType.EXPLANATION, TaskType.SUMMARY, TaskType.VOCABULARY, TaskType.WORKED_EXAMPLES,
                 TaskType.LESSON_REVIEW, TaskType.DIFFICULTY_ADAPTER, TaskType.QUESTIONS, TaskType.INTERACTIVE_LESSON,
                 TaskType.EDUCATIONAL_ACTIVITIES, TaskType.ASSESSMENT, TaskType.REMEDIATION
@@ -5572,9 +5572,11 @@ class MainViewModel(
                     }
                     val sourceWasStored = source.isNotBlank()
                     var conceptContext = latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
+                    var objectiveContext = latestByTask[TaskType.OBJECTIVES]?.content.orEmpty()
                     val lessonTaskPlan = if (snapshot.studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS) {
                         buildList {
                             if (source.isBlank()) add(TaskType.LESSON_TEXT)
+                            if (latestByTask[TaskType.OBJECTIVES] == null) add(TaskType.OBJECTIVES)
                             if (latestByTask[TaskType.CONCEPTS] == null) add(TaskType.CONCEPTS)
                             add(TaskType.QUESTIONS)
                         }
@@ -5625,6 +5627,10 @@ class MainViewModel(
                                     append("\n\nالمحتوى الحالي المطلوب تدقيقه دون تعديله:\n")
                                     append(existing?.content.orEmpty())
                                 }
+                            }
+                            if (originalTask == TaskType.CONCEPTS && objectiveContext.isNotBlank()) {
+                                append("\nالأهداف التعليمية المقترحة للدرس. استخدم مفاتيحها كما هي عند ربط المفاهيم بها:\n")
+                                append(objectiveContext)
                             }
                             if (originalTask == TaskType.QUESTIONS) {
                                 if (conceptContext.isNotBlank()) {
@@ -5688,6 +5694,9 @@ class MainViewModel(
                             }
                             if (originalTask == TaskType.LESSON_TEXT && operation != StudioGenerationOperation.REVIEW) {
                                 source = repository.extractLessonTextFromOutput(output.text)
+                            }
+                            if (originalTask == TaskType.OBJECTIVES && operation != StudioGenerationOperation.REVIEW) {
+                                objectiveContext = output.text
                             }
                             if (originalTask == TaskType.CONCEPTS && operation != StudioGenerationOperation.REVIEW) {
                                 conceptContext = output.text
