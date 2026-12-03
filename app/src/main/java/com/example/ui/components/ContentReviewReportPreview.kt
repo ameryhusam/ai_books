@@ -24,6 +24,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 data class ContentReviewFindingPreview(
+    val id: String,
     val category: String,
     val severity: String,
     val location: String,
@@ -63,6 +64,7 @@ object ContentReviewReportPreviewParser {
         val findings = root.array("findings").map { element ->
             val item = element.jsonObject
             ContentReviewFindingPreview(
+                id = item.string("id"),
                 category = item.string("category"),
                 severity = item.string("severity"),
                 location = item.string("location"),
