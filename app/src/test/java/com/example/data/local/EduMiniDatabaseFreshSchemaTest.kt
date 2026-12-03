@@ -33,7 +33,7 @@ class EduMiniDatabaseFreshSchemaTest {
 
         try {
             val sqlite = database.openHelper.writableDatabase
-            assertEquals(28, sqlite.version)
+            assertEquals(29, sqlite.version)
 
             val tables = buildSet {
                 sqlite.query(
@@ -61,6 +61,8 @@ class EduMiniDatabaseFreshSchemaTest {
             assertTrue(tables.contains("curriculum_subject_components"))
             assertTrue(tables.contains("concepts"))
             assertTrue(tables.contains("question_concepts"))
+            assertTrue(tables.contains("learning_objectives"))
+            assertTrue(tables.contains("objective_concepts"))
             assertTrue(tables.contains("question_responses"))
             val attemptColumns = buildSet {
                 sqlite.query("PRAGMA table_info(assessment_attempts)").use { cursor ->
@@ -280,6 +282,48 @@ class EduMiniDatabaseFreshSchemaTest {
             }
             assertTrue(assessmentColumns.containsAll(setOf(
                 "grading_status", "pending_review_count", "pending_earned_xp", "pass_score_percent"
+            )))
+        } finally {
+            helper.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun migration2829CreatesLearningMapTablesAndIndexes() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-28-29-test.db"
+        context.deleteDatabase(name)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(28) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE workspaces (workspaceId TEXT NOT NULL PRIMARY KEY)")
+                    }
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val db = helper.writableDatabase
+            EduMiniDatabase.MIGRATION_28_29.migrate(db)
+            val tables = buildSet {
+                db.query("SELECT name FROM sqlite_master WHERE type='table'").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(0))
+                }
+            }
+            assertTrue(tables.containsAll(setOf("learning_objectives", "objective_concepts")))
+            val indexes = buildSet {
+                db.query("SELECT name FROM sqlite_master WHERE type='index'").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(0))
+                }
+            }
+            assertTrue(indexes.containsAll(setOf(
+                "idx_learning_objectives_lesson",
+                "idx_learning_objectives_lesson_key",
+                "idx_objective_concepts_workspace",
+                "idx_objective_concepts_concept"
             )))
         } finally {
             helper.close()
