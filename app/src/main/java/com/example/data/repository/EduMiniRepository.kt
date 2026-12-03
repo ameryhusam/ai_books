@@ -2771,15 +2771,26 @@ class EduMiniRepository(
         // Question JSON is derived from the canonical question-content contract, not a second editable template schema.
         val responseSchema = when (task) {
             TaskType.QUESTIONS -> QuestionResponseContract.schemaFor(questionTypeIds, difficultyHint)
-            TaskType.SOURCE_QUESTIONS, TaskType.EDUCATIONAL_ACTIVITIES, TaskType.INTERACTIVE_LESSON ->
-                BookIndexPromptRegistry.blueprintFor(task).schemaSnippet
+            TaskType.SOURCE_QUESTIONS, TaskType.EDUCATIONAL_ACTIVITIES, TaskType.INTERACTIVE_LESSON,
+            TaskType.CONTENT_REVIEW -> BookIndexPromptRegistry.blueprintFor(task).schemaSnippet
             else -> activeTemplate?.responseSchemaJson.orEmpty()
         }
         // These contracts protect verbatim source questions, stable question references,
         // and the activity package parser. User response mappings must not rewrite their payloads.
-        val contractLockedTasks = setOf(TaskType.SOURCE_QUESTIONS, TaskType.EDUCATIONAL_ACTIVITIES, TaskType.INTERACTIVE_LESSON)
+        val contractLockedTasks = setOf(
+            TaskType.SOURCE_QUESTIONS,
+            TaskType.EDUCATIONAL_ACTIVITIES,
+            TaskType.INTERACTIVE_LESSON,
+            TaskType.CONTENT_REVIEW
+        )
         val responseMapping = if (task == TaskType.QUESTIONS || task in contractLockedTasks) "" else activeTemplate?.responseMappingJson.orEmpty()
-        val responseFormat = if (task in setOf(TaskType.QUESTIONS, TaskType.SOURCE_QUESTIONS, TaskType.EDUCATIONAL_ACTIVITIES, TaskType.INTERACTIVE_LESSON)) {
+        val responseFormat = if (task in setOf(
+                TaskType.QUESTIONS,
+                TaskType.SOURCE_QUESTIONS,
+                TaskType.EDUCATIONAL_ACTIVITIES,
+                TaskType.INTERACTIVE_LESSON,
+                TaskType.CONTENT_REVIEW
+            )) {
             "json"
         } else {
             activeTemplate?.responseFormat ?: if (responseSchema.isNotBlank()) "json" else "text"
