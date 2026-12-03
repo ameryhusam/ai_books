@@ -530,807 +530,807 @@ private fun AuthenticatedEduMiniContent(
         val isWide = maxWidth >= 720.dp
 
         if (state.userRole == UserRole.ENTRY) {
-                    RoleEntryScreen(
-                        workspace = state.workspace,
-                        workspaces = state.workspaces,
-                        availableLearners = state.availableLearners,
-                        activeLearner = state.activeLearner,
-                        availableParents = state.availableParents,
-                        activeParent = state.activeParent,
-                        parentLinksByParentId = state.parentLinksByParentId,
-                        isBusy = state.isBusy,
-                        onSelectLearner = viewModel::selectLearnerProfile,
-                        onSelectParent = viewModel::selectParentProfile,
-                        onSelectRole = viewModel::selectRole,
-                        onBindDirectFolder = { folderPickerLauncher.launch(null) }
-                    )
-                } else {
-                    val isSecondaryTab = when (state.userRole) {
-                        UserRole.LEARNER -> state.page == AppPage.LEARNER_MASTERY
-                        UserRole.PARENT -> false
-                        UserRole.ADMIN -> state.page != AppPage.ADMIN_DASHBOARD
-                        UserRole.ENTRY -> false
-                    }
-                    BackHandler(enabled = isSecondaryTab) {
-                        val fallback = when (state.userRole) {
-                            UserRole.LEARNER -> AppPage.DASHBOARD
-                            UserRole.PARENT -> AppPage.PARENT_DASHBOARD
-                            UserRole.ADMIN, UserRole.ENTRY -> AppPage.ADMIN_DASHBOARD
-                        }
-                        viewModel.navigateTo(fallback)
-                    }
+            RoleEntryScreen(
+                workspace = state.workspace,
+                workspaces = state.workspaces,
+                availableLearners = state.availableLearners,
+                activeLearner = state.activeLearner,
+                availableParents = state.availableParents,
+                activeParent = state.activeParent,
+                parentLinksByParentId = state.parentLinksByParentId,
+                isBusy = state.isBusy,
+                onSelectLearner = viewModel::selectLearnerProfile,
+                onSelectParent = viewModel::selectParentProfile,
+                onSelectRole = viewModel::selectRole,
+                onBindDirectFolder = { folderPickerLauncher.launch(null) }
+            )
+        } else {
+            val isSecondaryTab = when (state.userRole) {
+                UserRole.LEARNER -> state.page == AppPage.LEARNER_MASTERY
+                UserRole.PARENT -> false
+                UserRole.ADMIN -> state.page != AppPage.ADMIN_DASHBOARD
+                UserRole.ENTRY -> false
+            }
+            BackHandler(enabled = isSecondaryTab) {
+                val fallback = when (state.userRole) {
+                    UserRole.LEARNER -> AppPage.DASHBOARD
+                    UserRole.PARENT -> AppPage.PARENT_DASHBOARD
+                    UserRole.ADMIN, UserRole.ENTRY -> AppPage.ADMIN_DASHBOARD
+                }
+                viewModel.navigateTo(fallback)
+            }
 
-                    Scaffold(
-                        containerColor = EduBg,
-                        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                        topBar = {
-                            EduTopBar(
-                                userRole = state.userRole,
-                                learnerLabel = when (state.userRole) {
-                                    UserRole.LEARNER -> {
-                                        val gradeTag = state.workspace?.gradeKey
-                                            ?: state.activeLearner.enrolledGradeKey
-                                        if (!gradeTag.isNullOrBlank()) {
-                                            "${state.activeLearner.displayName} • $gradeTag"
-                                        } else {
-                                            state.activeLearner.displayName
-                                        }
-                                    }
-                                    UserRole.PARENT -> "${state.activeParent.displayName} • ${state.activeLearner.displayName}"
-                                    UserRole.ADMIN, UserRole.ENTRY -> null
-                                },
-                                hasWorkspace = state.workspace != null,
-                                isCloudAuthenticated = state.isCloudAuthenticated,
-                                canSwitchRole = state.authenticatedUserRole !in setOf(UserRole.LEARNER, UserRole.PARENT),
-                                onOpenSearch = viewModel::openGlobalSearch,
-                                onOpenSettings = { viewModel.navigateTo(AppPage.SETTINGS) },
-                                onSwitchRole = viewModel::switchToRoleEntry,
-                                onSignOut = onSignOut
-                            )
-                        },
-                        bottomBar = {
-                            if (!isWide && state.userRole != UserRole.PARENT) {
-                                EduBottomNavigationBar(
-                                    userRole = state.userRole,
-                                    currentPage = state.page,
-                                    onSelectPage = { page ->
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        viewModel.navigateTo(page)
-                                    }
-                                )
-                            }
-                        }
-                    ) { innerPadding ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(innerPadding)
-                        ) {
-                            if (isWide && state.userRole != UserRole.PARENT) {
-                                EduNavigationRail(
-                                    userRole = state.userRole,
-                                    currentPage = state.page,
-                                    onSelectPage = viewModel::navigateTo
-                                )
-                            }
-
-                            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                val generationProgressPercent = state.generationProgressPercent
-                                AnimatedVisibility(visible = state.isBusy) {
-                                    if (generationProgressPercent != null) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 16.dp, vertical = 7.dp),
-                                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Text(
-                                                    text = state.generationStage ?: "جارٍ تجهيز المحتوى",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = EduMuted
-                                                )
-                                                Text(
-                                                    text = if (state.generationStage?.startsWith("إرسال") == true) "انتظار الاستجابة" else "${generationProgressPercent}%",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = EduGreenDark
-                                                )
-                                            }
-                                            if (state.generationStage?.startsWith("إرسال") == true) {
-                                                LinearProgressIndicator(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    color = EduGreen
-                                                )
-                                            } else {
-                                                LinearProgressIndicator(
-                                                    progress = { (generationProgressPercent / 100f).coerceIn(0f, 1f) },
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    color = EduGreen
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 16.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            CircularProgressIndicator(
-                                                color = EduGreen,
-                                                strokeWidth = 2.5.dp,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.busy_working),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = EduMuted
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                    when (state.page) {
-                                        AppPage.DASHBOARD -> DashboardScreen(
-                                            summary = dashboardSummary,
-                                            userRole = state.userRole,
-                                            dashboardState = dashboardState,
-                                            bookContentProgress = bookContentProgress,
-                                            conceptMasterySummaries = conceptSummaries,
-                                            learningProgressReport = learningProgressReport,
-                                            onExportLearningReport = { exportLearningReportLauncher.launch("تقرير_متابعة_التعلم.md") },
-                                            activeLearner = state.activeLearner,
-                                            availableLearners = state.availableLearners,
-                                            availableGrades = state.availableBoundGrades,
-                                            selectedBookFilterKey = dashboardState.selectedBookKey,
-                                            bookmarkedLessons = bookmarkedLessons,
-                                            bookCoversByKey = bookCoversByKey,
-                                            onSelectLearner = viewModel::selectLearnerProfile,
-                                            onAddLearner = viewModel::addLearnerProfile,
-                                            onSelectBookFilter = viewModel::selectDashboardBookFilter,
-                                            onSelectLessonFilter = viewModel::selectDashboardLessonFilter,
-                                            onToggleUnitExpanded = viewModel::toggleDashboardUnitExpanded,
-                                            onToggleAllUnitsExpanded = viewModel::toggleExpandCollapseAllDashboardUnits,
-                                            onDismissCompletedUnitBanner = viewModel::dismissCompletedUnitBanner,
-                                            onOpenLessonInStudio = viewModel::selectLessonAndOpenStudio,
-                                            onOpenStudentStudy = viewModel::openStudentStudy,
-                                            onPreviewLessonPages = viewModel::openStudentStudy,
-                                            onLaunchConceptReinforcement = viewModel::launchConceptReinforcement,
-                                            onGenerateConceptRemediation = viewModel::generateConceptRemediation,
-                                            onOpenGlobalSearch = viewModel::openGlobalSearch,
-                                            onBindDirectFolder = { folderPickerLauncher.launch(null) },
-                                            onPickLocalTextbookPdf = {
-                                                standalonePdfPickerLauncher.launch(arrayOf("application/pdf"))
-                                            },
-                                            hasActiveAiProvider = hasActiveAiProvider,
-                                            isBusy = state.isBusy,
-                                            onOpenLibrary = { viewModel.navigateTo(AppPage.LIBRARY) },
-                                            isCloudAuthenticated = state.isCloudAuthenticated,
-                                            onSignOut = onSignOut,
-                                            onSwitchToRoleEntry = viewModel::switchToRoleEntry,
-                                            lessonQuizPassPercent = state.lessonQuizPassPercent
-                                        )
-
-                                        AppPage.LEARNER_MASTERY -> LearnerMasteryScreen(
-                                            concepts = conceptSummaries,
-                                            questions = workspaceQuestions,
-                                            questionStats = questionStats,
-                                            totalPoints = dashboardSummary.learnerPoints,
-                                            onLaunchReinforcement = viewModel::launchConceptReinforcement,
-                                            activeLearner = state.activeLearner,
-                                            learningProgressReport = learningProgressReport
-                                        )
-
-                                        AppPage.PARENT_DASHBOARD -> ParentDashboardScreen(
-                                            summary = parentProgressSummary,
-                                            availableLearners = state.authorizedLearnersForActiveParent,
-                                            onSelectLearner = viewModel::selectLearnerProfile,
-                                            activeParentName = state.activeParent.displayName,
-                                            isExplicitlyLinked = state.isActiveParentExplicitlyLinked
-                                        )
-
-                                        AppPage.ADMIN_DASHBOARD -> AdminDashboardScreen(
-                                            workspaces = state.workspaces,
-                                            activeWorkspaceId = state.workspace?.workspaceId ?: state.selectedWorkspaceId,
-                                            availableLearners = state.availableLearners,
-                                            activeLearner = state.activeLearner,
-                                            onCreateClassroom = viewModel::createManualClassroom,
-                                            onBindDirectFolder = { folderPickerLauncher.launch(null) },
-                                            onPickLocalTextbookPdf = {
-                                                standalonePdfPickerLauncher.launch(arrayOf("application/pdf"))
-                                            },
-                                            hasActiveAiProvider = hasActiveAiProvider,
-                                            isBusy = state.isBusy,
-                                            bookContentProgress = bookContentProgress,
-                                            onOpenBookInLibrary = { bookKey ->
-                                                viewModel.selectBook(bookKey)
-                                                viewModel.navigateTo(AppPage.LIBRARY)
-                                            },
-                                            onOpenClassInLibrary = { workspaceId ->
-                                                viewModel.selectWorkspace(workspaceId)
-                                                viewModel.navigateTo(AppPage.LIBRARY)
-                                            },
-                                            onDeleteClassroom = { workspaceId ->
-                                                viewModel.deleteWorkspace(workspaceId, "")
-                                            },
-                                            onAddLearner = viewModel::addLearnerProfile,
-                                            onUpdateLearnerGrade = viewModel::updateLearnerGrade,
-                                            onDeleteLearner = viewModel::deleteLearnerProfile,
-                                            availableParents = state.availableParents,
-                                            parentLinksByParentId = state.parentLinksByParentId,
-                                            onAddParent = viewModel::addParentAccount,
-                                            onDeleteParent = viewModel::deleteParentAccount,
-                                            onToggleParentStudentLink = viewModel::toggleParentStudentLink
-                                        )
-
-                                        AppPage.LIBRARY -> LibraryScreen(
-                                            workspace = state.workspace,
-                                            workspaces = state.workspaces,
-                                            selectedBookKey = state.selectedBookKey,
-                                            selectedLesson = state.selectedLesson,
-                                            activeProvidersCount = state.providers.count { it.enabled },
-                                            hasActiveAiProvider = hasActiveAiProvider,
-                                            isBusy = state.isBusy,
-                                            diskUsageBytes = state.activeWorkspaceDiskBytes,
-                                            bookContentProgress = bookContentProgress,
-                                            lessonContentReadiness = lessonContentReadiness,
-                                            cloudDraftsState = cloudDraftsState,
-                                            cloudProgressState = cloudProgressState,
-                                            onSyncWorkspaceToCloud = viewModel::syncWorkspaceToCloud,
-                                            onBindDirectFolder = { folderPickerLauncher.launch(null) },
-                                            onRefreshIndex = viewModel::refreshDirectWorkspaceCatalog,
-                                            onPickZip = {
-                                                zipPickerLauncher.launch(
-                                                    arrayOf(
-                                                        "application/zip",
-                                                        "application/x-zip-compressed",
-                                                        "application/octet-stream"
-                                                    )
-                                                )
-                                            },
-                                            onPickImagesFolder = {
-                                                pageImageFolderPickerLauncher.launch(null)
-                                            },
-                                            onPickStandalonePdf = {
-                                                standalonePdfPickerLauncher.launch(arrayOf("application/pdf"))
-                                            },
-                                            onSelectWorkspace = viewModel::selectWorkspace,
-                                            onDeleteWorkspace = viewModel::deleteWorkspace,
-                                            onSelectBook = viewModel::selectBook,
-                                            onPreviewBookCover = viewModel::openBookCoverPreview,
-                                            onSaveTocPageRange = viewModel::saveBookTocPageRange,
-                                            onDiscoverBookIndex = viewModel::startRegisteredBookIndexDiscovery,
-                                            onOpenLesson = viewModel::selectLessonAndOpenStudio,
-                                            onOpenBookInStudio = viewModel::openBookInStudio,
-                                            onDeleteBook = viewModel::deleteBookFromWorkspace,
-                                            onOpenStudentStudy = viewModel::openStudentStudy,
-                                            onPreviewPdf = viewModel::openPdfPreview,
-                                            onOpenGlobalSearch = viewModel::openGlobalSearch,
-                                            onExportWorkspace = {
-                                                val grade = state.workspace?.gradeKey ?: "workspace"
-                                                exportZipLauncher.launch("edu-mini-$grade-legacy.zip")
-                                            },
-                                            onExportBackupJson = {
-                                                val grade = state.workspace?.gradeKey ?: "workspace"
-                                                exportBackupLauncher.launch("edu-mini-$grade-backup.json")
-                                            },
-                                            onRestoreBackupJson = {
-                                                restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                                            },
-                                            isAdmin = state.userRole == UserRole.ADMIN,
-                                            curriculumSubjects = state.curriculumSubjects,
-                                            curriculumComponentsBySubject = state.curriculumComponentsBySubject,
-                                            onRegisterCurriculumComponent = viewModel::registerCurriculumComponent
-                                        )
-
-                                        AppPage.STUDIO -> StudioScreen(
-                                            selectedLesson = state.selectedLesson,
-                                            allowedBookQuestionIds = workspaceQuestions.asSequence()
-                                                .filter { question ->
-                                                    state.selectedLesson?.let { lesson ->
-                                                        question.bookKey == lesson.bookKey &&
-                                                            question.unitKey == lesson.unitKey &&
-                                                            question.lessonKey == lesson.lessonKey
-                                                    } == true && question.reviewed &&
-                                                        question.sourceType == QuestionSourceType.BOOK_EXTRACTED
-                                                }
-                                                .map { it.id }
-                                                .toSet(),
-                                            workspaceBooks = state.workspace?.books.orEmpty(),
-                                            workspaceLessons = state.workspace?.lessons.orEmpty(),
-                                            selectedBookKey = state.selectedBookKey,
-                                            studioGenerationMode = state.studioGenerationMode,
-                                            studioGenerationOperation = state.studioGenerationOperation,
-                                            onStudioGenerationModeChange = viewModel::setStudioGenerationMode,
-                                            onStudioGenerationOperationChange = viewModel::setStudioGenerationOperation,
-                                            onSelectBulkBook = viewModel::selectBook,
-                                            task = state.task,
-                                            questionCount = state.questionCount,
-                                            selectedQuestionTypeIds = state.selectedQuestionTypeIds,
-                                            questionLanguage = state.questionLanguage,
-                                            questionStyle = state.questionStyle,
-                                            questionDifficulty = state.questionDifficulty,
-                                            attachPdfPages = state.attachPdfPages,
-                                            sourceAttachmentMode = state.lessonSourceAttachmentMode,
-                                            sourceText = state.sourceText,
-                                            extraInstructions = state.extraInstructions,
-                                            generatedResult = state.generatedResult,
-                                            displayGeneratedResult = state.generatedDisplayResult,
-                                            packageSourcePages = state.packageSourcePages,
-                                            lessonDrafts = lessonDrafts,
-                                            cloudDraftsState = cloudDraftsState,
-                                            lessonPackages = lessonPackages,
-                                            currentLessonTextContent = currentLessonText?.content,
-                                            onSaveCurrentAsLessonText = viewModel::saveCurrentContentAsLessonText,
-                                            onUseStoredLessonTextAsSource = viewModel::useStoredLessonTextAsSource,
-                                            teacherNote = currentTeacherNote,
-                                            promptTemplates = promptTemplates,
-                                            activePromptTemplateId = state.activePromptTemplateId,
-                                            isBusy = state.isBusy,
-                                            onBackToLibrary = { viewModel.navigateTo(AppPage.LIBRARY) },
-                                            onSelectLesson = viewModel::selectLessonInStudio,
-                                            onOpenPromptSourcesDialog = viewModel::openPromptSourcesDialog,
-                                            onPreviewPdf = viewModel::openPdfPreview,
-                                            onShowFeedback = viewModel::showToast,
-                                            onSelectTask = viewModel::selectTask,
-                                            onQuestionCountChange = viewModel::updateQuestionCount,
-                                            onQuestionTypesChange = viewModel::updateQuestionTypes,
-                                            onQuestionLanguageChange = viewModel::updateQuestionLanguage,
-                                            onQuestionStyleChange = viewModel::updateQuestionStyle,
-                                            onQuestionDifficultyChange = viewModel::updateQuestionDifficulty,
-                                            onToggleAttachPdfPages = viewModel::toggleAttachPdfPages,
-                                            onSourceAttachmentModeChange = viewModel::updateLessonSourceAttachmentMode,
-                                            onSourceChange = viewModel::updateSourceText,
-                                            onExtraChange = viewModel::updateExtraInstructions,
-                                            onGeneratedResultChange = viewModel::updateGeneratedResult,
-                                            onPackageSourcePagesChange = viewModel::updatePackageSourcePages,
-                                            onGenerate = viewModel::generateContent,
-                                            onCancelGeneration = viewModel::cancelActiveGeneration,
-                                            onSaveEditedDraft = viewModel::saveEditedDraftVersion,
-                                            onSaveToQuestionBank = viewModel::saveGeneratedDraftToQuestionBank,
-                                            onLaunchInteractiveActivity = viewModel::launchInteractiveActivity,
-                                            onPublishInteractiveBundle = viewModel::buildAndPublishInteractiveBundle,
-                                            onOpenStudentStudy = {
-                                                state.selectedLesson?.let(viewModel::openStudentStudy)
-                                            },
-                                            onSaveTeacherNote = viewModel::saveTeacherNote,
-                                            onApplyPromptTemplate = { tpl ->
-                                                viewModel.applyPromptTemplate(tpl, openStudio = false)
-                                            },
-                                            onApproveDraft = viewModel::approveDraft,
-                                            onLoadDraft = viewModel::loadDraftIntoEditor,
-                                            onDeleteDraft = viewModel::deleteDraft,
-                                            onLoadCloudDraft = viewModel::loadCloudDraftIntoEditor,
-                                            onApproveCloudDraft = viewModel::approveCloudDraft,
-                                            onDeleteCloudDraft = viewModel::deleteCloudDraft,
-                                            onPickInteractivePackage = {
-                                                packagePickerLauncher.launch(
-                                                    arrayOf(
-                                                        "text/html",
-                                                        "application/xhtml+xml",
-                                                        "application/zip",
-                                                        "application/x-zip-compressed",
-                                                        "application/octet-stream"
-                                                    )
-                                                )
-                                            },
-                                            onPreviewPackage = viewModel::openPackagePreview,
-                                            onPublishPackage = viewModel::approveAndPublishPackage,
-                                            onDeletePackage = viewModel::deletePackage
-                                        )
-
-                                        AppPage.QUIZ_BANK -> QuestionBankScreen(
-                                            questions = workspaceQuestions,
-                                            assessments = workspaceAssessments,
-                                            attempts = workspaceAttempts,
-                                            questionStats = questionStats,
-                                            selectedLesson = state.selectedLesson,
-                                            hasWorkspace = state.workspace != null,
-                                            onAddManualQuestion = viewModel::addManualQuestion,
-                                            onUpdateQuestion = viewModel::updateQuestion,
-                                            onToggleReviewed = viewModel::toggleQuestionReviewed,
-                                            onDeleteQuestion = viewModel::deleteQuestion,
-                                            onQuizCompleted = viewModel::recordQuizCompleted,
-                                            onRecordQuestionAttempts = viewModel::recordStandaloneQuestionAttempts,
-                                            onCreateAssessment = viewModel::createAssessment,
-                                            onDeleteAssessment = viewModel::deleteAssessment,
-                                            onRecordAssessmentAttempt = viewModel::recordAssessmentAttempt,
-                                            pendingResponses = workspacePendingQuestionResponses,
-                                            canGradeResponses = if (state.isCloudAuthenticated) {
-                                                state.authenticatedUserRole == UserRole.ADMIN
-                                            } else state.userRole == UserRole.ADMIN,
-                                            concepts = workspaceConcepts,
-                                            canManageConcepts = if (state.isCloudAuthenticated) {
-                                                state.authenticatedUserRole == UserRole.ADMIN
-                                            } else state.userRole == UserRole.ADMIN,
-                                            onCreateConceptDraft = viewModel::createConceptDraft,
-                                            onApproveConcept = viewModel::approveConcept,
-                                            onMapQuestionToConcept = viewModel::mapQuestionToConcept,
-                                            onFinalizeResponseGrade = viewModel::finalizeQuestionResponseGrade,
-                                            onRequestAiResponseGrade = viewModel::requestAiQuestionGrade,
-                                            onRejectAiResponseGrade = viewModel::rejectAiQuestionGrade,
-                                            onExportAssessmentMarkdown = { assessment ->
-                                                viewModel.prepareExportAssessmentMarkdown(assessment)
-                                                val safeName = assessment.title
-                                                    .replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_")
-                                                    .take(36)
-                                                    .ifBlank { "assessment" }
-                                                exportAssessmentMdLauncher.launch("$safeName.md")
-                                            },
-                                            lessonQuizPassPercent = state.lessonQuizPassPercent,
-                                            learnerNamesById = state.availableLearners.associate { it.userId to it.displayName },
-                                            onOpenStudio = { viewModel.navigateTo(AppPage.STUDIO) }
-                                        )
-
-                                        AppPage.SETTINGS -> SettingsScreen(
-                                            form = state.providerForm,
-                                            providers = state.providers,
-                                            selectedProvider = state.selectedProvider,
-                                            isTestingProvider = state.isTestingProvider,
-                                            modelCatalog = state.aiModelCatalog,
-                                            canManageAiModels = if (state.isCloudAuthenticated) {
-                                                state.authenticatedUserRole == UserRole.ADMIN && state.isSystemAdmin
-                                            } else {
-                                                state.userRole == UserRole.ADMIN
-                                            },
-                                            lessonQuizPassPercent = state.lessonQuizPassPercent,
-                                            canManageLearningSettings = if (state.isCloudAuthenticated) {
-                                                state.authenticatedUserRole == UserRole.ADMIN
-                                            } else {
-                                                state.userRole == UserRole.ADMIN
-                                            },
-                                            onUpdateLessonQuizPassPercent = viewModel::updateLessonQuizPassPercent,
-                                            onAddAiModel = viewModel::addAiModel,
-                                            onUpdateAiModel = viewModel::updateAiModel,
-                                            onDeleteAiModel = viewModel::deleteAiModel,
-                                            onSetDefaultAiModel = viewModel::setDefaultAiModel,
-                                            onSelectDefaultProvider = viewModel::selectDefaultAiProvider,
-                                            recentRuns = state.recentRuns,
-                                            promptTemplates = promptTemplates,
-                                            userEmail = userEmail,
-                                            userDisplayName = userDisplayName,
-                                            cloudDraftsState = cloudDraftsState,
-                                            cloudProgressState = cloudProgressState,
-                                            onSyncWorkspaceToCloud = viewModel::syncWorkspaceToCloud,
-                                            onSignOut = onSignOut,
-                                            onBackToLibrary = { viewModel.navigateTo(AppPage.LIBRARY) },
-                                            onSelectProviderType = viewModel::updateProviderType,
-                                            onBaseUrlChange = viewModel::updateFormBaseUrl,
-                                            onApiKeyChange = viewModel::updateFormApiKey,
-                                            onAddOrUpdateProvider = viewModel::addOrUpdateProvider,
-                                            onCancelEditProvider = viewModel::cancelEditProvider,
-                                            onEditProvider = viewModel::startEditProvider,
-                                            onTestFormProvider = viewModel::testFormProvider,
-                                            onTestSavedProvider = viewModel::testSavedProvider,
-                                            onToggleProvider = viewModel::toggleProvider,
-                                            onReactivateProvider = viewModel::reactivateProvider,
-                                            onMoveProvider = viewModel::moveProviderPriority,
-                                            onDeleteProvider = viewModel::deleteProvider,
-                                            onClearRecentRuns = viewModel::clearRecentRuns,
-                                            onSavePromptTemplate = viewModel::savePromptTemplate,
-                                            onDeletePromptTemplate = viewModel::deletePromptTemplate,
-                                            onUseTemplateInStudio = { tpl ->
-                                                viewModel.applyPromptTemplate(tpl, openStudio = true)
-                                            }
-                                        )
-                                    }
+            Scaffold(
+                containerColor = EduBg,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                topBar = {
+                    EduTopBar(
+                        userRole = state.userRole,
+                        learnerLabel = when (state.userRole) {
+                            UserRole.LEARNER -> {
+                                val gradeTag = state.workspace?.gradeKey
+                                    ?: state.activeLearner.enrolledGradeKey
+                                if (!gradeTag.isNullOrBlank()) {
+                                    "${state.activeLearner.displayName} • $gradeTag"
+                                } else {
+                                    state.activeLearner.displayName
                                 }
                             }
-                        }
-                    }
-                }
-
-                state.directInspection?.let { inspection ->
-                    SingleGradePickerDialog(
-                        inspection = inspection,
-                        isBusy = state.isBusy,
-                        alreadyBoundGrades = state.availableBoundGrades.toSet(),
-                        onConfirmGrades = viewModel::confirmDirectGradesBinding,
-                        onDismiss = viewModel::dismissDirectInspection
-                    )
-                }
-
-                state.stagedPreview?.let { preview ->
-                    PreImportPreviewDialog(
-                        preview = preview,
-                        isBusy = state.isBusy,
-                        existingGrades = state.workspaces.map { it.gradeKey.uppercase() }.toSet(),
-                        onConfirmImport = viewModel::confirmStagedImport,
-                        onDismiss = viewModel::dismissStagedPreview
-                    )
-                }
-
-                if (state.isGenerationModelPickerOpen) {
-                    GenerationModelPickerDialog(
-                        provider = state.selectedProvider,
-                        models = state.aiModelCatalog,
-                        apiKeys = state.providers,
-                        defaultModelId = state.aiModelCatalog.firstOrNull {
-                            it.provider == state.selectedProvider && it.isDefault
-                        }?.modelId.orEmpty(),
-                        selectedModelId = state.selectedGenerationModelId,
-                        onSelectModel = viewModel::selectGenerationModel,
-                        onConfirm = viewModel::confirmGenerationSelection,
-                        onDismiss = viewModel::dismissGenerationModelPicker,
-                        canManageDefault = if (state.isCloudAuthenticated) {
-                            state.authenticatedUserRole == UserRole.ADMIN && state.isSystemAdmin
-                        } else {
-                            state.userRole == UserRole.ADMIN
+                            UserRole.PARENT -> "${state.activeParent.displayName} • ${state.activeLearner.displayName}"
+                            UserRole.ADMIN, UserRole.ENTRY -> null
                         },
-                        onSetDefaultModel = viewModel::setDefaultAiModel
+                        hasWorkspace = state.workspace != null,
+                        isCloudAuthenticated = state.isCloudAuthenticated,
+                        canSwitchRole = state.authenticatedUserRole !in setOf(UserRole.LEARNER, UserRole.PARENT),
+                        onOpenSearch = viewModel::openGlobalSearch,
+                        onOpenSettings = { viewModel.navigateTo(AppPage.SETTINGS) },
+                        onSwitchRole = viewModel::switchToRoleEntry,
+                        onSignOut = onSignOut
                     )
-                }
-
-                state.previewingPackage?.let { pkg ->
-                    InteractivePackagePreviewDialog(
-                        pkg = pkg,
-                        studentMode = state.studentPreviewMode,
-                        onToggleStudentMode = viewModel::toggleStudentPreviewMode,
-                        onApproveAndPublish = { viewModel.approveAndPublishPackage(pkg) },
-                        onDismiss = viewModel::closePackagePreview
-                    )
-                }
-
-                state.activeInteractiveActivity?.let { activity ->
-                    InteractiveJsonActivityDialog(
-                        activity = activity,
-                        onCompleted = viewModel::recordInteractiveActivityCompleted,
-                        onDismiss = viewModel::dismissInteractiveActivity,
-                        onCheckpointAnswered = { step, selectedOption, isCorrect ->
-                            state.activeInteractiveLesson?.let { lesson ->
-                                viewModel.recordInteractiveQuestionAttempt(
-                                    lesson = lesson,
-                                    prompt = step.checkpointQuestion.ifBlank { step.title },
-                                    conceptTag = step.conceptTag.ifBlank { lesson.title },
-                                    selectedAnswer = selectedOption,
-                                    correctAnswer = step.checkpointAnswer,
-                                    isCorrect = isCorrect,
-                                    options = step.checkpointOptions,
-                                    sourceMode = "studio_preview"
-                                )
+                },
+                bottomBar = {
+                    if (!isWide && state.userRole != UserRole.PARENT) {
+                        EduBottomNavigationBar(
+                            userRole = state.userRole,
+                            currentPage = state.page,
+                            onSelectPage = { page ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.navigateTo(page)
                             }
-                        }
-                    )
-                }
-
-                state.studentStudyLesson?.let { studyLesson ->
-                    val lessonQuestions = remember(workspaceQuestions, studyLesson) {
-                        workspaceQuestions.filter {
-                            it.bookKey == studyLesson.bookKey &&
-                                it.unitKey == studyLesson.unitKey &&
-                                it.lessonKey == studyLesson.lessonKey &&
-                                it.reviewed &&
-                                it.sourceType == QuestionSourceType.BOOK_EXTRACTED &&
-                                !it.id.startsWith("q-int-")
-                        }
+                        )
                     }
-                    val isCompleted = remember(dashboardSummary, studyLesson) {
-                        dashboardSummary.unitPaths
-                            .flatMap { it.nodes }
-                            .firstOrNull {
-                                it.lesson.bookKey == studyLesson.bookKey &&
-                                    it.lesson.unitKey == studyLesson.unitKey &&
-                                    it.lesson.lessonKey == studyLesson.lessonKey
-                            }
-                            ?.isCompleted == true
-                    }
-                    val allLessons = state.workspace?.lessons.orEmpty()
-                    val currentIdx = remember(allLessons, studyLesson) {
-                        allLessons.indexOfFirst {
-                            it.bookKey == studyLesson.bookKey &&
-                                it.unitKey == studyLesson.unitKey &&
-                                it.lessonKey == studyLesson.lessonKey
-                        }
-                    }
-                    val hasNextLesson = currentIdx >= 0 && currentIdx + 1 < allLessons.size
-                    StudentStudyDialog(
-                        lesson = studyLesson,
-                        bookRelativePath = state.workspace?.books
-                            ?.firstOrNull { it.bookKey == studyLesson.bookKey }
-                            ?.relativePath,
-                        drafts = lessonDrafts,
-                        packages = lessonPackages,
-                        lessonQuestions = lessonQuestions,
-                        questionStats = questionStats,
-                        isCompleted = isCompleted,
-                        hasNextLesson = hasNextLesson,
-                        lastQuizResult = state.lastLessonQuizResult,
-                        gradedFeedback = learnerQuestionFeedback,
-                        userQuestionResponses = learnerQuestionResponses,
-                        lessonQuizPassPercent = state.lessonQuizPassPercent,
-                        showAdminShortcuts = state.userRole == UserRole.ADMIN,
-                        onOpenGenerateQuestions = { viewModel.openLessonQuestionsInStudio(studyLesson) },
-                        onSubmitLessonQuiz = { questions, answers ->
-                            viewModel.submitLessonQuiz(studyLesson, questions, answers)
-                        },
-                        onOpenNextLesson = { viewModel.openNextLessonInStudy(studyLesson) },
-                        onInteractiveXpEarned = viewModel::recordStudentInteractiveCompletion,
-                        onInteractiveQuestionAnswered = { prompt, conceptTag, selectedAnswer, correctAnswer, isCorrect, options, sourceMode ->
-                            viewModel.recordInteractiveQuestionAttempt(
-                                lesson = studyLesson,
-                                prompt = prompt,
-                                conceptTag = conceptTag,
-                                selectedAnswer = selectedAnswer,
-                                correctAnswer = correctAnswer,
-                                isCorrect = isCorrect,
-                                options = options,
-                                sourceMode = sourceMode
-                            )
-                        },
-                        onDismiss = viewModel::closeStudentStudy
-                    )
                 }
-
-                if (state.reinforcementQuestions.isNotEmpty()) {
-                    ConceptReinforcementQuizDialog(
-                        title = state.reinforcementConceptTitle ?: "جلسة تقوية",
-                        questions = state.reinforcementQuestions,
-                        questionStats = questionStats,
-                        onRecordAttempts = { qs, ans ->
-                            viewModel.recordStandaloneQuestionAttempts(qs, ans, "reinforcement")
-                        },
-                        onDismiss = viewModel::dismissReinforcementQuiz
-                    )
-                }
-
-                state.bookIndexReview?.let { reviewState ->
-                    com.example.ui.components.BookIndexReviewDialog(
-                        state = reviewState,
-                        isBusy = state.isBusy,
-                        progressStage = state.workspaceOperation?.stage ?: state.generationStage,
-                        progressPercent = state.workspaceOperation?.percent ?: state.generationProgressPercent,
-                        operationProgress = state.workspaceOperation,
-                        onUpdateDraft = viewModel::updateBookIndexDraft,
-                        onSelectTemplate = viewModel::selectBookIndexTemplate,
-                        onUpdateDiscoveryHints = viewModel::updateBookIndexDiscoveryHints,
-                        onUpdateTocPageRange = viewModel::updateBookIndexTocPageRange,
-                        onTogglePreserveConfirmed = viewModel::setPreserveConfirmedOnRegenerate,
-                        onRunSelectedTemplate = viewModel::runSelectedBookIndexTemplateDiscovery,
-                        onRetryAiDiscovery = { viewModel.retryBookIndexAiDiscovery() },
-                        onPreviewPdf = {
-                            viewModel.openPdfPreview(
-                                path = reviewState.pdfInfo.storedPdfPath,
-                                title = reviewState.pdfInfo.fileName,
-                                subtitle = "${reviewState.pdfInfo.totalPages} صفحة • تحقق من الفهرس وOffset"
-                            )
-                        },
-                        onApproveAndSplit = viewModel::approveAndSplitBookIndex,
-                        onRegisterBookOnly = viewModel::registerBookImagesOnly,
-                        onCancelRegistration = viewModel::cancelBookRegistration,
-                        onClearConversionOutcome = viewModel::clearBookConversionOutcome,
-                        onSelectRenderProfile = viewModel::selectBookPdfRenderProfile,
-                        availableGrades = state.curriculumGrades,
-                        availableSubjects = state.curriculumSubjects,
-                        availableComponentsBySubject = state.curriculumComponentsBySubject,
-                        workspaceRoot = state.workspace?.rootPath,
-                        onDismiss = viewModel::dismissBookIndexReview
-                    )
-                }
-
-                state.previewingPdf?.let { pdf ->
-                    PdfReaderDialog(
-                        pdfPath = pdf.path,
-                        title = pdf.title,
-                        subtitle = pdf.subtitle,
-                        onDismiss = viewModel::dismissPdfPreview
-                    )
-                }
-
-                state.previewingBookCover?.let { book ->
-                    val bookProg = remember(dashboardSummary, book) {
-                        dashboardSummary.bookProgress.firstOrNull { it.book.bookKey == book.bookKey }
-                    }
-                    BookCoverPreviewDialog(
-                        book = book,
-                        progress = bookProg,
-                        onOpenBookPdf = book.sourcePdfPath?.let { pdf ->
-                            { viewModel.openPdfPreview(pdf, book.title, "${book.subjectKey} • الكتاب الكامل") }
-                        },
-                        onSelectBook = { viewModel.selectBook(book.bookKey) },
-                        onDismiss = viewModel::dismissBookCoverPreview
-                    )
-                }
-
-                if (state.promptSourcesOpen) {
-                    PromptSourcesAndSchemasDialog(
-                        selectedLesson = state.selectedLesson,
-                        activeTask = state.task,
-                        questionCount = state.questionCount,
-                        sourceText = state.sourceText,
-                        extraInstructions = state.extraInstructions,
-                        onApplyBlueprint = viewModel::applyBookIndexBlueprint,
-                        onLoadSampleIntoEditor = viewModel::loadSchemaSampleIntoEditor,
-                        onShowFeedback = viewModel::showToast,
-                        onDismiss = viewModel::dismissPromptSourcesDialog
-                    )
-                }
-
-                if (state.globalSearchOpen) {
-                    GlobalSearchDialog(
-                        lessons = state.workspace?.lessons.orEmpty(),
-                        drafts = workspaceDrafts,
-                        questions = workspaceQuestions,
-                        onSelectLesson = viewModel::handleSearchSelectLesson,
-                        onSelectDraft = viewModel::handleSearchSelectDraft,
-                        onSelectQuestion = viewModel::handleSearchSelectQuestion,
-                        onDismiss = viewModel::closeGlobalSearch
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = state.toastMessage != null,
-                    enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
-                    exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
+            ) { innerPadding ->
+                Row(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 20.dp, vertical = 84.dp)
+                        .fillMaxSize()
+                        .padding(innerPadding)
                 ) {
-                    state.toastMessage?.let { msg ->
-                        Surface(
-                            shape = RoundedCornerShape(24.dp),
-                            color = EduGreenDark,
-                            shadowElevation = 6.dp
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    tint = EduMint,
-                                    modifier = Modifier.size(18.dp)
+                    if (isWide && state.userRole != UserRole.PARENT) {
+                        EduNavigationRail(
+                            userRole = state.userRole,
+                            currentPage = state.page,
+                            onSelectPage = viewModel::navigateTo
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        val generationProgressPercent = state.generationProgressPercent
+                        AnimatedVisibility(visible = state.isBusy) {
+                            if (generationProgressPercent != null) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 7.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = state.generationStage ?: "جارٍ تجهيز المحتوى",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = EduMuted
+                                        )
+                                        Text(
+                                            text = if (state.generationStage?.startsWith("إرسال") == true) "انتظار الاستجابة" else "${generationProgressPercent}%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EduGreenDark
+                                        )
+                                    }
+                                    if (state.generationStage?.startsWith("إرسال") == true) {
+                                        LinearProgressIndicator(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            color = EduGreen
+                                        )
+                                    } else {
+                                        LinearProgressIndicator(
+                                            progress = { (generationProgressPercent / 100f).coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            color = EduGreen
+                                        )
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = EduGreen,
+                                        strokeWidth = 2.5.dp,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.busy_working),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = EduMuted
+                                    )
+                                }
+                            }
+                        }
+
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            when (state.page) {
+                                AppPage.DASHBOARD -> DashboardScreen(
+                                    summary = dashboardSummary,
+                                    userRole = state.userRole,
+                                    dashboardState = dashboardState,
+                                    bookContentProgress = bookContentProgress,
+                                    conceptMasterySummaries = conceptSummaries,
+                                    learningProgressReport = learningProgressReport,
+                                    onExportLearningReport = { exportLearningReportLauncher.launch("تقرير_متابعة_التعلم.md") },
+                                    activeLearner = state.activeLearner,
+                                    availableLearners = state.availableLearners,
+                                    availableGrades = state.availableBoundGrades,
+                                    selectedBookFilterKey = dashboardState.selectedBookKey,
+                                    bookmarkedLessons = bookmarkedLessons,
+                                    bookCoversByKey = bookCoversByKey,
+                                    onSelectLearner = viewModel::selectLearnerProfile,
+                                    onAddLearner = viewModel::addLearnerProfile,
+                                    onSelectBookFilter = viewModel::selectDashboardBookFilter,
+                                    onSelectLessonFilter = viewModel::selectDashboardLessonFilter,
+                                    onToggleUnitExpanded = viewModel::toggleDashboardUnitExpanded,
+                                    onToggleAllUnitsExpanded = viewModel::toggleExpandCollapseAllDashboardUnits,
+                                    onDismissCompletedUnitBanner = viewModel::dismissCompletedUnitBanner,
+                                    onOpenLessonInStudio = viewModel::selectLessonAndOpenStudio,
+                                    onOpenStudentStudy = viewModel::openStudentStudy,
+                                    onPreviewLessonPages = viewModel::openStudentStudy,
+                                    onLaunchConceptReinforcement = viewModel::launchConceptReinforcement,
+                                    onGenerateConceptRemediation = viewModel::generateConceptRemediation,
+                                    onOpenGlobalSearch = viewModel::openGlobalSearch,
+                                    onBindDirectFolder = { folderPickerLauncher.launch(null) },
+                                    onPickLocalTextbookPdf = {
+                                        standalonePdfPickerLauncher.launch(arrayOf("application/pdf"))
+                                    },
+                                    hasActiveAiProvider = hasActiveAiProvider,
+                                    isBusy = state.isBusy,
+                                    onOpenLibrary = { viewModel.navigateTo(AppPage.LIBRARY) },
+                                    isCloudAuthenticated = state.isCloudAuthenticated,
+                                    onSignOut = onSignOut,
+                                    onSwitchToRoleEntry = viewModel::switchToRoleEntry,
+                                    lessonQuizPassPercent = state.lessonQuizPassPercent
                                 )
-                                Text(
-                                    text = msg,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = EduWhite
+
+                                AppPage.LEARNER_MASTERY -> LearnerMasteryScreen(
+                                    concepts = conceptSummaries,
+                                    questions = workspaceQuestions,
+                                    questionStats = questionStats,
+                                    totalPoints = dashboardSummary.learnerPoints,
+                                    onLaunchReinforcement = viewModel::launchConceptReinforcement,
+                                    activeLearner = state.activeLearner,
+                                    learningProgressReport = learningProgressReport
+                                )
+
+                                AppPage.PARENT_DASHBOARD -> ParentDashboardScreen(
+                                    summary = parentProgressSummary,
+                                    availableLearners = state.authorizedLearnersForActiveParent,
+                                    onSelectLearner = viewModel::selectLearnerProfile,
+                                    activeParentName = state.activeParent.displayName,
+                                    isExplicitlyLinked = state.isActiveParentExplicitlyLinked
+                                )
+
+                                AppPage.ADMIN_DASHBOARD -> AdminDashboardScreen(
+                                    workspaces = state.workspaces,
+                                    activeWorkspaceId = state.workspace?.workspaceId ?: state.selectedWorkspaceId,
+                                    availableLearners = state.availableLearners,
+                                    activeLearner = state.activeLearner,
+                                    onCreateClassroom = viewModel::createManualClassroom,
+                                    onBindDirectFolder = { folderPickerLauncher.launch(null) },
+                                    onPickLocalTextbookPdf = {
+                                        standalonePdfPickerLauncher.launch(arrayOf("application/pdf"))
+                                    },
+                                    hasActiveAiProvider = hasActiveAiProvider,
+                                    isBusy = state.isBusy,
+                                    bookContentProgress = bookContentProgress,
+                                    onOpenBookInLibrary = { bookKey ->
+                                        viewModel.selectBook(bookKey)
+                                        viewModel.navigateTo(AppPage.LIBRARY)
+                                    },
+                                    onOpenClassInLibrary = { workspaceId ->
+                                        viewModel.selectWorkspace(workspaceId)
+                                        viewModel.navigateTo(AppPage.LIBRARY)
+                                    },
+                                    onDeleteClassroom = { workspaceId ->
+                                        viewModel.deleteWorkspace(workspaceId, "")
+                                    },
+                                    onAddLearner = viewModel::addLearnerProfile,
+                                    onUpdateLearnerGrade = viewModel::updateLearnerGrade,
+                                    onDeleteLearner = viewModel::deleteLearnerProfile,
+                                    availableParents = state.availableParents,
+                                    parentLinksByParentId = state.parentLinksByParentId,
+                                    onAddParent = viewModel::addParentAccount,
+                                    onDeleteParent = viewModel::deleteParentAccount,
+                                    onToggleParentStudentLink = viewModel::toggleParentStudentLink
+                                )
+
+                                AppPage.LIBRARY -> LibraryScreen(
+                                    workspace = state.workspace,
+                                    workspaces = state.workspaces,
+                                    selectedBookKey = state.selectedBookKey,
+                                    selectedLesson = state.selectedLesson,
+                                    activeProvidersCount = state.providers.count { it.enabled },
+                                    hasActiveAiProvider = hasActiveAiProvider,
+                                    isBusy = state.isBusy,
+                                    diskUsageBytes = state.activeWorkspaceDiskBytes,
+                                    bookContentProgress = bookContentProgress,
+                                    lessonContentReadiness = lessonContentReadiness,
+                                    cloudDraftsState = cloudDraftsState,
+                                    cloudProgressState = cloudProgressState,
+                                    onSyncWorkspaceToCloud = viewModel::syncWorkspaceToCloud,
+                                    onBindDirectFolder = { folderPickerLauncher.launch(null) },
+                                    onRefreshIndex = viewModel::refreshDirectWorkspaceCatalog,
+                                    onPickZip = {
+                                        zipPickerLauncher.launch(
+                                            arrayOf(
+                                                "application/zip",
+                                                "application/x-zip-compressed",
+                                                "application/octet-stream"
+                                            )
+                                        )
+                                    },
+                                    onPickImagesFolder = {
+                                        pageImageFolderPickerLauncher.launch(null)
+                                    },
+                                    onPickStandalonePdf = {
+                                        standalonePdfPickerLauncher.launch(arrayOf("application/pdf"))
+                                    },
+                                    onSelectWorkspace = viewModel::selectWorkspace,
+                                    onDeleteWorkspace = viewModel::deleteWorkspace,
+                                    onSelectBook = viewModel::selectBook,
+                                    onPreviewBookCover = viewModel::openBookCoverPreview,
+                                    onSaveTocPageRange = viewModel::saveBookTocPageRange,
+                                    onDiscoverBookIndex = viewModel::startRegisteredBookIndexDiscovery,
+                                    onOpenLesson = viewModel::selectLessonAndOpenStudio,
+                                    onOpenBookInStudio = viewModel::openBookInStudio,
+                                    onDeleteBook = viewModel::deleteBookFromWorkspace,
+                                    onOpenStudentStudy = viewModel::openStudentStudy,
+                                    onPreviewPdf = viewModel::openPdfPreview,
+                                    onOpenGlobalSearch = viewModel::openGlobalSearch,
+                                    onExportWorkspace = {
+                                        val grade = state.workspace?.gradeKey ?: "workspace"
+                                        exportZipLauncher.launch("edu-mini-$grade-legacy.zip")
+                                    },
+                                    onExportBackupJson = {
+                                        val grade = state.workspace?.gradeKey ?: "workspace"
+                                        exportBackupLauncher.launch("edu-mini-$grade-backup.json")
+                                    },
+                                    onRestoreBackupJson = {
+                                        restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                    },
+                                    isAdmin = state.userRole == UserRole.ADMIN,
+                                    curriculumSubjects = state.curriculumSubjects,
+                                    curriculumComponentsBySubject = state.curriculumComponentsBySubject,
+                                    onRegisterCurriculumComponent = viewModel::registerCurriculumComponent
+                                )
+
+                                AppPage.STUDIO -> StudioScreen(
+                                    selectedLesson = state.selectedLesson,
+                                    allowedBookQuestionIds = workspaceQuestions.asSequence()
+                                        .filter { question ->
+                                            state.selectedLesson?.let { lesson ->
+                                                question.bookKey == lesson.bookKey &&
+                                                    question.unitKey == lesson.unitKey &&
+                                                    question.lessonKey == lesson.lessonKey
+                                            } == true && question.reviewed &&
+                                                question.sourceType == QuestionSourceType.BOOK_EXTRACTED
+                                        }
+                                        .map { it.id }
+                                        .toSet(),
+                                    workspaceBooks = state.workspace?.books.orEmpty(),
+                                    workspaceLessons = state.workspace?.lessons.orEmpty(),
+                                    selectedBookKey = state.selectedBookKey,
+                                    studioGenerationMode = state.studioGenerationMode,
+                                    studioGenerationOperation = state.studioGenerationOperation,
+                                    onStudioGenerationModeChange = viewModel::setStudioGenerationMode,
+                                    onStudioGenerationOperationChange = viewModel::setStudioGenerationOperation,
+                                    onSelectBulkBook = viewModel::selectBook,
+                                    task = state.task,
+                                    questionCount = state.questionCount,
+                                    selectedQuestionTypeIds = state.selectedQuestionTypeIds,
+                                    questionLanguage = state.questionLanguage,
+                                    questionStyle = state.questionStyle,
+                                    questionDifficulty = state.questionDifficulty,
+                                    attachPdfPages = state.attachPdfPages,
+                                    sourceAttachmentMode = state.lessonSourceAttachmentMode,
+                                    sourceText = state.sourceText,
+                                    extraInstructions = state.extraInstructions,
+                                    generatedResult = state.generatedResult,
+                                    displayGeneratedResult = state.generatedDisplayResult,
+                                    packageSourcePages = state.packageSourcePages,
+                                    lessonDrafts = lessonDrafts,
+                                    cloudDraftsState = cloudDraftsState,
+                                    lessonPackages = lessonPackages,
+                                    currentLessonTextContent = currentLessonText?.content,
+                                    onSaveCurrentAsLessonText = viewModel::saveCurrentContentAsLessonText,
+                                    onUseStoredLessonTextAsSource = viewModel::useStoredLessonTextAsSource,
+                                    teacherNote = currentTeacherNote,
+                                    promptTemplates = promptTemplates,
+                                    activePromptTemplateId = state.activePromptTemplateId,
+                                    isBusy = state.isBusy,
+                                    onBackToLibrary = { viewModel.navigateTo(AppPage.LIBRARY) },
+                                    onSelectLesson = viewModel::selectLessonInStudio,
+                                    onOpenPromptSourcesDialog = viewModel::openPromptSourcesDialog,
+                                    onPreviewPdf = viewModel::openPdfPreview,
+                                    onShowFeedback = viewModel::showToast,
+                                    onSelectTask = viewModel::selectTask,
+                                    onQuestionCountChange = viewModel::updateQuestionCount,
+                                    onQuestionTypesChange = viewModel::updateQuestionTypes,
+                                    onQuestionLanguageChange = viewModel::updateQuestionLanguage,
+                                    onQuestionStyleChange = viewModel::updateQuestionStyle,
+                                    onQuestionDifficultyChange = viewModel::updateQuestionDifficulty,
+                                    onToggleAttachPdfPages = viewModel::toggleAttachPdfPages,
+                                    onSourceAttachmentModeChange = viewModel::updateLessonSourceAttachmentMode,
+                                    onSourceChange = viewModel::updateSourceText,
+                                    onExtraChange = viewModel::updateExtraInstructions,
+                                    onGeneratedResultChange = viewModel::updateGeneratedResult,
+                                    onPackageSourcePagesChange = viewModel::updatePackageSourcePages,
+                                    onGenerate = viewModel::generateContent,
+                                    onCancelGeneration = viewModel::cancelActiveGeneration,
+                                    onSaveEditedDraft = viewModel::saveEditedDraftVersion,
+                                    onSaveToQuestionBank = viewModel::saveGeneratedDraftToQuestionBank,
+                                    onLaunchInteractiveActivity = viewModel::launchInteractiveActivity,
+                                    onPublishInteractiveBundle = viewModel::buildAndPublishInteractiveBundle,
+                                    onOpenStudentStudy = {
+                                        state.selectedLesson?.let(viewModel::openStudentStudy)
+                                    },
+                                    onSaveTeacherNote = viewModel::saveTeacherNote,
+                                    onApplyPromptTemplate = { tpl ->
+                                        viewModel.applyPromptTemplate(tpl, openStudio = false)
+                                    },
+                                    onApproveDraft = viewModel::approveDraft,
+                                    onLoadDraft = viewModel::loadDraftIntoEditor,
+                                    onDeleteDraft = viewModel::deleteDraft,
+                                    onLoadCloudDraft = viewModel::loadCloudDraftIntoEditor,
+                                    onApproveCloudDraft = viewModel::approveCloudDraft,
+                                    onDeleteCloudDraft = viewModel::deleteCloudDraft,
+                                    onPickInteractivePackage = {
+                                        packagePickerLauncher.launch(
+                                            arrayOf(
+                                                "text/html",
+                                                "application/xhtml+xml",
+                                                "application/zip",
+                                                "application/x-zip-compressed",
+                                                "application/octet-stream"
+                                            )
+                                        )
+                                    },
+                                    onPreviewPackage = viewModel::openPackagePreview,
+                                    onPublishPackage = viewModel::approveAndPublishPackage,
+                                    onDeletePackage = viewModel::deletePackage
+                                )
+
+                                AppPage.QUIZ_BANK -> QuestionBankScreen(
+                                    questions = workspaceQuestions,
+                                    assessments = workspaceAssessments,
+                                    attempts = workspaceAttempts,
+                                    questionStats = questionStats,
+                                    selectedLesson = state.selectedLesson,
+                                    hasWorkspace = state.workspace != null,
+                                    onAddManualQuestion = viewModel::addManualQuestion,
+                                    onUpdateQuestion = viewModel::updateQuestion,
+                                    onToggleReviewed = viewModel::toggleQuestionReviewed,
+                                    onDeleteQuestion = viewModel::deleteQuestion,
+                                    onQuizCompleted = viewModel::recordQuizCompleted,
+                                    onRecordQuestionAttempts = viewModel::recordStandaloneQuestionAttempts,
+                                    onCreateAssessment = viewModel::createAssessment,
+                                    onDeleteAssessment = viewModel::deleteAssessment,
+                                    onRecordAssessmentAttempt = viewModel::recordAssessmentAttempt,
+                                    pendingResponses = workspacePendingQuestionResponses,
+                                    canGradeResponses = if (state.isCloudAuthenticated) {
+                                        state.authenticatedUserRole == UserRole.ADMIN
+                                    } else state.userRole == UserRole.ADMIN,
+                                    concepts = workspaceConcepts,
+                                    canManageConcepts = if (state.isCloudAuthenticated) {
+                                        state.authenticatedUserRole == UserRole.ADMIN
+                                    } else state.userRole == UserRole.ADMIN,
+                                    onCreateConceptDraft = viewModel::createConceptDraft,
+                                    onApproveConcept = viewModel::approveConcept,
+                                    onMapQuestionToConcept = viewModel::mapQuestionToConcept,
+                                    onFinalizeResponseGrade = viewModel::finalizeQuestionResponseGrade,
+                                    onRequestAiResponseGrade = viewModel::requestAiQuestionGrade,
+                                    onRejectAiResponseGrade = viewModel::rejectAiQuestionGrade,
+                                    onExportAssessmentMarkdown = { assessment ->
+                                        viewModel.prepareExportAssessmentMarkdown(assessment)
+                                        val safeName = assessment.title
+                                            .replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_")
+                                            .take(36)
+                                            .ifBlank { "assessment" }
+                                        exportAssessmentMdLauncher.launch("$safeName.md")
+                                    },
+                                    lessonQuizPassPercent = state.lessonQuizPassPercent,
+                                    learnerNamesById = state.availableLearners.associate { it.userId to it.displayName },
+                                    onOpenStudio = { viewModel.navigateTo(AppPage.STUDIO) }
+                                )
+
+                                AppPage.SETTINGS -> SettingsScreen(
+                                    form = state.providerForm,
+                                    providers = state.providers,
+                                    selectedProvider = state.selectedProvider,
+                                    isTestingProvider = state.isTestingProvider,
+                                    modelCatalog = state.aiModelCatalog,
+                                    canManageAiModels = if (state.isCloudAuthenticated) {
+                                        state.authenticatedUserRole == UserRole.ADMIN && state.isSystemAdmin
+                                    } else {
+                                        state.userRole == UserRole.ADMIN
+                                    },
+                                    lessonQuizPassPercent = state.lessonQuizPassPercent,
+                                    canManageLearningSettings = if (state.isCloudAuthenticated) {
+                                        state.authenticatedUserRole == UserRole.ADMIN
+                                    } else {
+                                        state.userRole == UserRole.ADMIN
+                                    },
+                                    onUpdateLessonQuizPassPercent = viewModel::updateLessonQuizPassPercent,
+                                    onAddAiModel = viewModel::addAiModel,
+                                    onUpdateAiModel = viewModel::updateAiModel,
+                                    onDeleteAiModel = viewModel::deleteAiModel,
+                                    onSetDefaultAiModel = viewModel::setDefaultAiModel,
+                                    onSelectDefaultProvider = viewModel::selectDefaultAiProvider,
+                                    recentRuns = state.recentRuns,
+                                    promptTemplates = promptTemplates,
+                                    userEmail = userEmail,
+                                    userDisplayName = userDisplayName,
+                                    cloudDraftsState = cloudDraftsState,
+                                    cloudProgressState = cloudProgressState,
+                                    onSyncWorkspaceToCloud = viewModel::syncWorkspaceToCloud,
+                                    onSignOut = onSignOut,
+                                    onBackToLibrary = { viewModel.navigateTo(AppPage.LIBRARY) },
+                                    onSelectProviderType = viewModel::updateProviderType,
+                                    onBaseUrlChange = viewModel::updateFormBaseUrl,
+                                    onApiKeyChange = viewModel::updateFormApiKey,
+                                    onAddOrUpdateProvider = viewModel::addOrUpdateProvider,
+                                    onCancelEditProvider = viewModel::cancelEditProvider,
+                                    onEditProvider = viewModel::startEditProvider,
+                                    onTestFormProvider = viewModel::testFormProvider,
+                                    onTestSavedProvider = viewModel::testSavedProvider,
+                                    onToggleProvider = viewModel::toggleProvider,
+                                    onReactivateProvider = viewModel::reactivateProvider,
+                                    onMoveProvider = viewModel::moveProviderPriority,
+                                    onDeleteProvider = viewModel::deleteProvider,
+                                    onClearRecentRuns = viewModel::clearRecentRuns,
+                                    onSavePromptTemplate = viewModel::savePromptTemplate,
+                                    onDeletePromptTemplate = viewModel::deletePromptTemplate,
+                                    onUseTemplateInStudio = { tpl ->
+                                        viewModel.applyPromptTemplate(tpl, openStudio = true)
+                                    }
                                 )
                             }
                         }
                     }
-                }
-
-                state.alert?.let { alert ->
-                    AlertDialog(
-                        onDismissRequest = viewModel::dismissAlert,
-                        title = {
-                            Text(
-                                text = alert.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = EduInk
-                            )
-                        },
-                        text = {
-                            Text(
-                                text = alert.message,
-                                modifier = Modifier
-                                    .heightIn(max = 440.dp)
-                                    .verticalScroll(rememberScrollState()),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = EduInk
-                            )
-                        },
-                        confirmButton = {
-                            TextButton(onClick = viewModel::dismissAlert) {
-                                Text(
-                                    text = stringResource(R.string.alert_ok),
-                                    color = EduGreenDark,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        },
-                        containerColor = EduWhite
-                    )
                 }
             }
+        }
+
+        state.directInspection?.let { inspection ->
+            SingleGradePickerDialog(
+                inspection = inspection,
+                isBusy = state.isBusy,
+                alreadyBoundGrades = state.availableBoundGrades.toSet(),
+                onConfirmGrades = viewModel::confirmDirectGradesBinding,
+                onDismiss = viewModel::dismissDirectInspection
+            )
+        }
+
+        state.stagedPreview?.let { preview ->
+            PreImportPreviewDialog(
+                preview = preview,
+                isBusy = state.isBusy,
+                existingGrades = state.workspaces.map { it.gradeKey.uppercase() }.toSet(),
+                onConfirmImport = viewModel::confirmStagedImport,
+                onDismiss = viewModel::dismissStagedPreview
+            )
+        }
+
+        if (state.isGenerationModelPickerOpen) {
+            GenerationModelPickerDialog(
+                provider = state.selectedProvider,
+                models = state.aiModelCatalog,
+                apiKeys = state.providers,
+                defaultModelId = state.aiModelCatalog.firstOrNull {
+                    it.provider == state.selectedProvider && it.isDefault
+                }?.modelId.orEmpty(),
+                selectedModelId = state.selectedGenerationModelId,
+                onSelectModel = viewModel::selectGenerationModel,
+                onConfirm = viewModel::confirmGenerationSelection,
+                onDismiss = viewModel::dismissGenerationModelPicker,
+                canManageDefault = if (state.isCloudAuthenticated) {
+                    state.authenticatedUserRole == UserRole.ADMIN && state.isSystemAdmin
+                } else {
+                    state.userRole == UserRole.ADMIN
+                },
+                onSetDefaultModel = viewModel::setDefaultAiModel
+            )
+        }
+
+        state.previewingPackage?.let { pkg ->
+            InteractivePackagePreviewDialog(
+                pkg = pkg,
+                studentMode = state.studentPreviewMode,
+                onToggleStudentMode = viewModel::toggleStudentPreviewMode,
+                onApproveAndPublish = { viewModel.approveAndPublishPackage(pkg) },
+                onDismiss = viewModel::closePackagePreview
+            )
+        }
+
+        state.activeInteractiveActivity?.let { activity ->
+            InteractiveJsonActivityDialog(
+                activity = activity,
+                onCompleted = viewModel::recordInteractiveActivityCompleted,
+                onDismiss = viewModel::dismissInteractiveActivity,
+                onCheckpointAnswered = { step, selectedOption, isCorrect ->
+                    state.activeInteractiveLesson?.let { lesson ->
+                        viewModel.recordInteractiveQuestionAttempt(
+                            lesson = lesson,
+                            prompt = step.checkpointQuestion.ifBlank { step.title },
+                            conceptTag = step.conceptTag.ifBlank { lesson.title },
+                            selectedAnswer = selectedOption,
+                            correctAnswer = step.checkpointAnswer,
+                            isCorrect = isCorrect,
+                            options = step.checkpointOptions,
+                            sourceMode = "studio_preview"
+                        )
+                    }
+                }
+            )
+        }
+
+        state.studentStudyLesson?.let { studyLesson ->
+            val lessonQuestions = remember(workspaceQuestions, studyLesson) {
+                workspaceQuestions.filter {
+                    it.bookKey == studyLesson.bookKey &&
+                        it.unitKey == studyLesson.unitKey &&
+                        it.lessonKey == studyLesson.lessonKey &&
+                        it.reviewed &&
+                        it.sourceType == QuestionSourceType.BOOK_EXTRACTED &&
+                        !it.id.startsWith("q-int-")
+                }
+            }
+            val isCompleted = remember(dashboardSummary, studyLesson) {
+                dashboardSummary.unitPaths
+                    .flatMap { it.nodes }
+                    .firstOrNull {
+                        it.lesson.bookKey == studyLesson.bookKey &&
+                            it.lesson.unitKey == studyLesson.unitKey &&
+                            it.lesson.lessonKey == studyLesson.lessonKey
+                    }
+                    ?.isCompleted == true
+            }
+            val allLessons = state.workspace?.lessons.orEmpty()
+            val currentIdx = remember(allLessons, studyLesson) {
+                allLessons.indexOfFirst {
+                    it.bookKey == studyLesson.bookKey &&
+                        it.unitKey == studyLesson.unitKey &&
+                        it.lessonKey == studyLesson.lessonKey
+                }
+            }
+            val hasNextLesson = currentIdx >= 0 && currentIdx + 1 < allLessons.size
+            StudentStudyDialog(
+                lesson = studyLesson,
+                bookRelativePath = state.workspace?.books
+                    ?.firstOrNull { it.bookKey == studyLesson.bookKey }
+                    ?.relativePath,
+                drafts = lessonDrafts,
+                packages = lessonPackages,
+                lessonQuestions = lessonQuestions,
+                questionStats = questionStats,
+                isCompleted = isCompleted,
+                hasNextLesson = hasNextLesson,
+                lastQuizResult = state.lastLessonQuizResult,
+                gradedFeedback = learnerQuestionFeedback,
+                userQuestionResponses = learnerQuestionResponses,
+                lessonQuizPassPercent = state.lessonQuizPassPercent,
+                showAdminShortcuts = state.userRole == UserRole.ADMIN,
+                onOpenGenerateQuestions = { viewModel.openLessonQuestionsInStudio(studyLesson) },
+                onSubmitLessonQuiz = { questions, answers ->
+                    viewModel.submitLessonQuiz(studyLesson, questions, answers)
+                },
+                onOpenNextLesson = { viewModel.openNextLessonInStudy(studyLesson) },
+                onInteractiveXpEarned = viewModel::recordStudentInteractiveCompletion,
+                onInteractiveQuestionAnswered = { prompt, conceptTag, selectedAnswer, correctAnswer, isCorrect, options, sourceMode ->
+                    viewModel.recordInteractiveQuestionAttempt(
+                        lesson = studyLesson,
+                        prompt = prompt,
+                        conceptTag = conceptTag,
+                        selectedAnswer = selectedAnswer,
+                        correctAnswer = correctAnswer,
+                        isCorrect = isCorrect,
+                        options = options,
+                        sourceMode = sourceMode
+                    )
+                },
+                onDismiss = viewModel::closeStudentStudy
+            )
+        }
+
+        if (state.reinforcementQuestions.isNotEmpty()) {
+            ConceptReinforcementQuizDialog(
+                title = state.reinforcementConceptTitle ?: "جلسة تقوية",
+                questions = state.reinforcementQuestions,
+                questionStats = questionStats,
+                onRecordAttempts = { qs, ans ->
+                    viewModel.recordStandaloneQuestionAttempts(qs, ans, "reinforcement")
+                },
+                onDismiss = viewModel::dismissReinforcementQuiz
+            )
+        }
+
+        state.bookIndexReview?.let { reviewState ->
+            com.example.ui.components.BookIndexReviewDialog(
+                state = reviewState,
+                isBusy = state.isBusy,
+                progressStage = state.workspaceOperation?.stage ?: state.generationStage,
+                progressPercent = state.workspaceOperation?.percent ?: state.generationProgressPercent,
+                operationProgress = state.workspaceOperation,
+                onUpdateDraft = viewModel::updateBookIndexDraft,
+                onSelectTemplate = viewModel::selectBookIndexTemplate,
+                onUpdateDiscoveryHints = viewModel::updateBookIndexDiscoveryHints,
+                onUpdateTocPageRange = viewModel::updateBookIndexTocPageRange,
+                onTogglePreserveConfirmed = viewModel::setPreserveConfirmedOnRegenerate,
+                onRunSelectedTemplate = viewModel::runSelectedBookIndexTemplateDiscovery,
+                onRetryAiDiscovery = { viewModel.retryBookIndexAiDiscovery() },
+                onPreviewPdf = {
+                    viewModel.openPdfPreview(
+                        path = reviewState.pdfInfo.storedPdfPath,
+                        title = reviewState.pdfInfo.fileName,
+                        subtitle = "${reviewState.pdfInfo.totalPages} صفحة • تحقق من الفهرس وOffset"
+                    )
+                },
+                onApproveAndSplit = viewModel::approveAndSplitBookIndex,
+                onRegisterBookOnly = viewModel::registerBookImagesOnly,
+                onCancelRegistration = viewModel::cancelBookRegistration,
+                onClearConversionOutcome = viewModel::clearBookConversionOutcome,
+                onSelectRenderProfile = viewModel::selectBookPdfRenderProfile,
+                availableGrades = state.curriculumGrades,
+                availableSubjects = state.curriculumSubjects,
+                availableComponentsBySubject = state.curriculumComponentsBySubject,
+                workspaceRoot = state.workspace?.rootPath,
+                onDismiss = viewModel::dismissBookIndexReview
+            )
+        }
+
+        state.previewingPdf?.let { pdf ->
+            PdfReaderDialog(
+                pdfPath = pdf.path,
+                title = pdf.title,
+                subtitle = pdf.subtitle,
+                onDismiss = viewModel::dismissPdfPreview
+            )
+        }
+
+        state.previewingBookCover?.let { book ->
+            val bookProg = remember(dashboardSummary, book) {
+                dashboardSummary.bookProgress.firstOrNull { it.book.bookKey == book.bookKey }
+            }
+            BookCoverPreviewDialog(
+                book = book,
+                progress = bookProg,
+                onOpenBookPdf = book.sourcePdfPath?.let { pdf ->
+                    { viewModel.openPdfPreview(pdf, book.title, "${book.subjectKey} • الكتاب الكامل") }
+                },
+                onSelectBook = { viewModel.selectBook(book.bookKey) },
+                onDismiss = viewModel::dismissBookCoverPreview
+            )
+        }
+
+        if (state.promptSourcesOpen) {
+            PromptSourcesAndSchemasDialog(
+                selectedLesson = state.selectedLesson,
+                activeTask = state.task,
+                questionCount = state.questionCount,
+                sourceText = state.sourceText,
+                extraInstructions = state.extraInstructions,
+                onApplyBlueprint = viewModel::applyBookIndexBlueprint,
+                onLoadSampleIntoEditor = viewModel::loadSchemaSampleIntoEditor,
+                onShowFeedback = viewModel::showToast,
+                onDismiss = viewModel::dismissPromptSourcesDialog
+            )
+        }
+
+        if (state.globalSearchOpen) {
+            GlobalSearchDialog(
+                lessons = state.workspace?.lessons.orEmpty(),
+                drafts = workspaceDrafts,
+                questions = workspaceQuestions,
+                onSelectLesson = viewModel::handleSearchSelectLesson,
+                onSelectDraft = viewModel::handleSearchSelectDraft,
+                onSelectQuestion = viewModel::handleSearchSelectQuestion,
+                onDismiss = viewModel::closeGlobalSearch
+            )
+        }
+
+        AnimatedVisibility(
+            visible = state.toastMessage != null,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 20.dp, vertical = 84.dp)
+        ) {
+            state.toastMessage?.let { msg ->
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = EduGreenDark,
+                    shadowElevation = 6.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = EduMint,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EduWhite
+                        )
+                    }
+                }
+            }
+        }
+
+        state.alert?.let { alert ->
+            AlertDialog(
+                onDismissRequest = viewModel::dismissAlert,
+                title = {
+                    Text(
+                        text = alert.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = EduInk
+                    )
+                },
+                text = {
+                    Text(
+                        text = alert.message,
+                        modifier = Modifier
+                            .heightIn(max = 440.dp)
+                            .verticalScroll(rememberScrollState()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = EduInk
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = viewModel::dismissAlert) {
+                        Text(
+                            text = stringResource(R.string.alert_ok),
+                            color = EduGreenDark,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                },
+                containerColor = EduWhite
+            )
+        }
+    }
 }
 
 @Composable
