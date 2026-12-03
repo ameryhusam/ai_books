@@ -18,7 +18,9 @@
 - reviewedTask يحدد نوع المحتوى الذي تمت مراجعته كما ورد في سياق الطلب.
 - verdict أحد: BLOCKED أو NEEDS_TEACHER_REVIEW أو NO_BLOCKERS_FOUND. القيمة الأخيرة تعني عدم رصد مانع في حدود الأدلة المتاحة، ولا تعني اعتماد المحتوى أو صلاحيته للنشر.
 - findings: كل ملاحظة لها id ثابت داخل التقرير، category, location, evidence, severity, rationale, recommendation. إذا لم توجد ملاحظات أعد مصفوفة فارغة.
-- coverage: سجّل كل هدف/مفهوم متاح بمفتاحه الأصلي وحالة COVERED أو PARTIAL أو NOT_COVERED أو NOT_VERIFIABLE مع دليل. لا تنشئ مفاتيح غير موجودة. إذا لم تتوفر خريطة تعلم، أعد مصفوفة فارغة واشرح ذلك في limitations.
+- questionAlignment: راجع كل سؤال متاح مقابل الهدف والمفهوم المرتبطين به، واستخدم ALIGNED أو PARTIAL أو MISALIGNED أو NOT_VERIFIABLE. لا تنشئ questionId أو مفاتيح غير موجودة.
+- duplicateCandidates: أدرج مرشحي التشابه مع أساس المقارنة وسبب الحاجة إلى قرار المعلم؛ لا تحذف ولا توصي بالحذف التلقائي.
+- questionAlignment وduplicateCandidates: استخدم المصفوفات الفارغة عند عدم توفر بيانات موثوقة. إذا لم تتوفر خريطة تعلم، أعد مصفوفة فارغة واشرح ذلك في limitations.
 - strengths: نقاط القوة المثبتة فقط.
 - unresolvedQuestions: أسئلة تحتاج قراراً أو مصدراً إضافياً.
 - limitations: حدود المواد التي أمكنك فحصها.
