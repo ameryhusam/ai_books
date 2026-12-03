@@ -5628,6 +5628,10 @@ class MainViewModel(
                                     append(existing?.content.orEmpty())
                                 }
                             }
+                            if (originalTask == TaskType.CONCEPTS && objectiveContext.isNotBlank()) {
+                                append("\nالأهداف التعليمية المقترحة للدرس. استخدم مفاتيحها كما هي عند ربط المفاهيم بها:\n")
+                                append(objectiveContext)
+                            }
                             val learningMapAwareTasks = setOf(
                                 TaskType.EXPLANATION,
                                 TaskType.SUMMARY,
