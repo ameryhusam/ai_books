@@ -4,6 +4,7 @@ import com.example.model.InteractiveLessonModel
 import com.example.model.InteractiveLessonSection
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
