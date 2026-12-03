@@ -9,6 +9,7 @@ import com.example.data.local.ConceptEntity
 import com.example.data.ai.AiModelDefinition
 import com.example.data.ai.BookIndexPromptRegistry
 import com.example.data.ai.LearningMapContextBuilder
+import com.example.data.ai.QuestionReviewContextBuilder
 import com.example.data.repository.ContentReviewReportLinker
 import com.example.data.ai.AiModelCatalogDefaults
 import com.example.data.ai.AiExecutionException
@@ -5298,6 +5299,9 @@ class MainViewModel(
                 append("\nأعد في bookQuestionIds المعرفات التي تخدم الدرس فقط، دون إنشاء معرفات جديدة.")
             }
         } else ""
+        val questionReviewContext = if (
+            operation == StudioGenerationOperation.REVIEW && snapshot.task == TaskType.QUESTIONS
+        ) QuestionReviewContextBuilder.build(workspaceQuestions.value, lesson) else ""
         generationJob?.cancel()
         generationJob = viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, activeDraftId = "", generatedResult = "", generatedDisplayResult = "", generationProgressPercent = 2, generationStage = "بدء تجهيز الطلب") }
@@ -5329,7 +5333,7 @@ class MainViewModel(
                     conceptContext = conceptContext
                 )
                 val requestExtra = buildString {
-                    listOf(effectiveExtra, learnerEvidence, interactiveLessonQuestionContext, learningMapContext)
+                    listOf(effectiveExtra, learnerEvidence, interactiveLessonQuestionContext, learningMapContext, questionReviewContext)
                         .filter { it.isNotBlank() }
                         .forEach { append(it).append("\n\n") }
                 }.trim()
@@ -5680,6 +5684,13 @@ class MainViewModel(
                             if (learningMapContext.isNotBlank()) {
                                 append("\n")
                                 append(learningMapContext)
+                            }
+                            if (operation == StudioGenerationOperation.REVIEW && originalTask == TaskType.QUESTIONS) {
+                                val questionReviewContext = QuestionReviewContextBuilder.build(workspaceQuestions.value, lesson)
+                                if (questionReviewContext.isNotBlank()) {
+                                    append("\n\n")
+                                    append(questionReviewContext)
+                                }
                             }
                         }
                         val requestAttachPdf = sourceForRequest.isBlank() && lesson.pdfPageStart != null && lesson.pdfPageEnd != null && lesson.pdfPageEnd >= lesson.pdfPageStart
