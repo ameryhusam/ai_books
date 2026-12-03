@@ -5417,7 +5417,8 @@ class MainViewModel(
                         title = if (operation == StudioGenerationOperation.REVIEW) "مراجعة " + snapshot.task.labelAr else lesson.title,
                         sourceText = snapshot.sourceText,
                         status = DraftStatus.DRAFT,
-                        generation = outputGeneration
+                        generation = outputGeneration,
+                        expectedLatestVersion = latestByTask[effectiveTask]?.version ?: 0
                     )
                 }.onFailure { if (it is CancellationException) throw it }
                 val persistedDraft = draftSaveResult.getOrNull()
@@ -5737,7 +5738,8 @@ class MainViewModel(
                                     title = if (operation == StudioGenerationOperation.REVIEW) "مراجعة " + originalTask.labelAr else lesson.title,
                                     sourceText = source.ifBlank { sourceForRequest },
                                     status = DraftStatus.DRAFT,
-                                    generation = outputGeneration
+                                    generation = outputGeneration,
+                                    expectedLatestVersion = latestByTask[effectiveTask]?.version ?: 0
                                 )
                                 savedCount++
                                 lastVisibleResult = outputText
