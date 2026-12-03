@@ -113,6 +113,8 @@ import com.example.model.InteractivePackageRecord
 import com.example.model.InteractiveActivityModel
 import com.example.data.repository.InteractiveActivityParser
 import com.example.data.repository.InteractiveLessonExchange
+import com.example.ui.components.ContentReviewReportPreview
+import com.example.ui.components.ContentReviewReportPreviewParser
 import com.example.data.repository.InteractiveLessonParser
 import com.example.data.workspace.RoomBookIndexProjection
 import com.example.data.repository.QuestionBankEngine
@@ -1624,6 +1626,27 @@ private fun StudioWorkbench(
                                     )
                                 } else {
                                     when {
+                                        studioTask == TaskType.CONTENT_REVIEW -> {
+                                            val report = remember(generatedResult) {
+                                                ContentReviewReportPreviewParser.parse(generatedResult)
+                                            }
+                                            val reviewedDraft = report?.let { metadata ->
+                                                lessonDrafts.firstOrNull {
+                                                    it.id == metadata.reviewedDraftId &&
+                                                        it.version == metadata.reviewedDraftVersion &&
+                                                        it.task.id == metadata.reviewedTask
+                                                }
+                                            }
+                                            if (report != null) {
+                                                ContentReviewReportPreview(
+                                                    model = report,
+                                                    reviewedDraft = reviewedDraft,
+                                                    onOpenReviewedDraft = { reviewedDraft?.let(onLoadDraft) }
+                                                )
+                                            } else {
+                                                EduMarkdownReader(text = generatedResult)
+                                            }
+                                        }
                                         studioTask == TaskType.EDUCATIONAL_ACTIVITIES && interactiveActivityPreview != null ->
                                             InteractiveActivityFormattedPreview(interactiveActivityPreview)
                                         studioTask == TaskType.EDUCATIONAL_ACTIVITIES ->
