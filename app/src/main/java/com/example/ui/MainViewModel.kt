@@ -5334,7 +5334,7 @@ class MainViewModel(
                     conceptContext = conceptContext
                 )
                 val requestExtra = buildString {
-                    listOf(effectiveExtra, learnerEvidence, interactiveLessonQuestionContext, learningMapContext, questionReviewContext)
+                    listOf(LessonAuthoringOrchestrator.masterContext(contextTask), effectiveExtra, learnerEvidence, interactiveLessonQuestionContext, learningMapContext, questionReviewContext)
                         .filter { it.isNotBlank() }
                         .forEach { append(it).append("\n\n") }
                 }.trim()
@@ -5659,6 +5659,8 @@ class MainViewModel(
                         val sourceForRequest = if (originalTask == TaskType.LESSON_TEXT && operation != StudioGenerationOperation.REVIEW && source.isBlank()) "" else source
                         val extra = buildString {
                             append(BookIndexPromptRegistry.blueprintFor(effectiveTask).quickInstructions)
+                            append("\n\n")
+                            append(LessonAuthoringOrchestrator.masterContext(originalTask))
                             when (operation) {
                                 StudioGenerationOperation.GENERATE -> Unit
                                 StudioGenerationOperation.UPDATE -> if (existing != null) {
