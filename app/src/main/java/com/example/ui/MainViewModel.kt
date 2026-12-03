@@ -3835,7 +3835,7 @@ class MainViewModel(
 
     fun approveDraft(draftId: String) {
         viewModelScope.launch {
-            val syncedQuestions = repository.approveDraft(draftId)
+            val syncedQuestions = repository.approveDraft(draftId, approvedBy = currentUserId)
             if (isCloudAuthenticated) {
                 firestoreSync.updateDraftStatus(currentUserId, draftId, DraftStatus.APPROVED)
             }
