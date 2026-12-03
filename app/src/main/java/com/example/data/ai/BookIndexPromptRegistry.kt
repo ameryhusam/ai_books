@@ -335,8 +335,8 @@ object BookIndexPromptRegistry {
                       "type": "OBJECT",
                       "properties": {
                         "taskId": { "type": "STRING" },
-                        "draftId": { "type": ["STRING", "NULL"] },
-                        "draftVersion": { "type": ["INTEGER", "NULL"] },
+                        "draftId": { "type": "STRING" },
+                        "draftVersion": { "type": "INTEGER" },
                         "contentSha256": { "type": "STRING" }
                       },
                       "required": ["taskId", "draftId", "draftVersion", "contentSha256"],
