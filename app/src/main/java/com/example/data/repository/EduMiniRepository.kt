@@ -3137,9 +3137,9 @@ class EduMiniRepository(
 
     suspend fun approveDraft(draftId: String, approvedBy: String = "local_teacher"): Int {
         val draft = dao.getDraftById(draftId) ?: return 0
-        if (draft.status == DraftStatus.APPROVED.id || draft.status == DraftStatus.PUBLISHED.id) return 0
         val task = TaskType.fromId(draft.task)
         DraftLifecyclePolicy.requireApprovable(task)
+        if (draft.status == DraftStatus.APPROVED.id || draft.status == DraftStatus.PUBLISHED.id) return 0
         val lessonRef = dao.getLessonsForWorkspaceSnapshot(draft.workspaceId)
             .firstOrNull {
                 it.bookKey == draft.bookKey &&
