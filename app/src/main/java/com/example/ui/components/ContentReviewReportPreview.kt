@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -108,7 +107,7 @@ object ContentReviewReportPreviewParser {
         this[key] as? JsonArray ?: JsonArray(emptyList())
 
     private fun JsonObject.stringArray(key: String): List<String> =
-        array(key).mapNotNull { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.contentOrNull }
+        array(key).mapNotNull { (it as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull }
 }
 
 @Composable
