@@ -127,6 +127,51 @@ object InteractiveLessonExchange {
         return ImportedInteractiveLesson(identity, content)
     }
 
+    /**
+     * Converts a validated staging import into the native draft JSON consumed by
+     * InteractiveLessonParser. This does not persist or approve the draft.
+     */
+    fun toDraftJson(imported: ImportedInteractiveLesson): String {
+        validateContent(imported.content)
+        val content = imported.content
+        val draft = kotlinx.serialization.json.buildJsonObject {
+            put("schemaVersion", 1)
+            put("title", content.title)
+            put("objective", content.objective)
+            put("introduction", content.introduction)
+            put("sections", kotlinx.serialization.json.buildJsonArray {
+                content.sections.forEach { section ->
+                    add(kotlinx.serialization.json.buildJsonObject {
+                        put("id", section.id)
+                        put("title", section.title)
+                        put("conceptTag", section.conceptTag)
+                        put("explanation", section.explanation)
+                        put("visualType", section.visualType)
+                        put("visualDescription", section.visualDescription)
+                        put("workedExample", section.workedExample)
+                        if (section.checkpointQuestion.isNotBlank()) {
+                            put("checkpoint", kotlinx.serialization.json.buildJsonObject {
+                                put("question", section.checkpointQuestion)
+                                put("options", kotlinx.serialization.json.buildJsonArray {
+                                    section.checkpointOptions.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
+                                })
+                                put("answer", section.checkpointAnswer)
+                            })
+                        }
+                    })
+                }
+            })
+            put("keyPoints", kotlinx.serialization.json.buildJsonArray {
+                content.keyPoints.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
+            })
+            put("summary", content.summary)
+            put("bookQuestionIds", kotlinx.serialization.json.buildJsonArray {
+                content.bookQuestionIds.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
+            })
+        }
+        return draft.toString()
+    }
+
     private fun validateContent(content: InteractiveLessonModel) {
         require(content.title.isNotBlank() && content.objective.isNotBlank() &&
             content.introduction.isNotBlank() && content.summary.isNotBlank()
