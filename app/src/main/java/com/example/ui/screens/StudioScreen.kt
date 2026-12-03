@@ -6,6 +6,8 @@ import com.example.ui.StudioGenerationOperation
 import com.example.data.workspace.LessonSourcePageRangeResolver
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -110,6 +112,8 @@ import com.example.model.DraftStatus
 import com.example.model.InteractivePackageRecord
 import com.example.model.InteractiveActivityModel
 import com.example.data.repository.InteractiveActivityParser
+import com.example.data.repository.InteractiveLessonExchange
+import com.example.data.repository.InteractiveLessonParser
 import com.example.data.workspace.RoomBookIndexProjection
 import com.example.data.repository.QuestionBankEngine
 import com.example.model.QuestionContentPayload
@@ -515,6 +519,48 @@ private fun StudioWorkbench(
 ) {
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
+    var pendingLessonExport by remember { mutableStateOf<String?>(null) }
+    val exportLessonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val payload = pendingLessonExport
+        pendingLessonExport = null
+        if (uri != null && payload != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(payload) }
+                    ?: error("تعذر فتح ملف التصدير للكتابة.")
+            }.onSuccess {
+                onShowFeedback("تم تصدير الدرس التفاعلي بصيغة JSON.")
+            }.onFailure { error ->
+                onShowFeedback("تعذر تصدير الدرس: ${error.message ?: "خطأ غير معروف"}")
+            }
+        }
+    }
+    val importLessonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: error("تعذر قراءة ملف JSON.")
+                val imported = InteractiveLessonExchange.importJson(raw)
+                val target = selectedLesson ?: error("اختر درساً من المكتبة أولاً.")
+                require(imported.identity.gradeKey == target.grade &&
+                    imported.identity.bookKey == target.bookKey &&
+                    imported.identity.unitKey == target.unitKey &&
+                    imported.identity.lessonKey == target.lessonKey
+                ) { "هوية الملف لا تطابق الدرس المحدد. لم يتم تحميل المحتوى." }
+                InteractiveLessonExchange.toDraftJson(imported)
+            }.onSuccess { draftJson ->
+                onGeneratedResultChange(draftJson)
+                formattedEditMode = true
+                workbenchTab = 1
+                onShowFeedback("تم تحميل المحتوى كمسودة للمراجعة. لم يُحفظ أو يُعتمد بعد.")
+            }.onFailure { error ->
+                onShowFeedback("رفض استيراد الدرس: ${error.message ?: "ملف غير صالح"}")
+            }
+        }
+    }
     var workbenchTab by remember { mutableIntStateOf(0) } // 0: Compose, 1: Output & Drafts, 2: Source & Packages
     val studioTask = if (studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS) TaskType.QUESTIONS else task
     var formattedEditMode by remember(studioTask) { mutableStateOf(false) }
@@ -1460,6 +1506,62 @@ private fun StudioWorkbench(
                                         )
                                     }
                                 }
+                            }
+
+                            if (studioTask == TaskType.INTERACTIVE_LESSON) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { importLessonLauncher.launch(arrayOf("application/json", "text/json")) },
+                                        enabled = selectedLesson != null && !isBusy,
+                                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                                            .testTag("import_interactive_lesson_json")
+                                    ) {
+                                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("استيراد JSON")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val lesson = selectedLesson
+                                            if (lesson == null) {
+                                                onShowFeedback("اختر درساً قبل التصدير.")
+                                            } else {
+                                                runCatching {
+                                                    val model = InteractiveLessonParser.parseStrictJson(generatedResult)
+                                                        ?: error("الناتج الحالي لا يطابق مخطط الدرس التفاعلي.")
+                                                    InteractiveLessonExchange.exportJson(
+                                                        gradeKey = lesson.grade,
+                                                        bookKey = lesson.bookKey,
+                                                        unitKey = lesson.unitKey,
+                                                        lessonKey = lesson.lessonKey,
+                                                        lessonTitle = lesson.title,
+                                                        content = model
+                                                    )
+                                                }.onSuccess { payload ->
+                                                    pendingLessonExport = payload
+                                                    exportLessonLauncher.launch("${lesson.lessonKey}_interactive_lesson.json")
+                                                }.onFailure { error ->
+                                                    onShowFeedback("تعذر تجهيز التصدير: ${error.message ?: "المحتوى غير صالح"}")
+                                                }
+                                            }
+                                        },
+                                        enabled = selectedLesson != null && generatedResult.isNotBlank() && !isBusy,
+                                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                                            .testTag("export_interactive_lesson_json")
+                                    ) {
+                                        Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("تصدير JSON")
+                                    }
+                                }
+                                Text(
+                                    "الاستيراد يحمّل المحتوى في المحرر كمسودة فقط. راجع المحتوى ثم احفظ نسخة، ولا يتم الاعتماد إلا عبر إجراء الاعتماد المنفصل.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EduMuted
+                                )
                             }
 
                             if (generatedResult.isBlank()) {
