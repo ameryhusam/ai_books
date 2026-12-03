@@ -82,6 +82,19 @@ class InteractiveLessonExchangeTest {
     }
 
     @Test
+    fun rejectsQuestionReferencesNotApprovedForTargetLesson() {
+        val imported = InteractiveLessonExchange.importJson(validExport())
+
+        assertThrows(IllegalArgumentException::class.java) {
+            InteractiveLessonExchange.validateQuestionReferences(imported, setOf("q-1"))
+        }
+        assertEquals(
+            imported,
+            InteractiveLessonExchange.validateQuestionReferences(imported, setOf("q-1", "q-2"))
+        )
+    }
+
+    @Test
     fun rejectsDuplicateStableSectionIds() {
         val duplicateIds = lesson.copy(sections = listOf(
             lesson.sections.single().copy(id = "same"),
