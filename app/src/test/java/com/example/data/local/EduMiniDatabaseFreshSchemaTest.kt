@@ -290,6 +290,62 @@ class EduMiniDatabaseFreshSchemaTest {
     }
 
     @Test
+    fun learningObjectivesAndConceptLinksAreStoredWithoutDuplicates() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = database.eduMiniDao()
+            dao.upsertConcept(
+                ConceptEntity(
+                    id = "concept-multiply",
+                    workspaceId = "ws-1",
+                    conceptKey = "multiply",
+                    title = "الضرب",
+                    description = "جمع متكرر",
+                    sourceEvidence = "7 × 8",
+                    reviewStatus = "APPROVED",
+                    createdAt = "2026-12-03T00:00:00Z",
+                    approvedAt = "2026-12-03T00:01:00Z",
+                    approvedBy = "teacher-1"
+                )
+            )
+            val objective = LearningObjectiveEntity(
+                id = "objective-multiply",
+                workspaceId = "ws-1",
+                bookKey = "MATH",
+                unitKey = "unit-1",
+                lessonKey = "lesson-1",
+                objectiveKey = "represent_multiplication",
+                title = "يمثل الضرب",
+                description = "تمثيل الضرب بجمع متكرر",
+                performanceIndicator = "يكتب مجموعاً متكرراً مكافئاً",
+                cognitiveLevel = "تطبيق",
+                sourceEvidence = "مثال 7 × 8",
+                reviewStatus = "APPROVED",
+                createdAt = "2026-12-03T00:00:00Z",
+                approvedAt = "2026-12-03T00:01:00Z",
+                approvedBy = "teacher-1"
+            )
+            dao.upsertLearningObjective(objective)
+            val mapping = ObjectiveConceptEntity(
+                workspaceId = "ws-1",
+                objectiveId = objective.id,
+                conceptId = "concept-multiply",
+                approvedAt = "2026-12-03T00:01:00Z",
+                approvedBy = "teacher-1"
+            )
+            dao.insertObjectiveConceptMappings(listOf(mapping, mapping))
+
+            assertEquals(listOf(objective), dao.getLearningObjectivesForLesson("ws-1", "MATH", "unit-1", "lesson-1"))
+            assertEquals(1, dao.observeObjectiveConceptMappingsForLesson("ws-1", "MATH", "unit-1", "lesson-1").first().size)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun migration2829CreatesLearningMapTablesAndIndexes() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-28-29-test.db"
