@@ -198,21 +198,28 @@ class UserLinksLibraryAndStudyUiTest {
                 model = "gemini-2.5-flash",
                 content = """
                     {
-                      "schemaVersion": "edu.interactive_lesson.v1",
-                      "lessonTitle": "الدرس الأول",
+                      "schemaVersion": 1,
+                      "title": "الدرس الأول",
+                      "objective": "فهم الفكرة الرئيسية",
+                      "introduction": "مقدمة قصيرة للدرس.",
                       "sections": [
                         {
                           "id": "sec_1",
-                          "type": "CONCEPT",
                           "title": "الفكرة الرئيسية",
-                          "body": "نص الدرس التفاعلي التعليمي",
-                          "prompt": "",
-                          "options": [],
-                          "correctAnswer": "",
-                          "hint": "",
-                          "conceptTag": "فهم"
+                          "conceptTag": "فهم",
+                          "explanation": "نص الدرس التفاعلي التعليمي",
+                          "visualType": "text",
+                          "visualDescription": "عرض الفكرة في فقرة واضحة.",
+                          "workedExample": "مثال مبسط.",
+                          "checkpoint": {
+                            "question": "ما الفكرة الرئيسية؟",
+                            "options": ["الفكرة الأولى", "الفكرة الثانية"],
+                            "answer": "الفكرة الأولى"
+                          }
                         }
                       ],
+                      "keyPoints": ["الفكرة الرئيسية"],
+                      "summary": "ملخص قصير.",
                       "bookQuestionIds": []
                     }
                 """.trimIndent(),
