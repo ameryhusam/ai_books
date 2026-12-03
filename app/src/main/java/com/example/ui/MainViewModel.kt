@@ -5628,13 +5628,27 @@ class MainViewModel(
                                     append(existing?.content.orEmpty())
                                 }
                             }
-                            if (originalTask == TaskType.CONCEPTS && objectiveContext.isNotBlank()) {
-                                append("\nالأهداف التعليمية المقترحة للدرس. استخدم مفاتيحها كما هي عند ربط المفاهيم بها:\n")
-                                append(objectiveContext)
-                            }
-                            if (originalTask == TaskType.QUESTIONS) {
+                            val learningMapAwareTasks = setOf(
+                                TaskType.EXPLANATION,
+                                TaskType.SUMMARY,
+                                TaskType.VOCABULARY,
+                                TaskType.WORKED_EXAMPLES,
+                                TaskType.LESSON_REVIEW,
+                                TaskType.DIFFICULTY_ADAPTER,
+                                TaskType.QUESTIONS,
+                                TaskType.INTERACTIVE_LESSON,
+                                TaskType.EDUCATIONAL_ACTIVITIES,
+                                TaskType.ASSESSMENT,
+                                TaskType.REMEDIATION
+                            )
+                            if (originalTask in learningMapAwareTasks) {
+                                if (objectiveContext.isNotBlank()) {
+                                    append("\nخريطة الأهداف التعليمية المعتمدة/المتاحة للدرس. حافظ على مفاتيح الأهداف كما هي، واجعل المحتوى قابلاً للربط بها:\n")
+                                    append(objectiveContext)
+                                }
                                 if (conceptContext.isNotBlank()) {
-                                    append("\nالمفاهيم المرشحة من الدرس:\n").append(conceptContext)
+                                    append("\nخريطة المفاهيم المرتبطة بالدرس. استخدم المفاتيح والعلاقات الواردة كما هي، ولا تنشئ مفاهيم مرجعية مكررة:\n")
+                                    append(conceptContext)
                                 }
                             }
                         }
