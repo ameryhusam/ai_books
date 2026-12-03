@@ -133,6 +133,14 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 
+class StaleDraftRevisionException(
+    val expectedVersion: Int,
+    val actualVersion: Int,
+    task: TaskType
+) : IllegalStateException(
+    "تغير إصدار مسودة ${task.labelAr} أثناء التوليد (المتوقع: $expectedVersion، الحالي: $actualVersion). أعد تحميل أحدث مسودة قبل المحاولة."
+)
+
 class EduMiniRepository(
     private val dao: EduMiniDao,
     private val providerStorage: ProviderStorage,
@@ -157,6 +165,7 @@ class EduMiniRepository(
     private val _parentLinksVersion = MutableStateFlow(0L)
     val parentLinksVersion: StateFlow<Long> = _parentLinksVersion.asStateFlow()
     private val userMigrationMutex = Mutex()
+    private val draftPersistenceMutex = Mutex()
     @Volatile private var userMigrationComplete = false
 
     val allWorkspaces: Flow<List<WorkspaceSummary>> = dao.observeAllWorkspaces().map { entities ->
@@ -3023,82 +3032,91 @@ class EduMiniRepository(
         title: String,
         sourceText: String,
         status: DraftStatus = DraftStatus.DRAFT,
-        generation: com.example.model.GeneratedResult? = null
+        generation: com.example.model.GeneratedResult? = null,
+        expectedLatestVersion: Int? = null
     ): DraftRecord {
-        val canonicalWorkspaceId = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
-        val maxVer = dao.getMaxDraftVersion(
-            workspaceId = canonicalWorkspaceId,
-            legacyRootPath = lesson.rootPath,
-            bookKey = lesson.bookKey,
-            unitKey = lesson.unitKey,
-            lessonKey = lesson.lessonKey,
-            task = task.id
-        )
-        val nextVersion = maxVer + 1
-        val id = "draft-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}"
-        val createdAt = Instant.now().toString()
-        val provenanceSource = sourceText.trim()
-        val sourceHash = sha256Short(provenanceSource)
-        val sourceIndexSha256 = dao.getWorkspaceIndexForBook(canonicalWorkspaceId, lesson.bookKey)
-            ?.indexSha256
-            .orEmpty()
-        val record = DraftRecord(
-            id = id,
-            workspaceId = canonicalWorkspaceId,
-            grade = lesson.grade,
-            bookKey = lesson.bookKey,
-            unitKey = lesson.unitKey,
-            lessonKey = lesson.lessonKey,
-            task = task,
-            title = title,
-            provider = providerLabel,
-            model = model,
-            createdAt = createdAt,
-            content = text,
-            status = status.id,
-            version = nextVersion,
-            sourcePages = lesson.pageRange,
-            sourceHash = sourceHash,
-            templateId = generation?.templateId.orEmpty(),
-            templateVersion = generation?.templateVersion ?: 1,
-            responseSchemaHash = generation?.responseSchemaHash.orEmpty(),
-            requestFingerprint = generation?.requestFingerprint.orEmpty(),
-            contentHash = generation?.contentHash?.takeIf { it.isNotBlank() } ?: sha256Full(text),
-            sourcePdfHash = generation?.sourcePdfHash.orEmpty(),
-            promptUsed = generation?.promptUsed.orEmpty(),
-            responseSchemaJson = generation?.responseSchemaJson.orEmpty(),
-            sourceIndexSha256 = sourceIndexSha256
-        )
-        dao.insertDraft(
-            DraftEntity(
-                id = record.id,
-                workspaceId = record.workspaceId,
-                gradeKey = record.grade,
-                bookKey = record.bookKey,
-                unitKey = record.unitKey,
-                lessonKey = record.lessonKey,
-                task = record.task.id,
-                title = record.title,
-                provider = record.provider,
-                model = record.model,
-                createdAt = record.createdAt,
-                content = record.content,
-                status = record.status,
-                version = record.version,
-                sourcePages = record.sourcePages,
-                sourceHash = record.sourceHash,
-                templateId = record.templateId,
-                templateVersion = record.templateVersion,
-                responseSchemaHash = record.responseSchemaHash,
-                requestFingerprint = record.requestFingerprint,
-                contentHash = record.contentHash,
-                sourcePdfHash = record.sourcePdfHash,
-                promptUsed = record.promptUsed,
-                responseSchemaJson = record.responseSchemaJson,
-                sourceIndexSha256 = record.sourceIndexSha256
+        val persist = suspend {
+            val canonicalWorkspaceId = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
+            val maxVer = dao.getMaxDraftVersion(
+                workspaceId = canonicalWorkspaceId,
+                legacyRootPath = lesson.rootPath,
+                bookKey = lesson.bookKey,
+                unitKey = lesson.unitKey,
+                lessonKey = lesson.lessonKey,
+                task = task.id
             )
-        )
-        return record
+            if (expectedLatestVersion != null && maxVer != expectedLatestVersion) {
+                throw StaleDraftRevisionException(expectedLatestVersion, maxVer, task)
+            }
+            val id = "draft-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}"
+            val createdAt = Instant.now().toString()
+            val provenanceSource = sourceText.trim()
+            val sourceHash = sha256Short(provenanceSource)
+            val sourceIndexSha256 = dao.getWorkspaceIndexForBook(canonicalWorkspaceId, lesson.bookKey)
+                ?.indexSha256
+                .orEmpty()
+            val record = DraftRecord(
+                id = id,
+                workspaceId = canonicalWorkspaceId,
+                grade = lesson.grade,
+                bookKey = lesson.bookKey,
+                unitKey = lesson.unitKey,
+                lessonKey = lesson.lessonKey,
+                task = task,
+                title = title,
+                provider = providerLabel,
+                model = model,
+                createdAt = createdAt,
+                content = text,
+                status = status.id,
+                version = maxVer + 1,
+                sourcePages = lesson.pageRange,
+                sourceHash = sourceHash,
+                templateId = generation?.templateId.orEmpty(),
+                templateVersion = generation?.templateVersion ?: 1,
+                responseSchemaHash = generation?.responseSchemaHash.orEmpty(),
+                requestFingerprint = generation?.requestFingerprint.orEmpty(),
+                contentHash = generation?.contentHash?.takeIf { it.isNotBlank() } ?: sha256Full(text),
+                sourcePdfHash = generation?.sourcePdfHash.orEmpty(),
+                promptUsed = generation?.promptUsed.orEmpty(),
+                responseSchemaJson = generation?.responseSchemaJson.orEmpty(),
+                sourceIndexSha256 = sourceIndexSha256
+            )
+            dao.insertDraft(
+                DraftEntity(
+                    id = record.id,
+                    workspaceId = record.workspaceId,
+                    gradeKey = record.grade,
+                    bookKey = record.bookKey,
+                    unitKey = record.unitKey,
+                    lessonKey = record.lessonKey,
+                    task = record.task.id,
+                    title = record.title,
+                    provider = record.provider,
+                    model = record.model,
+                    createdAt = record.createdAt,
+                    content = record.content,
+                    status = record.status,
+                    version = record.version,
+                    sourcePages = record.sourcePages,
+                    sourceHash = record.sourceHash,
+                    templateId = record.templateId,
+                    templateVersion = record.templateVersion,
+                    responseSchemaHash = record.responseSchemaHash,
+                    requestFingerprint = record.requestFingerprint,
+                    contentHash = record.contentHash,
+                    sourcePdfHash = record.sourcePdfHash,
+                    promptUsed = record.promptUsed,
+                    responseSchemaJson = record.responseSchemaJson,
+                    sourceIndexSha256 = record.sourceIndexSha256
+                )
+            )
+            record
+        }
+        return draftPersistenceMutex.withLock {
+            val database = roomDatabase
+            if (database != null) database.withTransaction { persist() } else persist()
+        }
     }
 
     suspend fun getDraft(draftId: String): DraftRecord? {
