@@ -96,3 +96,31 @@ After the baseline audit, the branch was extended with the following changes:
 The prior Android CI run on 6602e8582f913e45fb2ac81c53c97ddf86a598cb completed with 308 tests and the same three failures listed above; the Debug APK build succeeded. The corresponding test source files on the PR branch are byte-identical to main, but this does not prove the failures are pre-existing because implementation dependencies (including repository/backup code) differ. A full Android test run on the main baseline is still required before classification.
 
 Do not mark this issue complete based on this follow-up slice. The master orchestration contract, lifecycle/revision safety, semantic duplicate candidate flow, complete portable asset manifest/reference remapping, typed offline renderer and end-to-end acceptance tests remain open.
+
+
+## Verified continuation work on PR #24
+
+### Shared learning-map context
+- Added `LearningMapContextBuilder` as the single routing policy for learning-map context.
+- Single-lesson generation now loads the latest lesson-scoped OBJECTIVES and CONCEPTS draft artifacts from Room before dispatching downstream generation.
+- Bulk generation now uses the same builder. CONCEPTS receives objective context; downstream lesson-content tasks and CONTENT_REVIEW receive available objective and concept context.
+- The context is explicitly described as available draft material, not teacher-approved material. Tests cover concept extraction, downstream authoring, independent review and unrelated task isolation.
+
+### Review-report provenance
+- Added an app-owned `reviewedArtifact` object to the structured review-report contract. It records the reviewed task ID, saved draft ID/version when identifiable, and SHA-256 of the exact content submitted for review.
+- The application attaches this object after provider output validation. The prompt tells the model not to invent or emit database identifiers.
+- If the reviewed text is not tied to a saved draft, the report records an empty draft ID and version 0 while preserving the exact content hash. This avoids falsely claiming a saved revision exists.
+- Added tests for persisted-draft linkage, unsaved edited text, hash integrity and invalid report rejection. No Room migration was needed for this report-embedded provenance.
+
+### CI failure diagnosis and test corrections
+- On commit `bbe7eb85e38de62d8713d3c9617168a7159d9c23`, Android CI completed 315 tests with the same three failures; the CONTENT_REVIEW task-ID fixture was corrected from the enum name to the canonical task ID.
+- JUnit XML identified the other failures precisely:
+  - The legacy parent-link test used a SharedPreferences key/value shape that production code does not write or read. The fixture now uses `links_parent_local` with a JSON string, matching the repository's actual persisted contract.
+  - The study dialog test used stale tag `study_tab_1`; production exposes `student_study_tab_1`. The test now targets the current tag.
+  - The grouped secondary-grade heading was below the dropdown viewport. The test now scrolls the menu item into view before asserting visibility; the visibility assertion is retained rather than weakened.
+- The test files and relevant UI components were byte-identical between main and this branch before the corrections. The legacy migration method was also identical. These comparisons explain the observed mismatches but do not replace a full test run against main. No main-branch workflow dispatch capability was available through the connected GitHub actions, so the baseline remains formally unverified.
+
+### Current verification
+- New tests cover the shared learning-map context builder and review-report provenance linker.
+- Latest changes have triggered a fresh CI cycle; record the final run IDs and outcomes here only after all four workflows complete.
+- PR #24 remains Draft and Issue #23 remains open. The remaining work includes revision compare-and-swap protection, semantic near-duplicate candidate review, import-time cross-workspace question-reference validation, safe typed offline lesson rendering, orchestration/resumability, and end-to-end acceptance coverage.
