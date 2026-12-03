@@ -20,7 +20,8 @@
 - findings: كل ملاحظة لها id ثابت داخل التقرير، category, location, evidence, severity, rationale, recommendation. إذا لم توجد ملاحظات أعد مصفوفة فارغة.
 - questionAlignment: راجع كل سؤال متاح مقابل الهدف والمفهوم المرتبطين به، واستخدم ALIGNED أو PARTIAL أو MISALIGNED أو NOT_VERIFIABLE. لا تنشئ questionId أو مفاتيح غير موجودة.
 - duplicateCandidates: أدرج مرشحي التشابه مع أساس المقارنة وسبب الحاجة إلى قرار المعلم؛ لا تحذف ولا توصي بالحذف التلقائي.
-- questionAlignment وduplicateCandidates: استخدم المصفوفات الفارغة عند عدم توفر بيانات موثوقة. إذا لم تتوفر خريطة تعلم، أعد مصفوفة فارغة واشرح ذلك في limitations.
+- coverage: سجّل كل هدف/مفهوم متاح بمفتاحه الأصلي وحالة COVERED أو PARTIAL أو NOT_COVERED أو NOT_VERIFIABLE مع دليل. لا تنشئ مفاتيح غير موجودة.
+- استخدم المصفوفات الفارغة عند عدم توفر بيانات موثوقة. إذا لم تتوفر خريطة تعلم أو أسئلة مرتبطة، أعد مصفوفة فارغة واشرح ذلك في limitations.
 - strengths: نقاط القوة المثبتة فقط.
 - unresolvedQuestions: أسئلة تحتاج قراراً أو مصدراً إضافياً.
 - limitations: حدود المواد التي أمكنك فحصها.
