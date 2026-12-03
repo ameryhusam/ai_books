@@ -35,8 +35,34 @@ object BookIndexPromptRegistry {
             subtitleAr = "صياغة أهداف قابلة للقياس ومؤشرات تحقق ومفردات مفتاحية",
             sourcePath = "prompts/book_indexing/learning_objectives.prompt.md",
             roleInstruction = "أهداف تعلم سلوكية قابلة للقياس ومفردات مفتاحية مع تعريفاتها",
-            outputContract = "أهداف بصيغة (أن + فعل مضارع قابل للقياس) + قائمة مفردات مفتاحية",
-            quickInstructions = "صُغ 4 أهداف سلوكية تغطي الفهم والتطبيق، متبوعة بقائمة المصطلحات المفتاحية في الدرس."
+            outputContract = "JSON: objectives[] مع key, title, description, performanceIndicator, cognitiveLevel, sourceEvidence, priority",
+            schemaSnippet = """
+                {
+                  "type": "OBJECT",
+                  "properties": {
+                    "objectives": {
+                      "type": "ARRAY",
+                      "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                          "key": { "type": "STRING" },
+                          "title": { "type": "STRING" },
+                          "description": { "type": "STRING" },
+                          "performanceIndicator": { "type": "STRING" },
+                          "cognitiveLevel": { "type": "STRING" },
+                          "sourceEvidence": { "type": "STRING" },
+                          "priority": { "type": "STRING", "enum": ["CORE", "ENRICHMENT"] }
+                        },
+                        "required": ["key", "title", "performanceIndicator", "cognitiveLevel", "sourceEvidence"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["objectives"],
+                  "additionalProperties": false
+                }
+            """.trimIndent(),
+            quickInstructions = "صُغ أهدافاً سلوكية قابلة للقياس، مع مؤشر تحقق ودليل مصدر لكل هدف. أخرج JSON فقط."
         ),
         PromptBlueprintSpec(
             id = "prompt_vocabulary",
@@ -96,8 +122,32 @@ object BookIndexPromptRegistry {
             subtitleAr = "تحديد المفاهيم الفعلية وعلاقاتها وأدلتها من نص الدرس",
             sourcePath = "prompts/book_indexing/concept_extraction.prompt.md",
             roleInstruction = "استخراج مفاهيم تعليمية محددة ومستندة إلى المصدر",
-            outputContract = "قائمة مفاهيم: الاسم، التعريف، الخصائص، العلاقات، الهدف المرتبط، دليل المصدر والصفحة عند توفرها",
-            quickInstructions = "استخرج المفاهيم الأساسية والفرعية، وميّز المفهوم عن المثال والعملية والخاصية."
+            outputContract = "JSON: concepts[] مع key, title, description, sourceEvidence, objectiveKeys",
+            schemaSnippet = """
+                {
+                  "type": "OBJECT",
+                  "properties": {
+                    "concepts": {
+                      "type": "ARRAY",
+                      "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                          "key": { "type": "STRING" },
+                          "title": { "type": "STRING" },
+                          "description": { "type": "STRING" },
+                          "sourceEvidence": { "type": "STRING" },
+                          "objectiveKeys": { "type": "ARRAY", "items": { "type": "STRING" } }
+                        },
+                        "required": ["key", "title", "description", "sourceEvidence", "objectiveKeys"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["concepts"],
+                  "additionalProperties": false
+                }
+            """.trimIndent(),
+            quickInstructions = "استخرج المفاهيم التعليمية واربط كل مفهوم بمفتاح هدف أو أكثر من قائمة الأهداف المعتمدة. أخرج JSON فقط."
         ),
         PromptBlueprintSpec(
             id = "prompt_source_questions",
