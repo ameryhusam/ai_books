@@ -565,7 +565,7 @@ private fun StudioWorkbench(
             }
         }
     }
-    val canEditFormattedContent = studioTask !in setOf(TaskType.EDUCATIONAL_ACTIVITIES, TaskType.LESSON_TEXT, TaskType.INTERACTIVE_LESSON, TaskType.SOURCE_QUESTIONS)
+    val canEditFormattedContent = studioTask !in setOf(TaskType.EDUCATIONAL_ACTIVITIES, TaskType.LESSON_TEXT, TaskType.SOURCE_QUESTIONS)
     var promptPreviewExpanded by remember { mutableStateOf(false) }
     var lastResultSeen by remember(selectedLesson) { mutableStateOf(generatedResult) }
 
@@ -1598,7 +1598,7 @@ private fun StudioWorkbench(
                                     )
                                 } else if (formattedEditMode && canEditFormattedContent) {
                                     OutlinedTextField(
-                                        value = displayGeneratedResult,
+                                        value = if (studioTask == TaskType.INTERACTIVE_LESSON) generatedResult else displayGeneratedResult,
                                         onValueChange = onGeneratedResultChange,
                                         minLines = 8,
                                         maxLines = 22,
