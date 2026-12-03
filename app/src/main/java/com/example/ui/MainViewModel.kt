@@ -5322,8 +5322,11 @@ class MainViewModel(
                     drafts.maxByOrNull { it.version }
                 }
                 val reviewedDraft = if (operation == StudioGenerationOperation.REVIEW) {
-                    lessonDrafts.firstOrNull { it.id == snapshot.activeDraftId && it.task == snapshot.task }
-                        ?: latestByTask[snapshot.task]?.takeIf { it.content == snapshot.generatedResult }
+                    lessonDrafts.firstOrNull {
+                        it.id == snapshot.activeDraftId &&
+                            it.task == snapshot.task &&
+                            it.content == snapshot.generatedResult
+                    } ?: latestByTask[snapshot.task]?.takeIf { it.content == snapshot.generatedResult }
                 } else null
                 val objectiveContext = latestByTask[TaskType.OBJECTIVES]?.content.orEmpty()
                 val conceptContext = latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
