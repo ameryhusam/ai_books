@@ -829,6 +829,17 @@ private fun AuthenticatedEduMiniContent(
 
                                         AppPage.STUDIO -> StudioScreen(
                                             selectedLesson = state.selectedLesson,
+                                            allowedBookQuestionIds = workspaceQuestions.asSequence()
+                                                .filter { question ->
+                                                    state.selectedLesson?.let { lesson ->
+                                                        question.bookKey == lesson.bookKey &&
+                                                            question.unitKey == lesson.unitKey &&
+                                                            question.lessonKey == lesson.lessonKey
+                                                    } == true && question.reviewed &&
+                                                        question.sourceType == QuestionSourceType.BOOK_EXTRACTED
+                                                }
+                                                .map { it.id }
+                                                .toSet(),
                                             workspaceBooks = state.workspace?.books.orEmpty(),
                                             workspaceLessons = state.workspace?.lessons.orEmpty(),
                                             selectedBookKey = state.selectedBookKey,
