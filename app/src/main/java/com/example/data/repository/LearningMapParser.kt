@@ -1,0 +1,82 @@
+package com.example.data.repository
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class LearningObjectivesPayload(
+    val objectives: List<LearningObjectivePayload>
+)
+
+@Serializable
+data class LearningObjectivePayload(
+    val key: String,
+    val title: String,
+    val description: String = "",
+    val performanceIndicator: String,
+    val cognitiveLevel: String,
+    val sourceEvidence: String,
+    val priority: String = "CORE"
+)
+
+@Serializable
+data class LearningConceptsPayload(
+    val concepts: List<LearningConceptPayload>
+)
+
+@Serializable
+data class LearningConceptPayload(
+    val key: String,
+    val title: String,
+    val description: String,
+    val sourceEvidence: String,
+    val objectiveKeys: List<String>
+)
+
+object LearningMapParser {
+    private val strictJson = Json {
+        ignoreUnknownKeys = false
+        isLenient = false
+        coerceInputValues = false
+    }
+
+    fun parseObjectives(raw: String): List<LearningObjectivePayload> {
+        val payload = strictJson.decodeFromString<LearningObjectivesPayload>(raw)
+        require(payload.objectives.isNotEmpty()) { "لم يتضمن الناتج أي أهداف تعليمية." }
+        val keys = payload.objectives.map { normalizeKey(it.key) }
+        require(keys.distinct().size == keys.size) { "توجد مفاتيح أهداف مكررة في الناتج." }
+        payload.objectives.forEach { objective ->
+            require(normalizeKey(objective.key).isNotBlank()) { "يوجد هدف دون مفتاح ثابت." }
+            require(objective.title.isNotBlank()) { "يوجد هدف دون عنوان." }
+            require(objective.performanceIndicator.isNotBlank()) { "يجب تحديد مؤشر أداء قابل للملاحظة لكل هدف." }
+            require(objective.cognitiveLevel.isNotBlank()) { "يجب تحديد مستوى الأداء المعرفي لكل هدف." }
+            require(objective.sourceEvidence.isNotBlank()) { "يجب إرفاق دليل من محتوى الدرس لكل هدف." }
+            require(objective.priority.uppercase() in setOf("CORE", "ENRICHMENT")) {
+                "أولوية الهدف يجب أن تكون CORE أو ENRICHMENT."
+            }
+        }
+        return payload.objectives
+    }
+
+    fun parseConcepts(raw: String): List<LearningConceptPayload> {
+        val payload = strictJson.decodeFromString<LearningConceptsPayload>(raw)
+        require(payload.concepts.isNotEmpty()) { "لم يتضمن الناتج أي مفاهيم تعليمية." }
+        val keys = payload.concepts.map { normalizeKey(it.key) }
+        require(keys.distinct().size == keys.size) { "توجد مفاتيح مفاهيم مكررة في الناتج." }
+        payload.concepts.forEach { concept ->
+            require(normalizeKey(concept.key).isNotBlank()) { "يوجد مفهوم دون مفتاح ثابت." }
+            require(concept.title.isNotBlank()) { "يوجد مفهوم دون اسم." }
+            require(concept.description.isNotBlank()) { "يوجد مفهوم دون تعريف." }
+            require(concept.sourceEvidence.isNotBlank()) { "يجب إرفاق دليل مصدر لكل مفهوم." }
+            require(concept.objectiveKeys.isNotEmpty()) { "يجب ربط كل مفهوم بهدف تعليمي واحد على الأقل." }
+            require(concept.objectiveKeys.map(::normalizeKey).distinct().size == concept.objectiveKeys.size) {
+                "يحتوي المفهوم على ربط مكرر بالهدف نفسه."
+            }
+        }
+        return payload.concepts
+    }
+
+    fun normalizeKey(value: String): String =
+        value.trim().lowercase().replace(Regex("[^\\p{L}\\p{N}_-]+"), "-").trim('-')
+}

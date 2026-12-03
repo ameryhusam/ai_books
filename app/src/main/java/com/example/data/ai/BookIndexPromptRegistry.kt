@@ -35,8 +35,34 @@ object BookIndexPromptRegistry {
             subtitleAr = "صياغة أهداف قابلة للقياس ومؤشرات تحقق ومفردات مفتاحية",
             sourcePath = "prompts/book_indexing/learning_objectives.prompt.md",
             roleInstruction = "أهداف تعلم سلوكية قابلة للقياس ومفردات مفتاحية مع تعريفاتها",
-            outputContract = "أهداف بصيغة (أن + فعل مضارع قابل للقياس) + قائمة مفردات مفتاحية",
-            quickInstructions = "صُغ 4 أهداف سلوكية تغطي الفهم والتطبيق، متبوعة بقائمة المصطلحات المفتاحية في الدرس."
+            outputContract = "JSON: objectives[] مع key, title, description, performanceIndicator, cognitiveLevel, sourceEvidence, priority",
+            schemaSnippet = """
+                {
+                  "type": "OBJECT",
+                  "properties": {
+                    "objectives": {
+                      "type": "ARRAY",
+                      "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                          "key": { "type": "STRING" },
+                          "title": { "type": "STRING" },
+                          "description": { "type": "STRING" },
+                          "performanceIndicator": { "type": "STRING" },
+                          "cognitiveLevel": { "type": "STRING" },
+                          "sourceEvidence": { "type": "STRING" },
+                          "priority": { "type": "STRING", "enum": ["CORE", "ENRICHMENT"] }
+                        },
+                        "required": ["key", "title", "performanceIndicator", "cognitiveLevel", "sourceEvidence"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["objectives"],
+                  "additionalProperties": false
+                }
+            """.trimIndent(),
+            quickInstructions = "صُغ أهدافاً سلوكية قابلة للقياس، مع مؤشر تحقق ودليل مصدر لكل هدف. أخرج JSON فقط."
         ),
         PromptBlueprintSpec(
             id = "prompt_vocabulary",
@@ -96,8 +122,32 @@ object BookIndexPromptRegistry {
             subtitleAr = "تحديد المفاهيم الفعلية وعلاقاتها وأدلتها من نص الدرس",
             sourcePath = "prompts/book_indexing/concept_extraction.prompt.md",
             roleInstruction = "استخراج مفاهيم تعليمية محددة ومستندة إلى المصدر",
-            outputContract = "قائمة مفاهيم: الاسم، التعريف، الخصائص، العلاقات، الهدف المرتبط، دليل المصدر والصفحة عند توفرها",
-            quickInstructions = "استخرج المفاهيم الأساسية والفرعية، وميّز المفهوم عن المثال والعملية والخاصية."
+            outputContract = "JSON: concepts[] مع key, title, description, sourceEvidence, objectiveKeys",
+            schemaSnippet = """
+                {
+                  "type": "OBJECT",
+                  "properties": {
+                    "concepts": {
+                      "type": "ARRAY",
+                      "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                          "key": { "type": "STRING" },
+                          "title": { "type": "STRING" },
+                          "description": { "type": "STRING" },
+                          "sourceEvidence": { "type": "STRING" },
+                          "objectiveKeys": { "type": "ARRAY", "items": { "type": "STRING" } }
+                        },
+                        "required": ["key", "title", "description", "sourceEvidence", "objectiveKeys"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["concepts"],
+                  "additionalProperties": false
+                }
+            """.trimIndent(),
+            quickInstructions = "استخرج المفاهيم التعليمية واربط كل مفهوم بمفتاح هدف أو أكثر من قائمة الأهداف المعتمدة. أخرج JSON فقط."
         ),
         PromptBlueprintSpec(
             id = "prompt_source_questions",
@@ -155,6 +205,7 @@ object BookIndexPromptRegistry {
                       "items": {
                         "type": "OBJECT",
                         "properties": {
+                          "id": { "type": "STRING" },
                           "title": { "type": "STRING" },
                           "conceptTag": { "type": "STRING" },
                           "explanation": { "type": "STRING" },
@@ -172,7 +223,7 @@ object BookIndexPromptRegistry {
                             "additionalProperties": false
                           }
                         },
-                        "required": ["title", "explanation"],
+                        "required": ["id", "title", "explanation"],
                         "additionalProperties": false
                       }
                     },
@@ -180,7 +231,7 @@ object BookIndexPromptRegistry {
                     "summary": { "type": "STRING" },
                     "bookQuestionIds": { "type": "ARRAY", "items": { "type": "STRING" } }
                   },
-                  "required": ["title", "objective", "introduction", "sections", "keyPoints", "summary", "bookQuestionIds"],
+                  "required": ["schemaVersion", "title", "objective", "introduction", "sections", "keyPoints", "summary", "bookQuestionIds"],
                   "additionalProperties": false
                 }
             """.trimIndent(),
@@ -272,8 +323,95 @@ object BookIndexPromptRegistry {
             subtitleAr = "تدقيق علمي وتربوي ومصدري دون تعديل المحتوى الأصلي",
             sourcePath = "prompts/book_indexing/content_review.prompt.md",
             roleInstruction = "مراجع تربوي وعلمي يفحص المحتوى بالأدلة",
-            outputContract = "الملاحظة، الموضع، الدليل، الشدة، السبب والتصحيح المقترح",
-            quickInstructions = "راجع المحتوى الحالي مقابل مصدر الدرس، وسجّل الملاحظات دون إعادة كتابة الأصل."
+            outputContract = "JSON منظم: verdict, findings[], strengths[], coverage[], unresolvedQuestions[], limitations[]",
+            schemaSnippet = """
+                {
+                  "type": "OBJECT",
+                  "properties": {
+                    "artifactType": { "type": "STRING", "enum": ["EDUMIN_CONTENT_REVIEW"] },
+                    "schemaVersion": { "type": "STRING", "enum": ["1"] },
+                    "reviewedTask": { "type": "STRING", "enum": ["explanation", "summary", "objectives", "vocabulary", "worked_examples", "lesson_review", "difficulty_adapter", "questions", "lesson_text", "concepts", "source_questions", "interactive_lesson", "educational_activities", "assessment", "remediation"] },
+                    "reviewedArtifact": {
+                      "type": "OBJECT",
+                      "properties": {
+                        "taskId": { "type": "STRING" },
+                        "draftId": { "type": "STRING" },
+                        "draftVersion": { "type": "INTEGER" },
+                        "contentSha256": { "type": "STRING" }
+                      },
+                      "required": ["taskId", "draftId", "draftVersion", "contentSha256"],
+                      "additionalProperties": false
+                    },
+                    "verdict": { "type": "STRING", "enum": ["BLOCKED", "NEEDS_TEACHER_REVIEW", "NO_BLOCKERS_FOUND"] },
+                    "findings": {
+                      "type": "ARRAY",
+                      "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                          "id": { "type": "STRING" },
+                          "category": { "type": "STRING", "enum": ["FACTUAL_ERROR", "SOURCE_MISMATCH", "MISSING_COVERAGE", "CONTRADICTION", "AMBIGUITY", "PEDAGOGICAL_QUALITY", "SCHEMA_VIOLATION", "DUPLICATION", "UNSUPPORTED_CLAIM"] },
+                          "location": { "type": "STRING" },
+                          "evidence": { "type": "STRING" },
+                          "severity": { "type": "STRING", "enum": ["BLOCKER", "MAJOR", "MINOR", "SUGGESTION"] },
+                          "rationale": { "type": "STRING" },
+                          "recommendation": { "type": "STRING" }
+                        },
+                        "required": ["id", "category", "location", "evidence", "severity", "rationale", "recommendation"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "strengths": { "type": "ARRAY", "items": { "type": "STRING" } },
+                    "questionAlignment": {
+                      "type": "ARRAY",
+                      "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                          "questionId": { "type": "STRING" },
+                          "objectiveKey": { "type": "STRING" },
+                          "conceptKey": { "type": "STRING" },
+                          "status": { "type": "STRING", "enum": ["ALIGNED", "PARTIAL", "MISALIGNED", "NOT_VERIFIABLE"] },
+                          "evidence": { "type": "STRING" }
+                        },
+                        "required": ["questionId", "objectiveKey", "conceptKey", "status", "evidence"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "duplicateCandidates": {
+                      "type": "ARRAY",
+                      "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                          "candidateId": { "type": "STRING" },
+                          "comparedWith": { "type": "STRING" },
+                          "similarityBasis": { "type": "STRING" },
+                          "decisionRequired": { "type": "STRING" }
+                        },
+                        "required": ["candidateId", "comparedWith", "similarityBasis", "decisionRequired"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "coverage": {
+                      "type": "ARRAY",
+                      "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                          "objectiveKey": { "type": "STRING" },
+                          "conceptKey": { "type": "STRING" },
+                          "status": { "type": "STRING", "enum": ["COVERED", "PARTIAL", "NOT_COVERED", "NOT_VERIFIABLE"] },
+                          "evidence": { "type": "STRING" }
+                        },
+                        "required": ["objectiveKey", "conceptKey", "status", "evidence"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "unresolvedQuestions": { "type": "ARRAY", "items": { "type": "STRING" } },
+                    "limitations": { "type": "ARRAY", "items": { "type": "STRING" } }
+                  },
+                  "required": ["artifactType", "schemaVersion", "reviewedTask", "verdict", "findings", "strengths", "questionAlignment", "duplicateCandidates", "coverage", "unresolvedQuestions", "limitations"],
+                  "additionalProperties": false
+                }
+            """.trimIndent(),
+            quickInstructions = "راجع المحتوى مقابل المصدر وخريطة التعلم والأسئلة؛ أخرج تقرير JSON وفق المخطط فقط، ولا تعدّل المحتوى أو تعتمد أو تنشر."
         ),
         PromptBlueprintSpec(
             id = "prompt_learner_report",

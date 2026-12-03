@@ -1,31 +1,37 @@
 # Concept Mastery and Error-Analysis Questions — Implementation Contract
 
-Status: implementation specification for `feat/lesson-concepts-critical-thinking-cycle`. This document is an implementation contract; code delivery is tracked separately and any implemented subset must be stated explicitly.
+Status: active implementation contract aligned with current `main` and the Issue #20 stage-1 branch. The branch is not merged; its tests must pass before the implementation is considered complete.
 
-## Implementation status on this branch
+## Implementation status
 
-Implemented in the current code slice:
-- Added `FIND_ERROR` and `CORRECT_ERROR` to the existing `QuestionType` enum; the persisted Room question row continues to store the type as text, so this addition does not require a schema migration.
-- Extended the existing AI question contract automatically through the enum-derived schema and added prompt rules for one source-grounded error, a correction, and a rationale.
-- Added parser checks that error-analysis questions have no multiple-choice options and include a non-empty rationale.
-- Added learner input guidance and teacher-editor support; AI-generated questions remain unreviewed drafts.
-- Added focused unit tests for type/schema recognition, parsing, validation, and normalized written-answer matching.
+Verified on `main` at Room version 28:
+- `ConceptEntity` already stores stable workspace-scoped concept records with review state and source evidence.
+- `QuestionConceptEntity` already stores reviewed many-to-many question-to-concept mappings.
+- `QuestionResponseEntity` already stores per-response concept ID snapshots.
+- `TaskType.OBJECTIVES` and `TaskType.CONCEPTS` and their prompt assets already exist, but generic draft approval did not persist a structured learning map.
 
-Not implemented yet; these remain merge blockers for the complete concept-mastery feature:
-- Stable Room concept records and reviewed many-to-many question mappings.
-- Per-question exam answer persistence and concept snapshots for exam evidence.
-- A structured partial-credit rubric separating error detection, explanation, and correction. Current scoring reuses normalized short-answer matching and must not be represented as semantic or partial-credit grading.
-- Evidence-backed recommendation lifecycle/history and its reporting integration.
-- End-to-end migration, backup/restore, and UI tests for the new concept/assessment data.
+Added on the unmerged branch `feat/issue-20-stage-1-learning-map`:
+- `LearningObjectiveEntity` stores lesson-scoped objectives, measurable performance indicators, cognitive level, source evidence, priority and approval state.
+- `ObjectiveConceptEntity` links objectives and existing concepts many-to-many without duplicating concept records.
+- Room migration 28→29, DAO persistence, structured JSON contracts/parsing, objective-before-concept generation order, draft approval validation, and backup/restore support.
+- Focused parser, Room schema/migration and backup serialization tests have been added. CI is still the authority for whether they pass.
+
+Remaining for the full learning-map and mastery workflow:
+- Link questions to approved objectives as well as concepts.
+- Build explicit lesson pass membership and the 90% pass policy.
+- Connect objective-level diagnostic results to approved remediation resources.
+- Add immutable objective snapshots to attempts when objective-question mapping is introduced.
+- Complete learner-facing and teacher-facing review workflows and full offline end-to-end coverage.
+- Keep recommendation history and critical-thinking grading separate from this first stage.
 
 ## 1. Existing baseline verified on main
 
-- Room database version is **26**. New schema work must be a forward migration from 26; older notes referring to version 19 are stale.
-- `TaskType.CONCEPTS`, the concept-extraction prompt asset, and the shared AI execution path already exist.
-- `QuestionEntity.conceptTag` is a legacy free-text field. It is not a stable concept identity or a safe relational link.
-- `ConceptMasteryEngine` currently derives summaries from question tags and question attempts.
-- `AssessmentAttemptEntity` stores aggregate score/count/pass/duration data. It does not persist a normalized per-question answer record, so aggregate attempts cannot support reliable concept-level exam analysis by themselves.
-- README explicitly states that concepts are not normalized into stable relational IDs.
+- Room database version is **28**; the stage-1 branch adds the forward migration to version **29**.
+- Concepts and question-to-concept mappings are already normalized in Room; do not create another concept table or duplicate question-concept relation.
+- `QuestionEntity.conceptTag` remains a legacy free-text compatibility field, not a stable concept identity.
+- `QuestionResponseEntity.conceptIdsSnapshotJson` preserves the concept mapping used for a response at the time it was recorded.
+- `TaskType.OBJECTIVES` and `TaskType.CONCEPTS` exist, but on main their generic approval path only changed the draft status; it did not persist objective records or objective-concept links.
+- `AssessmentAttemptEntity` stores aggregate score/count/pass/duration data; aggregate attempts alone do not support reliable concept-level exam analysis.
 - Existing question review and approval must remain in force. AI output must not be inserted into official questions or published question content before human approval.
 
 ## 2. Design principles
@@ -40,40 +46,41 @@ Not implemented yet; these remain merge blockers for the complete concept-master
 9. All workflows must work offline after content has been generated, reviewed, and published. AI generation itself requires connectivity/provider access.
 10. Keep interactive package storage unchanged.
 
-## 3. Proposed Room model (next schema version)
+## 3. Current Room model and learning-map contract
 
-### 3.1 Canonical concepts
+### 3.1 Existing canonical concepts and question links
 
-`lesson_concepts`
-- `concept_id` primary key (UUID/string, never derived from mutable display text)
-- `workspace_id`, `book_key`, `unit_key`, `lesson_key`
-- optional `parent_concept_id`
-- `name`, normalized `canonical_name`, `definition`, `learning_objective`
-- `source_pages`, `source_evidence` (short evidence excerpts/anchors, not copied lesson bodies)
-- `status`: DRAFT / NEEDS_REVIEW / APPROVED / ARCHIVED
-- `source_text_hash`, `prompt_template_id`, `prompt_template_version`, `provider`, `model`
-- `created_at`, `updated_at`, optional `reviewed_at`, `reviewed_by`
-- unique/deduplication index scoped to lesson + canonical name, with explicit merge handling rather than silent destructive deduplication.
+- Reuse `ConceptEntity` (`concepts`) as the canonical concept record. It is workspace-scoped and has a stable ID, title, description, source evidence and review state.
+- Reuse `QuestionConceptEntity` (`question_concepts`) for the many-to-many relationship between approved questions and approved concepts.
+- Reuse `QuestionResponseEntity.conceptIdsSnapshotJson` for the concept IDs that applied when the learner submitted the response.
+- Keep `QuestionEntity.conceptTag` only for legacy compatibility and gradual reconciliation. Do not treat it as a canonical foreign key.
+- Do not add a second `lesson_concepts` table or another `question_concepts` table.
 
-`concept_relations`
-- stable relation ID, workspace ID, from/to concept IDs, relation type (PREREQUISITE / PART_OF / EXPLAINS / APPLIES_TO / RELATED_TO), evidence, review status.
-- Prevent self-relations and duplicate directed edges.
+### 3.2 Lesson objectives and objective-concept mapping
 
-### 3.2 Curriculum and assessment links
+The Issue #20 stage-1 branch adds:
 
-`question_concepts`
-- question ID + concept ID + relation role/weight + source (teacher/AI/import) + reviewed flag.
-- Composite uniqueness prevents duplicate links.
-- Only reviewed/approved questions are eligible for student assessment; mappings to draft concepts remain draft.
+`LearningObjectiveEntity` (`learning_objectives`)
+- Stable objective ID and workspace/book/unit/lesson scope.
+- Stable objective key, title, description and measurable performance indicator.
+- Cognitive level, source evidence and CORE/ENRICHMENT priority.
+- DRAFT/APPROVED review state with approval timestamp and actor.
+- Unique objective key within the lesson.
 
-`assessment_answer_attempts`
-- one row per question answered in an assessment attempt
-- assessment attempt ID, assessment ID, question ID, learner ID, workspace ID
-- selected answer / normalized response, correctness, awarded score, max score, duration/answer timestamp
-- immutable snapshot of the question's concept IDs (or a child mapping table) at answer time, so later teacher edits to question mappings do not rewrite historical mastery evidence.
-- Preserve existing aggregate `assessment_attempts`; derive/check aggregates from detail rows for new attempts and compare them in tests.
+`ObjectiveConceptEntity` (`objective_concepts`)
+- Workspace ID, objective ID and concept ID.
+- Approval timestamp and actor.
+- Composite uniqueness prevents duplicate objective-concept links.
+- A concept can support multiple objectives, and an objective can be supported by multiple concepts. Existing concept records are reused across lessons where the concept identity is the same.
 
-The assessment-to-concept relationship should normally be derived through its included approved questions. Add a direct `assessment_concepts` table only if the product later needs explicit blueprint weights or required concept coverage independent of questions.
+Approval contract:
+1. The teacher reviews and approves the structured objectives draft first.
+2. Concept extraction receives the objective keys and returns one or more objective keys for each concept.
+3. Concept approval is rejected if the lesson has no approved objectives or if a referenced objective key is missing/unapproved.
+4. Existing approved objectives/concepts are not silently overwritten by regenerated content.
+5. AI responses remain drafts until the teacher invokes the existing approval workflow.
+
+Question-to-objective mapping is not included in stage 1; it belongs to the next stage. Do not infer it from concept mappings.
 
 ### 3.3 Critical-thinking question types (simplified)
 
@@ -184,7 +191,7 @@ Suggested grading states: `PENDING_REVIEW`, `AI_SUGGESTED`, `GRADED_MANUAL`, `GR
 ## 6. Required test matrix
 
 ### Migration and backup
-- 26→next migration preserves all existing rows and indexes.
+- 28→29 migration preserves all existing rows and creates the lesson objective and objective-concept tables.
 - Fresh database schema matches exported Room schema.
 - Full backup export/restore round-trip preserves concepts, links, question approvals, mappings, attempts, and answer details, recommendations, and events.
 - Re-import is idempotent and does not duplicate canonical IDs or append duplicate events.
@@ -214,10 +221,10 @@ Suggested grading states: `PENDING_REVIEW`, `AI_SUGGESTED`, `GRADED_MANUAL`, `GR
 
 ## 7. Implementation order
 
-1. Add stable concept entities, mappings, DAOs, migration, schema export, and backup/restore support.
+1. Reuse existing concept entities and question-concept mappings; persist lesson objectives and objective-concept links with migration and backup/restore support.
 2. Add repository APIs and pure domain logic for concept identity, mastery evidence, and recommendation lifecycle.
 3. Extend AI response contracts and parsing for concept extraction and the two error-analysis question types; retain the shared AI service.
-4. Add teacher review and approved-concept mapping workflows.
+4. Complete teacher review for objectives/concepts, then add approved question-to-objective mappings without duplicating question-concept links.
 5. Add per-question exam answer persistence and update exam completion transaction.
 6. Connect concept-aware analytics, evidence-backed recommendation history, and parent/admin reports.
 7. Complete learner scoring/feedback for the two question types using existing quiz/exam flows.

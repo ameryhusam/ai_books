@@ -8,6 +8,10 @@ import com.example.data.firebase.AnalyticsTracker
 import com.example.data.local.ConceptEntity
 import com.example.data.ai.AiModelDefinition
 import com.example.data.ai.BookIndexPromptRegistry
+import com.example.data.ai.LearningMapContextBuilder
+import com.example.data.ai.QuestionReviewContextBuilder
+import com.example.data.ai.LessonAuthoringOrchestrator
+import com.example.data.repository.ContentReviewReportLinker
 import com.example.data.ai.AiModelCatalogDefaults
 import com.example.data.ai.AiExecutionException
 import com.example.data.ai.AiExecutionFailureKind
@@ -3835,7 +3839,7 @@ class MainViewModel(
 
     fun approveDraft(draftId: String) {
         viewModelScope.launch {
-            val syncedQuestions = repository.approveDraft(draftId)
+            val syncedQuestions = repository.approveDraft(draftId, approvedBy = currentUserId)
             if (isCloudAuthenticated) {
                 firestoreSync.updateDraftStatus(currentUserId, draftId, DraftStatus.APPROVED)
             }
@@ -5296,12 +5300,47 @@ class MainViewModel(
                 append("\nأعد في bookQuestionIds المعرفات التي تخدم الدرس فقط، دون إنشاء معرفات جديدة.")
             }
         } else ""
-        val requestExtra = listOf(effectiveExtra, learnerEvidence, interactiveLessonQuestionContext)
-            .filter { it.isNotBlank() }.joinToString("\n\n")
+        val questionReviewContext = if (
+            operation == StudioGenerationOperation.REVIEW && snapshot.task == TaskType.QUESTIONS
+        ) QuestionReviewContextBuilder.build(workspaceQuestions.value, lesson) else ""
         generationJob?.cancel()
         generationJob = viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, activeDraftId = "", generatedResult = "", generatedDisplayResult = "", generationProgressPercent = 2, generationStage = "بدء تجهيز الطلب") }
             try {
+                // Match bulk authoring: resolve the latest lesson-scoped objective and concept
+                // drafts from Room before building downstream single-lesson requests.
+                val workspace = snapshot.workspace
+                val lessonDrafts = if (workspace != null) {
+                    repository.getWorkspaceDraftsSnapshot(workspace.workspaceId, workspace.rootPath)
+                        .filter {
+                            it.bookKey == lesson.bookKey &&
+                                it.unitKey == lesson.unitKey &&
+                                it.lessonKey == lesson.lessonKey
+                        }
+                } else emptyList()
+                val latestByTask = lessonDrafts.groupBy { it.task }.mapValues { (_, drafts) ->
+                    drafts.maxByOrNull { it.version }
+                }
+                val reviewedDraft = if (operation == StudioGenerationOperation.REVIEW) {
+                    lessonDrafts.firstOrNull {
+                        it.id == snapshot.activeDraftId &&
+                            it.task == snapshot.task &&
+                            it.content == snapshot.generatedResult
+                    } ?: latestByTask[snapshot.task]?.takeIf { it.content == snapshot.generatedResult }
+                } else null
+                val objectiveContext = latestByTask[TaskType.OBJECTIVES]?.content.orEmpty()
+                val conceptContext = latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
+                val contextTask = if (operation == StudioGenerationOperation.REVIEW) snapshot.task else effectiveTask
+                val learningMapContext = LearningMapContextBuilder.build(
+                    task = contextTask,
+                    objectiveContext = objectiveContext,
+                    conceptContext = conceptContext
+                )
+                val requestExtra = buildString {
+                    listOf(LessonAuthoringOrchestrator.masterContext(contextTask), effectiveExtra, learnerEvidence, interactiveLessonQuestionContext, learningMapContext, questionReviewContext)
+                        .filter { it.isNotBlank() }
+                        .forEach { append(it).append("\n\n") }
+                }.trim()
                 val out = repository.generateContent(
                     workspaceId = snapshot.workspace?.workspaceId.orEmpty(),
                     lesson = lesson,
@@ -5326,6 +5365,18 @@ class MainViewModel(
                         _uiState.update { it.copy(generationProgressPercent = percent, generationStage = stage) }
                     }
                 )
+                val outputText = if (effectiveTask == TaskType.CONTENT_REVIEW) {
+                    ContentReviewReportLinker.attachTarget(
+                        reportJson = out.text,
+                        reviewedTask = snapshot.task,
+                        reviewedDraftId = reviewedDraft?.id,
+                        reviewedDraftVersion = reviewedDraft?.version,
+                        reviewedContent = snapshot.generatedResult
+                    )
+                } else out.text
+                val outputGeneration = if (effectiveTask == TaskType.CONTENT_REVIEW) {
+                    out.copy(contentHash = ContentReviewReportLinker.contentSha256(outputText))
+                } else out
                 val wsId = snapshot.workspace?.workspaceId.orEmpty()
                 val sourceQuestionsParsed = if (effectiveTask == TaskType.SOURCE_QUESTIONS) {
                     runCatching { QuestionBankEngine.parseSourceQuestions(out.text, wsId, lesson) }.getOrNull()
@@ -5338,13 +5389,13 @@ class MainViewModel(
                 _uiState.update {
                     it.copy(
                         task = effectiveTask,
-                        generatedResult = out.text,
+                        generatedResult = outputText,
                         generatedDisplayResult = when (effectiveTask) {
-                            TaskType.LESSON_TEXT -> repository.extractLessonTextFromOutput(out.text)
-                            TaskType.QUESTIONS -> QuestionBankEngine.formatGeneratedQuestionsForPreview(out.text)
-                            TaskType.SOURCE_QUESTIONS -> runCatching { QuestionBankEngine.formatSourceQuestionsForPreview(out.text, wsId, lesson) }.getOrDefault(out.text)
-                            TaskType.INTERACTIVE_LESSON -> InteractiveLessonParser.formatForPreview(out.text)
-                            else -> out.text
+                            TaskType.LESSON_TEXT -> repository.extractLessonTextFromOutput(outputText)
+                            TaskType.QUESTIONS -> QuestionBankEngine.formatGeneratedQuestionsForPreview(outputText)
+                            TaskType.SOURCE_QUESTIONS -> runCatching { QuestionBankEngine.formatSourceQuestionsForPreview(outputText, wsId, lesson) }.getOrDefault(out.text)
+                            TaskType.INTERACTIVE_LESSON -> InteractiveLessonParser.formatForPreview(outputText)
+                            else -> outputText
                         },
                         generatedQuestionExpectedCount = if (effectiveTask == TaskType.QUESTIONS) snapshot.questionCount else null,
                         generatedQuestionExpectedTypeIds = if (effectiveTask == TaskType.QUESTIONS) snapshot.selectedQuestionTypeIds else emptyList(),
@@ -5357,7 +5408,7 @@ class MainViewModel(
                         activeDraftPromptUsed = out.promptUsed,
                         activeDraftResponseSchemaJson = out.responseSchemaJson,
                         activeDraftRequestFingerprint = out.requestFingerprint,
-                        activeDraftContentHash = out.contentHash,
+                        activeDraftContentHash = outputGeneration.contentHash,
                         activeDraftSourcePdfHash = out.sourcePdfHash,
                         generationProgressPercent = 94,
                         generationStage = "تم استلام المحتوى؛ جارٍ حفظ المسودة والتحقق"
@@ -5370,11 +5421,12 @@ class MainViewModel(
                         task = effectiveTask,
                         providerLabel = out.providerLabel,
                         model = out.model,
-                        text = out.text,
+                        text = outputText,
                         title = if (operation == StudioGenerationOperation.REVIEW) "مراجعة " + snapshot.task.labelAr else lesson.title,
                         sourceText = snapshot.sourceText,
                         status = DraftStatus.DRAFT,
-                        generation = out
+                        generation = outputGeneration,
+                        expectedLatestVersion = latestByTask[effectiveTask]?.version ?: 0
                     )
                 }.onFailure { if (it is CancellationException) throw it }
                 val persistedDraft = draftSaveResult.getOrNull()
@@ -5453,7 +5505,7 @@ class MainViewModel(
                 }
                 _uiState.update {
                     it.copy(
-                        generatedResult = out.text,
+                        generatedResult = outputText,
                         generatedQuestionExpectedCount = if (effectiveTask == TaskType.QUESTIONS) snapshot.questionCount else null,
                         generatedQuestionExpectedTypeIds = if (effectiveTask == TaskType.QUESTIONS) snapshot.selectedQuestionTypeIds else emptyList(),
                         generatedQuestionExpectedDifficultyId = if (effectiveTask == TaskType.QUESTIONS) snapshot.questionDifficulty.id else "",
@@ -5535,12 +5587,7 @@ class MainViewModel(
 
         val plannedTasks = when (snapshot.studioGenerationMode) {
             StudioGenerationMode.BULK_QUESTIONS -> listOf(TaskType.QUESTIONS)
-            StudioGenerationMode.BULK_FULL_CONTENT -> listOf(
-                TaskType.LESSON_TEXT, TaskType.CONCEPTS, TaskType.OBJECTIVES, TaskType.SOURCE_QUESTIONS,
-                TaskType.EXPLANATION, TaskType.SUMMARY, TaskType.VOCABULARY, TaskType.WORKED_EXAMPLES,
-                TaskType.LESSON_REVIEW, TaskType.DIFFICULTY_ADAPTER, TaskType.QUESTIONS, TaskType.INTERACTIVE_LESSON,
-                TaskType.EDUCATIONAL_ACTIVITIES, TaskType.ASSESSMENT, TaskType.REMEDIATION
-            )
+            StudioGenerationMode.BULK_FULL_CONTENT -> LessonAuthoringOrchestrator.fullLessonPlan()
             StudioGenerationMode.SINGLE_LESSON -> emptyList()
         }
         val operation = snapshot.studioGenerationOperation
@@ -5572,12 +5619,13 @@ class MainViewModel(
                     }
                     val sourceWasStored = source.isNotBlank()
                     var conceptContext = latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
+                    var objectiveContext = latestByTask[TaskType.OBJECTIVES]?.content.orEmpty()
                     val lessonTaskPlan = if (snapshot.studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS) {
-                        buildList {
-                            if (source.isBlank()) add(TaskType.LESSON_TEXT)
-                            if (latestByTask[TaskType.CONCEPTS] == null) add(TaskType.CONCEPTS)
-                            add(TaskType.QUESTIONS)
-                        }
+                        LessonAuthoringOrchestrator.questionBankPlan(
+                            hasStoredLessonText = source.isNotBlank(),
+                            hasObjectiveDraft = latestByTask[TaskType.OBJECTIVES] != null,
+                            hasConceptDraft = latestByTask[TaskType.CONCEPTS] != null
+                        )
                     } else plannedTasks
 
                     if (source.isBlank() && (lesson.pdfPageStart == null || lesson.pdfPageEnd == null || lesson.pdfPageEnd < lesson.pdfPageStart)) {
@@ -5614,6 +5662,8 @@ class MainViewModel(
                         val sourceForRequest = if (originalTask == TaskType.LESSON_TEXT && operation != StudioGenerationOperation.REVIEW && source.isBlank()) "" else source
                         val extra = buildString {
                             append(BookIndexPromptRegistry.blueprintFor(effectiveTask).quickInstructions)
+                            append("\n\n")
+                            append(LessonAuthoringOrchestrator.masterContext(originalTask))
                             when (operation) {
                                 StudioGenerationOperation.GENERATE -> Unit
                                 StudioGenerationOperation.UPDATE -> if (existing != null) {
@@ -5626,9 +5676,20 @@ class MainViewModel(
                                     append(existing?.content.orEmpty())
                                 }
                             }
-                            if (originalTask == TaskType.QUESTIONS) {
-                                if (conceptContext.isNotBlank()) {
-                                    append("\nالمفاهيم المرشحة من الدرس:\n").append(conceptContext)
+                            val learningMapContext = LearningMapContextBuilder.build(
+                                task = originalTask,
+                                objectiveContext = objectiveContext,
+                                conceptContext = conceptContext
+                            )
+                            if (learningMapContext.isNotBlank()) {
+                                append("\n")
+                                append(learningMapContext)
+                            }
+                            if (operation == StudioGenerationOperation.REVIEW && originalTask == TaskType.QUESTIONS) {
+                                val questionReviewContext = QuestionReviewContextBuilder.build(workspaceQuestions.value, lesson)
+                                if (questionReviewContext.isNotBlank()) {
+                                    append("\n\n")
+                                    append(questionReviewContext)
                                 }
                             }
                         }
@@ -5662,6 +5723,18 @@ class MainViewModel(
                                     }
                                 }
                             )
+                            val outputText = if (effectiveTask == TaskType.CONTENT_REVIEW && existing != null) {
+                                ContentReviewReportLinker.attachTarget(
+                                    reportJson = output.text,
+                                    reviewedTask = originalTask,
+                                    reviewedDraftId = existing.id,
+                                    reviewedDraftVersion = existing.version,
+                                    reviewedContent = existing.content
+                                )
+                            } else output.text
+                            val outputGeneration = if (effectiveTask == TaskType.CONTENT_REVIEW) {
+                                output.copy(contentHash = ContentReviewReportLinker.contentSha256(outputText))
+                            } else output
                             val isQuestionOnlyPrerequisite =
                                 snapshot.studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS &&
                                     originalTask != TaskType.QUESTIONS
@@ -5672,14 +5745,15 @@ class MainViewModel(
                                     task = effectiveTask,
                                     providerLabel = output.providerLabel,
                                     model = output.model,
-                                    text = output.text,
+                                    text = outputText,
                                     title = if (operation == StudioGenerationOperation.REVIEW) "مراجعة " + originalTask.labelAr else lesson.title,
                                     sourceText = source.ifBlank { sourceForRequest },
                                     status = DraftStatus.DRAFT,
-                                    generation = output
+                                    generation = outputGeneration,
+                                    expectedLatestVersion = latestByTask[effectiveTask]?.version ?: 0
                                 )
                                 savedCount++
-                                lastVisibleResult = output.text
+                                lastVisibleResult = outputText
                                 lastVisibleTask = effectiveTask
                                 if (isCloudAuthenticated) {
                                     runCatching { firestoreSync.upsertDraft(currentUserId, persisted) }
@@ -5688,6 +5762,9 @@ class MainViewModel(
                             }
                             if (originalTask == TaskType.LESSON_TEXT && operation != StudioGenerationOperation.REVIEW) {
                                 source = repository.extractLessonTextFromOutput(output.text)
+                            }
+                            if (originalTask == TaskType.OBJECTIVES && operation != StudioGenerationOperation.REVIEW) {
+                                objectiveContext = output.text
                             }
                             if (originalTask == TaskType.CONCEPTS && operation != StudioGenerationOperation.REVIEW) {
                                 conceptContext = output.text

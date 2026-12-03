@@ -5,6 +5,8 @@ import com.example.data.local.AssessmentAttemptEntity
 import com.example.data.local.QuestionResponseEntity
 import com.example.data.local.QuestionConceptEntity
 import com.example.data.local.ConceptEntity
+import com.example.data.local.LearningObjectiveEntity
+import com.example.data.local.ObjectiveConceptEntity
 import com.example.data.local.LessonEntity
 import com.example.data.local.PromptTemplateEntity
 import com.example.data.local.StudyDayEntity
@@ -103,6 +105,31 @@ class WorkspaceCatalogBackupTest {
             approvedAt = "2026-12-02T10:05:00Z",
             approvedBy = "teacher-1"
         )
+        val objective = LearningObjectiveEntity(
+            id = "objective-multiply",
+            workspaceId = workspace.workspaceId,
+            bookKey = book.bookKey,
+            unitKey = unit.unitKey,
+            lessonKey = lesson.lessonKey,
+            objectiveKey = "represent_multiplication",
+            title = "يمثل الضرب",
+            description = "تمثيل الضرب بجمع متكرر",
+            performanceIndicator = "يكتب مجموعاً متكرراً مكافئاً",
+            cognitiveLevel = "تطبيق",
+            sourceEvidence = "7 × 8 = 56",
+            priority = "CORE",
+            reviewStatus = "APPROVED",
+            createdAt = "2026-12-02T10:00:00Z",
+            approvedAt = "2026-12-02T10:05:00Z",
+            approvedBy = "teacher-1"
+        )
+        val objectiveConcept = ObjectiveConceptEntity(
+            workspaceId = workspace.workspaceId,
+            objectiveId = objective.id,
+            conceptId = concept.id,
+            approvedAt = "2026-12-02T10:05:00Z",
+            approvedBy = "teacher-1"
+        )
         val response = QuestionResponseEntity(
             id = "response-1",
             workspaceId = workspace.workspaceId,
@@ -155,6 +182,8 @@ class WorkspaceCatalogBackupTest {
             templates = emptyList(),
             concepts = listOf(concept),
             questionConcepts = listOf(mapping),
+            learningObjectives = listOf(objective),
+            objectiveConcepts = listOf(objectiveConcept),
             questionResponses = listOf(response),
             learnerProfiles = listOf(LearnerProfile.DEFAULT),
             workspace = workspace,
@@ -173,6 +202,10 @@ class WorkspaceCatalogBackupTest {
         assertEquals("APPROVED", restored.concepts.single().reviewStatus)
         assertEquals("teacher-1", restored.concepts.single().approvedBy)
         assertEquals("concept-math", restored.questionConcepts.single().conceptId)
+        assertEquals("represent_multiplication", restored.learningObjectives.single().objectiveKey)
+        assertEquals("يمثل الضرب", restored.learningObjectives.single().title)
+        assertEquals(objective.id, restored.objectiveConcepts.single().objectiveId)
+        assertEquals(concept.id, restored.objectiveConcepts.single().conceptId)
         assertEquals("AI_SUGGESTED", restored.questionResponses.single().gradingStatus)
         assertEquals(0.7, restored.questionResponses.single().aiSuggestedPoints!!, 0.001)
         assertEquals("gemini-3.5-flash", restored.questionResponses.single().aiModel)

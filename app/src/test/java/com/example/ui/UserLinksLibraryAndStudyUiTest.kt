@@ -82,7 +82,7 @@ class UserLinksLibraryAndStudyUiTest {
             )
             .commit()
         context.getSharedPreferences("edumini_parent_links", Context.MODE_PRIVATE).edit()
-            .putStringSet("linked_parent_local", setOf("learner_ali"))
+            .putString("links_parent_local", """["learner_ali"]""")
             .commit()
 
         try {
@@ -198,21 +198,28 @@ class UserLinksLibraryAndStudyUiTest {
                 model = "gemini-2.5-flash",
                 content = """
                     {
-                      "schemaVersion": "edu.interactive_lesson.v1",
-                      "lessonTitle": "الدرس الأول",
+                      "schemaVersion": 1,
+                      "title": "الدرس الأول",
+                      "objective": "فهم الفكرة الرئيسية",
+                      "introduction": "مقدمة قصيرة للدرس.",
                       "sections": [
                         {
                           "id": "sec_1",
-                          "type": "CONCEPT",
                           "title": "الفكرة الرئيسية",
-                          "body": "نص الدرس التفاعلي التعليمي",
-                          "prompt": "",
-                          "options": [],
-                          "correctAnswer": "",
-                          "hint": "",
-                          "conceptTag": "فهم"
+                          "conceptTag": "فهم",
+                          "explanation": "نص الدرس التفاعلي التعليمي",
+                          "visualType": "text",
+                          "visualDescription": "عرض الفكرة في فقرة واضحة.",
+                          "workedExample": "مثال مبسط.",
+                          "checkpoint": {
+                            "question": "ما الفكرة الرئيسية؟",
+                            "options": ["الفكرة الأولى", "الفكرة الثانية"],
+                            "answer": "الفكرة الأولى"
+                          }
                         }
                       ],
+                      "keyPoints": ["الفكرة الرئيسية"],
+                      "summary": "ملخص قصير.",
                       "bookQuestionIds": []
                     }
                 """.trimIndent(),
@@ -239,12 +246,12 @@ class UserLinksLibraryAndStudyUiTest {
             }
 
             // Switch to Interactive Lesson tab (index 1)
-            composeRule.onNodeWithTag("study_tab_1").performClick()
+            composeRule.onNodeWithTag("student_study_tab_1").performClick()
             composeRule.waitForIdle()
 
             // Side-by-side / pinned book page viewer is displayed alongside interactive content
             composeRule.onNodeWithTag("interactive_side_page_viewer").assertIsDisplayed()
-            composeRule.onNodeWithText("الفكرة الرئيسية").assertIsDisplayed()
+            composeRule.onNodeWithText("الفكرة الرئيسية").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("study_toggle_pdf_button")
                 .assertIsDisplayed()
                 .assertTextContains("إخفاء صفحات الكتاب")

@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.contentOrNull
 
 object InteractiveLessonParser {
@@ -24,20 +25,34 @@ object InteractiveLessonParser {
         val root = runCatching { json.parseToJsonElement(cleaned) as? JsonObject }.getOrNull() ?: return null
         val allowedRoot = setOf("schemaVersion", "title", "objective", "introduction", "sections", "keyPoints", "summary", "bookQuestionIds")
         if (root.keys.any { it !in allowedRoot }) return null
+        val schemaVersion = root["schemaVersion"]
+        if (schemaVersion != null && (schemaVersion as? JsonPrimitive)?.intOrNull != 1) return null
         val title = string(root, "title")
         val objective = string(root, "objective")
         val introduction = string(root, "introduction")
         val sectionsArray = root["sections"] as? JsonArray ?: return null
+        val allowedSection = setOf("id", "title", "conceptTag", "explanation", "visualType", "visualDescription", "workedExample", "checkpoint")
+        val allowedCheckpoint = setOf("question", "options", "answer")
         val sections = sectionsArray.mapIndexed { index, element ->
             val item = element as? JsonObject ?: return null
+            if (item.keys.any { it !in allowedSection }) return null
             val sectionTitle = string(item, "title")
             val explanation = string(item, "explanation")
             if (sectionTitle.isBlank() || explanation.isBlank()) return null
-            val checkpoint = item["checkpoint"] as? JsonObject
+            val checkpointElement = item["checkpoint"]
+            val checkpoint = checkpointElement as? JsonObject
+            if (checkpointElement != null && checkpoint == null) return null
+            if (checkpoint != null && checkpoint.keys.any { it !in allowedCheckpoint }) return null
             val checkpointQuestion = checkpoint?.let { string(it, "question") }.orEmpty()
-            val checkpointOptions = checkpoint?.let { stringList(it["options"]) }.orEmpty()
+            val checkpointOptions = checkpoint?.let { stringList(it["options"]) ?: return null }.orEmpty()
             val checkpointAnswer = checkpoint?.let { string(it, "answer") }.orEmpty()
-            if (checkpoint != null && (checkpointQuestion.isBlank() || checkpointOptions.size < 2 || checkpointAnswer !in checkpointOptions)) return null
+            if (checkpoint != null && (
+                    checkpointQuestion.isBlank() ||
+                        checkpointOptions.size < 2 ||
+                        checkpointOptions.distinct().size != checkpointOptions.size ||
+                        checkpointAnswer !in checkpointOptions
+                )
+            ) return null
             InteractiveLessonSection(
                 title = sectionTitle,
                 conceptTag = string(item, "conceptTag"),
@@ -47,16 +62,19 @@ object InteractiveLessonParser {
                 workedExample = string(item, "workedExample"),
                 checkpointQuestion = checkpointQuestion,
                 checkpointOptions = checkpointOptions,
-                checkpointAnswer = checkpointAnswer
+                checkpointAnswer = checkpointAnswer,
+                // Keep an authored ID; provide a deterministic legacy fallback for older AI output.
+                id = string(item, "id").ifBlank { "section-${(index + 1).toString().padStart(4, '0')}" }
             )
         }
         if (sections.size != sectionsArray.size) return null
+        if (sections.map { it.id }.distinct().size != sections.size) return null
         if (title.isBlank() || objective.isBlank() || introduction.isBlank() || sections.isEmpty()) return null
-        val keyPoints = stringList(root["keyPoints"])
+        val keyPoints = stringList(root["keyPoints"]) ?: return null
         val summary = string(root, "summary")
-        val questionIdsElement = root["bookQuestionIds"] as? JsonArray ?: return null
-        val questionIds = stringList(questionIdsElement).distinct()
-        if (keyPoints.isEmpty() || summary.isBlank()) return null
+        val questionIds = stringList(root["bookQuestionIds"]) ?: return null
+        if (keyPoints.isEmpty() || keyPoints.any { it.isBlank() } || summary.isBlank()) return null
+        if (questionIds.distinct().size != questionIds.size) return null
         if (sections.none { it.checkpointQuestion.isNotBlank() } && questionIds.isEmpty()) return null
         if (allowedBookQuestionIds != null && questionIds.any { it !in allowedBookQuestionIds }) return null
         return InteractiveLessonModel(
@@ -95,8 +113,14 @@ object InteractiveLessonParser {
     }
 
     private fun string(obj: JsonObject, key: String): String =
-        (obj[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        (obj[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull.orEmpty()
 
-    private fun stringList(element: kotlinx.serialization.json.JsonElement?): List<String> =
-        (element as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.filter { it.isNotBlank() }.orEmpty()
+    private fun stringList(element: kotlinx.serialization.json.JsonElement?): List<String>? {
+        val array = element as? JsonArray ?: return null
+        return array.map { item ->
+            val primitive = item as? JsonPrimitive ?: return null
+            if (!primitive.isString) return null
+            primitive.content
+        }
+    }
 }

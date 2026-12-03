@@ -1084,7 +1084,9 @@ data class InteractiveLessonSection(
     val workedExample: String = "",
     val checkpointQuestion: String = "",
     val checkpointOptions: List<String> = emptyList(),
-    val checkpointAnswer: String = ""
+    val checkpointAnswer: String = "",
+    /** Stable within a lesson and preserved by the versioned JSON exchange. */
+    val id: String = ""
 )
 
 data class InteractiveLessonModel(

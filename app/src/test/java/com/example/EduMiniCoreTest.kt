@@ -34,6 +34,7 @@ import com.example.data.local.StudyDayEntity
 import com.example.data.packageimport.InteractivePackageImporter
 import com.example.data.repository.ConceptMasteryEngine
 import com.example.data.repository.EduMiniRepository
+import com.example.data.repository.StaleDraftRevisionException
 import com.example.data.repository.InteractiveActivityParser
 import com.example.data.repository.LearningProgressAnalytics
 import com.example.data.repository.LessonSequenceGate
@@ -1455,6 +1456,33 @@ class EduMiniCoreTest {
         )
         assertEquals("ws-qb-export", draft.workspaceId)
 
+        val nextRevision = repo.persistDraft(
+            workspaceId = ws.workspaceId,
+            lesson = lesson,
+            task = TaskType.QUESTIONS,
+            providerLabel = "Gemini",
+            model = "gemini-3.5-flash",
+            text = "نسخة أحدث من الأسئلة",
+            title = lesson.title,
+            sourceText = "نص الدرس",
+            expectedLatestVersion = draft.version
+        )
+        assertEquals(draft.version + 1, nextRevision.version)
+        val staleWrite = runCatching {
+            repo.persistDraft(
+                workspaceId = ws.workspaceId,
+                lesson = lesson,
+                task = TaskType.QUESTIONS,
+                providerLabel = "Gemini",
+                model = "gemini-3.5-flash",
+                text = "نسخة قديمة متأخرة",
+                title = lesson.title,
+                sourceText = "نص الدرس",
+                expectedLatestVersion = draft.version
+            )
+        }.exceptionOrNull()
+        assertTrue(staleWrite is StaleDraftRevisionException)
+
         val savedFromDraft = repo.saveQuestionsFromDraftText(ws.workspaceId, lesson, draft.content)
         assertEquals(1, savedFromDraft.size)
 
@@ -1484,7 +1512,7 @@ class EduMiniCoreTest {
             activeLearnerId = "device-only-learner"
         )
         assertTrue(receipt.entriesCount >= 2)
-        assertEquals(1, receipt.draftsCount)
+        assertEquals(2, receipt.draftsCount)
         assertEquals(2, receipt.questionsCount)
 
         val zipNames = mutableListOf<String>()
@@ -1579,7 +1607,7 @@ class EduMiniCoreTest {
         val reimported = repo.commitStagedWorkspaces(secondPreview, listOf("G04")).single()
         assertEquals(imported.workspaceId, reimported.workspaceId)
         assertEquals(2, repo.observeQuestionsForWorkspace(reimported.workspaceId).first().size)
-        assertEquals(1, repo.observeDraftsForWorkspace(reimported.workspaceId, reimported.rootPath).first().size)
+        assertEquals(2, repo.observeDraftsForWorkspace(reimported.workspaceId, reimported.rootPath).first().size)
         assertEquals(1, db.eduMiniDao().observeBooksForWorkspace(reimported.workspaceId).first().size)
         assertEquals(1, db.eduMiniDao().observeLessonsForWorkspace(reimported.workspaceId).first().size)
         assertEquals(1, db.eduMiniDao().observeWorkspaceUnits(reimported.workspaceId).first().size)

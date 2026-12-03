@@ -13,6 +13,8 @@ import com.example.data.local.QuestionEntity
 import com.example.data.local.QuestionResponseEntity
 import com.example.data.local.QuestionConceptEntity
 import com.example.data.local.ConceptEntity
+import com.example.data.local.ObjectiveConceptEntity
+import com.example.data.local.LearningObjectiveEntity
 import com.example.data.local.StudyDayEntity
 import com.example.data.local.TeacherNoteEntity
 import com.example.data.local.WorkspaceEntity
@@ -150,6 +152,35 @@ data class BackupConceptDto(
 data class BackupQuestionConceptDto(
     val workspaceId: String,
     val questionId: String,
+    val conceptId: String,
+    val approvedAt: String,
+    val approvedBy: String
+)
+
+@Serializable
+data class BackupLearningObjectiveDto(
+    val id: String,
+    val workspaceId: String,
+    val bookKey: String,
+    val unitKey: String,
+    val lessonKey: String,
+    val objectiveKey: String,
+    val title: String,
+    val description: String,
+    val performanceIndicator: String,
+    val cognitiveLevel: String,
+    val sourceEvidence: String,
+    val priority: String = "CORE",
+    val reviewStatus: String = "DRAFT",
+    val createdAt: String,
+    val approvedAt: String? = null,
+    val approvedBy: String? = null
+)
+
+@Serializable
+data class BackupObjectiveConceptDto(
+    val workspaceId: String,
+    val objectiveId: String,
     val conceptId: String,
     val approvedAt: String,
     val approvedBy: String
@@ -370,6 +401,8 @@ data class EduMiniBackupBundle(
     val questionAttempts: List<BackupQuestionAttemptDto> = emptyList(),
     val concepts: List<BackupConceptDto> = emptyList(),
     val questionConcepts: List<BackupQuestionConceptDto> = emptyList(),
+    val learningObjectives: List<BackupLearningObjectiveDto> = emptyList(),
+    val objectiveConcepts: List<BackupObjectiveConceptDto> = emptyList(),
     val questionResponses: List<BackupQuestionResponseDto> = emptyList(),
     val assessments: List<BackupAssessmentDto> = emptyList(),
     val attempts: List<BackupAttemptDto> = emptyList(),
@@ -925,6 +958,8 @@ object WorkspaceExporter {
         questionAttempts: List<com.example.data.local.QuestionAttemptEntity> = emptyList(),
         concepts: List<ConceptEntity> = emptyList(),
         questionConcepts: List<QuestionConceptEntity> = emptyList(),
+        learningObjectives: List<LearningObjectiveEntity> = emptyList(),
+        objectiveConcepts: List<ObjectiveConceptEntity> = emptyList(),
         questionResponses: List<QuestionResponseEntity> = emptyList(),
         learnerProfiles: List<LearnerProfile> = emptyList(),
         activeLearnerId: String = LearnerProfile.DEFAULT_USER_ID,
@@ -1049,6 +1084,22 @@ object WorkspaceExporter {
             questionConcepts = questionConcepts.map {
                 BackupQuestionConceptDto(
                     workspaceId = it.workspaceId, questionId = it.questionId,
+                    conceptId = it.conceptId, approvedAt = it.approvedAt, approvedBy = it.approvedBy
+                )
+            },
+            learningObjectives = learningObjectives.map {
+                BackupLearningObjectiveDto(
+                    id = it.id, workspaceId = it.workspaceId, bookKey = it.bookKey,
+                    unitKey = it.unitKey, lessonKey = it.lessonKey, objectiveKey = it.objectiveKey,
+                    title = it.title, description = it.description,
+                    performanceIndicator = it.performanceIndicator, cognitiveLevel = it.cognitiveLevel,
+                    sourceEvidence = it.sourceEvidence, priority = it.priority, reviewStatus = it.reviewStatus,
+                    createdAt = it.createdAt, approvedAt = it.approvedAt, approvedBy = it.approvedBy
+                )
+            },
+            objectiveConcepts = objectiveConcepts.map {
+                BackupObjectiveConceptDto(
+                    workspaceId = it.workspaceId, objectiveId = it.objectiveId,
                     conceptId = it.conceptId, approvedAt = it.approvedAt, approvedBy = it.approvedBy
                 )
             },

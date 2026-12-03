@@ -6,6 +6,8 @@ import com.example.ui.StudioGenerationOperation
 import com.example.data.workspace.LessonSourcePageRangeResolver
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -110,6 +112,10 @@ import com.example.model.DraftStatus
 import com.example.model.InteractivePackageRecord
 import com.example.model.InteractiveActivityModel
 import com.example.data.repository.InteractiveActivityParser
+import com.example.data.repository.InteractiveLessonExchange
+import com.example.ui.components.ContentReviewReportPreview
+import com.example.ui.components.ContentReviewReportPreviewParser
+import com.example.data.repository.InteractiveLessonParser
 import com.example.data.workspace.RoomBookIndexProjection
 import com.example.data.repository.QuestionBankEngine
 import com.example.model.QuestionContentPayload
@@ -147,6 +153,7 @@ import com.example.ui.theme.EduYellow
 @Composable
 fun StudioScreen(
     selectedLesson: LessonRef?,
+    allowedBookQuestionIds: Set<String> = emptySet(),
     workspaceBooks: List<BookRef> = emptyList(),
     selectedBookKey: String = "",
     studioGenerationMode: StudioGenerationMode = StudioGenerationMode.SINGLE_LESSON,
@@ -263,6 +270,7 @@ fun StudioScreen(
                 }
                 StudioWorkbench(
                     selectedLesson = selectedLesson,
+                    allowedBookQuestionIds = allowedBookQuestionIds,
                     activeBook = activeBook,
                     workspaceBooks = workspaceBooks,
                     workspaceLessons = workspaceLessons,
@@ -344,6 +352,7 @@ fun StudioScreen(
             ) {
                 StudioWorkbench(
                     selectedLesson = selectedLesson,
+                    allowedBookQuestionIds = allowedBookQuestionIds,
                     activeBook = activeBook,
                     workspaceBooks = workspaceBooks,
                     workspaceLessons = workspaceLessons,
@@ -440,6 +449,7 @@ fun StudioScreen(
 @Composable
 private fun StudioWorkbench(
     selectedLesson: LessonRef?,
+    allowedBookQuestionIds: Set<String>,
     activeBook: BookRef?,
     workspaceBooks: List<BookRef>,
     workspaceLessons: List<LessonRef>,
@@ -518,7 +528,53 @@ private fun StudioWorkbench(
     var workbenchTab by remember { mutableIntStateOf(0) } // 0: Compose, 1: Output & Drafts, 2: Source & Packages
     val studioTask = if (studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS) TaskType.QUESTIONS else task
     var formattedEditMode by remember(studioTask) { mutableStateOf(false) }
-    val canEditFormattedContent = studioTask !in setOf(TaskType.EDUCATIONAL_ACTIVITIES, TaskType.LESSON_TEXT, TaskType.INTERACTIVE_LESSON, TaskType.SOURCE_QUESTIONS)
+    val context = LocalContext.current
+    var pendingLessonExport by remember { mutableStateOf<String?>(null) }
+    val exportLessonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val payload = pendingLessonExport
+        pendingLessonExport = null
+        if (uri != null && payload != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(payload) }
+                    ?: error("تعذر فتح ملف التصدير للكتابة.")
+            }.onSuccess {
+                onShowFeedback("تم تصدير الدرس التفاعلي بصيغة JSON.")
+            }.onFailure { error ->
+                onShowFeedback("تعذر تصدير الدرس: ${error.message ?: "خطأ غير معروف"}")
+            }
+        }
+    }
+    val importLessonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: error("تعذر قراءة ملف JSON.")
+                val imported = InteractiveLessonExchange.validateQuestionReferences(
+                    InteractiveLessonExchange.importJson(raw),
+                    allowedBookQuestionIds
+                )
+                val target = selectedLesson ?: error("اختر درساً من المكتبة أولاً.")
+                require(imported.identity.gradeKey == target.grade &&
+                    imported.identity.bookKey == target.bookKey &&
+                    imported.identity.unitKey == target.unitKey &&
+                    imported.identity.lessonKey == target.lessonKey
+                ) { "هوية الملف لا تطابق الدرس المحدد. لم يتم تحميل المحتوى." }
+                InteractiveLessonExchange.toDraftJson(imported)
+            }.onSuccess { draftJson ->
+                onGeneratedResultChange(draftJson)
+                formattedEditMode = true
+                workbenchTab = 1
+                onShowFeedback("تم تحميل المحتوى كمسودة للمراجعة. لم يُحفظ أو يُعتمد بعد.")
+            }.onFailure { error ->
+                onShowFeedback("رفض استيراد الدرس: ${error.message ?: "ملف غير صالح"}")
+            }
+        }
+    }
+    val canEditFormattedContent = studioTask !in setOf(TaskType.EDUCATIONAL_ACTIVITIES, TaskType.LESSON_TEXT, TaskType.SOURCE_QUESTIONS)
     var promptPreviewExpanded by remember { mutableStateOf(false) }
     var lastResultSeen by remember(selectedLesson) { mutableStateOf(generatedResult) }
 
@@ -537,7 +593,6 @@ private fun StudioWorkbench(
     }
 
     val activeBlueprint = remember(studioTask) { BookIndexPromptRegistry.blueprintFor(studioTask) }
-    val context = LocalContext.current
     val promptTemplateContent = remember(context, activeBlueprint.sourcePath) {
         runCatching {
             context.assets.open(activeBlueprint.sourcePath).bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -1462,6 +1517,62 @@ private fun StudioWorkbench(
                                 }
                             }
 
+                            if (studioTask == TaskType.INTERACTIVE_LESSON) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { importLessonLauncher.launch(arrayOf("application/json", "text/json")) },
+                                        enabled = selectedLesson != null && !isBusy,
+                                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                                            .testTag("import_interactive_lesson_json")
+                                    ) {
+                                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("استيراد JSON")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val lesson = selectedLesson
+                                            if (lesson == null) {
+                                                onShowFeedback("اختر درساً قبل التصدير.")
+                                            } else {
+                                                runCatching {
+                                                    val model = InteractiveLessonParser.parseStrictJson(generatedResult, allowedBookQuestionIds)
+                                                        ?: error("الناتج الحالي لا يطابق مخطط الدرس التفاعلي.")
+                                                    InteractiveLessonExchange.exportJson(
+                                                        gradeKey = lesson.grade,
+                                                        bookKey = lesson.bookKey,
+                                                        unitKey = lesson.unitKey,
+                                                        lessonKey = lesson.lessonKey,
+                                                        lessonTitle = lesson.title,
+                                                        content = model
+                                                    )
+                                                }.onSuccess { payload ->
+                                                    pendingLessonExport = payload
+                                                    exportLessonLauncher.launch("${lesson.lessonKey}_interactive_lesson.json")
+                                                }.onFailure { error ->
+                                                    onShowFeedback("تعذر تجهيز التصدير: ${error.message ?: "المحتوى غير صالح"}")
+                                                }
+                                            }
+                                        },
+                                        enabled = selectedLesson != null && generatedResult.isNotBlank() && !isBusy,
+                                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                                            .testTag("export_interactive_lesson_json")
+                                    ) {
+                                        Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("تصدير JSON")
+                                    }
+                                }
+                                Text(
+                                    "الاستيراد يحمّل المحتوى في المحرر كمسودة فقط. راجع المحتوى ثم احفظ نسخة، ولا يتم الاعتماد إلا عبر إجراء الاعتماد المنفصل.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EduMuted
+                                )
+                            }
+
                             if (generatedResult.isBlank()) {
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
@@ -1496,7 +1607,7 @@ private fun StudioWorkbench(
                                     )
                                 } else if (formattedEditMode && canEditFormattedContent) {
                                     OutlinedTextField(
-                                        value = displayGeneratedResult,
+                                        value = if (studioTask == TaskType.INTERACTIVE_LESSON) generatedResult else displayGeneratedResult,
                                         onValueChange = onGeneratedResultChange,
                                         minLines = 8,
                                         maxLines = 22,
@@ -1515,6 +1626,27 @@ private fun StudioWorkbench(
                                     )
                                 } else {
                                     when {
+                                        studioTask == TaskType.CONTENT_REVIEW -> {
+                                            val report = remember(generatedResult) {
+                                                ContentReviewReportPreviewParser.parse(generatedResult)
+                                            }
+                                            val reviewedDraft = report?.let { metadata ->
+                                                lessonDrafts.firstOrNull {
+                                                    it.id == metadata.reviewedDraftId &&
+                                                        it.version == metadata.reviewedDraftVersion &&
+                                                        it.task.id == metadata.reviewedTask
+                                                }
+                                            }
+                                            if (report != null) {
+                                                ContentReviewReportPreview(
+                                                    model = report,
+                                                    reviewedDraft = reviewedDraft,
+                                                    onOpenReviewedDraft = { reviewedDraft?.let(onLoadDraft) }
+                                                )
+                                            } else {
+                                                EduMarkdownReader(text = generatedResult)
+                                            }
+                                        }
                                         studioTask == TaskType.EDUCATIONAL_ACTIVITIES && interactiveActivityPreview != null ->
                                             InteractiveActivityFormattedPreview(interactiveActivityPreview)
                                         studioTask == TaskType.EDUCATIONAL_ACTIVITIES ->

@@ -454,6 +454,48 @@ data class QuestionConceptEntity(
 )
 
 @Entity(
+    tableName = "learning_objectives",
+    indices = [
+        Index(name = "idx_learning_objectives_lesson", value = ["workspace_id", "book_key", "unit_key", "lesson_key"]),
+        Index(name = "idx_learning_objectives_lesson_key", value = ["workspace_id", "book_key", "unit_key", "lesson_key", "objective_key"], unique = true)
+    ]
+)
+data class LearningObjectiveEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "workspace_id") val workspaceId: String,
+    @ColumnInfo(name = "book_key") val bookKey: String,
+    @ColumnInfo(name = "unit_key") val unitKey: String,
+    @ColumnInfo(name = "lesson_key") val lessonKey: String,
+    @ColumnInfo(name = "objective_key") val objectiveKey: String,
+    @ColumnInfo(name = "title") val title: String,
+    @ColumnInfo(name = "description") val description: String,
+    @ColumnInfo(name = "performance_indicator") val performanceIndicator: String,
+    @ColumnInfo(name = "cognitive_level") val cognitiveLevel: String,
+    @ColumnInfo(name = "source_evidence") val sourceEvidence: String,
+    @ColumnInfo(name = "priority", defaultValue = "'CORE'") val priority: String = "CORE",
+    @ColumnInfo(name = "review_status", defaultValue = "'DRAFT'") val reviewStatus: String = "DRAFT",
+    @ColumnInfo(name = "created_at") val createdAt: String,
+    @ColumnInfo(name = "approved_at") val approvedAt: String? = null,
+    @ColumnInfo(name = "approved_by") val approvedBy: String? = null
+)
+
+@Entity(
+    tableName = "objective_concepts",
+    primaryKeys = ["objective_id", "concept_id"],
+    indices = [
+        Index(name = "idx_objective_concepts_workspace", value = ["workspace_id"]),
+        Index(name = "idx_objective_concepts_concept", value = ["concept_id"])
+    ]
+)
+data class ObjectiveConceptEntity(
+    @ColumnInfo(name = "workspace_id") val workspaceId: String,
+    @ColumnInfo(name = "objective_id") val objectiveId: String,
+    @ColumnInfo(name = "concept_id") val conceptId: String,
+    @ColumnInfo(name = "approved_at") val approvedAt: String,
+    @ColumnInfo(name = "approved_by") val approvedBy: String
+)
+
+@Entity(
     tableName = "question_responses",
     indices = [
         Index(name = "idx_question_responses_workspace_status", value = ["workspace_id", "grading_status", "submitted_at"]),
@@ -867,6 +909,23 @@ interface EduMiniDao {
     @Query("UPDATE generation_drafts SET status = :status WHERE id = :draftId")
     suspend fun updateDraftStatus(draftId: String, status: String)
 
+    @Transaction
+    suspend fun persistApprovedObjectives(draftId: String, objectives: List<LearningObjectiveEntity>) {
+        upsertLearningObjectives(objectives)
+        updateDraftStatus(draftId, "APPROVED")
+    }
+
+    @Transaction
+    suspend fun persistApprovedConceptMap(
+        draftId: String,
+        concepts: List<ConceptEntity>,
+        mappings: List<ObjectiveConceptEntity>
+    ) {
+        concepts.forEach { upsertConcept(it) }
+        insertObjectiveConceptMappings(mappings)
+        updateDraftStatus(draftId, "APPROVED")
+    }
+
     @Query("SELECT * FROM generation_drafts WHERE id = :draftId LIMIT 1")
     suspend fun getDraftById(draftId: String): DraftEntity?
 
@@ -1085,6 +1144,67 @@ interface EduMiniDao {
 
     @Query("SELECT * FROM concepts WHERE workspace_id = :workspaceId ORDER BY title COLLATE NOCASE")
     fun observeConcepts(workspaceId: String): Flow<List<ConceptEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLearningObjective(objective: LearningObjectiveEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLearningObjectives(objectives: List<LearningObjectiveEntity>)
+
+    @Query("SELECT * FROM concepts WHERE workspace_id = :workspaceId AND concept_key = :conceptKey LIMIT 1")
+    suspend fun getConceptByWorkspaceKey(workspaceId: String, conceptKey: String): ConceptEntity?
+
+    @Query("""
+        SELECT * FROM learning_objectives
+        WHERE workspace_id = :workspaceId AND book_key = :bookKey
+          AND unit_key = :unitKey AND lesson_key = :lessonKey
+        ORDER BY objective_key
+    """)
+    suspend fun getLearningObjectivesForLesson(
+        workspaceId: String, bookKey: String, unitKey: String, lessonKey: String
+    ): List<LearningObjectiveEntity>
+
+    @Query("""
+        SELECT * FROM learning_objectives
+        WHERE workspace_id = :workspaceId AND book_key = :bookKey
+          AND unit_key = :unitKey AND lesson_key = :lessonKey
+        ORDER BY objective_key
+    """)
+    fun observeLearningObjectivesForLesson(
+        workspaceId: String, bookKey: String, unitKey: String, lessonKey: String
+    ): Flow<List<LearningObjectiveEntity>>
+
+    @Query("""
+        SELECT * FROM learning_objectives
+        WHERE workspace_id = :workspaceId AND book_key = :bookKey
+          AND unit_key = :unitKey AND lesson_key = :lessonKey
+          AND objective_key = :objectiveKey LIMIT 1
+    """)
+    suspend fun getLearningObjectiveByKey(
+        workspaceId: String, bookKey: String, unitKey: String, lessonKey: String, objectiveKey: String
+    ): LearningObjectiveEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertObjectiveConceptMappings(mappings: List<ObjectiveConceptEntity>)
+
+    @Query("SELECT * FROM learning_objectives WHERE workspace_id = :workspaceId ORDER BY book_key, unit_key, lesson_key, objective_key")
+    fun observeLearningObjectivesForWorkspace(workspaceId: String): Flow<List<LearningObjectiveEntity>>
+
+    @Query("SELECT * FROM objective_concepts WHERE workspace_id = :workspaceId ORDER BY objective_id, concept_id")
+    fun observeObjectiveConceptMappingsForWorkspace(workspaceId: String): Flow<List<ObjectiveConceptEntity>>
+
+    @Query("""
+        SELECT oc.* FROM objective_concepts oc
+        INNER JOIN learning_objectives lo ON lo.id = oc.objective_id AND lo.workspace_id = oc.workspace_id
+        INNER JOIN concepts c ON c.id = oc.concept_id AND c.workspace_id = oc.workspace_id
+        WHERE oc.workspace_id = :workspaceId AND lo.book_key = :bookKey
+          AND lo.unit_key = :unitKey AND lo.lesson_key = :lessonKey
+        ORDER BY lo.objective_key, c.title COLLATE NOCASE
+    """)
+    fun observeObjectiveConceptMappingsForLesson(
+        workspaceId: String, bookKey: String, unitKey: String, lessonKey: String
+    ): Flow<List<ObjectiveConceptEntity>>
+
 
     @Query("SELECT * FROM concepts WHERE id = :conceptId LIMIT 1")
     suspend fun getConcept(conceptId: String): ConceptEntity?
@@ -1422,11 +1542,13 @@ interface EduMiniDao {
         CurriculumSubjectComponentEntity::class,
         ConceptEntity::class,
         QuestionConceptEntity::class,
+        LearningObjectiveEntity::class,
+        ObjectiveConceptEntity::class,
         QuestionResponseEntity::class,
         UserAccountEntity::class,
         ParentStudentLinkEntity::class
     ],
-    version = 28,
+    version = 29,
     exportSchema = true
 )
 abstract class EduMiniDatabase : RoomDatabase() {
@@ -1623,6 +1745,45 @@ abstract class EduMiniDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_28_29 = object : Migration(28, 29) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS learning_objectives (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspace_id TEXT NOT NULL,
+                        book_key TEXT NOT NULL,
+                        unit_key TEXT NOT NULL,
+                        lesson_key TEXT NOT NULL,
+                        objective_key TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        performance_indicator TEXT NOT NULL,
+                        cognitive_level TEXT NOT NULL,
+                        source_evidence TEXT NOT NULL,
+                        priority TEXT NOT NULL DEFAULT 'CORE',
+                        review_status TEXT NOT NULL DEFAULT 'DRAFT',
+                        created_at TEXT NOT NULL,
+                        approved_at TEXT,
+                        approved_by TEXT
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_learning_objectives_lesson ON learning_objectives(workspace_id, book_key, unit_key, lesson_key)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_learning_objectives_lesson_key ON learning_objectives(workspace_id, book_key, unit_key, lesson_key, objective_key)")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS objective_concepts (
+                        workspace_id TEXT NOT NULL,
+                        objective_id TEXT NOT NULL,
+                        concept_id TEXT NOT NULL,
+                        approved_at TEXT NOT NULL,
+                        approved_by TEXT NOT NULL,
+                        PRIMARY KEY(objective_id, concept_id)
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_objective_concepts_workspace ON objective_concepts(workspace_id)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_objective_concepts_concept ON objective_concepts(concept_id)")
+            }
+        }
+
         @Volatile
         private var instance: EduMiniDatabase? = null
 
@@ -1633,7 +1794,7 @@ abstract class EduMiniDatabase : RoomDatabase() {
                     EduMiniDatabase::class.java,
                     "edu-mini-local.db"
                 )
-                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28)
+                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29)
                     .fallbackToDestructiveMigration()
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .addCallback(CurriculumCatalogSeedCallback())

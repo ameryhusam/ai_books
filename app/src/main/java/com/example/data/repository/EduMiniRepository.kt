@@ -28,6 +28,8 @@ import com.example.data.local.GenerationRunEntity
 import com.example.data.local.InteractivePackageEntity
 import com.example.data.local.LessonEntity
 import com.example.data.local.LessonProgressEntity
+import com.example.data.local.ObjectiveConceptEntity
+import com.example.data.local.LearningObjectiveEntity
 import com.example.data.local.LessonTextEntity
 import com.example.data.local.ParentStudentLinkEntity
 import com.example.data.local.PromptTemplateEntity
@@ -131,6 +133,14 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 
+class StaleDraftRevisionException(
+    val expectedVersion: Int,
+    val actualVersion: Int,
+    task: TaskType
+) : IllegalStateException(
+    "تغير إصدار مسودة ${task.labelAr} أثناء التوليد (المتوقع: $expectedVersion، الحالي: $actualVersion). أعد تحميل أحدث مسودة قبل المحاولة."
+)
+
 class EduMiniRepository(
     private val dao: EduMiniDao,
     private val providerStorage: ProviderStorage,
@@ -155,6 +165,7 @@ class EduMiniRepository(
     private val _parentLinksVersion = MutableStateFlow(0L)
     val parentLinksVersion: StateFlow<Long> = _parentLinksVersion.asStateFlow()
     private val userMigrationMutex = Mutex()
+    private val draftPersistenceMutex = Mutex()
     @Volatile private var userMigrationComplete = false
 
     val allWorkspaces: Flow<List<WorkspaceSummary>> = dao.observeAllWorkspaces().map { entities ->
@@ -2769,15 +2780,26 @@ class EduMiniRepository(
         // Question JSON is derived from the canonical question-content contract, not a second editable template schema.
         val responseSchema = when (task) {
             TaskType.QUESTIONS -> QuestionResponseContract.schemaFor(questionTypeIds, difficultyHint)
-            TaskType.SOURCE_QUESTIONS, TaskType.EDUCATIONAL_ACTIVITIES, TaskType.INTERACTIVE_LESSON ->
-                BookIndexPromptRegistry.blueprintFor(task).schemaSnippet
+            TaskType.SOURCE_QUESTIONS, TaskType.EDUCATIONAL_ACTIVITIES, TaskType.INTERACTIVE_LESSON,
+            TaskType.CONTENT_REVIEW -> BookIndexPromptRegistry.blueprintFor(task).schemaSnippet
             else -> activeTemplate?.responseSchemaJson.orEmpty()
         }
         // These contracts protect verbatim source questions, stable question references,
         // and the activity package parser. User response mappings must not rewrite their payloads.
-        val contractLockedTasks = setOf(TaskType.SOURCE_QUESTIONS, TaskType.EDUCATIONAL_ACTIVITIES, TaskType.INTERACTIVE_LESSON)
+        val contractLockedTasks = setOf(
+            TaskType.SOURCE_QUESTIONS,
+            TaskType.EDUCATIONAL_ACTIVITIES,
+            TaskType.INTERACTIVE_LESSON,
+            TaskType.CONTENT_REVIEW
+        )
         val responseMapping = if (task == TaskType.QUESTIONS || task in contractLockedTasks) "" else activeTemplate?.responseMappingJson.orEmpty()
-        val responseFormat = if (task in setOf(TaskType.QUESTIONS, TaskType.SOURCE_QUESTIONS, TaskType.EDUCATIONAL_ACTIVITIES, TaskType.INTERACTIVE_LESSON)) {
+        val responseFormat = if (task in setOf(
+                TaskType.QUESTIONS,
+                TaskType.SOURCE_QUESTIONS,
+                TaskType.EDUCATIONAL_ACTIVITIES,
+                TaskType.INTERACTIVE_LESSON,
+                TaskType.CONTENT_REVIEW
+            )) {
             "json"
         } else {
             activeTemplate?.responseFormat ?: if (responseSchema.isNotBlank()) "json" else "text"
@@ -3010,82 +3032,91 @@ class EduMiniRepository(
         title: String,
         sourceText: String,
         status: DraftStatus = DraftStatus.DRAFT,
-        generation: com.example.model.GeneratedResult? = null
+        generation: com.example.model.GeneratedResult? = null,
+        expectedLatestVersion: Int? = null
     ): DraftRecord {
-        val canonicalWorkspaceId = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
-        val maxVer = dao.getMaxDraftVersion(
-            workspaceId = canonicalWorkspaceId,
-            legacyRootPath = lesson.rootPath,
-            bookKey = lesson.bookKey,
-            unitKey = lesson.unitKey,
-            lessonKey = lesson.lessonKey,
-            task = task.id
-        )
-        val nextVersion = maxVer + 1
-        val id = "draft-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}"
-        val createdAt = Instant.now().toString()
-        val provenanceSource = sourceText.trim()
-        val sourceHash = sha256Short(provenanceSource)
-        val sourceIndexSha256 = dao.getWorkspaceIndexForBook(canonicalWorkspaceId, lesson.bookKey)
-            ?.indexSha256
-            .orEmpty()
-        val record = DraftRecord(
-            id = id,
-            workspaceId = canonicalWorkspaceId,
-            grade = lesson.grade,
-            bookKey = lesson.bookKey,
-            unitKey = lesson.unitKey,
-            lessonKey = lesson.lessonKey,
-            task = task,
-            title = title,
-            provider = providerLabel,
-            model = model,
-            createdAt = createdAt,
-            content = text,
-            status = status.id,
-            version = nextVersion,
-            sourcePages = lesson.pageRange,
-            sourceHash = sourceHash,
-            templateId = generation?.templateId.orEmpty(),
-            templateVersion = generation?.templateVersion ?: 1,
-            responseSchemaHash = generation?.responseSchemaHash.orEmpty(),
-            requestFingerprint = generation?.requestFingerprint.orEmpty(),
-            contentHash = generation?.contentHash?.takeIf { it.isNotBlank() } ?: sha256Full(text),
-            sourcePdfHash = generation?.sourcePdfHash.orEmpty(),
-            promptUsed = generation?.promptUsed.orEmpty(),
-            responseSchemaJson = generation?.responseSchemaJson.orEmpty(),
-            sourceIndexSha256 = sourceIndexSha256
-        )
-        dao.insertDraft(
-            DraftEntity(
-                id = record.id,
-                workspaceId = record.workspaceId,
-                gradeKey = record.grade,
-                bookKey = record.bookKey,
-                unitKey = record.unitKey,
-                lessonKey = record.lessonKey,
-                task = record.task.id,
-                title = record.title,
-                provider = record.provider,
-                model = record.model,
-                createdAt = record.createdAt,
-                content = record.content,
-                status = record.status,
-                version = record.version,
-                sourcePages = record.sourcePages,
-                sourceHash = record.sourceHash,
-                templateId = record.templateId,
-                templateVersion = record.templateVersion,
-                responseSchemaHash = record.responseSchemaHash,
-                requestFingerprint = record.requestFingerprint,
-                contentHash = record.contentHash,
-                sourcePdfHash = record.sourcePdfHash,
-                promptUsed = record.promptUsed,
-                responseSchemaJson = record.responseSchemaJson,
-                sourceIndexSha256 = record.sourceIndexSha256
+        val persist = suspend {
+            val canonicalWorkspaceId = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
+            val maxVer = dao.getMaxDraftVersion(
+                workspaceId = canonicalWorkspaceId,
+                legacyRootPath = lesson.rootPath,
+                bookKey = lesson.bookKey,
+                unitKey = lesson.unitKey,
+                lessonKey = lesson.lessonKey,
+                task = task.id
             )
-        )
-        return record
+            if (expectedLatestVersion != null && maxVer != expectedLatestVersion) {
+                throw StaleDraftRevisionException(expectedLatestVersion, maxVer, task)
+            }
+            val id = "draft-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}"
+            val createdAt = Instant.now().toString()
+            val provenanceSource = sourceText.trim()
+            val sourceHash = sha256Short(provenanceSource)
+            val sourceIndexSha256 = dao.getWorkspaceIndexForBook(canonicalWorkspaceId, lesson.bookKey)
+                ?.indexSha256
+                .orEmpty()
+            val record = DraftRecord(
+                id = id,
+                workspaceId = canonicalWorkspaceId,
+                grade = lesson.grade,
+                bookKey = lesson.bookKey,
+                unitKey = lesson.unitKey,
+                lessonKey = lesson.lessonKey,
+                task = task,
+                title = title,
+                provider = providerLabel,
+                model = model,
+                createdAt = createdAt,
+                content = text,
+                status = status.id,
+                version = maxVer + 1,
+                sourcePages = lesson.pageRange,
+                sourceHash = sourceHash,
+                templateId = generation?.templateId.orEmpty(),
+                templateVersion = generation?.templateVersion ?: 1,
+                responseSchemaHash = generation?.responseSchemaHash.orEmpty(),
+                requestFingerprint = generation?.requestFingerprint.orEmpty(),
+                contentHash = generation?.contentHash?.takeIf { it.isNotBlank() } ?: sha256Full(text),
+                sourcePdfHash = generation?.sourcePdfHash.orEmpty(),
+                promptUsed = generation?.promptUsed.orEmpty(),
+                responseSchemaJson = generation?.responseSchemaJson.orEmpty(),
+                sourceIndexSha256 = sourceIndexSha256
+            )
+            dao.insertDraft(
+                DraftEntity(
+                    id = record.id,
+                    workspaceId = record.workspaceId,
+                    gradeKey = record.grade,
+                    bookKey = record.bookKey,
+                    unitKey = record.unitKey,
+                    lessonKey = record.lessonKey,
+                    task = record.task.id,
+                    title = record.title,
+                    provider = record.provider,
+                    model = record.model,
+                    createdAt = record.createdAt,
+                    content = record.content,
+                    status = record.status,
+                    version = record.version,
+                    sourcePages = record.sourcePages,
+                    sourceHash = record.sourceHash,
+                    templateId = record.templateId,
+                    templateVersion = record.templateVersion,
+                    responseSchemaHash = record.responseSchemaHash,
+                    requestFingerprint = record.requestFingerprint,
+                    contentHash = record.contentHash,
+                    sourcePdfHash = record.sourcePdfHash,
+                    promptUsed = record.promptUsed,
+                    responseSchemaJson = record.responseSchemaJson,
+                    sourceIndexSha256 = record.sourceIndexSha256
+                )
+            )
+            record
+        }
+        return draftPersistenceMutex.withLock {
+            val database = roomDatabase
+            if (database != null) database.withTransaction { persist() } else persist()
+        }
     }
 
     suspend fun getDraft(draftId: String): DraftRecord? {
@@ -3122,10 +3153,11 @@ class EduMiniRepository(
         )
     }
 
-    suspend fun approveDraft(draftId: String): Int {
+    suspend fun approveDraft(draftId: String, approvedBy: String = "local_teacher"): Int {
         val draft = dao.getDraftById(draftId) ?: return 0
-        if (draft.status == DraftStatus.APPROVED.id || draft.status == DraftStatus.PUBLISHED.id) return 0
         val task = TaskType.fromId(draft.task)
+        DraftLifecyclePolicy.requireApprovable(task)
+        if (draft.status == DraftStatus.APPROVED.id || draft.status == DraftStatus.PUBLISHED.id) return 0
         val lessonRef = dao.getLessonsForWorkspaceSnapshot(draft.workspaceId)
             .firstOrNull {
                 it.bookKey == draft.bookKey &&
@@ -3195,6 +3227,122 @@ class EduMiniRepository(
             dao.updateDraftStatus(draftId, DraftStatus.APPROVED.id)
             return 0
         }
+        if (task == TaskType.OBJECTIVES) {
+            require(approvedBy.isNotBlank()) { "يجب تحديد المعلم الذي يعتمد الأهداف." }
+            val sourceLesson = dao.getLessonsForWorkspaceSnapshot(draft.workspaceId).firstOrNull {
+                it.bookKey == draft.bookKey && it.unitKey == draft.unitKey && it.lessonKey == draft.lessonKey
+            } ?: throw IllegalArgumentException("لا يمكن اعتماد أهداف لدرس غير موجود في فهرس مساحة العمل.")
+            val payload = LearningMapParser.parseObjectives(draft.content)
+            val existing = dao.getLearningObjectivesForLesson(
+                draft.workspaceId, sourceLesson.bookKey, sourceLesson.unitKey, sourceLesson.lessonKey
+            )
+            val now = Instant.now().toString()
+            val approvedObjectives = payload.map { item ->
+                val key = LearningMapParser.normalizeKey(item.key)
+                val id = "objective-" + UUID.nameUUIDFromBytes(
+                    "${draft.workspaceId}|${draft.bookKey}|${draft.unitKey}|${draft.lessonKey}|$key".toByteArray()
+                ).toString()
+                val candidate = LearningObjectiveEntity(
+                    id = id,
+                    workspaceId = draft.workspaceId,
+                    bookKey = draft.bookKey,
+                    unitKey = draft.unitKey,
+                    lessonKey = draft.lessonKey,
+                    objectiveKey = key,
+                    title = item.title.trim(),
+                    description = item.description.trim(),
+                    performanceIndicator = item.performanceIndicator.trim(),
+                    cognitiveLevel = item.cognitiveLevel.trim(),
+                    sourceEvidence = item.sourceEvidence.trim(),
+                    priority = item.priority.uppercase(),
+                    reviewStatus = "APPROVED",
+                    createdAt = now,
+                    approvedAt = now,
+                    approvedBy = approvedBy
+                )
+                val previous = existing.firstOrNull { it.objectiveKey == key }
+                if (previous != null) {
+                    require(
+                        previous.title == candidate.title &&
+                        previous.description == candidate.description &&
+                        previous.performanceIndicator == candidate.performanceIndicator &&
+                        previous.cognitiveLevel == candidate.cognitiveLevel &&
+                        previous.sourceEvidence == candidate.sourceEvidence &&
+                        previous.priority == candidate.priority
+                    ) {
+                        "يوجد هدف معتمد بالمفتاح نفسه ومحتوى مختلف؛ لا تستبدل الهدف المعتمد تلقائياً."
+                    }
+                    previous
+                } else candidate
+            }
+            val newObjectives = approvedObjectives.filter { candidate ->
+                existing.none { it.id == candidate.id && it.reviewStatus == "APPROVED" }
+            }
+            dao.persistApprovedObjectives(draftId, newObjectives)
+            return approvedObjectives.size
+        }
+        if (task == TaskType.CONCEPTS) {
+            require(approvedBy.isNotBlank()) { "يجب تحديد المعلم الذي يعتمد المفاهيم." }
+            val sourceLesson = dao.getLessonsForWorkspaceSnapshot(draft.workspaceId).firstOrNull {
+                it.bookKey == draft.bookKey && it.unitKey == draft.unitKey && it.lessonKey == draft.lessonKey
+            } ?: throw IllegalArgumentException("لا يمكن اعتماد مفاهيم لدرس غير موجود في فهرس مساحة العمل.")
+            val objectives = dao.getLearningObjectivesForLesson(
+                draft.workspaceId, sourceLesson.bookKey, sourceLesson.unitKey, sourceLesson.lessonKey
+            ).filter { it.reviewStatus == "APPROVED" }
+            require(objectives.isNotEmpty()) {
+                "اعتمد أهداف الدرس أولاً قبل اعتماد المفاهيم وربطها بها."
+            }
+            val objectiveByKey = objectives.associateBy { it.objectiveKey }
+            val payload = LearningMapParser.parseConcepts(draft.content)
+            val now = Instant.now().toString()
+            val concepts = mutableListOf<ConceptEntity>()
+            val mappings = mutableListOf<ObjectiveConceptEntity>()
+            payload.forEach { item ->
+                val key = LearningMapParser.normalizeKey(item.key)
+                val linkedKeys = item.objectiveKeys.map(LearningMapParser::normalizeKey).distinct()
+                val linkedObjectives = linkedKeys.map { objectiveKey ->
+                    objectiveByKey[objectiveKey]
+                        ?: throw IllegalArgumentException("المفهوم «${item.title}» مرتبط بهدف غير معتمد أو غير موجود: $objectiveKey")
+                }
+                val existingConcept = dao.getConceptByWorkspaceKey(draft.workspaceId, key)
+                val concept = if (existingConcept != null) {
+                    require(
+                        existingConcept.title == item.title.trim() &&
+                        existingConcept.description == item.description.trim() &&
+                        existingConcept.sourceEvidence == item.sourceEvidence.trim() &&
+                        existingConcept.reviewStatus == "APPROVED"
+                    ) {
+                        "يوجد مفهوم معتمد بالمفتاح نفسه ومحتوى مختلف؛ لا تستبدل المفهوم المعتمد تلقائياً."
+                    }
+                    existingConcept
+                } else {
+                    ConceptEntity(
+                        id = "concept-${draft.workspaceId}-$key",
+                        workspaceId = draft.workspaceId,
+                        conceptKey = key,
+                        title = item.title.trim(),
+                        description = item.description.trim(),
+                        sourceEvidence = item.sourceEvidence.trim(),
+                        reviewStatus = "APPROVED",
+                        createdAt = now,
+                        approvedAt = now,
+                        approvedBy = approvedBy
+                    )
+                }
+                concepts += concept
+                linkedObjectives.forEach { objective ->
+                    mappings += ObjectiveConceptEntity(
+                        workspaceId = draft.workspaceId,
+                        objectiveId = objective.id,
+                        conceptId = concept.id,
+                        approvedAt = now,
+                        approvedBy = approvedBy
+                    )
+                }
+            }
+            dao.persistApprovedConceptMap(draftId, concepts.distinctBy { it.id }, mappings.distinctBy { it.objectiveId to it.conceptId })
+            return concepts.distinctBy { it.id }.size
+        }
         if (task != TaskType.QUESTIONS && task != TaskType.EDUCATIONAL_ACTIVITIES) {
             dao.updateDraftStatus(draftId, DraftStatus.APPROVED.id)
             return 0
@@ -3243,6 +3391,7 @@ class EduMiniRepository(
      */
     suspend fun publishDraft(draftId: String): Int {
         val initial = dao.getDraftById(draftId) ?: return 0
+        DraftLifecyclePolicy.requirePublishable(TaskType.fromId(initial.task))
         if (initial.status == DraftStatus.PUBLISHED.id) return 0
         var syncedCount = 0
         if (initial.status == DraftStatus.DRAFT.id) {
@@ -4326,6 +4475,8 @@ class EduMiniRepository(
         val qAttempts = dao.observeQuestionAttemptsForWorkspace(workspace.workspaceId).first()
         val concepts = dao.observeConcepts(workspace.workspaceId).first()
         val questionConcepts = dao.observeQuestionConceptMappingsForWorkspace(workspace.workspaceId).first()
+        val learningObjectives = dao.observeLearningObjectivesForWorkspace(workspace.workspaceId).first()
+        val objectiveConcepts = dao.observeObjectiveConceptMappingsForWorkspace(workspace.workspaceId).first()
         val questionResponses = dao.getQuestionResponsesForWorkspace(workspace.workspaceId)
         val progress = dao.observeAllProgressForWorkspace(workspace.workspaceId).first()
         val notes = dao.observeTeacherNotesForWorkspace(workspace.workspaceId).first()
@@ -4365,6 +4516,8 @@ class EduMiniRepository(
             questionAttempts = qAttempts,
             concepts = concepts,
             questionConcepts = questionConcepts,
+            learningObjectives = learningObjectives,
+            objectiveConcepts = objectiveConcepts,
             questionResponses = questionResponses,
             learnerProfiles = effectiveLearners,
             activeLearnerId = activeLearnerId,
@@ -4380,7 +4533,7 @@ class EduMiniRepository(
         outputStream.writer(Charsets.UTF_8).use { writer ->
             writer.write(payload)
         }
-        drafts.size + questions.size + assessments.size + notes.size + qAttempts.size + concepts.size + questionConcepts.size + questionResponses.size + lessonTexts.size + catalogBooks.size + catalogUnits.size + catalogLessons.size
+        drafts.size + questions.size + assessments.size + notes.size + qAttempts.size + concepts.size + questionConcepts.size + learningObjectives.size + objectiveConcepts.size + questionResponses.size + lessonTexts.size + catalogBooks.size + catalogUnits.size + catalogLessons.size
     }
 
     suspend fun importFullBackupJson(
@@ -4408,7 +4561,11 @@ class EduMiniRepository(
         requireUniqueBackupIds("محاولات التقييم", bundle.attempts.map { it.id })
         requireUniqueBackupIds("محاولات الأسئلة", bundle.questionAttempts.map { it.id })
         requireUniqueBackupIds("المفاهيم", bundle.concepts.map { it.id })
+        requireUniqueBackupIds("الأهداف التعليمية", bundle.learningObjectives.map { it.id })
         requireUniqueBackupIds("الإجابات", bundle.questionResponses.map { it.id })
+        require(bundle.objectiveConcepts.map { it.objectiveId to it.conceptId }.distinct().size == bundle.objectiveConcepts.size) {
+            "النسخة الاحتياطية تحتوي ربطاً مكرراً بين الأهداف والمفاهيم."
+        }
         require(bundle.questionConcepts.map { it.questionId to it.conceptId }.distinct().size == bundle.questionConcepts.size) {
             "النسخة الاحتياطية تحتوي ربطاً مكرراً بين الأسئلة والمفاهيم."
         }
@@ -4420,6 +4577,12 @@ class EduMiniRepository(
                 it.conceptId in bundle.concepts.map { concept -> concept.id }.toSet()
         }) {
             "النسخة الاحتياطية تحتوي ربطاً يشير إلى سؤال أو مفهوم غير موجود."
+        }
+        require(bundle.objectiveConcepts.all {
+            it.objectiveId in bundle.learningObjectives.map { objective -> objective.id }.toSet() &&
+                it.conceptId in bundle.concepts.map { concept -> concept.id }.toSet()
+        }) {
+            "النسخة الاحتياطية تحتوي ربطاً يشير إلى هدف أو مفهوم غير موجود."
         }
         require(bundle.questionResponses.all {
             it.questionId in bundle.questions.map { q -> q.id }.toSet() &&
@@ -4538,6 +4701,9 @@ class EduMiniRepository(
         val assessmentIdMap = bundle.assessments.associate { it.id to if (remapIds) stableImportedId("assessment", it.id) else it.id }
         val attemptIdMap = bundle.attempts.associate { it.id to if (remapIds) stableImportedId("attempt", it.id) else it.id }
         val conceptIdMap = bundle.concepts.associate { it.id to if (remapIds) stableImportedId("concept", it.id) else it.id }
+        val objectiveIdMap = bundle.learningObjectives.associate {
+            it.id to if (remapIds) stableImportedId("objective", it.id) else it.id
+        }
         val responseIdMap = bundle.questionResponses.associate {
             it.id to if (remapIds) stableImportedId("question-response", it.id) else it.id
         }
@@ -4638,6 +4804,41 @@ class EduMiniRepository(
                     approvedAt = concept.approvedAt,
                     approvedBy = concept.approvedBy
                 )
+            )
+        }
+        bundle.learningObjectives.forEach { objective ->
+            dao.upsertLearningObjective(
+                LearningObjectiveEntity(
+                    id = objectiveIdMap[objective.id] ?: objective.id,
+                    workspaceId = wsId.ifBlank { objective.workspaceId },
+                    bookKey = objective.bookKey,
+                    unitKey = objective.unitKey,
+                    lessonKey = objective.lessonKey,
+                    objectiveKey = objective.objectiveKey,
+                    title = objective.title,
+                    description = objective.description,
+                    performanceIndicator = objective.performanceIndicator,
+                    cognitiveLevel = objective.cognitiveLevel,
+                    sourceEvidence = objective.sourceEvidence,
+                    priority = objective.priority,
+                    reviewStatus = objective.reviewStatus,
+                    createdAt = objective.createdAt,
+                    approvedAt = objective.approvedAt,
+                    approvedBy = objective.approvedBy
+                )
+            )
+        }
+        if (bundle.objectiveConcepts.isNotEmpty()) {
+            dao.insertObjectiveConceptMappings(
+                bundle.objectiveConcepts.map { mapping ->
+                    ObjectiveConceptEntity(
+                        workspaceId = wsId.ifBlank { mapping.workspaceId },
+                        objectiveId = objectiveIdMap[mapping.objectiveId] ?: mapping.objectiveId,
+                        conceptId = conceptIdMap[mapping.conceptId] ?: mapping.conceptId,
+                        approvedAt = mapping.approvedAt,
+                        approvedBy = mapping.approvedBy
+                    )
+                }
             )
         }
         if (bundle.questionConcepts.isNotEmpty()) {
