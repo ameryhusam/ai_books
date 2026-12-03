@@ -12,7 +12,7 @@ class ContentReviewReportLinkerTest {
     @Test
     fun attachesAppOwnedDraftIdentityVersionAndExactContentHash() {
         val reviewedContent = """{"title":"lesson draft","sections":[{"id":"s1"}]}"""
-        val report = """{"artifactType":"EDUMIN_CONTENT_REVIEW","schemaVersion":"1"}"""
+        val report = """{"artifactType":"EDUMIN_CONTENT_REVIEW","schemaVersion":"1","reviewedTask":"explanation"}"""
 
         val linked = Json.parseToJsonElement(
             ContentReviewReportLinker.attachTarget(
@@ -35,7 +35,7 @@ class ContentReviewReportLinkerTest {
     fun unsavedReviewedContentHasExplicitEmptyDraftReference() {
         val linked = Json.parseToJsonElement(
             ContentReviewReportLinker.attachTarget(
-                reportJson = """{"artifactType":"EDUMIN_CONTENT_REVIEW","schemaVersion":"1"}""",
+                reportJson = """{"artifactType":"EDUMIN_CONTENT_REVIEW","schemaVersion":"1","reviewedTask":"questions"}""",
                 reviewedTask = TaskType.QUESTIONS,
                 reviewedDraftId = null,
                 reviewedDraftVersion = null,
@@ -53,7 +53,7 @@ class ContentReviewReportLinkerTest {
     fun rejectsNonReviewJson() {
         assertThrows(IllegalArgumentException::class.java) {
             ContentReviewReportLinker.attachTarget(
-                reportJson = """{"artifactType":"OTHER"}""",
+                reportJson = """{"artifactType":"OTHER","schemaVersion":"1","reviewedTask":"explanation"}""",
                 reviewedTask = TaskType.EXPLANATION,
                 reviewedDraftId = null,
                 reviewedDraftVersion = null,
