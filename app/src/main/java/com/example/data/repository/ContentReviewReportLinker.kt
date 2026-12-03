@@ -25,6 +25,12 @@ object ContentReviewReportLinker {
         require(report["artifactType"]?.jsonPrimitive?.content == "EDUMIN_CONTENT_REVIEW") {
             "نوع مخرج المراجعة غير صالح."
         }
+        require(report["schemaVersion"]?.jsonPrimitive?.content == "1") {
+            "إصدار مخطط تقرير المراجعة غير مدعوم."
+        }
+        require(report["reviewedTask"]?.jsonPrimitive?.content == reviewedTask.id) {
+            "نوع المحتوى في تقرير المراجعة لا يطابق العنصر الذي تمت مراجعته."
+        }
         val target = buildJsonObject {
             put("taskId", reviewedTask.id)
             put("draftId", reviewedDraftId?.takeIf { it.isNotBlank() }.orEmpty())
