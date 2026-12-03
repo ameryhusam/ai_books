@@ -195,18 +195,28 @@ object InteractiveLessonExchange {
         ) { "معرفات أسئلة الكتاب فارغة أو مكررة." }
     }
 
-    private fun InteractiveLessonModel.toExchangeContent() = InteractiveLessonContentV1(
-        title, objective, introduction,
-        sections.mapIndexed { index, section ->
+    private fun InteractiveLessonModel.toExchangeContent(): InteractiveLessonContentV1 {
+        val exchangeSections = sections.mapIndexed { index, section ->
             InteractiveLessonSectionV1(
-                section.id.ifBlank { "section-${(index + 1).toString().padStart(4, '0')}" },
-                section.title, section.conceptTag, section.explanation, section.visualType,
-                it.visualDescription, it.workedExample, it.checkpointQuestion,
-                it.checkpointOptions, it.checkpointAnswer
+                id = section.id.ifBlank { "section-${(index + 1).toString().padStart(4, '0')}" },
+                title = section.title,
+                conceptTag = section.conceptTag,
+                explanation = section.explanation,
+                visualType = section.visualType,
+                visualDescription = section.visualDescription,
+                workedExample = section.workedExample,
+                checkpointQuestion = section.checkpointQuestion,
+                checkpointOptions = section.checkpointOptions,
+                checkpointAnswer = section.checkpointAnswer
             )
-        },
-        keyPoints, summary, bookQuestionIds
-    )
+        }
+        require(exchangeSections.map { it.id }.distinct().size == exchangeSections.size) {
+            "تعذر إنشاء معرفات فريدة لأقسام الدرس."
+        }
+        return InteractiveLessonContentV1(
+            title, objective, introduction, exchangeSections, keyPoints, summary, bookQuestionIds
+        )
+    }
 
     private fun InteractiveLessonContentV1.toModel() = InteractiveLessonModel(
         title = title,
