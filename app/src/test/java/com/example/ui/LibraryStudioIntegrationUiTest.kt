@@ -691,31 +691,37 @@ class LibraryStudioIntegrationUiTest {
             }
 
             composeRule.onNodeWithTag("catalog_subject_ENG").performScrollTo().performClick()
-            composeRule.onNodeWithTag("catalog_component_key_input").performScrollTo().performTextInput("WORKBOOK")
-            composeRule.onNodeWithTag("catalog_component_name_input").performScrollTo().performTextInput("كتاب الأنشطة")
-            composeRule.onNodeWithTag("catalog_component_name_input").assertTextContains("كتاب الأنشطة")
+            composeRule.onNodeWithTag("open_add_subject_component_dialog").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("component_grade_dropdown").assertIsDisplayed()
+            composeRule.onNodeWithTag("component_subject_dropdown").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("اللغة الإنجليزية").performClick()
+            composeRule.onNodeWithTag("catalog_component_key_input").performTextInput("READING")
+            composeRule.onNodeWithTag("catalog_component_name_input").performTextInput("قارئ إضافي")
+            composeRule.onNodeWithTag("catalog_component_name_input").assertTextContains("قارئ إضافي")
             composeRule.onNodeWithTag("catalog_register_component_button")
-                .performScrollTo().assertIsEnabled().performClick()
+                .assertIsEnabled().performClick()
             composeRule.waitForIdle()
 
-            assertEquals("كتاب الأنشطة", catalogDao.getEntry("COMPONENT", "WORKBOOK")?.displayName)
-            assertEquals(listOf("ENG"), catalogDao.getSubjectsForComponent("WORKBOOK"))
-            assertTrue(catalogDao.getComponentsForSubject("ENG").any { it.catalogKey == "WORKBOOK" })
-            assertTrue(catalogDao.getComponentsForSubject("ARAB").none { it.catalogKey == "WORKBOOK" })
+            assertEquals("قارئ إضافي", catalogDao.getEntry("COMPONENT", "READING")?.displayName)
+            assertEquals(listOf("ENG"), catalogDao.getSubjectsForComponent("READING"))
+            assertTrue(catalogDao.getComponentsForSubject("ENG").any { it.catalogKey == "READING" })
+            assertTrue(catalogDao.getComponentsForSubject("ARAB").none { it.catalogKey == "READING" })
             assertTrue(
-                CurriculumCatalogPathResolver(catalogDao).parse("G07/2026/ENG/WORKBOOK/P01")
+                CurriculumCatalogPathResolver(catalogDao).parse("G07/2026/ENG/READING/P01")
                     is WorkspacePathContract.ParseResult.Resolved
             )
             assertTrue(
-                CurriculumCatalogPathResolver(catalogDao).parse("G07/2026/ARAB/WORKBOOK/P01")
+                CurriculumCatalogPathResolver(catalogDao).parse("G07/2026/ARAB/READING/P01")
                     is WorkspacePathContract.ParseResult.Invalid
             )
 
             composeRule.onNodeWithTag("catalog_subject_ENG").performScrollTo()
-            composeRule.onAllNodesWithText("• كتاب الأنشطة (WORKBOOK)").assertCountEquals(1)
+            composeRule.onAllNodesWithText("• قارئ إضافي (READING)").assertCountEquals(1)
             composeRule.onNodeWithTag("catalog_subject_ARAB").performScrollTo().performClick()
             composeRule.onAllNodesWithText("• النحو (GRAMMAR)").assertCountEquals(1)
-            composeRule.onAllNodesWithText("• كتاب الأنشطة (WORKBOOK)").assertCountEquals(0)
+            composeRule.onAllNodesWithText("• قارئ إضافي (READING)").assertCountEquals(0)
 
             // The same Room-reloaded catalog must immediately feed the book-registration UI dropdowns.
             composeRule.onNodeWithTag("component_manager_test_scroll")
