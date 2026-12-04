@@ -70,6 +70,7 @@ import com.example.data.repository.ResponseGradingStatus
 import com.example.data.repository.StudentQuestionFeedbackRecord
 import com.example.data.repository.QuestionGradingEngine
 import com.example.data.repository.InteractiveLessonParser
+import com.example.data.workspace.LessonSourcePageRangeResolver
 import com.example.data.workspace.RoomBookIndexProjection
 import com.example.domain.quiz.LessonQuizSourcePolicy
 import com.example.model.DraftRecord
@@ -100,9 +101,11 @@ import com.example.ui.theme.EduYellow
 fun StudentStudyDialog(
     lesson: LessonRef,
     bookRelativePath: String? = null,
+    bookSchemaVersion: String? = null,
     drafts: List<DraftRecord>,
     packages: List<InteractivePackageRecord>,
     lessonQuestions: List<QuestionItem>,
+    allLessonQuestionIds: Set<String> = emptySet(),
     questionStats: Map<String, QuestionMasteryStats> = emptyMap(),
     isCompleted: Boolean,
     hasNextLesson: Boolean = false,
@@ -152,24 +155,33 @@ fun StudentStudyDialog(
         val linkedIds = interactiveLesson?.bookQuestionIds.orEmpty().toSet()
         lessonQuestions.filter { it.id in linkedIds && it.sourceType == QuestionSourceType.BOOK_EXTRACTED && it.reviewed }
     }
-    val lessonQuizQuestions = remember(lessonQuestions, interactiveLesson) {
-        LessonQuizSourcePolicy.resolveLessonPassQuizQuestions(
+    val lessonQuizQuestions = remember(lessonQuestions, lesson) {
+        LessonQuizSourcePolicy.filterSelectedLessonPassQuizQuestions(
             lessonQuestions = lessonQuestions,
-            linkedBookQuestionIds = interactiveLesson?.bookQuestionIds.orEmpty()
+            targetLesson = lesson
         )
+    }
+    val effectiveHistoricalQuestionIds = remember(allLessonQuestionIds, lessonQuestions) {
+        allLessonQuestionIds + lessonQuestions.map { it.id }
     }
     // Published activity packages are supplementary learning activities, not the lesson explanation.
     val publishedActivitiesPkg = remember(packages) { packages.firstOrNull { it.publishedForStudents } }
     val hasInteractive = interactiveLesson != null
-    val lessonImagePaths = remember(bookRelativePath, lesson.pdfPageStart, lesson.pdfPageEnd) {
+    val lessonImagePaths = remember(bookRelativePath, bookSchemaVersion, lesson) {
         val bookPath = bookRelativePath?.takeIf { it.isNotBlank() }
-        if (bookPath == null) emptyList() else runCatching {
-            RoomBookIndexProjection.lessonPageImageRelativePaths(
-                bookRelativePath = bookPath,
-                pdfPageStart = lesson.pdfPageStart,
-                pdfPageEnd = lesson.pdfPageEnd
-            )
-        }.getOrDefault(emptyList())
+        val pageRange = LessonSourcePageRangeResolver.resolve(bookSchemaVersion, lesson)
+        if (bookPath == null || pageRange == null) {
+            emptyList()
+        } else {
+            runCatching {
+                RoomBookIndexProjection.lessonPageImageRelativePaths(
+                    bookRelativePath = bookPath,
+                    pdfPageStart = pageRange.start,
+                    pdfPageEnd = pageRange.end,
+                    directImageNumbering = pageRange.directImageNumbering
+                )
+            }.getOrDefault(emptyList())
+        }
     }
     // Without a PDF, start directly in the published interactive lesson when available.
     var activeTab by remember(lesson.lessonKey, lesson.bookKey, lesson.unitKey, lessonImagePaths, hasInteractive) {
@@ -622,6 +634,7 @@ fun StudentStudyDialog(
                         else -> StudentLessonQuizTab(
                             lesson = lesson,
                             questions = lessonQuizQuestions,
+                            allLessonQuestionIds = effectiveHistoricalQuestionIds,
                             questionStats = questionStats,
                             lastQuizResult = lastQuizResult,
                             gradedFeedback = gradedFeedback,
@@ -722,6 +735,7 @@ fun StudentStudyDialog(
 private fun StudentLessonQuizTab(
     lesson: LessonRef,
     questions: List<QuestionItem>,
+    allLessonQuestionIds: Set<String> = emptySet(),
     questionStats: Map<String, QuestionMasteryStats>,
     lastQuizResult: LessonQuizCompletionResult?,
     gradedFeedback: List<StudentQuestionFeedbackRecord>,
@@ -735,27 +749,29 @@ private fun StudentLessonQuizTab(
     onOpenNextLesson: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val answers = remember(lesson.lessonKey, questions) { mutableStateMapOf<String, String>() }
-    var submitted by remember(lesson.lessonKey, questions) { mutableStateOf(false) }
+    val answers = remember(lesson.lessonKey) { mutableStateMapOf<String, String>() }
+    var submitted by remember(lesson.lessonKey) { mutableStateOf(false) }
+    var dismissedHistory by remember(lesson.lessonKey) { mutableStateOf(false) }
 
     val currentQuestionIds = remember(questions) { questions.map { it.id }.toSet() }
-    val latestQuizAttemptResponses = remember(userQuestionResponses, currentQuestionIds, lesson.lessonKey) {
-        if (currentQuestionIds.isEmpty()) null else {
+    val historicalQuestionIds = remember(allLessonQuestionIds, currentQuestionIds) {
+        if (allLessonQuestionIds.isNotEmpty()) allLessonQuestionIds else currentQuestionIds
+    }
+    val latestQuizAttemptResponses = remember(userQuestionResponses, historicalQuestionIds, lesson.lessonKey) {
+        if (historicalQuestionIds.isEmpty()) null else {
             userQuestionResponses
-                .filter { it.sourceMode == "lesson_quiz" && it.questionId in currentQuestionIds }
+                .filter { it.sourceMode == "lesson_quiz" && it.questionId in historicalQuestionIds }
                 .groupBy { it.attemptGroupId }
                 .values
-                .filter { group -> group.map { it.questionId }.toSet().containsAll(currentQuestionIds) }
                 .maxByOrNull { group -> group.maxOfOrNull { it.submittedAt } ?: "" }
         }
     }
-    val latestFinalizedAttempt = remember(gradedFeedback, currentQuestionIds, lesson.lessonKey) {
-        if (currentQuestionIds.isEmpty()) null else {
+    val latestFinalizedAttempt = remember(gradedFeedback, historicalQuestionIds, lesson.lessonKey) {
+        if (historicalQuestionIds.isEmpty()) null else {
             gradedFeedback
-                .filter { it.sourceMode == "lesson_quiz" && it.questionId in currentQuestionIds }
+                .filter { it.sourceMode == "lesson_quiz" && it.questionId in historicalQuestionIds }
                 .groupBy { it.attemptGroupId }
                 .values
-                .filter { group -> group.map { it.questionId }.toSet().containsAll(currentQuestionIds) }
                 .maxByOrNull { group -> group.maxOfOrNull { it.submittedAt } ?: "" }
         }
     }
@@ -768,13 +784,13 @@ private fun StudentLessonQuizTab(
     }
 
     LaunchedEffect(lastQuizResult?.lessonKey, lastQuizResult?.scorePercent) {
-        if (lastQuizResult != null && lastQuizResult.lessonKey == lesson.lessonKey) {
+        if (lastQuizResult != null && lastQuizResult.lessonKey == lesson.lessonKey && !dismissedHistory) {
             submitted = true
         }
     }
-    LaunchedEffect(latestQuizAttemptResponses?.maxOfOrNull { it.submittedAt }) {
+    LaunchedEffect(latestQuizAttemptResponses?.maxOfOrNull { it.submittedAt }, dismissedHistory) {
         val persistedGroup = latestQuizAttemptResponses
-        if (persistedGroup != null) {
+        if (persistedGroup != null && !dismissedHistory) {
             if (answers.isEmpty()) {
                 persistedGroup.forEach { response ->
                     answers[response.questionId] = response.responseText
@@ -783,9 +799,9 @@ private fun StudentLessonQuizTab(
             submitted = true
         }
     }
-    LaunchedEffect(latestFinalizedAttempt?.maxOfOrNull { it.submittedAt }) {
+    LaunchedEffect(latestFinalizedAttempt?.maxOfOrNull { it.submittedAt }, dismissedHistory) {
         val finalizedGroup = latestFinalizedAttempt
-        if (finalizedGroup != null) {
+        if (finalizedGroup != null && !dismissedHistory) {
             if (answers.isEmpty()) {
                 finalizedGroup.forEach { feedback ->
                     answers[feedback.questionId] = feedback.learnerResponse
@@ -802,9 +818,44 @@ private fun StudentLessonQuizTab(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (questions.isEmpty()) {
-            EduPanel(modifier = Modifier.fillMaxWidth()) {
+            if (isCompleted) {
+                EduPanel(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lesson_quiz_completed_empty_banner"),
+                    borderColor = EduGreen,
+                    containerColor = EduMint.copy(alpha = 0.45f)
+                ) {
+                    Text(
+                        text = "اجتزت اختبار هذا الدرس مسبقاً واكتمل الدرس ✓",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EduGreenDark,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (hasNextLesson) {
+                        Button(
+                            onClick = onOpenNextLesson,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("lesson_quiz_next_lesson_button")
+                        ) {
+                            Text("الانتقال إلى الدرس التالي", fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+            EduPanel(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("lesson_quiz_empty_card")
+            ) {
                 Text(
-                    text = "لا توجد أسئلة اجتياز مؤهلة من نوع الاختيار من متعدد أو صح/خطأ لهذا الدرس بعد.",
+                    text = "لا توجد أسئلة معتمدة لاختبار اجتياز هذا الدرس بعد.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = EduMuted
                 )
@@ -821,27 +872,29 @@ private fun StudentLessonQuizTab(
                     ) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = EduPurple, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("استخراج أسئلة الكتاب من Studio", color = EduPurple, fontWeight = FontWeight.Bold)
+                        Text("اختيار أسئلة الاجتياز من بنك الأسئلة", color = EduPurple, fontWeight = FontWeight.Bold)
                     }
                 }
             }
             return@Column
         }
 
-        val approvedAttempt = latestFinalizedAttempt
-        val persistedPendingCount = latestQuizAttemptResponses?.count { it.gradingStatus !in finalizedStatuses }
+        val currentSessionResult = lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }
+        val activePersistedGroup = latestQuizAttemptResponses?.takeIf { !dismissedHistory }
+        val approvedAttempt = latestFinalizedAttempt?.takeIf { !dismissedHistory }
+        val persistedPendingCount = activePersistedGroup?.count { it.gradingStatus !in finalizedStatuses }
         val pendingReviewCount = if (submitted) {
             when {
+                currentSessionResult != null -> currentSessionResult.pendingReviewCount
                 approvedAttempt != null && (persistedPendingCount == null || persistedPendingCount == 0) -> 0
                 persistedPendingCount != null -> persistedPendingCount
-                else -> lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.pendingReviewCount
-                    ?: questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
+                else -> questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
             }
         } else 0
 
         if (submitted) {
             val graded = QuestionBankEngine.gradeQuiz(questions, answers, passPercent = lessonQuizPassPercent)
-            val attemptIsFullyFinalized = approvedAttempt != null && pendingReviewCount == 0
+            val attemptIsFullyFinalized = approvedAttempt != null && pendingReviewCount == 0 && currentSessionResult == null
             val approvedCorrect = if (attemptIsFullyFinalized) {
                 approvedAttempt?.count { it.awardedPoints >= it.maxPoints }
             } else null
@@ -851,29 +904,46 @@ private fun StudentLessonQuizTab(
                     if (maximum > 0.0) QuestionGradingEngine.scorePercent(group.sumOf { it.awardedPoints }, maximum) else 0
                 }
             } else null
-            val displayPercent = approvedPercent
-                ?: lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.scorePercent
+            val persistedMaxPoints = activePersistedGroup?.sumOf { it.maxPoints } ?: 0.0
+            val persistedAwardedPoints = activePersistedGroup?.sumOf { it.awardedPoints ?: 0.0 } ?: 0.0
+            val persistedCorrect = activePersistedGroup?.count { (it.awardedPoints ?: 0.0) >= it.maxPoints && it.maxPoints > 0.0 }
+            val persistedPercent = if (activePersistedGroup != null && persistedMaxPoints > 0.0 && pendingReviewCount == 0) {
+                QuestionGradingEngine.scorePercent(persistedAwardedPoints, persistedMaxPoints)
+            } else null
+            val displayPercent = currentSessionResult?.scorePercent
+                ?: approvedPercent
+                ?: persistedPercent
                 ?: graded.scorePercent
-            val displayCorrect = approvedCorrect
-                ?: lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.correctCount
+            val displayCorrect = currentSessionResult?.correctCount
+                ?: approvedCorrect
+                ?: persistedCorrect
                 ?: graded.correctCount
-            val displayTotal = if (attemptIsFullyFinalized) {
-                approvedAttempt?.size
-            } else {
-                lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.totalQuestions
-                    ?: latestQuizAttemptResponses?.size
-                    ?: graded.totalQuestions
-            } ?: graded.totalQuestions
+            val displayTotal = when {
+                currentSessionResult != null -> currentSessionResult.totalQuestions
+                attemptIsFullyFinalized -> approvedAttempt?.size ?: graded.totalQuestions
+                activePersistedGroup != null -> activePersistedGroup.size
+                else -> graded.totalQuestions
+            }
             val finalizedAfterTeacherReview = attemptIsFullyFinalized &&
                 approvedAttempt?.any { it.gradingMode != ResponseGradingMode.AUTOMATIC } == true
-            val displayXp = if (finalizedAfterTeacherReview) {
-                EduMiniRepository.POINTS_LESSON_COMPLETED + (approvedCorrect ?: 0) * 5
-            } else {
-                lastQuizResult?.takeIf { it.lessonKey == lesson.lessonKey }?.earnedXp ?: graded.earnedXp
+            val displayXp = when {
+                currentSessionResult != null -> currentSessionResult.earnedXp
+                finalizedAfterTeacherReview -> EduMiniRepository.POINTS_LESSON_COMPLETED + (approvedCorrect ?: 0) * 5
+                persistedCorrect != null -> {
+                    val baseCompletion = if (isCompleted || displayPercent >= lessonQuizPassPercent) EduMiniRepository.POINTS_LESSON_COMPLETED else 0
+                    baseCompletion + persistedCorrect * 5
+                }
+                else -> graded.earnedXp
             }
             val passed = pendingReviewCount == 0 && (
                 isCompleted || displayPercent >= lessonQuizPassPercent
             )
+            val activeHistoryIds = remember(activePersistedGroup, approvedAttempt) {
+                (activePersistedGroup?.map { it.questionId } ?: approvedAttempt?.map { it.questionId }).orEmpty().toSet()
+            }
+            val historyDiffersFromCurrentQuiz = currentSessionResult == null &&
+                activeHistoryIds.isNotEmpty() &&
+                activeHistoryIds != currentQuestionIds
 
             EduPanel(
                 modifier = Modifier
@@ -923,6 +993,14 @@ private fun StudentLessonQuizTab(
                         )
                     }
                 }
+                if (historyDiffersFromCurrentQuiz) {
+                    Text(
+                        text = "تم تحديث أسئلة اختبار هذا الدرس منذ آخر محاولة مسجّلة لك. يمكنك إعادة المحاولة على الأسئلة الحالية.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduMuted,
+                        modifier = Modifier.testTag("lesson_quiz_history_updated_notice")
+                    )
+                }
                 if (pendingReviewCount > 0) {
                     Text(
                         "هناك $pendingReviewCount إجابة بانتظار تصحيح المعلم. لن يعتمد النجاح أو إتقان المفهوم قبل التصحيح.",
@@ -960,7 +1038,7 @@ private fun StudentLessonQuizTab(
                     }
                 }
 
-                val weak = lastQuizResult?.weakConcepts.orEmpty()
+                val weak = currentSessionResult?.weakConcepts.orEmpty()
                 if (weak.isNotEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -1098,6 +1176,7 @@ private fun StudentLessonQuizTab(
             EduYellowButton(
                 text = "اعتماد اختبار الدرس (${answeredCount}/${questions.size})",
                 onClick = {
+                    dismissedHistory = false
                     submitted = true
                     onSubmitQuiz(answers.toMap())
                 },
@@ -1109,6 +1188,7 @@ private fun StudentLessonQuizTab(
             OutlinedButton(
                 onClick = {
                     answers.clear()
+                    dismissedHistory = true
                     submitted = false
                 },
                 enabled = pendingReviewCount == 0,

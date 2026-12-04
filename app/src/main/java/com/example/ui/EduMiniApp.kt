@@ -846,6 +846,7 @@ private fun AuthenticatedEduMiniContent(
                                         .toSet(),
                                     workspaceBooks = state.workspace?.books.orEmpty(),
                                     workspaceLessons = state.workspace?.lessons.orEmpty(),
+                                    workspaceRootPath = state.workspace?.rootPath,
                                     selectedBookKey = state.selectedBookKey,
                                     studioGenerationMode = state.studioGenerationMode,
                                     studioGenerationOperation = state.studioGenerationOperation,
@@ -1103,15 +1104,19 @@ private fun AuthenticatedEduMiniContent(
         }
 
         state.studentStudyLesson?.let { studyLesson ->
+            val studyBook = remember(state.workspace?.books, studyLesson.bookKey) {
+                state.workspace?.books?.firstOrNull { it.bookKey == studyLesson.bookKey }
+            }
             val lessonQuestions = remember(workspaceQuestions, studyLesson) {
                 workspaceQuestions.filter {
                     it.bookKey == studyLesson.bookKey &&
                         it.unitKey == studyLesson.unitKey &&
                         it.lessonKey == studyLesson.lessonKey &&
-                        it.reviewed &&
-                        it.sourceType == QuestionSourceType.BOOK_EXTRACTED &&
                         !it.id.startsWith("q-int-")
                 }
+            }
+            val allLessonQuestionIds = remember(lessonQuestions) {
+                lessonQuestions.map { it.id }.toSet()
             }
             val isCompleted = remember(dashboardSummary, studyLesson) {
                 dashboardSummary.unitPaths
@@ -1134,12 +1139,12 @@ private fun AuthenticatedEduMiniContent(
             val hasNextLesson = currentIdx >= 0 && currentIdx + 1 < allLessons.size
             StudentStudyDialog(
                 lesson = studyLesson,
-                bookRelativePath = state.workspace?.books
-                    ?.firstOrNull { it.bookKey == studyLesson.bookKey }
-                    ?.relativePath,
+                bookRelativePath = studyBook?.relativePath,
+                bookSchemaVersion = studyBook?.schemaVersion,
                 drafts = lessonDrafts,
                 packages = lessonPackages,
                 lessonQuestions = lessonQuestions,
+                allLessonQuestionIds = allLessonQuestionIds,
                 questionStats = questionStats,
                 isCompleted = isCompleted,
                 hasNextLesson = hasNextLesson,
@@ -1148,7 +1153,7 @@ private fun AuthenticatedEduMiniContent(
                 userQuestionResponses = learnerQuestionResponses,
                 lessonQuizPassPercent = state.lessonQuizPassPercent,
                 showAdminShortcuts = state.userRole == UserRole.ADMIN,
-                onOpenGenerateQuestions = { viewModel.openLessonQuestionsInStudio(studyLesson) },
+                onOpenGenerateQuestions = { viewModel.openLessonPassQuizInBank(studyLesson) },
                 onSubmitLessonQuiz = { questions, answers ->
                     viewModel.submitLessonQuiz(studyLesson, questions, answers)
                 },

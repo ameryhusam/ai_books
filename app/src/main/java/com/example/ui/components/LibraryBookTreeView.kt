@@ -73,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.workspace.LessonSourcePageRangeResolver
 import com.example.model.BookContentProgressSummary
 import com.example.model.BookRef
 import com.example.model.ImportedWorkspace
@@ -133,7 +134,7 @@ fun LibraryBookTreeView(
     var selectedSubjectKey by remember(workspace?.workspaceId) { mutableStateOf("") }
     var partFilter by remember { mutableStateOf(LibraryPartFilter.ALL) }
     var pendingDeleteBook by remember { mutableStateOf<BookRef?>(null) }
-    var expandedBookKeys by remember(workspace?.workspaceId, selectedBookKey) {
+    var expandedBookKeys by remember(workspace?.workspaceId) {
         mutableStateOf(
             setOfNotNull(
                 selectedBookKey.takeIf { it.isNotBlank() }
@@ -179,7 +180,7 @@ fun LibraryBookTreeView(
                     LibraryPartFilter.ALL -> true
                     LibraryPartFilter.P01 -> lesson.partKey.equals("P01", ignoreCase = true)
                     LibraryPartFilter.P02 -> lesson.partKey.equals("P02", ignoreCase = true)
-                    LibraryPartFilter.WITH_IMAGES -> lesson.pdfPageStart != null && lesson.pdfPageEnd != null
+                    LibraryPartFilter.WITH_IMAGES -> LessonSourcePageRangeResolver.resolve(book.schemaVersion, lesson) != null
                     LibraryPartFilter.NEEDS_COMPLETION -> (readiness?.readinessPercent ?: 0) < 100
                     LibraryPartFilter.NEEDS_REVIEW -> true
                 }
@@ -610,6 +611,27 @@ fun LibraryBookTreeView(
                                             )
                                         }
                                     }
+                                    if (!workspace?.gradeKey.isNullOrBlank()) {
+                                        Surface(shape = RoundedCornerShape(8.dp), color = EduFieldBg) {
+                                            Text(
+                                                text = workspace?.gradeKey.orEmpty(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduInk,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    if (!book.componentKey.isNullOrBlank()) {
+                                        Surface(shape = RoundedCornerShape(8.dp), color = EduFieldBg) {
+                                            Text(
+                                                text = book.componentKey,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduPurple,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
                                     if (!book.editionKey.isNullOrBlank()) {
                                         Surface(shape = RoundedCornerShape(8.dp), color = EduFieldBg) {
                                             Text(
@@ -620,39 +642,27 @@ fun LibraryBookTreeView(
                                             )
                                         }
                                     }
-                                    if (book.coverPath != null) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = EduMint,
-                                            modifier = Modifier.clickable { onPreviewBookCover(book) }
-                                        ) {
-                                            Text(
-                                                text = "معاينة الغلاف",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = EduGreenDark,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
                                     book.sourcePdfPath?.let { pdf ->
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
                                             color = EduLilac,
-                                            modifier = Modifier.clickable {
-                                                onPreviewPdf(
-                                                    pdf,
-                                                    book.title,
-                                                    "${book.subjectName ?: book.subjectKey} • صفحات الكتاب"
-                                                )
-                                            }
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .minimumInteractiveComponentSize()
+                                                .clickable {
+                                                    onPreviewPdf(
+                                                        pdf,
+                                                        book.title,
+                                                        "${book.subjectName ?: book.subjectKey} • صفحات الكتاب"
+                                                    )
+                                                }
                                         ) {
                                             Text(
                                                 text = "صفحات الكتاب",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = EduPurple,
                                                 fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                                             )
                                         }
                                     }
@@ -919,17 +929,19 @@ fun LibraryBookTreeView(
                                                             val readiness = lessonReadiness[
                                                                 Triple(lesson.bookKey, lesson.unitKey, lesson.lessonKey)
                                                             ]
+                                                            val resolvedPageRange = LessonSourcePageRangeResolver.resolve(book.schemaVersion, lesson)
                                                             TreeLessonLeafRow(
                                                                 lesson = lesson,
+                                                                bookSchemaVersion = book.schemaVersion,
                                                                 readiness = readiness,
                                                                 isSelected = selectedLesson?.bookKey == lesson.bookKey &&
                                                                     selectedLesson.unitKey == lesson.unitKey &&
                                                                     selectedLesson.lessonKey == lesson.lessonKey,
                                                                 onOpenInStudio = { onOpenLessonInStudio(lesson) },
                                                                 onOpenStudentStudy = { onOpenStudentStudy(lesson) },
-                                                                 onPreviewPdf = if (lesson.pdfPageStart != null && lesson.pdfPageEnd != null) {
-                                                                     { onOpenStudentStudy(lesson) }
-                                                                 } else null
+                                                                onPreviewPdf = if (resolvedPageRange != null) {
+                                                                    { onOpenStudentStudy(lesson) }
+                                                                } else null
                                                             )
                                                         }
                                                     }
@@ -986,6 +998,7 @@ fun LibraryBookTreeView(
 @Composable
 private fun TreeLessonLeafRow(
     lesson: LessonRef,
+    bookSchemaVersion: String? = null,
     readiness: LessonContentReadiness?,
     isSelected: Boolean,
     onOpenInStudio: () -> Unit,
@@ -1038,11 +1051,15 @@ private fun TreeLessonLeafRow(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val resolvedRange = LessonSourcePageRangeResolver.resolve(bookSchemaVersion, lesson)
+                    val pageLabel = lesson.pageRange?.takeIf { it.isNotBlank() }
+                        ?: lesson.printedPageRange?.takeIf { it.isNotBlank() }
+                        ?: resolvedRange?.let { "${it.start}-${it.end}" }
                     val meta = buildString {
                         if (!lesson.partKey.isNullOrBlank()) append(lesson.partKey)
-                        if (!lesson.pageRange.isNullOrBlank()) {
+                        if (!pageLabel.isNullOrBlank()) {
                             if (isNotEmpty()) append(" • ")
-                            append("ص ${lesson.pageRange}")
+                            append("ص $pageLabel")
                         }
                         if (isNotEmpty()) append(" • ")
                         append("جاهزية ${readiness?.readinessPercent ?: 0}%")
@@ -1125,6 +1142,11 @@ private fun TreeLessonLeafRow(
                         label = "أسئلة AI (${readiness.reviewedAiQuestionsCount})",
                         ready = readiness.reviewedAiQuestionsCount > 0,
                         activeColor = EduOrange
+                    )
+                    ReadinessMicroBadge(
+                        label = "اجتياز (${readiness.lessonPassQuizQuestionsCount})",
+                        ready = readiness.lessonPassQuizQuestionsCount > 0,
+                        activeColor = EduGreen
                     )
                 }
             }

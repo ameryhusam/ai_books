@@ -2911,7 +2911,8 @@ class EduMiniCoreTest {
             rationale = "تفسير 1",
             difficulty = QuestionDifficulty.EASY,
             conceptTag = "المبتدأ والخبر",
-            reviewed = true
+            reviewed = true,
+            includedInLessonPassQuiz = true
         )
         val q2 = q1.copy(
             id = "qg-2-$wsId",
@@ -3023,7 +3024,8 @@ class EduMiniCoreTest {
                 rationale = "تفسير $idx",
                 difficulty = QuestionDifficulty.EASY,
                 conceptTag = "المفهوم $idx",
-                reviewed = true
+                reviewed = true,
+                includedInLessonPassQuiz = true
             )
 
             // 4/5 = 80% must fail under default 90% threshold
@@ -3082,7 +3084,7 @@ class EduMiniCoreTest {
             assertTrue(resultAt80.passed)
             assertTrue(resultAt80.lessonMarkedCompleted)
 
-            // SHORT_ANSWER and FILL_BLANK stay pending manual teacher review and gate completion
+            // SHORT_ANSWER and FILL_BLANK stay outside lesson_quiz and queue for manual review via standalone attempts
             val shortQ = reloadedRepo.addManualQuestion(
                 workspaceId = wsId,
                 lesson = lessonC,
@@ -3105,15 +3107,22 @@ class EduMiniCoreTest {
                 difficulty = QuestionDifficulty.EASY,
                 conceptTag = "حالات المادة"
             )
-            val manualResult = reloadedRepo.recordLessonQuizAttempt(
+            val rejectedManualAttempt = runCatching {
+                reloadedRepo.recordLessonQuizAttempt(
+                    workspaceId = wsId,
+                    lesson = lessonC,
+                    questions = listOf(shortQ, fillQ),
+                    selectedAnswers = mapOf(shortQ.id to "التبخر", fillQ.id to "التكثف")
+                )
+            }
+            assertTrue(rejectedManualAttempt.isFailure)
+
+            reloadedRepo.recordStandaloneQuestionAttempts(
                 workspaceId = wsId,
-                lesson = lessonC,
                 questions = listOf(shortQ, fillQ),
-                selectedAnswers = mapOf(shortQ.id to "التبخر", fillQ.id to "التكثف")
+                selectedAnswers = mapOf(shortQ.id to "التبخر", fillQ.id to "التكثف"),
+                sourceMode = "practice_manual"
             )
-            assertEquals(2, manualResult.pendingReviewCount)
-            assertFalse(manualResult.passed)
-            assertFalse(manualResult.lessonMarkedCompleted)
             val pendingQueue = reloadedRepo.observePendingQuestionResponses(wsId).first()
             assertEquals(2, pendingQueue.size)
             assertTrue(pendingQueue.any { it.questionType == QuestionType.SHORT_ANSWER })
@@ -3271,7 +3280,7 @@ class EduMiniCoreTest {
             correctAnswer = "صح",
             rationale = "تفسير",
             difficulty = QuestionDifficulty.EASY
-        )
+        ).also { repo.setQuestionIncludedInLessonPassQuiz(it.id, true) }.let { it.copy(includedInLessonPassQuiz = true) }
         val q2 = repo.addManualQuestion(
             workspaceId = ws.workspaceId,
             lesson = u1Lesson2,
@@ -3281,7 +3290,7 @@ class EduMiniCoreTest {
             correctAnswer = "صح",
             rationale = "تفسير",
             difficulty = QuestionDifficulty.EASY
-        )
+        ).also { repo.setQuestionIncludedInLessonPassQuiz(it.id, true) }.let { it.copy(includedInLessonPassQuiz = true) }
 
         // Initially: Unit 1 has questions (lessons are READY, unit NOT_STARTED), Unit 2 is NOT_STARTED
         val initialSummary = repo.observeDashboardSummary(ws).first()
@@ -3400,12 +3409,18 @@ class EduMiniCoreTest {
         assertEquals(LearningNodeStatus.READY, nodeBefore.status)
         assertFalse(nodeBefore.isCompleted)
 
-        // Passing the generated questions completes the lesson and the unit
+        // Passing requires explicit selection into the lesson pass quiz first
         val answers = storedQuestions.associate { q ->
             val correctOpt = if (q.prompt.contains("ثابت")) q.options.first() else "خطأ"
             q.id to correctOpt
         }
-        val quizRes = repo.recordLessonQuizAttempt(ws.workspaceId, lesson, storedQuestions, answers)
+        assertTrue(runCatching { repo.recordLessonQuizAttempt(ws.workspaceId, lesson, storedQuestions, answers) }.isFailure)
+
+        storedQuestions.forEach { q ->
+            repo.setQuestionIncludedInLessonPassQuiz(q.id, true)
+        }
+        val selectedForPassQuiz = storedQuestions.map { it.copy(includedInLessonPassQuiz = true) }
+        val quizRes = repo.recordLessonQuizAttempt(ws.workspaceId, lesson, selectedForPassQuiz, answers)
         assertTrue(quizRes.passed)
 
         val afterQuizSummary = repo.observeDashboardSummary(ws).first()

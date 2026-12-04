@@ -1468,6 +1468,19 @@ class MainViewModel(
         }
     }
 
+    fun openLessonPassQuizInBank(lesson: LessonRef) {
+        _uiState.update {
+            it.copy(
+                selectedLesson = lesson,
+                selectedBookKey = lesson.bookKey,
+                packageSourcePages = lesson.pageRange.orEmpty(),
+                studentStudyLesson = null,
+                lastLessonQuizResult = null,
+                page = AppPage.QUIZ_BANK
+            )
+        }
+    }
+
     fun selectLessonAndOpenStudio(lesson: LessonRef) {
         _uiState.update { current ->
             current.clearActiveDraftContext().copy(

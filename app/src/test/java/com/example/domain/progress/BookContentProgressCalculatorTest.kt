@@ -13,6 +13,7 @@ import com.example.model.QuestionSourceType
 import com.example.model.QuestionType
 import com.example.model.TaskType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -161,5 +162,93 @@ class BookContentProgressCalculatorTest {
         assertEquals(50, summary.readinessPercent)
         assertEquals(BookContentReadinessStatus.IN_PROGRESS, summary.status)
         assertTrue(summary.reviewedBookQuestionsCount == 1 && summary.reviewedAiQuestionsCount == 1)
+    }
+
+    @Test
+    fun computesPassQuizCountAndV3PageRangeMilestone() {
+        val book = BookRef(
+            bookKey = "SCI_V3",
+            title = "العلوم",
+            subjectKey = "SCI",
+            relativePath = "G07/2026/SCI/P01",
+            schemaVersion = "edu.book_index.v3",
+            lessonsCount = 1
+        )
+        val lesson = LessonRef(
+            grade = "G07",
+            rootPath = "/ws",
+            bookKey = "SCI_V3",
+            bookTitle = "العلوم",
+            subjectKey = "SCI",
+            unitKey = "unit_01",
+            unitTitle = "الوحدة الأولى",
+            lessonKey = "lesson_01",
+            title = "المادة",
+            workspaceId = "ws-v3",
+            printedPageStart = 1,
+            printedPageEnd = 2
+        )
+        val workspace = ImportedWorkspace(
+            workspaceId = "ws-v3",
+            gradeKey = "G07",
+            rootPath = "/ws",
+            title = "الصف السابع",
+            books = listOf(book),
+            lessons = listOf(lesson),
+            filesCount = 2,
+            warnings = emptyList()
+        )
+        val questions = listOf(
+            QuestionItem(
+                id = "q-pass-manual",
+                workspaceId = "ws-v3",
+                gradeKey = "G07",
+                bookKey = "SCI_V3",
+                unitKey = "unit_01",
+                lessonKey = "lesson_01",
+                lessonTitle = "المادة",
+                type = QuestionType.MCQ,
+                prompt = "سؤال اجتياز",
+                options = listOf("أ", "ب"),
+                correctAnswer = "أ",
+                rationale = "",
+                difficulty = QuestionDifficulty.EASY,
+                reviewed = true,
+                sourceType = QuestionSourceType.MANUAL,
+                includedInLessonPassQuiz = true
+            ),
+            QuestionItem(
+                id = "q-short-ineligible",
+                workspaceId = "ws-v3",
+                gradeKey = "G07",
+                bookKey = "SCI_V3",
+                unitKey = "unit_01",
+                lessonKey = "lesson_01",
+                lessonTitle = "المادة",
+                type = QuestionType.SHORT_ANSWER,
+                prompt = "سؤال مقالي",
+                options = emptyList(),
+                correctAnswer = "نص",
+                rationale = "",
+                difficulty = QuestionDifficulty.MEDIUM,
+                reviewed = true,
+                sourceType = QuestionSourceType.MANUAL,
+                includedInLessonPassQuiz = true
+            )
+        )
+
+        val readiness = BookContentProgressCalculator.computeLessonReadinessMap(
+            workspace = workspace,
+            drafts = emptyList(),
+            questions = questions,
+            packages = emptyList(),
+            lessonTexts = emptyList()
+        ).getValue(Triple("SCI_V3", "unit_01", "lesson_01"))
+
+        assertEquals(1, readiness.lessonPassQuizQuestionsCount)
+        // Milestone 1 (v3 printedPageStart=1..2) + Milestone 4 (passQuizCount > 0) = 40%
+        assertEquals(40, readiness.readinessPercent)
+        assertTrue(readiness.hasAnyContent)
+        assertTrue(readiness.isReadyForStudents)
     }
 }

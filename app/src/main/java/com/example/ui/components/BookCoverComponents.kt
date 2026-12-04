@@ -238,18 +238,30 @@ fun BookCoverPreviewDialog(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val subjectDisplay = book.subjectName?.takeIf { it.isNotBlank() } ?: book.subjectKey
+                    val extraMeta = listOfNotNull(
+                        book.componentKey?.takeIf { it.isNotBlank() },
+                        book.editionKey?.takeIf { it.isNotBlank() }?.let { "طبعة $it" }
+                    ).joinToString(" • ")
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = book.subjectKey,
+                            text = subjectDisplay,
                             style = MaterialTheme.typography.titleSmall,
                             color = EduGreenDark
                         )
+                        if (extraMeta.isNotBlank()) {
+                            Text(
+                                text = extraMeta,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EduMuted
+                            )
+                        }
                         Text(
                             text = "${book.lessonsCount} درس",
                             style = MaterialTheme.typography.bodySmall,
                             color = EduMuted
                         )
-                        if (book.coverPath != null) {
+                        if (!book.coverPath.isNullOrBlank()) {
                             Text(
                                 text = "cover.png متاح",
                                 style = MaterialTheme.typography.labelSmall,

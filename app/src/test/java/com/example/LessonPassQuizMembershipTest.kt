@@ -13,6 +13,7 @@ import com.example.data.repository.EduMiniRepository
 import com.example.data.repository.QuestionBankEngine
 import com.example.data.repository.QuestionBankService
 import com.example.data.security.ProviderStorage
+import com.example.data.workspace.DirectWorkspaceBinder
 import com.example.data.workspace.PdfBookSplitter
 import com.example.data.workspace.WorkspaceExporter
 import com.example.data.workspace.WorkspaceImporter
@@ -22,6 +23,7 @@ import com.example.model.QuestionDifficulty
 import com.example.model.QuestionItem
 import com.example.model.QuestionSourceType
 import com.example.model.QuestionType
+import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -377,6 +379,174 @@ class LessonPassQuizMembershipTest {
         }
 
         assertFalse(dao.getQuestionById("q-short-repo")!!.includedInLessonPassQuiz)
+    }
+
+    @Test
+    fun recordLessonQuizAttemptRejectsUnselectedAndNonAutoGradableQuestions() = runBlocking {
+        val dao = db.eduMiniDao()
+        dao.insertWorkspace(
+            WorkspaceEntity(
+                workspaceId = "ws-1",
+                gradeKey = "G07",
+                rootPath = "/tmp/ws",
+                title = "اختبار حارس الاختبار",
+                filesCount = 1,
+                warningsJson = "[]",
+                importedAt = 1L
+            )
+        )
+        val unselectedMcq = sampleQuestion(
+            id = "q-unselected",
+            type = QuestionType.MCQ,
+            reviewed = true,
+            includedInLessonPassQuiz = false
+        )
+        val shortAnswer = sampleQuestion(
+            id = "q-short-pass",
+            type = QuestionType.SHORT_ANSWER,
+            options = emptyList(),
+            reviewed = true,
+            includedInLessonPassQuiz = true
+        )
+        val selectedMcq = sampleQuestion(
+            id = "q-selected-pass",
+            type = QuestionType.MCQ,
+            reviewed = true,
+            includedInLessonPassQuiz = true
+        )
+        dao.insertQuestions(listOf(unselectedMcq.toTestEntity(), shortAnswer.toTestEntity(), selectedMcq.toTestEntity()))
+
+        assertTrue(
+            runCatching {
+                repository.recordLessonQuizAttempt("ws-1", lessonOne, listOf(unselectedMcq), mapOf("q-unselected" to "أ"))
+            }.isFailure
+        )
+        assertTrue(
+            runCatching {
+                repository.recordLessonQuizAttempt("ws-1", lessonOne, listOf(shortAnswer), mapOf("q-short-pass" to "جواب"))
+            }.isFailure
+        )
+
+        val result = repository.recordLessonQuizAttempt(
+            workspaceId = "ws-1",
+            lesson = lessonOne,
+            questions = listOf(selectedMcq),
+            selectedAnswers = mapOf("q-selected-pass" to "أ")
+        )
+        assertTrue(result.passed)
+        assertTrue(result.lessonMarkedCompleted)
+    }
+
+    @Test
+    fun questionBankEngineAndDirectBinderPreserveMetadataAndExplicitUnreviewedFlag() = runBlocking {
+        val raw = """
+            [
+              {
+                "id": "q-manual-custom",
+                "type": "MCQ",
+                "sourceType": "MANUAL",
+                "prompt": "سؤال يدوي",
+                "options": ["أ", "ب"],
+                "correctAnswer": "أ",
+                "rationale": "تفسير",
+                "difficulty": "MEDIUM",
+                "reviewed": true,
+                "includedInLessonPassQuiz": true,
+                "draftId": "d-1",
+                "templateId": "tpl-1",
+                "sourceIndexSha256": "abc123"
+              },
+              {
+                "id": "q-book-unrev",
+                "type": "MCQ",
+                "sourceType": "BOOK_EXTRACTED",
+                "prompt": "سؤال كتاب بدون مراجعة",
+                "options": ["أ", "ب"],
+                "correctAnswer": "",
+                "rationale": "",
+                "difficulty": "EASY",
+                "reviewed": false,
+                "includedInLessonPassQuiz": true
+              },
+              {
+                "id": "q-cp-json",
+                "type": "MCQ",
+                "sourceType": "INTERACTIVE_CHECKPOINT",
+                "prompt": "تحقق تفاعلي",
+                "options": ["أ", "ب"],
+                "correctAnswer": "أ",
+                "reviewed": true,
+                "includedInLessonPassQuiz": true
+              }
+            ]
+        """.trimIndent()
+
+        val parsed = QuestionBankEngine.parseQuestionsFromText(
+            rawText = raw,
+            workspaceId = "ws-1",
+            lesson = lessonOne,
+            defaultReviewedForLegacyJson = true
+        )
+        assertEquals(3, parsed.size)
+        val manual = parsed.single { it.id == "q-manual-custom" }
+        assertEquals(QuestionSourceType.MANUAL, manual.sourceType)
+        assertTrue(manual.reviewed)
+        assertTrue(manual.includedInLessonPassQuiz)
+        assertEquals("d-1", manual.draftId)
+        assertEquals("tpl-1", manual.templateId)
+        assertEquals("abc123", manual.sourceIndexSha256)
+
+        val unreviewedBook = parsed.single { it.id == "q-book-unrev" }
+        assertEquals(QuestionSourceType.BOOK_EXTRACTED, unreviewedBook.sourceType)
+        assertFalse(unreviewedBook.reviewed)
+        assertFalse(unreviewedBook.includedInLessonPassQuiz)
+
+        val checkpoint = parsed.single { it.id == "q-cp-json" }
+        assertEquals(QuestionSourceType.INTERACTIVE_CHECKPOINT, checkpoint.sourceType)
+        assertFalse(checkpoint.includedInLessonPassQuiz)
+
+        // DirectWorkspaceBinder must honor explicit "reviewed": false on JSON question files
+        val tempRoot = File(context.cacheDir, "binder-meta-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val bookDir = File(tempRoot, "G07/2026/SCI/P01").apply { mkdirs() }
+            File(bookDir, "index.json").writeText(
+                """
+                {
+                  "schemaVersion": "edu.book_index.v3",
+                  "title": "العلوم",
+                  "gradeKey": "G07",
+                  "editionKey": "2026",
+                  "subjectKey": "SCI",
+                  "partKey": "P01",
+                  "metadata": {"subjectName": "العلوم"},
+                  "units": [
+                    {
+                      "unitKey": "unit_01",
+                      "title": "الوحدة الأولى",
+                      "partKey": "P01",
+                      "lessons": [
+                        {"lessonKey": "lesson_01", "title": "الحركة", "printedPageStart": 1, "printedPageEnd": 2}
+                      ]
+                    }
+                  ]
+                }
+                """.trimIndent()
+            )
+            File(bookDir, "1.png").writeBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47))
+            File(bookDir, "2.png").writeBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47))
+            val qDir = File(bookDir, "questions/unit_01/lesson_01").apply { mkdirs() }
+            File(qDir, "mixed.json").writeText(raw)
+
+            val bound = DirectWorkspaceBinder(context).bindSingleGrade(tempRoot.absolutePath, "G07")
+            val boundBookUnrev = bound.preloadedQuestions.single { it.id == "q-book-unrev" }
+            assertFalse(boundBookUnrev.reviewed)
+            assertFalse(boundBookUnrev.includedInLessonPassQuiz)
+            val boundManual = bound.preloadedQuestions.single { it.id == "q-manual-custom" }
+            assertEquals(QuestionSourceType.MANUAL, boundManual.sourceType)
+            assertTrue(boundManual.includedInLessonPassQuiz)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
     }
 
     private fun sampleQuestion(

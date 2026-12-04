@@ -51,8 +51,6 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -61,7 +59,6 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
@@ -96,7 +93,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,7 +100,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.ai.BookIndexPromptRegistry
-import com.example.data.ai.QuestionResponseContract
 import com.example.model.BookRef
 import com.example.model.CloudDraft
 import com.example.model.DraftRecord
@@ -149,6 +144,7 @@ import com.example.ui.theme.EduRed
 import com.example.ui.theme.EduWhite
 import com.example.ui.theme.EduYellow
 
+@Suppress("UNUSED_PARAMETER")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StudioScreen(
@@ -162,6 +158,7 @@ fun StudioScreen(
     onStudioGenerationOperationChange: (StudioGenerationOperation) -> Unit = {},
     onSelectBulkBook: (String) -> Unit = {},
     workspaceLessons: List<LessonRef> = emptyList(),
+    workspaceRootPath: String? = null,
     task: TaskType,
     questionCount: Int,
     selectedQuestionTypeIds: List<String>,
@@ -227,6 +224,7 @@ fun StudioScreen(
 
     var showLessonSwitcher by remember { mutableStateOf(false) }
 
+    val effectiveWorkspaceRoot = workspaceRootPath?.takeIf { it.isNotBlank() } ?: selectedLesson?.rootPath
     val activeBook = remember(workspaceBooks, selectedLesson) {
         workspaceBooks.firstOrNull { it.bookKey == selectedLesson?.bookKey }
     }
@@ -259,12 +257,18 @@ fun StudioScreen(
                         )
                     }
                     if (activeBook?.coverPath != null || activeBook?.sourcePdfPath != null) {
+                        val bookLessonsCount = remember(workspaceLessons, activeBook) {
+                            workspaceLessons.count { it.bookKey == activeBook.bookKey }
+                                .takeIf { it > 0 } ?: activeBook.lessonsCount
+                        }
                         StudioBookQuickReferenceCard(
                             book = activeBook,
+                            workspaceRootPath = effectiveWorkspaceRoot,
+                            lessonsCount = bookLessonsCount,
                             onPreviewFullBookPdf = activeBook?.sourcePdfPath?.let { pdf ->
-                                { onPreviewPdf(pdf, activeBook.title, "${activeBook.subjectKey} • الكتاب الكامل") }
-                            },
-                            onOpenPromptSourcesDialog = onOpenPromptSourcesDialog
+                                val subjectDisplay = activeBook.subjectName?.takeIf { it.isNotBlank() } ?: activeBook.subjectKey
+                                { onPreviewPdf(pdf, activeBook.title, "$subjectDisplay • الكتاب الكامل") }
+                            }
                         )
                     }
                 }
@@ -274,6 +278,7 @@ fun StudioScreen(
                     activeBook = activeBook,
                     workspaceBooks = workspaceBooks,
                     workspaceLessons = workspaceLessons,
+                    workspaceRootPath = effectiveWorkspaceRoot,
                     selectedBookKey = selectedBookKey,
                     studioGenerationMode = studioGenerationMode,
                     studioGenerationOperation = studioGenerationOperation,
@@ -308,7 +313,6 @@ fun StudioScreen(
                     isBusy = isBusy,
                     onBackToLibrary = onBackToLibrary,
                     onOpenLessonSwitcher = { showLessonSwitcher = true },
-                    onOpenPromptSourcesDialog = onOpenPromptSourcesDialog,
                     onPreviewPdf = onPreviewPdf,
                     onShowFeedback = onShowFeedback,
                     onSelectTask = onSelectTask,
@@ -356,6 +360,7 @@ fun StudioScreen(
                     activeBook = activeBook,
                     workspaceBooks = workspaceBooks,
                     workspaceLessons = workspaceLessons,
+                    workspaceRootPath = effectiveWorkspaceRoot,
                     selectedBookKey = selectedBookKey,
                     studioGenerationMode = studioGenerationMode,
                     studioGenerationOperation = studioGenerationOperation,
@@ -390,7 +395,6 @@ fun StudioScreen(
                     isBusy = isBusy,
                     onBackToLibrary = onBackToLibrary,
                     onOpenLessonSwitcher = { showLessonSwitcher = true },
-                    onOpenPromptSourcesDialog = onOpenPromptSourcesDialog,
                     onPreviewPdf = onPreviewPdf,
                     onShowFeedback = onShowFeedback,
                     onSelectTask = onSelectTask,
@@ -453,6 +457,7 @@ private fun StudioWorkbench(
     activeBook: BookRef?,
     workspaceBooks: List<BookRef>,
     workspaceLessons: List<LessonRef>,
+    workspaceRootPath: String?,
     selectedBookKey: String,
     studioGenerationMode: StudioGenerationMode,
     studioGenerationOperation: StudioGenerationOperation,
@@ -487,7 +492,6 @@ private fun StudioWorkbench(
     isBusy: Boolean,
     onBackToLibrary: () -> Unit,
     onOpenLessonSwitcher: () -> Unit,
-    onOpenPromptSourcesDialog: () -> Unit,
     onPreviewPdf: (String, String, String?) -> Unit,
     onShowFeedback: (String) -> Unit,
     onSelectTask: (TaskType) -> Unit,
@@ -575,7 +579,6 @@ private fun StudioWorkbench(
         }
     }
     val canEditFormattedContent = studioTask !in setOf(TaskType.EDUCATIONAL_ACTIVITIES, TaskType.LESSON_TEXT, TaskType.SOURCE_QUESTIONS)
-    var promptPreviewExpanded by remember { mutableStateOf(false) }
     var lastResultSeen by remember(selectedLesson) { mutableStateOf(generatedResult) }
 
     // Switch seamlessly to Output tab when a new result arrives from generation
@@ -586,19 +589,14 @@ private fun StudioWorkbench(
         }
     }
 
-    val interactiveActivityPreview = remember(task, generatedResult, selectedLesson) {
+    val interactiveActivityPreview = remember(studioTask, generatedResult, selectedLesson) {
         if (studioTask == TaskType.EDUCATIONAL_ACTIVITIES) {
             InteractiveActivityParser.parseStrictJson(generatedResult, selectedLesson?.title ?: "أنشطة الدرس")
         } else null
     }
 
     val activeBlueprint = remember(studioTask) { BookIndexPromptRegistry.blueprintFor(studioTask) }
-    val promptTemplateContent = remember(context, activeBlueprint.sourcePath) {
-        runCatching {
-            context.assets.open(activeBlueprint.sourcePath).bufferedReader(Charsets.UTF_8).use { it.readText() }
-        }.getOrDefault("")
-    }
-    val activePromptTemplate = remember(promptTemplates, activePromptTemplateId, task) {
+    val activePromptTemplate = remember(promptTemplates, activePromptTemplateId, studioTask) {
         promptTemplates.firstOrNull { it.id == activePromptTemplateId && it.task == studioTask }
             ?: promptTemplates.firstOrNull { it.task == studioTask }
     }
@@ -613,46 +611,8 @@ private fun StudioWorkbench(
     }
     val lessonSourcePageCount = lessonSourceRange?.pageCount ?: 0
     val hasLessonPageRange = lessonSourceRange != null
-    val templateInstructions = activePromptTemplate?.instructions.orEmpty().trim()
-    val effectivePreviewExtra = if (templateInstructions.isNotBlank() && extraInstructions.contains(templateInstructions)) {
-        extraInstructions.trim()
-    } else {
-        listOf(templateInstructions, extraInstructions.trim()).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
-    }
-    val livePromptPreview = remember(
-        selectedLesson,
-        studioTask,
-        sourceText,
-        extraInstructions,
-        promptTemplates,
-        activePromptTemplateId,
-        questionCount,
-        selectedQuestionTypeIds,
-        questionLanguage,
-        attachPdfPages,
-        questionStyle,
-        questionDifficulty
-    ) {
-        if (selectedLesson != null) {
-            BookIndexPromptRegistry.assemblePrompt(
-                lesson = selectedLesson,
-                task = studioTask,
-                source = sourceText,
-                extra = effectivePreviewExtra,
-                questionCount = questionCount,
-                questionTypeIds = selectedQuestionTypeIds,
-                questionLanguage = questionLanguage,
-                attachedPdfPagesCount = if (attachPdfPages) lessonSourcePageCount else 0,
-                questionStyleHint = questionStyle.takeIf { studioTask == TaskType.QUESTIONS && it != "متنوعة" }.orEmpty(),
-                difficultyHint = if (studioTask == TaskType.QUESTIONS) questionDifficulty.id else "",
-                promptTemplate = promptTemplateContent,
-                responseSchemaJson = if (studioTask == TaskType.QUESTIONS) QuestionResponseContract.schemaFor(selectedQuestionTypeIds, questionDifficulty.id) else activePromptTemplate?.responseSchemaJson.orEmpty(),
-                responseFormat = if (studioTask == TaskType.QUESTIONS) "json" else activePromptTemplate?.responseFormat
-                    ?: if (activePromptTemplate?.responseSchemaJson.isNullOrBlank()) "text" else "json"
-            )
-        } else {
-            "${activeBlueprint.roleInstruction}\n${activeBlueprint.outputContract}"
-        }
+    val taskDrafts = remember(lessonDrafts, studioTask) {
+        lessonDrafts.filter { it.task == studioTask }
     }
 
     LazyColumn(
@@ -670,11 +630,15 @@ private fun StudioWorkbench(
             StudioModernHeroCard(
                 selectedLesson = selectedLesson,
                 activeBook = activeBook,
+                workspaceRootPath = workspaceRootPath,
                 hasWorkspaceLessons = hasWorkspaceLessons,
-                draftsCount = lessonDrafts.size,
+                draftsCount = taskDrafts.size,
                 onOpenLessonSwitcher = onOpenLessonSwitcher,
-                onOpenPromptSourcesDialog = onOpenPromptSourcesDialog,
-                onPreviewLessonPdf = null,
+                onPreviewLessonPdf = activeBook?.sourcePdfPath?.let { pdf ->
+                    val subjectDisplay = activeBook.subjectName?.takeIf { it.isNotBlank() } ?: activeBook.subjectKey
+                    val previewTitle = selectedLesson?.title ?: activeBook.title
+                    { onPreviewPdf(pdf, previewTitle, "$subjectDisplay • ${activeBook.title}") }
+                },
                 onOpenStudentStudy = onOpenStudentStudy
             )
         }
@@ -692,40 +656,25 @@ private fun StudioWorkbench(
                         color = EduInk
                     )
                     Text(
-                        text = "يمكنك اختيار أي كتاب أو درس مباشرة من هنا لتوليد الشروح وبنوك الأسئلة والأنشطة التفاعلية، مع الوصول الكامل لمصادر البرومبت ومخططات الفهرس.",
+                        text = "يمكنك اختيار أي كتاب أو درس مباشرة من هنا لتوليد الشروح وبنوك الأسئلة والأنشطة التفاعلية من صفحات الكتاب أو النص المحفوظ.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = EduMuted
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Button(
+                        onClick = if (hasWorkspaceLessons) onOpenLessonSwitcher else onBackToLibrary,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("studio_empty_pick_button")
                     ) {
-                        Button(
-                            onClick = if (hasWorkspaceLessons) onOpenLessonSwitcher else onBackToLibrary,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .testTag("studio_empty_pick_button")
-                        ) {
-                            Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (hasWorkspaceLessons) "اختر درساً من هنا" else "استيراد كتاب من المكتبة",
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = onOpenPromptSourcesDialog,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, EduGreen),
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(Icons.Rounded.Terminal, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("مصادر البرومبت", color = EduGreenDark)
-                        }
+                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (hasWorkspaceLessons) "اختر درساً من هنا" else "استيراد كتاب من المكتبة",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -754,7 +703,7 @@ private fun StudioWorkbench(
                         modifier = Modifier.weight(1f),
                         testTag = "studio_tab_compose"
                     )
-                    val outBadge = if (lessonDrafts.isNotEmpty()) " (${lessonDrafts.size})" else ""
+                    val outBadge = if (taskDrafts.isNotEmpty()) " (${taskDrafts.size})" else ""
                     StudioSegmentTab(
                         label = "الناتج والمسودات$outBadge",
                         selected = workbenchTab == 1,
@@ -801,38 +750,11 @@ private fun StudioWorkbench(
                         if (studioGenerationMode == StudioGenerationMode.SINGLE_LESSON) {
                         // Task Blueprint Carousel
                         EduPanel(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.studio_task_heading),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = EduInk
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = EduLilac,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable(onClick = onOpenPromptSourcesDialog)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Terminal, contentDescription = null, tint = EduPurple, modifier = Modifier.size(14.dp))
-                                        Text(
-                                            text = "مصادر البرومبت",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = EduPurple,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
+                            Text(
+                                text = stringResource(R.string.studio_task_heading),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = EduInk
+                            )
 
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -904,8 +826,9 @@ private fun StudioWorkbench(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = "${activeBlueprint.titleAr} • ${activeBlueprint.sourcePath}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                        text = activeBlueprint.titleAr,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
                                         color = EduGreenDark
                                     )
                                     Text(
@@ -1162,80 +1085,6 @@ private fun StudioWorkbench(
                                     .testTag("extra_input")
                             )
 
-                            // Expandable Live Prompt Preview 
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = EduFieldBg,
-                                border = BorderStroke(1.dp, EduLine),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { promptPreviewExpanded = !promptPreviewExpanded }
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.Terminal, contentDescription = null, tint = EduPurple, modifier = Modifier.size(16.dp))
-                                            Text(
-                                                text = "معاينة البرومبت المركّب ",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = EduInk,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                        Icon(
-                                            imageVector = if (promptPreviewExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                            contentDescription = "توسيع معاينة البرومبت",
-                                            tint = EduMuted
-                                        )
-                                    }
-                                    AnimatedVisibility(visible = promptPreviewExpanded) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(
-                                                text = livePromptPreview,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = EduInk
-                                            )
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        clipboardManager.setText(AnnotatedString(livePromptPreview))
-                                                        onShowFeedback("تم نسخ البرومبت المركّب")
-                                                    },
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    border = BorderStroke(1.dp, EduGreen),
-                                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                                ) {
-                                                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(15.dp))
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text("نسخ البرومبت", color = EduGreenDark, style = MaterialTheme.typography.labelSmall)
-                                                }
-                                                OutlinedButton(
-                                                    onClick = onOpenPromptSourcesDialog,
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.5f)),
-                                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                                ) {
-                                                    Text("كل المصادر والمخططات", color = EduPurple, style = MaterialTheme.typography.labelSmall)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
                             StudioGenerateActionButtons(
                                 mode = studioGenerationMode,
                                 operation = studioGenerationOperation,
@@ -1253,38 +1102,11 @@ private fun StudioWorkbench(
                                     .fillMaxWidth()
                                     .testTag("studio_bulk_questions_panel")
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "مسار توليد بنك الأسئلة للمادة",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = EduInk
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = EduLilac,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable(onClick = onOpenPromptSourcesDialog)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.Terminal, contentDescription = null, tint = EduPurple, modifier = Modifier.size(14.dp))
-                                            Text(
-                                                text = "مصادر البرومبت",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = EduPurple,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                }
+                                Text(
+                                    text = "مسار توليد بنك الأسئلة للمادة",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = EduInk
+                                )
                                 Text(
                                     text = "يقرأ النظام نص كل درس محفوظ أو ملف PDF الخاص به تلقائياً، ويستخرج المفاهيم عند الحاجة لربط الأسئلة بها، ثم يحفظ مسودة بنك الأسئلة لكل درس.",
                                     style = MaterialTheme.typography.bodySmall,
@@ -1336,38 +1158,11 @@ private fun StudioWorkbench(
                                     .fillMaxWidth()
                                     .testTag("studio_bulk_full_panel")
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "مسار تجهيز كامل محتوى المادة",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = EduInk
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = EduLilac,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable(onClick = onOpenPromptSourcesDialog)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.Terminal, contentDescription = null, tint = EduPurple, modifier = Modifier.size(14.dp))
-                                            Text(
-                                                text = "مصادر البرومبت",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = EduPurple,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                }
+                                Text(
+                                    text = "مسار تجهيز كامل محتوى المادة",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = EduInk
+                                )
                                 Text(
                                     text = "يشغّل خط الإنتاج الآلي لجميع دروس المادة المحددة اعتماداً على PDF/النص المحفوظ لكل درس، ويحفظ جميع المخرجات كمسودات للمراجعة:",
                                     style = MaterialTheme.typography.bodySmall,
@@ -1752,14 +1547,14 @@ private fun StudioWorkbench(
                             }
                         }
 
-                        if (lessonDrafts.isNotEmpty()) {
+                        if (taskDrafts.isNotEmpty()) {
                             Text(
                                 text = stringResource(R.string.studio_saved_drafts_heading),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = EduInk,
                                 modifier = Modifier.padding(top = 4.dp)
                             )
-                            lessonDrafts.filter { it.task == task }.forEach { draft ->
+                            taskDrafts.forEach { draft ->
                                 val statusEnum = DraftStatus.fromId(draft.status)
                                 EduPanel(
                                     modifier = Modifier
@@ -2040,7 +1835,7 @@ private fun StudioWorkbench(
                         }
                         if (
                             generatedResult.isNotBlank() &&
-                            task in setOf(
+                            studioTask in setOf(
                                 TaskType.EXPLANATION,
                                 TaskType.SUMMARY,
                                 TaskType.OBJECTIVES,
@@ -2159,10 +1954,10 @@ private fun StudioWorkbench(
 private fun StudioModernHeroCard(
     selectedLesson: LessonRef?,
     activeBook: BookRef?,
+    workspaceRootPath: String?,
     hasWorkspaceLessons: Boolean,
     draftsCount: Int,
     onOpenLessonSwitcher: () -> Unit,
-    onOpenPromptSourcesDialog: () -> Unit,
     onPreviewLessonPdf: (() -> Unit)?,
     onOpenStudentStudy: () -> Unit
 ) {
@@ -2197,6 +1992,7 @@ private fun StudioModernHeroCard(
                 ) {
                     BookCoverImage(
                         coverPath = activeBook?.coverPath,
+                        workspaceRootPath = workspaceRootPath,
                         bookTitle = selectedLesson?.bookTitle ?: activeBook?.title ?: "Edu Studio",
                         subjectKey = selectedLesson?.subjectKey ?: activeBook?.subjectKey ?: "AI",
                         cornerRadius = 11.dp,
@@ -2226,9 +2022,11 @@ private fun StudioModernHeroCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         if (selectedLesson != null) {
+                            val pageLabel = selectedLesson.pageRange?.takeIf { it.isNotBlank() }
+                                ?: selectedLesson.printedPageRange?.takeIf { it.isNotBlank() }
                             Text(
                                 text = "${selectedLesson.grade} • ${selectedLesson.bookTitle} • ${selectedLesson.unitTitle}" +
-                                    (selectedLesson.pageRange?.let { " • ص $it" } ?: "") +
+                                    (pageLabel?.let { " • ص $it" } ?: "") +
                                     " • $draftsCount مسودة",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = EduHeroSub,
@@ -2259,18 +2057,6 @@ private fun StudioModernHeroCard(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("تبديل الدرس", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold)
                         }
-                    }
-                    OutlinedButton(
-                        onClick = onOpenPromptSourcesDialog,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, EduWhite.copy(alpha = 0.55f)),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("studio_prompt_sources_button")
-                    ) {
-                        Icon(Icons.Rounded.Terminal, contentDescription = null, tint = EduWhite, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("مصادر البرومبت والمخططات", style = MaterialTheme.typography.labelMedium, color = EduWhite)
                     }
                     if (onPreviewLessonPdf != null) {
                         OutlinedButton(
@@ -2340,10 +2126,13 @@ private fun StudioSegmentTab(
 @Composable
 private fun StudioBookQuickReferenceCard(
     book: BookRef?,
-    onPreviewFullBookPdf: (() -> Unit)?,
-    onOpenPromptSourcesDialog: () -> Unit
+    workspaceRootPath: String?,
+    lessonsCount: Int,
+    onPreviewFullBookPdf: (() -> Unit)?
 ) {
     if (book == null) return
+    val subjectDisplay = book.subjectName?.takeIf { it.isNotBlank() } ?: book.subjectKey
+    val componentSuffix = book.componentKey?.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
     EduPanel(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2352,6 +2141,7 @@ private fun StudioBookQuickReferenceCard(
         ) {
             BookCoverImage(
                 coverPath = book.coverPath,
+                workspaceRootPath = workspaceRootPath,
                 bookTitle = book.title,
                 subjectKey = book.subjectKey,
                 cornerRadius = 8.dp,
@@ -2360,38 +2150,25 @@ private fun StudioBookQuickReferenceCard(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(book.title, style = MaterialTheme.typography.titleSmall, color = EduInk)
-                Text("${book.subjectKey} • ${book.lessonsCount} درس", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                Text(
+                    text = "$subjectDisplay$componentSuffix • $lessonsCount درس",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduMuted
+                )
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (onPreviewFullBookPdf != null) {
-                OutlinedButton(
-                    onClick = onPreviewFullBookPdf,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, EduGreen),
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                ) {
-                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("PDF الكتاب", color = EduGreenDark, style = MaterialTheme.typography.labelSmall)
-                }
-            }
+        if (onPreviewFullBookPdf != null) {
             OutlinedButton(
-                onClick = onOpenPromptSourcesDialog,
+                onClick = onPreviewFullBookPdf,
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.5f)),
+                border = BorderStroke(1.dp, EduGreen),
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxWidth()
                     .minimumInteractiveComponentSize()
             ) {
-                Icon(Icons.Rounded.Terminal, contentDescription = null, tint = EduPurple, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("مصادر البرومبت", color = EduPurple, style = MaterialTheme.typography.labelSmall)
+                Text("PDF الكتاب", color = EduGreenDark, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -2668,6 +2445,18 @@ private fun StudioGenerationControlPanel(
                 items(subjectBooks, key = { it.subjectKey + "|" + it.componentKey.orEmpty() }) { book ->
                     val active = selectedBook?.subjectKey == book.subjectKey &&
                         selectedBook.componentKey == book.componentKey
+                    val baseLabel = book.subjectName?.takeIf { it.isNotBlank() } ?: book.title
+                    val hasSameSubjectSiblings = subjectBooks.count { it.subjectKey == book.subjectKey } > 1
+                    val pillLabel = if (hasSameSubjectSiblings) {
+                        val comp = book.componentKey?.takeIf { it.isNotBlank() }
+                        if (comp != null && !baseLabel.contains(comp, ignoreCase = true)) {
+                            "$baseLabel • $comp"
+                        } else {
+                            book.title
+                        }
+                    } else {
+                        baseLabel
+                    }
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = if (active) EduMint else EduFieldBg,
@@ -2678,7 +2467,7 @@ private fun StudioGenerationControlPanel(
                             .clickable { onSelectBook(book.bookKey) }
                     ) {
                         Text(
-                            text = book.subjectName?.takeIf { it.isNotBlank() } ?: book.title,
+                            text = pillLabel,
                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
                             style = MaterialTheme.typography.labelMedium,
                             color = if (active) EduGreenDark else EduInk
@@ -2869,6 +2658,15 @@ private fun StudioLessonSwitcherDialog(
                         val isCurrent = selectedLesson?.bookKey == lesson.bookKey &&
                             selectedLesson.unitKey == lesson.unitKey &&
                             selectedLesson.lessonKey == lesson.lessonKey
+                        val bookSchema = remember(books, lesson.bookKey) {
+                            books.firstOrNull { it.bookKey == lesson.bookKey }?.schemaVersion
+                        }
+                        val resolvedPageRange = remember(bookSchema, lesson) {
+                            LessonSourcePageRangeResolver.resolve(bookSchema, lesson)
+                        }
+                        val pageLabel = lesson.pageRange?.takeIf { it.isNotBlank() }
+                            ?: lesson.printedPageRange?.takeIf { it.isNotBlank() }
+                            ?: resolvedPageRange?.let { "${it.start}-${it.end}" }
                         EduPanel(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2885,13 +2683,13 @@ private fun StudioLessonSwitcherDialog(
                                 Icon(
                                     imageVector = Icons.Outlined.Description,
                                     contentDescription = null,
-                                    tint = if (lesson.pdfPageStart != null && lesson.pdfPageEnd != null) EduGreenDark else EduMuted,
+                                    tint = if (resolvedPageRange != null) EduGreenDark else EduMuted,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(lesson.title, style = MaterialTheme.typography.titleSmall, color = EduInk)
                                     Text(
-                                        text = "${lesson.unitTitle}" + (lesson.pageRange?.let { " • ص $it" } ?: ""),
+                                        text = "${lesson.unitTitle}" + (pageLabel?.let { " • ص $it" } ?: ""),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = EduMuted
                                     )
@@ -3034,11 +2832,13 @@ private fun resolveLessonImagePaths(
     lesson: LessonRef?
 ): List<String> {
     if (book == null || lesson == null) return emptyList()
+    val pageRange = LessonSourcePageRangeResolver.resolve(book.schemaVersion, lesson) ?: return emptyList()
     return runCatching {
         RoomBookIndexProjection.lessonPageImageRelativePaths(
             bookRelativePath = book.relativePath,
-            pdfPageStart = lesson.pdfPageStart,
-            pdfPageEnd = lesson.pdfPageEnd
+            pdfPageStart = pageRange.start,
+            pdfPageEnd = pageRange.end,
+            directImageNumbering = pageRange.directImageNumbering
         )
     }.getOrDefault(emptyList())
 }

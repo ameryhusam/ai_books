@@ -1,5 +1,7 @@
 package com.example.domain.progress
 
+import com.example.data.workspace.LessonSourcePageRangeResolver
+import com.example.domain.quiz.LessonQuizSourcePolicy
 import com.example.model.BookContentProgressSummary
 import com.example.model.BookContentReadinessStatus
 import com.example.model.DraftRecord
@@ -38,6 +40,7 @@ object BookContentProgressCalculator {
         val draftsByLesson = drafts.groupBy { Triple(it.bookKey, it.unitKey, it.lessonKey) }
         val questionsByLesson = questions.groupBy { Triple(it.bookKey, it.unitKey, it.lessonKey) }
         val packagesByLesson = packages.groupBy { Triple(it.bookKey, it.unitKey, it.lessonKey) }
+        val bookSchemaByKey = workspace.books.associate { it.bookKey to it.schemaVersion }
         val textKeys = lessonTexts
             .filter { it.content.isNotBlank() }
             .map { Triple(it.bookKey, it.unitKey, it.lessonKey) }
@@ -50,6 +53,7 @@ object BookContentProgressCalculator {
             val lPackages = packagesByLesson[key].orEmpty()
 
             val hasText = key in textKeys
+            val hasPageRange = LessonSourcePageRangeResolver.resolve(bookSchemaByKey[lesson.bookKey], lesson) != null
             val publishedDrafts = lDrafts.filter { it.status == DraftStatus.PUBLISHED.id }
             val approvedDrafts = lDrafts.filter {
                 it.status == DraftStatus.APPROVED.id || it.status == DraftStatus.PUBLISHED.id
@@ -65,6 +69,9 @@ object BookContentProgressCalculator {
             val reviewedBookQs = bookQs.count { it.reviewed }
             val aiQs = lQuestions.filter { it.sourceType == QuestionSourceType.AI_GENERATED }
             val reviewedAiQs = aiQs.count { it.reviewed }
+            val passQuizCount = lQuestions.count {
+                it.includedInLessonPassQuiz && LessonQuizSourcePolicy.isEligibleForLessonPassQuiz(it, lesson)
+            }
             // Only explicitly published packages or PUBLISHED drafts count as student-published activities.
             val publishedActivities = lPackages.count { it.publishedForStudents } +
                 publishedDrafts.count { it.task == TaskType.EDUCATIONAL_ACTIVITIES }
@@ -73,13 +80,13 @@ object BookContentProgressCalculator {
             // 1) Room lesson text or page-image range available
             // 2) Approved/published explanation/summary
             // 3) Approved/published interactive lesson or published package
-            // 4) Reviewed book questions for lesson pass quiz
+            // 4) Selected pass-quiz questions (or reviewed book questions for legacy workspaces)
             // 5) Reviewed AI questions for formal exams
             var achievedMilestones = 0
-            if (hasText || (lesson.pdfPageStart != null && lesson.pdfPageEnd != null)) achievedMilestones++
+            if (hasText || hasPageRange) achievedMilestones++
             if (hasApprovedExplanation) achievedMilestones++
             if (hasInteractiveLesson) achievedMilestones++
-            if (reviewedBookQs > 0) achievedMilestones++
+            if (passQuizCount > 0 || reviewedBookQs > 0) achievedMilestones++
             if (reviewedAiQs > 0) achievedMilestones++
             val readinessPercent = ((achievedMilestones * 100f) / 5f).toInt().coerceIn(0, 100)
 
@@ -98,7 +105,8 @@ object BookContentProgressCalculator {
                 readinessPercent = readinessPercent,
                 publishedDraftsCount = publishedDrafts.size,
                 hasPublishedExplanation = hasPublishedExplanation,
-                hasPublishedInteractiveLesson = hasPublishedInteractiveLesson
+                hasPublishedInteractiveLesson = hasPublishedInteractiveLesson,
+                lessonPassQuizQuestionsCount = passQuizCount
             )
         }
     }

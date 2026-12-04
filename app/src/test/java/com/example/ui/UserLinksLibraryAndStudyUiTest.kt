@@ -33,6 +33,7 @@ import com.example.data.repository.QuestionResponseReviewRecord
 import com.example.data.repository.ResponseGradingStatus
 import com.example.data.security.ProviderStorage
 import com.example.data.workspace.WorkspaceImporter
+import com.example.domain.progress.BookContentProgressCalculator
 import com.example.model.BookProgressSummary
 import com.example.model.BookRef
 import com.example.model.DashboardSummary
@@ -43,6 +44,7 @@ import com.example.model.LearnerProfile
 import com.example.model.LearningLessonNode
 import com.example.model.LearningNodeStatus
 import com.example.model.LearningUnitPath
+import com.example.model.LessonContentReadiness
 import com.example.model.LessonRef
 import com.example.model.QuestionDifficulty
 import com.example.model.QuestionItem
@@ -542,7 +544,7 @@ class UserLinksLibraryAndStudyUiTest {
         composeRule.waitForIdle()
 
         composeRule.onAllNodesWithTag("lesson_quiz_result_panel").assertCountEquals(0)
-        composeRule.onNodeWithText("لا توجد أسئلة اجتياز مؤهلة من نوع الاختيار من متعدد أو صح/خطأ لهذا الدرس بعد.")
+        composeRule.onNodeWithText("لا توجد أسئلة معتمدة لاختبار اجتياز هذا الدرس بعد.")
             .assertIsDisplayed()
         composeRule.onAllNodesWithTag("retry_lesson_quiz_button").assertCountEquals(0)
     }
@@ -599,5 +601,281 @@ class UserLinksLibraryAndStudyUiTest {
             .performScrollTo()
             .assertIsDisplayed()
             .assertIsNotEnabled()
+    }
+
+    @Test
+    fun studentStudyDialogShowsSelectedMixedSourceQuestionsHidesUnselectedAndHandlesHistoryChange() {
+        val lesson = LessonRef(
+            grade = "G07",
+            rootPath = "/tmp/ws",
+            bookKey = "G07_2026_SCI_P01",
+            bookTitle = "العلوم",
+            subjectKey = "SCI",
+            unitKey = "U01",
+            unitTitle = "الوحدة الأولى",
+            lessonKey = "L01",
+            title = "الحركة",
+            workspaceId = "ws_1"
+        )
+        val manualSelected = QuestionItem(
+            id = "q_manual_sel",
+            workspaceId = "ws_1",
+            gradeKey = "G07",
+            bookKey = lesson.bookKey,
+            unitKey = lesson.unitKey,
+            lessonKey = lesson.lessonKey,
+            lessonTitle = lesson.title,
+            type = QuestionType.MCQ,
+            prompt = "سؤال يدوي مختار للاجتياز",
+            options = listOf("أ", "ب"),
+            correctAnswer = "أ",
+            rationale = "تفسير",
+            difficulty = QuestionDifficulty.EASY,
+            sourceType = QuestionSourceType.MANUAL,
+            reviewed = true,
+            includedInLessonPassQuiz = true
+        )
+        val aiSelected = manualSelected.copy(
+            id = "q_ai_sel",
+            prompt = "سؤال ذكاء مختار للاجتياز",
+            sourceType = QuestionSourceType.AI_GENERATED,
+            includedInLessonPassQuiz = true
+        )
+        val bookSelected = manualSelected.copy(
+            id = "q_book_sel",
+            prompt = "سؤال كتاب مختار للاجتياز",
+            sourceType = QuestionSourceType.BOOK_EXTRACTED,
+            includedInLessonPassQuiz = true
+        )
+        val bookUnselected = manualSelected.copy(
+            id = "q_book_unsel",
+            prompt = "سؤال كتاب غير مختار",
+            sourceType = QuestionSourceType.BOOK_EXTRACTED,
+            includedInLessonPassQuiz = false
+        )
+        val oldAttemptResponse = QuestionResponseEntity(
+            id = "qr-old-1",
+            workspaceId = "ws_1",
+            userId = "learner_1",
+            questionId = "q_old_removed",
+            attemptGroupId = "lg-old",
+            sourceMode = "lesson_quiz",
+            responseText = "أ",
+            conceptIdsSnapshotJson = "[]",
+            conceptTagSnapshot = "الحركة",
+            maxPoints = 1.0,
+            awardedPoints = 1.0,
+            gradingStatus = ResponseGradingStatus.GRADED_AUTO.id,
+            gradingMode = "AUTOMATIC",
+            submittedAt = "2026-12-03T10:00:00Z",
+            updatedAt = "2026-12-03T10:00:00Z"
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    StudentStudyDialog(
+                        lesson = lesson,
+                        drafts = emptyList(),
+                        packages = emptyList(),
+                        lessonQuestions = listOf(manualSelected, aiSelected, bookSelected, bookUnselected),
+                        allLessonQuestionIds = setOf("q_old_removed", manualSelected.id, aiSelected.id, bookSelected.id, bookUnselected.id),
+                        isCompleted = false,
+                        userQuestionResponses = listOf(oldAttemptResponse),
+                        lessonQuizPassPercent = 90,
+                        onSubmitLessonQuiz = { _, _ -> },
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("student_study_tab_3").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("lesson_quiz_result_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("lesson_quiz_history_updated_notice").assertIsDisplayed()
+
+        // Retry switches cleanly into active interactive attempt without re-latching old history
+        composeRule.onNodeWithTag("retry_lesson_quiz_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("lesson_quiz_result_panel").assertCountEquals(0)
+        composeRule.onNodeWithText("1. سؤال يدوي مختار للاجتياز").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("2. سؤال ذكاء مختار للاجتياز").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("3. سؤال كتاب مختار للاجتياز").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("سؤال كتاب غير مختار", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun studentStudyDialogShowsCompletedBannerEvenWhenPassQuizQuestionsAreEmpty() {
+        val lesson = LessonRef(
+            grade = "G07",
+            rootPath = "/tmp/ws",
+            bookKey = "G07_2026_SCI_P01",
+            bookTitle = "العلوم",
+            subjectKey = "SCI",
+            unitKey = "U01",
+            unitTitle = "الوحدة الأولى",
+            lessonKey = "L01",
+            title = "الحركة",
+            workspaceId = "ws_1"
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    StudentStudyDialog(
+                        lesson = lesson,
+                        drafts = emptyList(),
+                        packages = emptyList(),
+                        lessonQuestions = emptyList(),
+                        isCompleted = true,
+                        hasNextLesson = true,
+                        onSubmitLessonQuiz = { _, _ -> },
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("student_study_tab_3").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("lesson_quiz_completed_empty_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("lesson_quiz_next_lesson_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("lesson_quiz_empty_card").assertIsDisplayed()
+    }
+
+    @Test
+    fun libraryBookTreeSupportsIndependentBookExpansionV3ImagesFilterAndComponentBadges() {
+        val v3Book = BookRef(
+            bookKey = "G07_2026_ENG_WORKBOOK_P01",
+            title = "كتاب التمارين",
+            subjectKey = "ENG",
+            subjectName = "اللغة الإنجليزية",
+            componentKey = "WORKBOOK",
+            editionKey = "2026",
+            partKey = "P01",
+            relativePath = "G07/2026/ENG/WORKBOOK/P01",
+            schemaVersion = "edu.book_index.v3",
+            lessonsCount = 1,
+            approvalStatus = "APPROVED",
+            requiresReview = false
+        )
+        val noImagesBook = BookRef(
+            bookKey = "G07_2026_ARAB_P01",
+            title = "اللغة العربية",
+            subjectKey = "ARAB",
+            subjectName = "اللغة العربية",
+            editionKey = "2026",
+            partKey = "P01",
+            relativePath = "G07/2026/ARAB/P01",
+            lessonsCount = 1,
+            approvalStatus = "APPROVED",
+            requiresReview = false
+        )
+        val v3Lesson = LessonRef(
+            grade = "G07",
+            rootPath = "/tmp/ws_g07",
+            bookKey = v3Book.bookKey,
+            bookTitle = v3Book.title,
+            subjectKey = "ENG",
+            unitKey = "U01",
+            unitTitle = "Unit 1",
+            lessonKey = "L01",
+            title = "Lesson One",
+            printedPageStart = 1,
+            printedPageEnd = 2
+        )
+        val arabLesson = LessonRef(
+            grade = "G07",
+            rootPath = "/tmp/ws_g07",
+            bookKey = noImagesBook.bookKey,
+            bookTitle = noImagesBook.title,
+            subjectKey = "ARAB",
+            unitKey = "U01",
+            unitTitle = "الوحدة الأولى",
+            lessonKey = "L01",
+            title = "درس بلا صور"
+        )
+        val workspace = ImportedWorkspace(
+            workspaceId = "ws_g07_multi",
+            gradeKey = "G07",
+            rootPath = "/tmp/ws_g07",
+            title = "الصف السابع",
+            books = listOf(v3Book, noImagesBook),
+            lessons = listOf(v3Lesson, arabLesson),
+            filesCount = 2,
+            warnings = emptyList()
+        )
+        val readinessMap = mapOf(
+            Triple(v3Lesson.bookKey, v3Lesson.unitKey, v3Lesson.lessonKey) to LessonContentReadiness(
+                lesson = v3Lesson,
+                hasLessonText = false,
+                hasApprovedExplanation = false,
+                hasInteractiveLesson = false,
+                bookQuestionsCount = 0,
+                reviewedBookQuestionsCount = 0,
+                aiQuestionsCount = 0,
+                reviewedAiQuestionsCount = 0,
+                publishedActivitiesCount = 0,
+                draftsCount = 0,
+                approvedDraftsCount = 0,
+                readinessPercent = 40,
+                lessonPassQuizQuestionsCount = 2
+            )
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        LibraryBookTreeView(
+                            workspace = workspace,
+                            selectedBookKey = v3Book.bookKey,
+                            selectedLesson = null,
+                            bookContentProgress = BookContentProgressCalculator.computeBookSummaries(
+                                workspace = workspace,
+                                drafts = emptyList(),
+                                questions = emptyList(),
+                                packages = emptyList(),
+                                lessonTexts = emptyList()
+                            ),
+                            lessonReadiness = readinessMap,
+                            onSelectBook = {},
+                            onPreviewBookCover = {},
+                            onOpenLessonInStudio = {},
+                            onOpenStudentStudy = {},
+                            onPreviewPdf = { _, _, _ -> }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Initial selected v3 book is expanded and displays its WORKBOOK componentKey badge
+        composeRule.onNodeWithTag("tree_unit_node_${v3Book.bookKey}_U01").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("WORKBOOK").assertIsDisplayed()
+
+        // Expanding a unit in book 1 shows the lesson leaf with اجتياز (2) badge
+        composeRule.onNodeWithTag("tree_unit_expand_${v3Book.bookKey}_U01").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("اجتياز (2)").performScrollTo().assertIsDisplayed()
+
+        // Expanding book 2 keeps book 1 expanded too (independent expandedBookKeys)
+        composeRule.onNodeWithTag("tree_book_expand_${noImagesBook.bookKey}").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tree_unit_node_${noImagesBook.bookKey}_U01").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("tree_unit_node_${v3Book.bookKey}_U01").performScrollTo().assertIsDisplayed()
+
+        // WITH_IMAGES filter retains v3 book (printedPageStart=1..2) and drops image-less book
+        composeRule.onNodeWithTag("library_filter_with_images").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tree_book_node_${v3Book.bookKey}").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("tree_book_node_${noImagesBook.bookKey}").assertCountEquals(0)
     }
 }

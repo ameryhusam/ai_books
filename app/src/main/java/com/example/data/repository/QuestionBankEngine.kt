@@ -203,12 +203,18 @@ object QuestionBankEngine {
     fun parseQuestionsFromText(
         rawText: String,
         workspaceId: String,
-        lesson: LessonRef
+        lesson: LessonRef,
+        defaultReviewedForLegacyJson: Boolean = false
     ): List<QuestionItem> {
         val trimmed = rawText.trim()
         if (trimmed.isBlank()) return emptyList()
 
-        val jsonParsed = tryParseJsonQuestions(trimmed, workspaceId, lesson)
+        val jsonParsed = tryParseJsonQuestions(
+            rawText = trimmed,
+            workspaceId = workspaceId,
+            lesson = lesson,
+            defaultReviewedForLegacyJson = defaultReviewedForLegacyJson
+        )
         if (jsonParsed.isNotEmpty()) return jsonParsed
 
         return parseStructuredTextQuestions(trimmed, workspaceId, lesson)
@@ -350,7 +356,8 @@ object QuestionBankEngine {
     private fun tryParseJsonQuestions(
         rawText: String,
         workspaceId: String,
-        lesson: LessonRef
+        lesson: LessonRef,
+        defaultReviewedForLegacyJson: Boolean = false
     ): List<QuestionItem> {
         val cleaned = rawText
             .removePrefix("```json")
@@ -415,20 +422,44 @@ object QuestionBankEngine {
                 type == QuestionType.TRUE_FALSE && resolvedAnswer.equals("false", ignoreCase = true) -> "خطأ"
                 else -> resolvedAnswer
             }
+            val sourceTypeRaw = firstStr(obj, "sourceType")
+            val sourceType = if (sourceTypeRaw.isNotBlank()) {
+                QuestionSourceType.fromId(sourceTypeRaw)
+            } else {
+                QuestionSourceType.AI_GENERATED
+            }
+            val explicitReviewed = (obj["reviewed"] as? JsonPrimitive)?.booleanOrNull
             val answerIsValid = when (type) {
                 QuestionType.MCQ, QuestionType.TRUE_FALSE -> normalizedAnswer.isNotBlank() &&
                     finalOpts.any { it.equals(normalizedAnswer, ignoreCase = true) }
                 else -> normalizedAnswer.isNotBlank()
             }
-            // Never manufacture a correct answer. Invalid AI items are excluded from
-            // persistence and must be regenerated or corrected by the author.
-            if (!answerIsValid) return@mapNotNull null
+            val effectiveReviewed = if (answerIsValid) {
+                explicitReviewed ?: defaultReviewedForLegacyJson
+            } else {
+                false
+            }
+            val allowUnreviewedBookExtracted = sourceType == QuestionSourceType.BOOK_EXTRACTED && !effectiveReviewed
+            // Never manufacture a correct answer. Invalid items are excluded unless they are
+            // unreviewed textbook-extracted items awaiting teacher answer-key completion.
+            if (!answerIsValid && !allowUnreviewedBookExtracted) return@mapNotNull null
+
+            val parsedId = firstStr(obj, "id")
+                .ifBlank { "q-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}" }
+            val requestedPassQuiz = (obj["includedInLessonPassQuiz"] as? JsonPrimitive)?.booleanOrNull ?: false
+            val isPassQuizType = type == QuestionType.MCQ || type == QuestionType.TRUE_FALSE
+            val includedInLessonPassQuiz = requestedPassQuiz &&
+                explicitReviewed != false &&
+                answerIsValid &&
+                isPassQuizType &&
+                sourceType != QuestionSourceType.INTERACTIVE_CHECKPOINT &&
+                !parsedId.startsWith("q-int-")
 
             val conceptTag = firstStr(obj, "conceptTag", "concept", "topic", "skill")
                 .ifBlank { lesson.title }
 
             QuestionItem(
-                id = "q-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}",
+                id = parsedId,
                 workspaceId = canonicalWs,
                 gradeKey = lesson.grade,
                 bookKey = lesson.bookKey,
@@ -443,11 +474,16 @@ object QuestionBankEngine {
                 difficulty = QuestionDifficulty.fromId(firstStr(obj, "difficulty", "level")),
                 sourcePages = firstStr(obj, "sourcePages", "sourcePage", "page").ifBlank { lesson.pageRange },
                 fingerprint = computeFingerprint(prompt),
-                reviewed = false,
+                reviewed = effectiveReviewed,
                 createdAt = now,
                 conceptTag = conceptTag,
-                sourceType = QuestionSourceType.AI_GENERATED,
-                includedInLessonPassQuiz = (obj["includedInLessonPassQuiz"] as? JsonPrimitive)?.booleanOrNull ?: false
+                draftId = firstStr(obj, "draftId"),
+                templateId = firstStr(obj, "templateId"),
+                promptUsed = firstStr(obj, "promptUsed"),
+                responseSchemaJson = firstStr(obj, "responseSchemaJson"),
+                sourceIndexSha256 = firstStr(obj, "sourceIndexSha256"),
+                sourceType = sourceType,
+                includedInLessonPassQuiz = includedInLessonPassQuiz
             )
         }
     }

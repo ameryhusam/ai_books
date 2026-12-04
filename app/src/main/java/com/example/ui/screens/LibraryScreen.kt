@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.workspace.LessonSourcePageRangeResolver
 import com.example.data.workspace.UriIO
 import com.example.model.BookContentProgressSummary
 import com.example.model.BookRef
@@ -166,7 +167,12 @@ fun LibraryScreen(
     val selectedArchiveBook = books.firstOrNull { it.bookKey == selectedBookKey }
     val archiveRootIsLocal = workspace != null && workspace.rootPath.isNotBlank() &&
         !UriIO.isContentUri(workspace.rootPath) && !workspace.rootPath.startsWith("safroot::")
-    val imageReadyLessonsCount = remember(lessons) { lessons.count { it.pdfPageStart != null && it.pdfPageEnd != null } }
+    val bookSchemaByKey = remember(books) { books.associate { it.bookKey to it.schemaVersion } }
+    val imageReadyLessonsCount = remember(lessons, bookSchemaByKey) {
+        lessons.count { lesson ->
+            LessonSourcePageRangeResolver.resolve(bookSchemaByKey[lesson.bookKey], lesson) != null
+        }
+    }
     val reviewNeededBooks = remember(books) {
         books.filter { it.requiresReview || !it.approvalStatus.equals("APPROVED", ignoreCase = true) }
     }

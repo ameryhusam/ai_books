@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -20,17 +19,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Schema
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -41,11 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -60,13 +52,12 @@ import com.example.ui.theme.EduFieldBg
 import com.example.ui.theme.EduGreen
 import com.example.ui.theme.EduGreenDark
 import com.example.ui.theme.EduInk
-import com.example.ui.theme.EduLilac
 import com.example.ui.theme.EduLine
 import com.example.ui.theme.EduMint
 import com.example.ui.theme.EduMuted
-import com.example.ui.theme.EduPurple
 import com.example.ui.theme.EduWhite
 
+@Suppress("UNUSED_PARAMETER")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PromptSourcesAndSchemasDialog(
@@ -80,29 +71,7 @@ fun PromptSourcesAndSchemasDialog(
     onShowFeedback: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var activeTab by remember { mutableIntStateOf(0) } // 0: Prompt Sources, 1: مخططات الفهرس, 2: Live Prompt
-    val clipboard = LocalClipboardManager.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-
-    val livePrompt = remember(selectedLesson, activeTask, questionCount, sourceText, extraInstructions) {
-        val bp = BookIndexPromptRegistry.blueprintFor(activeTask)
-        val templateText = runCatching {
-            context.assets.open(bp.sourcePath).bufferedReader(Charsets.UTF_8).use { it.readText() }
-        }.getOrDefault("")
-        if (selectedLesson != null) {
-            BookIndexPromptRegistry.assemblePrompt(
-                lesson = selectedLesson,
-                task = activeTask,
-                source = sourceText,
-                extra = extraInstructions,
-                questionCount = questionCount,
-                attachedPdfPagesCount = if (selectedLesson.pdfPageStart != null && selectedLesson.pdfPageEnd != null) ((selectedLesson.pdfPageEnd - maxOf(selectedLesson.pdfPageStart, 2) + 1).coerceAtLeast(0)) else 0,
-                promptTemplate = templateText
-            )
-        } else {
-            "المخطط المختار: ${bp.titleAr}\nالمصدر: ${bp.sourcePath}\nالدور: ${bp.roleInstruction}\nالمخرجات المتوقعة: ${bp.outputContract}\n\n${templateText}".trim()
-        }
-    }
+    var activeTab by remember { mutableIntStateOf(0) } // 0: المخططات المدعومة, 1: عقود البيانات
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -127,12 +96,12 @@ fun PromptSourcesAndSchemasDialog(
                         Icon(Icons.Rounded.Terminal, contentDescription = null, tint = EduWhite)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "مصادر البرومبت ومخططات البيانات",
+                                text = "مواصفات المهام وعقود البيانات",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = EduWhite
                             )
                             Text(
-                                text = "نفس الموجهات المرجعية ومخططات JSON القياسية المستخدمة في المنظومة",
+                                text = "مرجع المهام المدعومة داخل الاستوديو ومعايير المخرجات المعتمدة",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = EduWhite.copy(alpha = 0.82f)
                             )
@@ -156,22 +125,16 @@ fun PromptSourcesAndSchemasDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     EduPill(
-                        text = "مصادر البرومبت (${BookIndexPromptRegistry.blueprints.size})",
+                        text = "المهام المدعومة (${BookIndexPromptRegistry.blueprints.size})",
                         active = activeTab == 0,
                         onClick = { activeTab = 0 },
                         testTag = "prompt_sources_tab_blueprints"
                     )
                     EduPill(
-                        text = "مخططات الفهرس (${BookIndexPromptRegistry.schemas.size})",
+                        text = "عقود المخرجات (${BookIndexPromptRegistry.schemas.size})",
                         active = activeTab == 1,
                         onClick = { activeTab = 1 },
                         testTag = "prompt_sources_tab_schemas"
-                    )
-                    EduPill(
-                        text = "البرومبت المركّب الحالي",
-                        active = activeTab == 2,
-                        onClick = { activeTab = 2 },
-                        testTag = "prompt_sources_tab_live"
                     )
                 }
 
@@ -196,14 +159,12 @@ fun PromptSourcesAndSchemasDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Surface(shape = RoundedCornerShape(8.dp), color = EduLilac) {
-                                            Text(
-                                                text = bp.sourcePath,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                                color = EduPurple,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                            )
-                                        }
+                                        Text(
+                                            text = bp.titleAr,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = EduInk,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                         Surface(shape = RoundedCornerShape(8.dp), color = EduMint) {
                                             Text(
                                                 text = bp.task.labelAr,
@@ -214,7 +175,6 @@ fun PromptSourcesAndSchemasDialog(
                                             )
                                         }
                                     }
-                                    Text(bp.titleAr, style = MaterialTheme.typography.titleSmall, color = EduInk)
                                     Text(bp.subtitleAr, style = MaterialTheme.typography.bodySmall, color = EduMuted)
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
@@ -238,45 +198,27 @@ fun PromptSourcesAndSchemasDialog(
                                             )
                                         }
                                     }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    Button(
+                                        onClick = {
+                                            onApplyBlueprint(bp)
+                                            onShowFeedback("تم اختيار مهمة «${bp.titleAr}» في الاستوديو")
+                                            onDismiss()
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .minimumInteractiveComponentSize()
                                     ) {
-                                        Button(
-                                            onClick = {
-                                                onApplyBlueprint(bp)
-                                                onShowFeedback("تم تطبيق مخطط «${bp.titleAr}» في الاستوديو")
-                                                onDismiss()
-                                            },
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .minimumInteractiveComponentSize()
-                                        ) {
-                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("تطبيق في الاستوديو", style = MaterialTheme.typography.labelMedium)
-                                        }
-                                        OutlinedButton(
-                                            onClick = {
-                                                clipboard.setText(AnnotatedString("${bp.roleInstruction}\n${bp.quickInstructions}\n${bp.schemaSnippet}".trim()))
-                                                onShowFeedback("تم نسخ مصدر البرومبت")
-                                            },
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, EduLine),
-                                            modifier = Modifier.minimumInteractiveComponentSize()
-                                        ) {
-                                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, tint = EduInk, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("نسخ", color = EduInk, style = MaterialTheme.typography.labelMedium)
-                                        }
+                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("تطبيق في الاستوديو", style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
                             }
                         }
 
-                        1 -> LazyColumn(
+                        else -> LazyColumn(
                             contentPadding = PaddingValues(12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -290,114 +232,9 @@ fun PromptSourcesAndSchemasDialog(
                                         Icon(Icons.Outlined.Schema, contentDescription = null, tint = EduBlue, modifier = Modifier.size(18.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(schema.titleAr, style = MaterialTheme.typography.titleSmall, color = EduInk)
-                                            Text(
-                                                text = schema.fileName,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                                color = EduBlue
-                                            )
                                         }
                                     }
                                     Text(schema.descriptionAr, style = MaterialTheme.typography.bodySmall, color = EduMuted)
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = EduFieldBg,
-                                        border = BorderStroke(1.dp, EduLine),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = schema.schemaJson,
-                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                            color = EduInk,
-                                            modifier = Modifier.padding(10.dp)
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                clipboard.setText(AnnotatedString(schema.schemaJson))
-                                                onShowFeedback("تم نسخ مخطط ${schema.fileName}")
-                                            },
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, EduGreen),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .minimumInteractiveComponentSize()
-                                        ) {
-                                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("نسخ JSON", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
-                                        }
-                                        if (schema.id in setOf("schema_educational_activities", "schema_questions", "schema_source_questions", "schema_interactive_lesson")) {
-                                            Button(
-                                                onClick = {
-                                                    val targetTask = when (schema.id) {
-                                                        "schema_educational_activities" -> TaskType.EDUCATIONAL_ACTIVITIES
-                                                        "schema_source_questions" -> TaskType.SOURCE_QUESTIONS
-                                                        "schema_interactive_lesson" -> TaskType.INTERACTIVE_LESSON
-                                                        else -> TaskType.QUESTIONS
-                                                    }
-                                                    onLoadSampleIntoEditor(targetTask, schema.schemaJson)
-                                                    onShowFeedback("تم تحميل نموذج المخطط في محرر الاستوديو")
-                                                    onDismiss()
-                                                },
-                                                shape = RoundedCornerShape(10.dp),
-                                                colors = ButtonDefaults.buttonColors(containerColor = EduPurple, contentColor = EduWhite),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .minimumInteractiveComponentSize()
-                                            ) {
-                                                Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("تجربة في المحرر", style = MaterialTheme.typography.labelMedium)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        else -> LazyColumn(
-                            contentPadding = PaddingValues(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            item {
-                                EduPanel(modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = "معاينة البرومبت الكامل الذي سيُرسل للمزود",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = EduInk
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = EduFieldBg,
-                                        border = BorderStroke(1.dp, EduLine),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = livePrompt,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = EduInk,
-                                            modifier = Modifier.padding(12.dp)
-                                        )
-                                    }
-                                    Button(
-                                        onClick = {
-                                            clipboard.setText(AnnotatedString(livePrompt))
-                                            onShowFeedback("تم نسخ البرومبت الكامل")
-                                        },
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .minimumInteractiveComponentSize()
-                                    ) {
-                                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("نسخ البرومبت الكامل", fontWeight = FontWeight.Bold)
-                                    }
                                 }
                             }
                         }

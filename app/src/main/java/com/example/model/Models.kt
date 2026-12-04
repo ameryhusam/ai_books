@@ -700,7 +700,8 @@ data class LessonContentReadiness(
     val readinessPercent: Int,
     val publishedDraftsCount: Int = 0,
     val hasPublishedExplanation: Boolean = false,
-    val hasPublishedInteractiveLesson: Boolean = false
+    val hasPublishedInteractiveLesson: Boolean = false,
+    val lessonPassQuizQuestionsCount: Int = 0
 ) {
     val hasAnyContent: Boolean
         get() = hasLessonText ||
@@ -708,12 +709,14 @@ data class LessonContentReadiness(
             hasInteractiveLesson ||
             bookQuestionsCount > 0 ||
             aiQuestionsCount > 0 ||
+            lessonPassQuizQuestionsCount > 0 ||
             publishedActivitiesCount > 0 ||
             draftsCount > 0
 
     val isReadyForStudents: Boolean
         get() = hasPublishedExplanation ||
             hasPublishedInteractiveLesson ||
+            lessonPassQuizQuestionsCount > 0 ||
             reviewedBookQuestionsCount > 0 ||
             publishedActivitiesCount > 0 ||
             publishedDraftsCount > 0

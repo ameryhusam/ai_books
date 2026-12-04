@@ -57,12 +57,15 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.unit.LayoutDirection
 import com.example.data.workspace.BookIndexIntakeDraft
 import com.example.model.BookContentProgressSummary
 import com.example.model.BookContentReadinessStatus
 import com.example.model.BookRef
 import com.example.model.ImportedWorkspace
+import com.example.model.DraftRecord
+import com.example.model.DraftStatus
 import com.example.model.LessonContentReadiness
 import com.example.model.LessonRef
 import com.example.model.QuestionDifficulty
@@ -764,6 +767,139 @@ class LibraryStudioIntegrationUiTest {
             context.deleteDatabase(databaseName)
         }
         Unit
+    }
+
+    @Test
+    fun studioScreenResolvesV3ImagesFiltersDraftsByTaskAndHidesFullPromptExposures() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val tempRoot = File(context.cacheDir, "studio-v3-ui-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val bookDir = File(tempRoot, "G07/2026/SCI/P01").apply { mkdirs() }
+            File(bookDir, "1.png").writeBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47))
+            File(bookDir, "2.png").writeBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47))
+
+            val v3Book = BookRef(
+                bookKey = "G07|2026|SCI|BASE|P01",
+                title = "العلوم",
+                subjectKey = "SCI",
+                subjectName = "العلوم والحياة",
+                editionKey = "2026",
+                partKey = "P01",
+                relativePath = "G07/2026/SCI/P01",
+                schemaVersion = "edu.book_index.v3",
+                lessonsCount = 1
+            )
+            val v3Lesson = LessonRef(
+                grade = "G07",
+                rootPath = tempRoot.absolutePath,
+                bookKey = v3Book.bookKey,
+                bookTitle = v3Book.title,
+                subjectKey = "SCI",
+                unitKey = "U01",
+                unitTitle = "الوحدة الأولى",
+                lessonKey = "L01",
+                title = "المادة",
+                printedPageStart = 1,
+                printedPageEnd = 2
+            )
+            val explanationDraft = DraftRecord(
+                id = "draft_exp_1",
+                workspaceId = "ws_v3",
+                grade = "G07",
+                bookKey = v3Book.bookKey,
+                unitKey = v3Lesson.unitKey,
+                lessonKey = v3Lesson.lessonKey,
+                task = TaskType.EXPLANATION,
+                title = "مسودة الشرح المعتمدة",
+                provider = "GEMINI",
+                model = "gemini-2.5-flash",
+                content = "محتوى شرح الدرس المختار",
+                status = DraftStatus.APPROVED.id,
+                version = 1,
+                createdAt = "2026-12-04T00:00:00Z"
+            )
+            val questionsDraft = explanationDraft.copy(
+                id = "draft_q_1",
+                task = TaskType.QUESTIONS,
+                title = "مسودة الأسئلة الأخرى",
+                content = "محتوى أسئلة أخرى غير مطابقة"
+            )
+
+            composeRule.setContent {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    EduMiniTheme {
+                        StudioScreen(
+                            selectedLesson = v3Lesson,
+                            workspaceBooks = listOf(v3Book),
+                            selectedBookKey = v3Book.bookKey,
+                            studioGenerationMode = StudioGenerationMode.SINGLE_LESSON,
+                            workspaceLessons = listOf(v3Lesson),
+                            workspaceRootPath = tempRoot.absolutePath,
+                            task = TaskType.EXPLANATION,
+                            questionCount = 5,
+                            selectedQuestionTypeIds = QuestionType.DEFAULT_GENERATION_IDS,
+                            questionLanguage = "العربية",
+                            questionStyle = "متنوعة",
+                            questionDifficulty = QuestionDifficulty.MEDIUM,
+                            attachPdfPages = true,
+                            sourceText = "",
+                            extraInstructions = "",
+                            generatedResult = "",
+                            packageSourcePages = "",
+                            lessonDrafts = listOf(explanationDraft, questionsDraft),
+                            lessonPackages = emptyList(),
+                            isBusy = false,
+                            onBackToLibrary = {},
+                            onSelectTask = {},
+                            onQuestionCountChange = {},
+                            onQuestionTypesChange = {},
+                            onQuestionLanguageChange = {},
+                            onQuestionStyleChange = {},
+                            onQuestionDifficultyChange = {},
+                            onToggleAttachPdfPages = {},
+                            onSourceChange = {},
+                            onExtraChange = {},
+                            onGeneratedResultChange = {},
+                            onPackageSourcePagesChange = {},
+                            onGenerate = {},
+                            onSaveEditedDraft = {},
+                            onSaveToQuestionBank = {},
+                            onApproveDraft = {},
+                            onLoadDraft = {},
+                            onDeleteDraft = {},
+                            onPickInteractivePackage = {},
+                            onPreviewPackage = { _, _ -> },
+                            onPublishPackage = {},
+                            onDeletePackage = {}
+                        )
+                    }
+                }
+            }
+
+            composeRule.waitForIdle()
+            // v3 printed page range (1..2) resolves into 2 source page images
+            composeRule.onNodeWithTag("studio_screen_scroll")
+                .performScrollToNode(hasTestTag("attach_lesson_images_checkbox"))
+            composeRule.onNodeWithText("2 صورة صفحة").assertIsDisplayed()
+
+            // No full prompt exposure or legacy prompt copy/sources buttons
+            composeRule.onAllNodesWithText("معاينة البرومبت المركّب", substring = true).assertCountEquals(0)
+            composeRule.onAllNodesWithText("نسخ البرومبت", substring = true).assertCountEquals(0)
+            composeRule.onAllNodesWithText("مصادر البرومبت", substring = true).assertCountEquals(0)
+
+            // Tab badge and drafts list filter strictly by studioTask (EXPLANATION -> 1 draft)
+            composeRule.onNodeWithTag("studio_screen_scroll")
+                .performScrollToNode(hasTestTag("studio_tab_output"))
+            composeRule.onNodeWithTag("studio_tab_output").assertTextContains("الناتج والمسودات (1)")
+            composeRule.onNodeWithTag("studio_tab_output").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("studio_screen_scroll")
+                .performScrollToNode(hasText("محتوى شرح الدرس المختار", substring = true))
+            composeRule.onNodeWithText("محتوى شرح الدرس المختار", substring = true).assertIsDisplayed()
+            composeRule.onAllNodesWithText("محتوى أسئلة أخرى غير مطابقة", substring = true).assertCountEquals(0)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
     }
 
 }

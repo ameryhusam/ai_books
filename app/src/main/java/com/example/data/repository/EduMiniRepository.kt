@@ -3993,6 +3993,22 @@ class EduMiniRepository(
     ): LessonQuizCompletionResult {
         val canonicalWs = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
         val safeUserId = userId.ifBlank { LearnerProfile.DEFAULT_USER_ID }
+        require(questions.isNotEmpty()) {
+            "يجب اختيار سؤال واحد على الأقل ضمن اختبار اجتياز الدرس قبل التسليم."
+        }
+        val invalidQuestion = questions.firstOrNull {
+            !it.includedInLessonPassQuiz || !LessonQuizSourcePolicy.isEligibleForLessonPassQuiz(it, lesson)
+        }
+        require(invalidQuestion == null) {
+            invalidQuestion?.let { item ->
+                if (!item.includedInLessonPassQuiz) {
+                    "السؤال (${item.id}) غير مضاف إلى اختبار اجتياز الدرس."
+                } else {
+                    LessonQuizSourcePolicy.lessonPassQuizIneligibilityReasonAr(item, lesson)
+                        ?: "السؤال (${item.id}) غير مؤهل لاختبار اجتياز الدرس."
+                }
+            } ?: "يحتوي اختبار اجتياز الدرس على سؤال غير مؤهل."
+        }
         val recorded = questionGradingService.recordResponses(
             workspaceId = canonicalWs,
             userId = safeUserId,

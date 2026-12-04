@@ -432,11 +432,18 @@ class DirectWorkspaceBinder(
             findPreGeneratedQuestions(entries, lesson).forEach { qEntry ->
                 val raw = UriIO.readText(context, qEntry.uriOrPath).orEmpty()
                 if (raw.isNotBlank()) {
-                    val parsed = QuestionBankEngine.parseQuestionsFromText(raw, workspaceId, lesson)
+                    val trimmedRaw = raw.trimStart()
+                    val isJson = trimmedRaw.startsWith("{") || trimmedRaw.startsWith("[")
+                    val parsed = QuestionBankEngine.parseQuestionsFromText(
+                        rawText = raw,
+                        workspaceId = workspaceId,
+                        lesson = lesson,
+                        defaultReviewedForLegacyJson = true
+                    )
                     parsed.forEach { item ->
                         val dedupKey = "${lesson.bookKey}|${lesson.unitKey}|${lesson.lessonKey}|${item.fingerprint}"
                         if (seenQuestionFingerprints.add(dedupKey)) {
-                            preloadedQuestions.add(item.copy(reviewed = true))
+                            preloadedQuestions.add(if (isJson) item else item.copy(reviewed = true))
                         }
                     }
                 }
