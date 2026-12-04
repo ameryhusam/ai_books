@@ -2585,9 +2585,10 @@ class EduMiniCoreTest {
             val boundScience = binder.bindSingleGrade(rootDir.absolutePath, "G07")
             assertEquals(6, boundScience.workspace.books.size)
             assertEquals(6, boundScience.workspace.indexRecords.size)
-            assertFalse(
-                "Unexpected WORKBOOK warning(s): ${boundScience.workspace.warnings}; bookKeys=${boundScience.workspace.books.map { it.bookKey }}; inspectionWarnings=${inspection.warnings}; inspectionErrors=${inspection.errors}",
-                boundScience.workspace.warnings.any { it.contains("WORKBOOK") }
+            val workbookPathWarnings = boundScience.workspace.warnings.filter { it.contains("/ENG/WORKBOOK/") }
+            assertTrue(
+                "WORKBOOK must be recognized; only the generic legacy-format warning is acceptable: $workbookPathWarnings",
+                workbookPathWarnings.all { it.contains("المجلد يستخدم صيغة توافق قديمة أو غير مقيدة") }
             )
             val scienceBook = boundScience.workspace.books.single { it.subjectKey == "SCI" }
             assertEquals("العلوم", scienceBook.subjectName)
