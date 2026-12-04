@@ -103,6 +103,7 @@ jobs:
           --tests com.example.domain.progress.LearningProgressCalculatorTest
           --tests com.example.data.repository.QuestionGradingEngineTest
           --tests com.example.data.local.EduMiniDatabaseFreshSchemaTest
+          --tests 'com.example.ui.QuestionBankPassQuizUiTest.curriculumHierarchyFiltersQuestionsFromSubjectToBookUnitAndLesson'
           ${{ steps.google_services.outputs.gradle_flags }}
       - name: Run full unit test suite
         if: steps.google_services.outcome == 'success' && env.FULL_VALIDATION == 'true'
