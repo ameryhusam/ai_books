@@ -82,6 +82,54 @@ class DeterministicTocIndexParserTest {
     }
 
     @Test
+    fun parseFromText_assignsInterUnitPageGapToPreviousLessonWithoutCreatingSyntheticLesson() {
+        val tocText = """
+            فهرس المحتويات
+            الصف السابع الأساسي - العلوم
+            الوحدة الأولى: الخلية والحياة
+            الدرس الأول: تركيب الخلية ......... ١–٨
+            الوحدة الثانية: المادة وتغيراتها
+            الدرس الأول: العناصر والمركبات .... ٢٠–٢٨
+        """.trimIndent()
+
+        val parsed = DeterministicTocIndexParser.parseFromText(
+            rawText = tocText,
+            pdfInfo = samplePdfInfo()
+        )
+
+        assertEquals(2, parsed.extractedUnitsCount)
+        assertEquals(2, parsed.extractedLessonsCount)
+        assertEquals(1, parsed.draft.units[0].lessons.size)
+        assertEquals(1, parsed.draft.units[1].lessons.size)
+        assertEquals("تركيب الخلية", parsed.draft.units[0].lessons.single().title)
+        assertEquals(1, parsed.draft.units[0].lessons.single().printedPageStart)
+        assertEquals(19, parsed.draft.units[0].lessons.single().printedPageEnd)
+        assertEquals("العناصر والمركبات", parsed.draft.units[1].lessons.single().title)
+        assertEquals(20, parsed.draft.units[1].lessons.single().printedPageStart)
+        assertEquals(28, parsed.draft.units[1].lessons.single().printedPageEnd)
+    }
+
+    @Test
+    fun parseFromText_doesNotExpandExplicitLessonRangeForGapInsideSameUnit() {
+        val tocText = """
+            فهرس المحتويات
+            الصف السابع الأساسي - العلوم
+            الوحدة الأولى: الخلية والحياة
+            الدرس الأول: تركيب الخلية ......... ١–٨
+            الدرس الثاني: انقسام الخلية ....... ٢٠–٢٨
+        """.trimIndent()
+
+        val parsed = DeterministicTocIndexParser.parseFromText(
+            rawText = tocText,
+            pdfInfo = samplePdfInfo()
+        )
+
+        assertEquals(2, parsed.extractedLessonsCount)
+        assertEquals(8, parsed.draft.units.single().lessons[0].printedPageEnd)
+        assertEquals(20, parsed.draft.units.single().lessons[1].printedPageStart)
+    }
+
+    @Test
     fun parseFromText_extractsEnglishMetadataSubjectGradePartKeyAndNeverFabricatesOnPlainText() {
         val englishToc = """
             Physics - Grade 11 - Part 2
