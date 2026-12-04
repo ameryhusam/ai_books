@@ -788,6 +788,7 @@ class LibraryStudioIntegrationUiTest {
             // The same Room-reloaded catalog must immediately feed the book-registration UI dropdowns.
             composeRule.onNodeWithTag("component_manager_test_scroll")
                 .performScrollToNode(hasTestTag("review_subject_dropdown"))
+            // The subject menu must open once a recognized grade is available.
             composeRule.onNodeWithTag("review_subject_dropdown")
                 .performScrollTo()
                 .assertIsEnabled()
