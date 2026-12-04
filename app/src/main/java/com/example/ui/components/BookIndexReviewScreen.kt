@@ -553,7 +553,7 @@ fun BookIndexReviewScreen(
                                 )
                             }
                         } else {
-                            item(key = "cover_preview") { CoverPreviewCard(state.coverPreviewPath) }
+                            item(key = "cover_preview") { CoverPreviewCard(state.coverPreviewPath, draft, availableComponentsBySubject) }
                         }
                         if (state.isRegistered && !awaitingArchiveViewer && !workspaceRoot.isNullOrBlank() && registeredBookRelativePath != null) {
                             item(key = "book_toc_image_selector") {
