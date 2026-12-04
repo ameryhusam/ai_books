@@ -136,13 +136,8 @@ fun LibraryBookTreeView(
     var showAllMaterials by remember(workspace?.workspaceId) { mutableStateOf(false) }
     var partFilter by remember { mutableStateOf(LibraryPartFilter.ALL) }
     var pendingDeleteBook by remember { mutableStateOf<BookRef?>(null) }
-    var expandedBookKeys by remember(workspace?.workspaceId) {
-        mutableStateOf(
-            setOfNotNull(
-                selectedBookKey.takeIf { it.isNotBlank() }
-                    ?: workspace?.books?.firstOrNull()?.bookKey
-            )
-        )
+    var expandedBookKeys by remember(workspace?.workspaceId, selectedBookKey) {
+        mutableStateOf(setOfNotNull(selectedBookKey.takeIf { it.isNotBlank() }))
     }
     var expandedUnitIds by remember(workspace?.workspaceId) {
         mutableStateOf(emptySet<String>())

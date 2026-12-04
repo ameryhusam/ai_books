@@ -415,6 +415,10 @@ class UserLinksLibraryAndStudyUiTest {
         composeRule.onNodeWithTag("library_subject_group_ARAB").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("library_subject_group_MATH").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("book_cover_${arabBook.bookKey}").performScrollTo().assertIsDisplayed()
+        // Units and lessons remain collapsed until the user opens a specific book.
+        composeRule.onAllNodesWithTag("tree_unit_node_${arabBook.bookKey}_U01").assertCountEquals(0)
+        composeRule.onNodeWithTag("tree_book_expand_${arabBook.bookKey}").performScrollTo().performClick()
+        composeRule.onNodeWithTag("tree_unit_node_${arabBook.bookKey}_U01").assertIsDisplayed()
 
         // Filter by MATH subject
         composeRule.onNodeWithTag("library_subject_filter_MATH").performScrollTo().performClick()
