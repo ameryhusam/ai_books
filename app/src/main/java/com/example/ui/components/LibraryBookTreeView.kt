@@ -237,7 +237,7 @@ fun LibraryBookTreeView(
     }
 
     // Auto-expand matching books & units when search or part filter is active.
-    val isFiltering = searchQuery.isNotBlank() || selectedSubjectKey.isNotBlank() || partFilter != LibraryPartFilter.ALL
+    val isFiltering = searchQuery.isNotBlank() || partFilter != LibraryPartFilter.ALL
     LaunchedEffect(isFiltering, treeBranches) {
         if (isFiltering && treeBranches.isNotEmpty()) {
             expandedBookKeys = treeBranches.map { it.book.bookKey }.toSet()
