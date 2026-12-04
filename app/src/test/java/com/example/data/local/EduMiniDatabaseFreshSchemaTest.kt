@@ -141,7 +141,7 @@ class EduMiniDatabaseFreshSchemaTest {
             val math = database.curriculumCatalogDao().getEntry("SUBJECT", "MATH")
             assertNotNull(math)
             assertEquals("الرياضيات", math?.canonicalName)
-            assertTrue(database.curriculumCatalogDao().getComponentsForSubject("ENG").isEmpty())
+            assertTrue(database.curriculumCatalogDao().getComponentsForSubject("ENG").map { it.catalogKey }.toSet().containsAll(setOf("COURSE", "WORKBOOK")))
             assertTrue(database.curriculumCatalogDao().getComponentsForSubject("SCI").isEmpty())
             database.curriculumCatalogDao().registerCustomComponent("ENG", "READING", "قارئ إضافي")
             assertTrue(
