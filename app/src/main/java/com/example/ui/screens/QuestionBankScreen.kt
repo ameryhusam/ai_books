@@ -469,7 +469,8 @@ fun QuestionBankScreen(
                                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                                         ) {
-                                            workspaces.sortedByDescending { it.workspaceId == workspace.workspaceId }\n                                                .distinctBy { it.gradeKey }.forEach { gradeWorkspace ->
+                                            workspaces.sortedByDescending { it.workspaceId == workspace.workspaceId }
+                                                .distinctBy { it.gradeKey }.forEach { gradeWorkspace ->
                                                 EduPill(
                                                     text = gradeNamesByKey[gradeWorkspace.gradeKey]?.takeIf { it.isNotBlank() } ?: "الصف الدراسي",
                                                     active = gradeWorkspace.workspaceId == workspace.workspaceId,
