@@ -862,6 +862,33 @@ class EduMiniCoreTest {
             assertEquals("الجمع", stored.conceptTag)
             assertEquals("AI_GENERATED", stored.sourceType)
 
+            val approvedConcept = ConceptEntity(
+                id = "concept-addition",
+                workspaceId = "ws-contract",
+                conceptKey = "math.addition",
+                title = "الجمع",
+                description = "جمع عددين",
+                sourceEvidence = "درس العمليات",
+                reviewStatus = "APPROVED",
+                createdAt = "2026-12-05T00:00:00Z",
+                approvedAt = "2026-12-05T00:00:00Z",
+                approvedBy = "teacher-1"
+            )
+            db.eduMiniDao().upsertConcept(approvedConcept)
+            db.eduMiniDao().insertQuestionConceptMappings(
+                listOf(
+                    QuestionConceptEntity(
+                        workspaceId = "ws-contract",
+                        questionId = stored.id,
+                        conceptId = approvedConcept.id,
+                        approvedAt = "2026-12-05T00:00:00Z",
+                        approvedBy = "teacher-1"
+                    )
+                )
+            )
+            val hydratedQuestion = service.observeQuestions("ws-contract").first().single()
+            assertEquals(listOf("math.addition"), hydratedQuestion.conceptKeys)
+
             val duplicateResult = service.saveQuestionsWithConceptTags(
                 workspaceId = "ws-contract",
                 lesson = lesson,
