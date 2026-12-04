@@ -5780,6 +5780,21 @@ class MainViewModel(
                             continue
                         }
 
+                        val missingPrerequisites = LessonAuthoringOrchestrator.dependencies(originalTask).filter { dependency ->
+                            when (dependency) {
+                                TaskType.OBJECTIVES -> objectiveContext.isBlank()
+                                TaskType.CONCEPTS -> conceptContext.isBlank()
+                                else -> false
+                            }
+                        }
+                        if (missingPrerequisites.isNotEmpty()) {
+                            skippedCount++
+                            failures += lesson.title + " • " + originalTask.labelAr +
+                                ": تعذر التنفيذ لغياب متطلبات سابقة: " +
+                                missingPrerequisites.joinToString("، ") { it.labelAr }
+                            continue
+                        }
+
                         val effectiveTask = if (operation == StudioGenerationOperation.REVIEW) TaskType.CONTENT_REVIEW else originalTask
                         val sourceForRequest = if (originalTask == TaskType.LESSON_TEXT && operation != StudioGenerationOperation.REVIEW && source.isBlank()) "" else source
                         val conceptContextForTask = if (
@@ -5891,6 +5906,11 @@ class MainViewModel(
                             }
                             if (originalTask == TaskType.LESSON_TEXT && operation != StudioGenerationOperation.REVIEW) {
                                 source = repository.extractLessonTextFromOutput(output.text)
+                                if (source.isBlank()) {
+                                    failures += lesson.title +
+                                        ": لم ينتج استخراج نص الدرس محتوى قابلاً للاستخدام؛ أُوقفت المراحل التابعة لحماية تسلسل المحتوى."
+                                    break
+                                }
                             }
                             if (originalTask == TaskType.OBJECTIVES && operation != StudioGenerationOperation.REVIEW) {
                                 objectiveContext = output.text
