@@ -1230,6 +1230,7 @@ private fun AuthenticatedEduMiniContent(
             BookCoverPreviewDialog(
                 book = book,
                 progress = bookProg,
+                workspaceRootPath = state.workspace?.rootPath,
                 onOpenBookPdf = book.sourcePdfPath?.let { pdf ->
                     { viewModel.openPdfPreview(pdf, book.title, "${book.subjectKey} • الكتاب الكامل") }
                 },
