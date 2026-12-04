@@ -200,6 +200,15 @@ fun QuestionBankScreen(
             .distinctBy { it.subjectKey }
             .sortedBy { it.subjectName?.takeIf { name -> name.isNotBlank() } ?: it.subjectKey }
     }
+    val questionsWithoutCurriculumLink = remember(questions, workspaceLessons) {
+        questions.count { question ->
+            workspaceLessons.none {
+                it.bookKey == question.bookKey &&
+                    it.unitKey == question.unitKey &&
+                    it.lessonKey == question.lessonKey
+            }
+        }
+    }
     val availableBooks = remember(workspace, selectedSubjectKey, workspaceLessons) {
         workspace?.books.orEmpty().filter { book ->
             (selectedSubjectKey.isBlank() || book.subjectKey == selectedSubjectKey) &&
@@ -460,7 +469,7 @@ fun QuestionBankScreen(
                                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                                         ) {
-                                            workspaces.distinctBy { it.gradeKey }.forEach { gradeWorkspace ->
+                                            workspaces.sortedByDescending { it.workspaceId == workspace.workspaceId }\n                                                .distinctBy { it.gradeKey }.forEach { gradeWorkspace ->
                                                 EduPill(
                                                     text = gradeNamesByKey[gradeWorkspace.gradeKey]?.takeIf { it.isNotBlank() } ?: "الصف الدراسي",
                                                     active = gradeWorkspace.workspaceId == workspace.workspaceId,
@@ -480,6 +489,14 @@ fun QuestionBankScreen(
                                             color = EduInk
                                         )
                                     }
+                                }
+                                if (questionsWithoutCurriculumLink > 0) {
+                                    Text(
+                                        text = "$questionsWithoutCurriculumLink سؤالاً لا يملك ارتباطاً مطابقاً في فهرس دروس مساحة العمل؛ ستظل الأسئلة متاحة في العرض العام.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = EduOrange,
+                                        modifier = Modifier.testTag("qb_hierarchy_unlinked_questions")
+                                    )
                                 }
                                 if (availableSubjects.isNotEmpty()) {
                                     Row(
