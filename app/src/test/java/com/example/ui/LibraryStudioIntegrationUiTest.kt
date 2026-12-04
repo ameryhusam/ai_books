@@ -528,6 +528,12 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onNodeWithTag("task_pill_explanation").assertIsDisplayed()
         composeRule.onNodeWithTag("source_input").assertExists()
 
+        // The stage selector narrows the task catalogue without removing any task.
+        composeRule.onNodeWithTag("studio_task_group_learning_map").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("task_pill_concepts").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("task_pill_explanation").assertCountEquals(0)
+
         // Switch to BULK_QUESTIONS: hides single-lesson task pills & raw source box, shows bulk questions panel
         composeRule.onNodeWithTag("studio_screen_scroll")
             .performScrollToNode(hasTestTag("studio_mode_bulk_questions"))

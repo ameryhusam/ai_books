@@ -222,6 +222,7 @@ fun BookMetadataReviewCard(
     val grades = availableGrades
     val subjects = availableSubjects
     val components = availableComponentsBySubject[draft.subjectKey.uppercase()].orEmpty()
+    val hasGrade = grades.containsKey(draft.gradeKey.uppercase())
     val identityValid = remember(draft.gradeKey, draft.subjectKey, draft.componentKey, grades, components, subjects) {
         grades.containsKey(draft.gradeKey.uppercase()) &&
             subjects.containsKey(draft.subjectKey.uppercase()) &&
@@ -251,11 +252,13 @@ fun BookMetadataReviewCard(
     val selectedGradeDisplay = grades[draft.gradeKey.uppercase()]
         ?: draft.gradeName.takeIf { it.isNotBlank() }
         ?: "اختر الصف الدراسي"
-    val selectedSubjectDisplay = subjects[draft.subjectKey.uppercase()]
-        ?: draft.subjectName?.takeIf { it.isNotBlank() }
-        ?: "اختر المادة الدراسية"
+    val selectedSubjectDisplay = if (!hasGrade) "اختر الصف أولاً" else {
+        subjects[draft.subjectKey.uppercase()]
+            ?: draft.subjectName?.takeIf { it.isNotBlank() }
+            ?: "اختر المادة الدراسية"
+    }
     val selectedComponentDisplay = draft.componentKey?.uppercase()?.let { cKey ->
-        components[cKey] ?: cKey
+        components[cKey] ?: BookMetadataMapper.componentDisplayName(cKey) ?: "قسم غير معروف"
     } ?: "بدون قسم"
 
     EduPanel(
@@ -276,19 +279,6 @@ fun BookMetadataReviewCard(
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.testTag("review_book_title_readonly")
-        )
-
-        // Fixed slot 1: Edition year
-        ReviewTextField(
-            label = "سنة الطبعة (4 أرقام)",
-            value = draft.editionKey,
-            onValueChange = { raw ->
-                val normalized = WorkspacePathContract.normalizeEditionDigits(raw)
-                onUpdateDraft { it.copy(editionKey = normalized, reviewerConfirmed = false) }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("review_edition_year_input")
         )
 
         // Fixed slot 2: Grade Dropdown (grouped Basic 1-9 / Secondary 10-12 inside menu)
@@ -432,13 +422,14 @@ fun BookMetadataReviewCard(
         // Fixed slot 3: Subject Dropdown
         ExposedDropdownMenuBox(
             expanded = subjectExpanded,
-            onExpandedChange = { subjectExpanded = !subjectExpanded },
+            onExpandedChange = { if (hasGrade) subjectExpanded = !subjectExpanded },
             modifier = Modifier.fillMaxWidth()
         ) {
             OutlinedTextField(
                 value = selectedSubjectDisplay,
                 onValueChange = {},
                 readOnly = true,
+                enabled = hasGrade,
                 singleLine = true,
                 label = { Text("المادة الدراسية", style = MaterialTheme.typography.labelSmall, color = EduMuted) },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = subjectExpanded) },
@@ -452,7 +443,7 @@ fun BookMetadataReviewCard(
                     unfocusedTextColor = EduInk
                 ),
                 modifier = Modifier
-                    .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true)
+                    .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = hasGrade)
                     .fillMaxWidth()
                     .testTag("review_subject_dropdown")
             )
@@ -492,77 +483,95 @@ fun BookMetadataReviewCard(
             }
         }
 
-        // Fixed slot 4: Optional Subject Component Dropdown
-        ExposedDropdownMenuBox(
-            expanded = componentExpanded,
-            onExpandedChange = { componentExpanded = !componentExpanded },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            OutlinedTextField(
-                value = selectedComponentDisplay,
-                onValueChange = {},
-                readOnly = true,
-                singleLine = true,
-                label = { Text("قسم المادة (اختياري)", style = MaterialTheme.typography.labelSmall, color = EduMuted) },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = componentExpanded) },
-                shape = RoundedCornerShape(10.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = EduWhite,
-                    unfocusedContainerColor = EduWhite,
-                    focusedBorderColor = EduGreen,
-                    unfocusedBorderColor = EduLine,
-                    focusedTextColor = EduInk,
-                    unfocusedTextColor = EduInk
-                ),
-                modifier = Modifier
-                    .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true)
-                    .fillMaxWidth()
-                    .testTag("review_component_dropdown")
-            )
-            ExposedDropdownMenu(
+        // القسم الاختياري: يظهر فقط للمواد التي لها مكونات مسجلة
+        if (components.isNotEmpty()) {
+            
+            ExposedDropdownMenuBox(
                 expanded = componentExpanded,
-                onDismissRequest = { componentExpanded = false }
+                onExpandedChange = { componentExpanded = !componentExpanded },
+                modifier = Modifier.fillMaxWidth()
             ) {
-                val noneActive = draft.componentKey.isNullOrBlank()
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = "بدون قسم",
-                            fontWeight = if (noneActive) FontWeight.Bold else FontWeight.Normal,
-                            color = if (noneActive) EduGreenDark else EduInk
-                        )
-                    },
-                    trailingIcon = if (noneActive) {
-                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(16.dp)) }
-                    } else null,
-                    onClick = {
-                        componentExpanded = false
-                        onUpdateDraft { BookIndexDraftEditor.updateBookMetadata(it, componentKey = null) }
-                    },
-                    modifier = Modifier.testTag("review_component_pill_none")
+                OutlinedTextField(
+                    value = selectedComponentDisplay,
+                    onValueChange = {},
+                    readOnly = true,
+                    singleLine = true,
+                    label = { Text("قسم المادة (اختياري)", style = MaterialTheme.typography.labelSmall, color = EduMuted) },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = componentExpanded) },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = EduWhite,
+                        unfocusedContainerColor = EduWhite,
+                        focusedBorderColor = EduGreen,
+                        unfocusedBorderColor = EduLine,
+                        focusedTextColor = EduInk,
+                        unfocusedTextColor = EduInk
+                    ),
+                    modifier = Modifier
+                        .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true)
+                        .fillMaxWidth()
+                        .testTag("review_component_dropdown")
                 )
-                components.forEach { (cKey, cName) ->
-                    val active = draft.componentKey.equals(cKey, ignoreCase = true)
+                ExposedDropdownMenu(
+                    expanded = componentExpanded,
+                    onDismissRequest = { componentExpanded = false }
+                ) {
+                    val noneActive = draft.componentKey.isNullOrBlank()
                     DropdownMenuItem(
                         text = {
                             Text(
-                                text = cName,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                color = if (active) EduGreenDark else EduInk
+                                text = "بدون قسم",
+                                fontWeight = if (noneActive) FontWeight.Bold else FontWeight.Normal,
+                                color = if (noneActive) EduGreenDark else EduInk
                             )
                         },
-                        trailingIcon = if (active) {
+                        trailingIcon = if (noneActive) {
                             { Icon(Icons.Rounded.Check, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(16.dp)) }
                         } else null,
                         onClick = {
                             componentExpanded = false
-                            onUpdateDraft { BookIndexDraftEditor.updateBookMetadata(it, componentKey = cKey) }
+                            onUpdateDraft { BookIndexDraftEditor.updateBookMetadata(it, componentKey = null) }
                         },
-                        modifier = Modifier.testTag("review_component_pill_$cKey")
+                        modifier = Modifier.testTag("review_component_pill_none")
                     )
+                    components.forEach { (cKey, cName) ->
+                        val active = draft.componentKey.equals(cKey, ignoreCase = true)
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = cName,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (active) EduGreenDark else EduInk
+                                )
+                            },
+                            trailingIcon = if (active) {
+                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = {
+                                componentExpanded = false
+                                onUpdateDraft { BookIndexDraftEditor.updateBookMetadata(it, componentKey = cKey) }
+                            },
+                            modifier = Modifier.testTag("review_component_pill_$cKey")
+                        )
+                    }
                 }
             }
+    
+    
         }
+
+        // الطبعة: قيمة مستقلة عن الصف والمادة والجزء
+        ReviewTextField(
+            label = "سنة الطبعة (4 أرقام)",
+            value = draft.editionKey,
+            onValueChange = { raw ->
+                val normalized = WorkspacePathContract.normalizeEditionDigits(raw)
+                onUpdateDraft { it.copy(editionKey = normalized, reviewerConfirmed = false) }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("review_edition_year_input")
+        )
 
         if (!identityValid) {
             Row(
@@ -576,7 +585,7 @@ fun BookMetadataReviewCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "تنبيه: التركيبة المحددة (${draft.gradeKey.ifBlank { "—" }} / ${draft.subjectKey.ifBlank { "—" }}${draft.componentKey?.let { " / $it" } ?: ""}) غير مكتملة أو غير متوافقة مع كتالوج المناهج المعتمد.",
+                    text = "تنبيه: التركيبة المحددة (${grades[draft.gradeKey.uppercase()] ?: draft.gradeName.ifBlank { "صف غير محدد" }} / ${subjects[draft.subjectKey.uppercase()] ?: draft.subjectName?.ifBlank { "مادة غير محددة" } ?: "مادة غير محددة"}${draft.componentKey?.let { key -> " / ${components[key] ?: BookMetadataMapper.componentDisplayName(key) ?: "قسم غير معروف"}" } ?: ""}) غير مكتملة أو غير متوافقة مع كتالوج المناهج المعتمد.",
                     style = MaterialTheme.typography.bodySmall,
                     color = EduOrange
                 )

@@ -78,6 +78,7 @@ import com.example.model.ImportedWorkspace
 import com.example.model.LessonContentReadiness
 import com.example.model.LessonRef
 import com.example.model.LibraryPartFilter
+import com.example.data.workspace.BookMetadataMapper
 import com.example.ui.StudioGenerationMode
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduBlue
@@ -151,7 +152,9 @@ fun LibraryBookTreeView(
         workspace?.books.orEmpty()
             .groupBy { it.subjectKey.uppercase() }
             .map { (subjectKey, list) ->
-                val label = list.firstOrNull()?.subjectName?.takeIf { it.isNotBlank() } ?: subjectKey
+                val label = list.firstOrNull()?.subjectName?.takeIf { it.isNotBlank() }
+                    ?: BookMetadataMapper.subjectDisplayName(subjectKey)
+                    ?: "مادة غير مسماة"
                 Triple(subjectKey, label, list.size)
             }
             .sortedBy { it.second }
@@ -213,7 +216,7 @@ fun LibraryBookTreeView(
                     LibraryUnitBranch(
                         unitKey = unitKey,
                         unitTitle = unitMeta?.title?.takeIf { it.isNotBlank() }
-                            ?: sortedLessons.firstOrNull()?.unitTitle.orEmpty().ifBlank { unitKey },
+                            ?: sortedLessons.firstOrNull()?.unitTitle.orEmpty().ifBlank { "وحدة غير مسماة" },
                         partKey = unitMeta?.partKey ?: sortedLessons.firstOrNull()?.partKey,
                         sortOrder = unitMeta?.sortOrder ?: Int.MAX_VALUE,
                         lessons = sortedLessons,
@@ -423,7 +426,9 @@ fun LibraryBookTreeView(
         } else {
             groupedBySubject.forEach { (subjectKey, subjectBranches) ->
                 val subjectTitle = subjectBranches.firstOrNull()?.book?.subjectName
-                    ?.takeIf { it.isNotBlank() } ?: subjectKey
+                    ?.takeIf { it.isNotBlank() }
+                    ?: BookMetadataMapper.subjectDisplayName(subjectKey)
+                    ?: "مادة غير مسماة"
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = EduMint.copy(alpha = 0.48f),
@@ -569,7 +574,7 @@ fun LibraryBookTreeView(
                                 }
                                 Text(
                                     text = buildString {
-                                        append(book.subjectName ?: book.subjectKey)
+                                        append(book.subjectName?.takeIf { it.isNotBlank() } ?: BookMetadataMapper.subjectDisplayName(book.subjectKey) ?: "مادة دراسية")
                                         append(" • ${branch.units.size} وحدة")
                                         append(" • ${branch.matchingLessonsCount} درس")
                                     },
@@ -694,7 +699,7 @@ fun LibraryBookTreeView(
                                         onPreviewPdf(
                                             pdf,
                                             book.title,
-                                            "${book.subjectName ?: book.subjectKey} • صفحات الكتاب"
+                                            "${book.subjectName?.takeIf { it.isNotBlank() } ?: BookMetadataMapper.subjectDisplayName(book.subjectKey) ?: "مادة دراسية"} • صفحات الكتاب"
                                         )
                                     },
                                     shape = RoundedCornerShape(10.dp),
@@ -1041,7 +1046,7 @@ private fun TreeLessonLeafRow(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = lesson.lessonKey,
+                            text = "الدرس ${lesson.sortOrder.coerceAtLeast(0) + 1}",
                             style = MaterialTheme.typography.labelSmall,
                             color = EduPurple,
                             maxLines = 1,

@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.workspace.LessonSourcePageRangeResolver
+import com.example.data.workspace.BookMetadataMapper
 import com.example.data.workspace.UriIO
 import com.example.model.BookContentProgressSummary
 import com.example.model.BookRef
@@ -223,6 +224,7 @@ fun LibraryScreen(
                         LibraryCommandHeader(
                             workspace = workspace,
                             workspaces = workspaces,
+                            curriculumGrades = curriculumGrades,
                             onBindDirectFolder = onBindDirectFolder,
                             onSelectWorkspace = onSelectWorkspace,
                             onOpenGlobalSearch = onOpenGlobalSearch
@@ -236,7 +238,7 @@ fun LibraryScreen(
                             imageReadyLessonsCount = imageReadyLessonsCount,
                             overallReadinessPercent = overallReadinessPercent,
                             readyBooksCount = readyBooksCount,
-                            gradeKey = workspace?.gradeKey
+                            gradeLabel = workspace?.let { curriculumGrades[it.gradeKey.uppercase()] ?: BookMetadataMapper.gradeDisplayName(it.gradeKey) ?: it.title }
                         )
                     }
                     if (workspace != null && books.isNotEmpty()) {
@@ -343,6 +345,7 @@ fun LibraryScreen(
                     LibraryCommandHeader(
                         workspace = workspace,
                         workspaces = workspaces,
+                        curriculumGrades = curriculumGrades,
                         onBindDirectFolder = onBindDirectFolder,
                         onSelectWorkspace = onSelectWorkspace,
                         onOpenGlobalSearch = onOpenGlobalSearch
@@ -543,6 +546,7 @@ fun LibraryScreen(
 private fun LibraryCommandHeader(
     workspace: ImportedWorkspace?,
     workspaces: List<WorkspaceSummary>,
+    curriculumGrades: Map<String, String>,
     onBindDirectFolder: () -> Unit,
     onSelectWorkspace: (String) -> Unit,
     onOpenGlobalSearch: () -> Unit
@@ -601,7 +605,12 @@ private fun LibraryCommandHeader(
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = workspace?.let { "الصف المعروض: ${it.title} (${it.gradeKey}) • ${it.books.size} كتاب" }
+                            text = workspace?.let { active ->
+                                val gradeLabel = curriculumGrades[active.gradeKey.uppercase()]
+                                    ?: BookMetadataMapper.gradeDisplayName(active.gradeKey)
+                                    ?: active.title
+                                "الصف المحدد: $gradeLabel • ${active.books.size} كتاب"
+                            }
                                 ?: "اربط مجلد صف أو استورد كتاب PDF لتجهيز الفهارس والدروس",
                             style = MaterialTheme.typography.bodySmall,
                             color = EduHeroSub,
@@ -626,6 +635,13 @@ private fun LibraryCommandHeader(
                 }
 
                 if (workspaces.isNotEmpty()) {
+                    Text(
+                        text = "اختر الصف الدراسي",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EduHeroSub,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("library_grade_selector_label")
+                    )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -645,7 +661,9 @@ private fun LibraryCommandHeader(
                                     .testTag("ws_pill_${ws.workspaceId}")
                             ) {
                                 Text(
-                                    text = ws.title,
+                                    text = curriculumGrades[ws.gradeKey.uppercase()]
+                                        ?: BookMetadataMapper.gradeDisplayName(ws.gradeKey)
+                                        ?: ws.title,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
                                     color = if (active) EduGreenDark else EduWhite,
@@ -1215,7 +1233,7 @@ private fun LibraryKpisRow(
     imageReadyLessonsCount: Int,
     overallReadinessPercent: Int,
     readyBooksCount: Int,
-    gradeKey: String?
+    gradeLabel: String?
 ) {
     Row(
         modifier = Modifier
@@ -1231,7 +1249,7 @@ private fun LibraryKpisRow(
             } else if (booksCount > 0) {
                 "$booksCount معتمد"
             } else {
-                gradeKey ?: "—"
+                gradeLabel ?: "لا توجد كتب بعد"
             },
             modifier = Modifier
                 .weight(1f)

@@ -69,6 +69,7 @@ import com.example.ui.theme.EduOrange
 import com.example.ui.theme.EduPurple
 import com.example.ui.theme.EduWhite
 import com.example.ui.theme.EduYellow
+import com.example.data.workspace.BookMetadataMapper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -153,7 +154,7 @@ fun BookCoverImage(
                         color = EduWhite.copy(alpha = 0.22f)
                     ) {
                         Text(
-                            text = subjectKey.take(6),
+                            text = BookMetadataMapper.subjectDisplayName(subjectKey) ?: "كتاب دراسي",
                             style = MaterialTheme.typography.labelSmall,
                             color = EduYellow,
                             fontWeight = FontWeight.Bold,
@@ -324,7 +325,10 @@ fun BookCoverPreviewDialog(
     )
 }
 
-private val coverCache = object : LruCache<String, Bitmap>(24) {}
+private val coverCache = object : LruCache<String, Bitmap>(8 * 1024) {
+    override fun sizeOf(key: String, value: Bitmap): Int =
+        (value.allocationByteCount / 1024).coerceAtLeast(1)
+}
 
 private fun decodeScaledBitmap(
     context: Context,

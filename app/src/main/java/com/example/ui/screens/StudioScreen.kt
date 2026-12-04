@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import com.example.ui.components.QuestionGenerationOptions
+import com.example.data.workspace.BookMetadataMapper
 import com.example.ui.StudioGenerationMode
 import com.example.ui.StudioGenerationOperation
 import com.example.data.workspace.LessonSourcePageRangeResolver
@@ -270,7 +271,7 @@ fun StudioScreen(
                             workspaceRootPath = effectiveWorkspaceRoot,
                             lessonsCount = bookLessonsCount,
                             onPreviewFullBookPdf = activeBook?.sourcePdfPath?.let { pdf ->
-                                val subjectDisplay = activeBook.subjectName?.takeIf { it.isNotBlank() } ?: activeBook.subjectKey
+                                val subjectDisplay = activeBook.subjectName?.takeIf { it.isNotBlank() } ?: BookMetadataMapper.subjectDisplayName(activeBook.subjectKey) ?: "مادة دراسية"
                                 { onPreviewPdf(pdf, activeBook.title, "$subjectDisplay • الكتاب الكامل") }
                             }
                         )
@@ -538,6 +539,17 @@ private fun StudioWorkbench(
     val haptic = LocalHapticFeedback.current
     var workbenchTab by remember { mutableIntStateOf(0) } // 0: Compose, 1: Output & Drafts, 2: Source & Packages
     val studioTask = if (studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS) TaskType.QUESTIONS else task
+    val taskGroups = listOf(
+        "learning_map" to ("خريطة التعلم" to setOf(TaskType.LESSON_TEXT, TaskType.OBJECTIVES, TaskType.CONCEPTS, TaskType.SOURCE_QUESTIONS)),
+        "lesson_content" to ("محتوى الدرس" to setOf(TaskType.EXPLANATION, TaskType.SUMMARY, TaskType.VOCABULARY, TaskType.WORKED_EXAMPLES, TaskType.LESSON_REVIEW, TaskType.DIFFICULTY_ADAPTER)),
+        "question_bank" to ("بنك الأسئلة" to setOf(TaskType.QUESTIONS)),
+        "activities_assessment" to ("الأنشطة والتقييم" to setOf(TaskType.INTERACTIVE_LESSON, TaskType.EDUCATIONAL_ACTIVITIES, TaskType.ASSESSMENT, TaskType.REMEDIATION)),
+        "review_analysis" to ("المراجعة والتحليل" to setOf(TaskType.CONTENT_REVIEW, TaskType.LEARNER_REPORT))
+    )
+    var selectedTaskGroup by remember(studioTask) {
+        mutableStateOf(taskGroups.first { studioTask in it.second.second }.first)
+    }
+    val visibleTasks = taskGroups.first { it.first == selectedTaskGroup }.second.second
     var formattedEditMode by remember(studioTask) { mutableStateOf(false) }
     val context = LocalContext.current
     var pendingLessonExport by remember { mutableStateOf<String?>(null) }
@@ -799,11 +811,27 @@ private fun StudioWorkbench(
                                 }
                             }
 
+                            Text(
+                                text = "مرحلة التأليف",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = EduMuted,
+                                fontWeight = FontWeight.Bold
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                items(taskGroups, key = { it.first }) { (groupId, groupInfo) ->
+                                    EduPill(
+                                        text = groupInfo.first,
+                                        active = selectedTaskGroup == groupId,
+                                        onClick = { selectedTaskGroup = groupId },
+                                        testTag = "studio_task_group_$groupId"
+                                    )
+                                }
+                            }
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 contentPadding = PaddingValues(vertical = 2.dp)
                             ) {
-                                items(TaskType.entries, key = { it.id }) { item ->
+                                items(TaskType.entries.filter { it in visibleTasks }, key = { it.id }) { item ->
                                     val bp = BookIndexPromptRegistry.blueprintFor(item)
                                     val active = task == item
                                     Surface(
@@ -2208,8 +2236,8 @@ private fun StudioBookQuickReferenceCard(
     onPreviewFullBookPdf: (() -> Unit)?
 ) {
     if (book == null) return
-    val subjectDisplay = book.subjectName?.takeIf { it.isNotBlank() } ?: book.subjectKey
-    val componentSuffix = book.componentKey?.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+    val subjectDisplay = book.subjectName?.takeIf { it.isNotBlank() } ?: BookMetadataMapper.subjectDisplayName(book.subjectKey) ?: "مادة دراسية"
+    val componentSuffix = book.componentKey?.let(BookMetadataMapper::componentDisplayName)?.let { " • $it" }.orEmpty()
     EduPanel(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
