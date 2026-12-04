@@ -102,7 +102,8 @@ class CurriculumCatalogRoomTest {
             assertEquals(setOf("GRAMMAR"), dao.getComponentsForSubject("ARAB").map { it.catalogKey }.toSet())
             assertEquals(setOf("GRAMMAR"), dao.getComponentsForSubject("ENG").map { it.catalogKey }.toSet())
             assertEquals(setOf("LAB"), dao.getComponentsForSubject("SCI").map { it.catalogKey }.toSet())
-            assertTrue(dao.getComponentsForSubject("SOC").isEmpty())
+            assertEquals(setOf("GEO", "HIST", "TARBIA"), dao.getComponentsForSubject("SOC").map { it.catalogKey }.filter { it in setOf("GEO", "HIST", "TARBIA") }.toSet())
+            assertTrue(dao.getComponentsForSubject("ENG").map { it.catalogKey }.containsAll(listOf("COURSE", "WORKBOOK")))
             assertTrue(dao.getComponentsForSubject("ENG").none { it.catalogKey == "ORPHAN" })
             assertTrue(dao.getComponentsForSubject("MATH").isEmpty())
 
