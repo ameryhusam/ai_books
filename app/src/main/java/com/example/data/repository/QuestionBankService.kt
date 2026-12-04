@@ -385,7 +385,7 @@ class QuestionBankService(
             rationale = rationale,
             difficulty = QuestionDifficulty.fromId(difficulty),
             sourcePages = sourcePages,
-            fingerprint = fingerprint,
+            fingerprint = fingerprint.ifBlank { QuestionBankEngine.computeFingerprint(prompt) },
             reviewed = reviewed,
             createdAt = createdAt,
             conceptTag = conceptTag.ifBlank { lessonTitle },
