@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 29,
-    "identityHash": "d2e7e666611f0b31be9b7d2bda553f9f",
+    "identityHash": "f1462327c50de943a7e8447569dde2b3",
     "entities": [
       {
         "tableName": "workspaces",
@@ -2779,7 +2779,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd2e7e666611f0b31be9b7d2bda553f9f')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f1462327c50de943a7e8447569dde2b3')"
     ]
   }
 }
