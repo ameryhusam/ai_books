@@ -628,6 +628,48 @@ class LibraryStudioIntegrationUiTest {
     }
 
     @Test
+    fun bookMetadataAllowsSubjectSelectionForRecognizedGradeWhileRoomCatalogLoads() {
+        var draft by mutableStateOf(
+            BookIndexIntakeDraft(
+                sourceFileName = "book.pdf",
+                sourceSha256 = "b".repeat(64),
+                totalPdfPages = 12,
+                bookTitle = "كتاب تجريبي",
+                gradeKey = "G07",
+                gradeName = "الصف السابع الأساسي",
+                subjectKey = "ARAB",
+                subjectName = "اللغة العربية"
+            )
+        )
+        composeRule.setContent {
+            EduMiniTheme {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .testTag("canonical_grade_metadata_test")
+                ) {
+                    BookMetadataReviewCard(
+                        draft = draft,
+                        onUpdateDraft = { transform -> draft = transform(draft) },
+                        availableGrades = emptyMap(),
+                        availableSubjects = mapOf("ARAB" to "اللغة العربية", "ENG" to "اللغة الإنجليزية"),
+                        availableComponentsBySubject = mapOf("ENG" to mapOf("COURSE" to "كتاب الطالب"))
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("review_subject_dropdown")
+            .assertIsEnabled()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("review_subject_pill_ENG").performClick()
+        composeRule.waitForIdle()
+        assertEquals("ENG", draft.subjectKey)
+    }
+
+    @Test
     fun subjectComponentManagerPersistsToRoomReloadsAndScopesComponentsToSelectedSubject() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val databaseName = "component-manager-ui-${System.nanoTime()}.db"
