@@ -170,7 +170,8 @@ fun StudentStudyDialog(
     val lessonImagePaths = remember(bookRelativePath, bookSchemaVersion, lesson) {
         val bookPath = bookRelativePath?.takeIf { it.isNotBlank() }
         val pageRange = LessonSourcePageRangeResolver.resolve(bookSchemaVersion, lesson)
-        if (bookPath == null || pageRange == null) {
+        // Original textbook pages are a teacher/admin source-review tool, not learner content.
+        if (!showAdminShortcuts || bookPath == null || pageRange == null) {
             emptyList()
         } else {
             runCatching {
