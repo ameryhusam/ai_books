@@ -1152,7 +1152,11 @@ private fun AuthenticatedEduMiniContent(
                 gradedFeedback = learnerQuestionFeedback,
                 userQuestionResponses = learnerQuestionResponses,
                 lessonQuizPassPercent = state.lessonQuizPassPercent,
-                showAdminShortcuts = state.userRole == UserRole.ADMIN,
+                showAdminShortcuts = if (state.isCloudAuthenticated) {
+                    state.authenticatedUserRole == UserRole.ADMIN
+                } else {
+                    state.userRole == UserRole.ADMIN
+                },
                 onOpenGenerateQuestions = { viewModel.openLessonPassQuizInBank(studyLesson) },
                 onSubmitLessonQuiz = { questions, answers ->
                     viewModel.submitLessonQuiz(studyLesson, questions, answers)
