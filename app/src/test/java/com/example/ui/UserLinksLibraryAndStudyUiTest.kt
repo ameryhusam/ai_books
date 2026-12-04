@@ -264,6 +264,9 @@ class UserLinksLibraryAndStudyUiTest {
             // Side-by-side / pinned book page viewer is displayed alongside interactive content
             composeRule.onNodeWithTag("interactive_side_page_viewer").assertIsDisplayed()
             composeRule.onNodeWithText("1. الفكرة الرئيسية").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("المحور 1 من 1").assertIsDisplayed()
+            composeRule.onNodeWithText("افهم الفكرة").assertIsDisplayed()
+            composeRule.onNodeWithText("تطبيق عملي").assertIsDisplayed()
             composeRule.onNodeWithTag("study_toggle_pdf_button")
                 .assertIsDisplayed()
                 .assertTextContains("إخفاء صفحات الكتاب")
