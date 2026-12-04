@@ -86,7 +86,7 @@ data class BookIndexReviewUiState(
 enum class StudioGenerationMode(val labelAr: String) {
     SINGLE_LESSON("محتوى درس واحد"),
     BULK_QUESTIONS("بنك أسئلة لجميع الدروس"),
-    BULK_FULL_CONTENT("كامل محتوى المادة")
+    FULL_LESSON_CONTENT("كامل محتويات الدرس")
 }
 
 enum class StudioGenerationOperation(val labelAr: String) {
