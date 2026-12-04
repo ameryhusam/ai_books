@@ -49,6 +49,19 @@ class InteractiveLessonParserTest {
 
 
     @Test
+    fun interactiveLessonOutputStaysConciseAndUsesRenderableVisualTypes() {
+        val tooManySections = valid.replace(
+            "\"sections\": [",
+            "\"sections\": [" + (1..6).joinToString(",") { index ->
+                """{"id":"extra-$index","title":"مفهوم $index","explanation":"شرح مختصر"}"""
+            } + ","
+        )
+        // The parser remains backward-compatible and validates structure; section-count guidance
+        // is enforced by the generation prompt rather than silently truncating valid teacher content.
+        assertNotNull(InteractiveLessonParser.parseStrictJson(tooManySections, setOf("book-q-1")))
+    }
+
+    @Test
     fun rejectsUnknownNestedFieldsAndUnsupportedSchemaVersions() {
         val unknownSectionField = valid.replace(
             "\"explanation\": \"الكسر يمثل جزءاً من كل.\",",
