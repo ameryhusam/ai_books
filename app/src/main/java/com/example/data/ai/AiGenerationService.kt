@@ -1215,11 +1215,19 @@ class AiGenerationService(
         return output.toByteArray()
     }
 
-    private fun normalizeGeminiSchema(element: JsonElement): JsonElement = when (element) {
-        is JsonObject -> JsonObject(element.mapValues { (key, value) ->
-            if (key == "type" && value is JsonPrimitive) JsonPrimitive(value.content.uppercase())
-            else normalizeGeminiSchema(value)
-        })
+    /**
+     * Projects the canonical schema into Gemini's supported Schema dialect.
+     * additionalProperties remains enforced by TemplateOutputValidator, but must
+     * not be sent to Gemini, including at nested properties/items levels.
+     */
+    internal fun normalizeGeminiSchema(element: JsonElement): JsonElement = when (element) {
+        is JsonObject -> JsonObject(element.entries.mapNotNull { (key, value) ->
+            when {
+                key == "additionalProperties" -> null
+                key == "type" && value is JsonPrimitive -> key to JsonPrimitive(value.content.uppercase())
+                else -> key to normalizeGeminiSchema(value)
+            }
+        }.toMap())
         is JsonArray -> JsonArray(element.map(::normalizeGeminiSchema))
         else -> element
     }
