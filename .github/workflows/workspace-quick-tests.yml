@@ -126,6 +126,9 @@ jobs:
           --tests com.example.data.repository.InteractiveLessonParserTest
           --tests com.example.data.local.QuestionSourceTypeMigration18To19Test
           --tests com.example.InteractiveCheckpointIsolationTest
+          --tests com.example.LessonPassQuizMembershipTest
+          --tests com.example.data.ai.LessonAuthoringOrchestratorTest
+          --tests 'com.example.ui.ResponsiveRoleAndPolicyUiTest.questionBankShowsApprovedConceptTitlesInsteadOfTechnicalKeysInRtlCompactLayout'
           --tests com.example.domain.progress.LearningProgressCalculatorTest
           --tests com.example.data.repository.LessonSourceTextRepositoryTest
           --tests com.example.ui.components.StudentStudyPresentationPolicyTest
