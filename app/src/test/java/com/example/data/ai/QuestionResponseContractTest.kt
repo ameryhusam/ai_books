@@ -21,7 +21,7 @@ class QuestionResponseContractTest {
         val questionProperties = schema["properties"]!!.jsonObject["questions"]!!
             .jsonObject["items"]!!.jsonObject["properties"]!!.jsonObject
         val payloadFields = QuestionContentPayload.serializer().descriptor
-            .let { descriptor -> (0 until descriptor.elementsCount).map(descriptor::getElementName).toSet() }
+            .let { descriptor -> (0 until descriptor.elementsCount).map { descriptor.getElementName(it) }.toSet() }
 
         assertEquals(payloadFields, questionProperties.keys)
         assertTrue("conceptKeys is an AI suggestion projection mapped to normalized Room relations on approval",
