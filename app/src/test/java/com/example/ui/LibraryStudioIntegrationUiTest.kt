@@ -373,6 +373,10 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onAllNodesWithTag("tree_book_node_SCI_P01").assertCountEquals(0)
         composeRule.onNodeWithTag("tree_book_node_MATH_P01").assertIsDisplayed()
 
+        // Switch from the selected subject to the explicit all-materials view.
+        composeRule.onNodeWithTag("library_subject_filter_all").performClick()
+        composeRule.waitForIdle()
+
         // Single-book delete opens confirmation dialog and confirms callback
         composeRule.onNodeWithTag("book_delete_MATH_P01").performClick()
         composeRule.onNodeWithTag("confirm_delete_book_button").assertIsDisplayed().performClick()

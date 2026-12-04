@@ -130,7 +130,10 @@ fun LibraryBookTreeView(
 ) {
     val haptic = LocalHapticFeedback.current
     var searchQuery by remember { mutableStateOf("") }
-    var selectedSubjectKey by remember(workspace?.workspaceId) { mutableStateOf("") }
+    var selectedSubjectKey by remember(workspace?.workspaceId, selectedBookKey) {
+        mutableStateOf(workspace?.books?.firstOrNull { it.bookKey == selectedBookKey }?.subjectKey.orEmpty())
+    }
+    var showAllMaterials by remember(workspace?.workspaceId) { mutableStateOf(false) }
     var partFilter by remember { mutableStateOf(LibraryPartFilter.ALL) }
     var pendingDeleteBook by remember { mutableStateOf<BookRef?>(null) }
     var expandedBookKeys by remember(workspace?.workspaceId) {
@@ -160,8 +163,8 @@ fun LibraryBookTreeView(
             .sortedBy { it.second }
     }
 
-    val treeBranches = remember(workspace, searchQuery, selectedSubjectKey, partFilter, summaryByBook, lessonReadiness) {
-        if (workspace == null) return@remember emptyList()
+    val treeBranches = remember(workspace, searchQuery, selectedSubjectKey, showAllMaterials, partFilter, summaryByBook, lessonReadiness) {
+        if (workspace == null || (selectedSubjectKey.isBlank() && !showAllMaterials)) return@remember emptyList()
         val q = searchQuery.trim()
         val unitMetadataByKey = workspace.units.associateBy { it.bookKey to it.unitKey }
         val lessonsByBook = workspace.lessons.groupBy { it.bookKey }
@@ -312,7 +315,14 @@ fun LibraryBookTreeView(
             }
 
             if (workspace != null && workspace.books.isNotEmpty()) {
-                if (subjectOptions.size > 1) {
+                Text(
+                    text = "اختر المادة لعرض كتبها ودروسها",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = EduInk,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.testTag("library_subject_step_heading")
+                )
+                if (subjectOptions.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -322,8 +332,8 @@ fun LibraryBookTreeView(
                     ) {
                         EduPill(
                             text = "كل المواد (${workspace.books.size})",
-                            active = selectedSubjectKey.isBlank(),
-                            onClick = { selectedSubjectKey = "" },
+                            active = showAllMaterials,
+                            onClick = { selectedSubjectKey = ""; showAllMaterials = true },
                             testTag = "library_subject_filter_all"
                         )
                         subjectOptions.forEach { (sKey, sLabel, count) ->
@@ -331,7 +341,8 @@ fun LibraryBookTreeView(
                                 text = "$sLabel ($count)",
                                 active = selectedSubjectKey.equals(sKey, ignoreCase = true),
                                 onClick = {
-                                    selectedSubjectKey = if (selectedSubjectKey.equals(sKey, ignoreCase = true)) "" else sKey
+                                    selectedSubjectKey = sKey
+                                    showAllMaterials = false
                                 },
                                 testTag = "library_subject_filter_$sKey"
                             )
@@ -341,7 +352,10 @@ fun LibraryBookTreeView(
                 if (workspace.lessons.isNotEmpty()) {
                     OutlinedTextField(
                         value = searchQuery,
-                        onValueChange = { searchQuery = it },
+                        onValueChange = {
+                            searchQuery = it
+                            if (it.isNotBlank()) showAllMaterials = true
+                        },
                         leadingIcon = {
                             Icon(imageVector = Icons.Rounded.Search, contentDescription = null, tint = EduMuted)
                         },
@@ -405,7 +419,11 @@ fun LibraryBookTreeView(
             EduPanel(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "لا توجد كتب أو دروس مطابقة للتصفية الحالية.",
+                        text = if (selectedSubjectKey.isBlank() && !showAllMaterials && searchQuery.isBlank()) {
+                            "اختر مادة من القائمة أعلاه لعرض كتبها، أو اعرض كل المواد."
+                        } else {
+                            "لا توجد كتب أو دروس مطابقة للتصفية الحالية."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = EduMuted
                     )
@@ -413,6 +431,7 @@ fun LibraryBookTreeView(
                         onClick = {
                             searchQuery = ""
                             selectedSubjectKey = ""
+                            showAllMaterials = false
                             partFilter = LibraryPartFilter.ALL
                         },
                         shape = RoundedCornerShape(10.dp),
