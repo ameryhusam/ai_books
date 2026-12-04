@@ -3422,8 +3422,11 @@ class MainViewModel(
                     ))
                 }
             } finally {
-                val latestProviders = runCatching { repository.loadProviders() }.getOrDefault(_uiState.value.providers)
-                _uiState.update { it.copy(providers = latestProviders, isBusy = false, generationProgressPercent = null, generationStage = null) }
+                if (generationJob === currentCoroutineContext()[Job]) {
+                    generationJob = null
+                    val latestProviders = runCatching { repository.loadProviders() }.getOrDefault(_uiState.value.providers)
+                    _uiState.update { it.copy(providers = latestProviders, isBusy = false, generationProgressPercent = null, generationStage = null) }
+                }
             }
         }
     }
