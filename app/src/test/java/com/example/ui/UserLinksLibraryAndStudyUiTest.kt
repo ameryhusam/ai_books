@@ -408,6 +408,10 @@ class UserLinksLibraryAndStudyUiTest {
         }
 
         composeRule.onNodeWithTag("library_subject_filter_strip").performScrollTo().assertIsDisplayed()
+        // Books are intentionally hidden until a subject or the all-materials option is chosen.
+        composeRule.onAllNodesWithTag("library_subject_group_ARAB").assertCountEquals(0)
+        composeRule.onNodeWithTag("library_subject_filter_all").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("library_subject_group_ARAB").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("library_subject_group_MATH").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("book_cover_${arabBook.bookKey}").performScrollTo().assertIsDisplayed()
