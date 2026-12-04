@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.workspace.BookMetadataMapper
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,7 +50,7 @@ fun SubjectComponentsManagementCard(
                 ExposedDropdownMenuBox(expanded = subjectExpanded, onExpandedChange = { subjectExpanded = it }) {
                     OutlinedTextField(value = subjects[selectedSubject] ?: selectedSubject, onValueChange = {}, readOnly = true, label = { Text("المادة") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(subjectExpanded) }, modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth().testTag("catalog_subject_dropdown"))
                     ExposedDropdownMenu(expanded = subjectExpanded, onDismissRequest = { subjectExpanded = false }) {
-                        subjectKeys.forEach { key -> DropdownMenuItem(text = { Text(subjects[key] ?: key) }, onClick = { selectedSubject = key; subjectExpanded = false }, modifier = Modifier.testTag("catalog_subject_$key")) }
+                        eligibleSubjectKeys.forEach { key -> DropdownMenuItem(text = { Text(subjects[key] ?: key) }, onClick = { selectedSubject = key; subjectExpanded = false }, modifier = Modifier.testTag("catalog_subject_$key")) }
                     }
                 }
                 Text("الأقسام المسجلة: ${subjects[selectedSubject] ?: selectedSubject}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
@@ -81,7 +82,10 @@ private fun AddSubjectComponentDialog(
     var subjectExpanded by remember { mutableStateOf(false) }
     var componentKey by remember { mutableStateOf("") }
     var displayName by remember { mutableStateOf("") }
-    val valid = selectedGrade in grades && selectedSubject in subjects &&
+    val eligibleSubjectKeys = remember(selectedGrade, subjectKeys) {
+        subjectKeys.filter { BookMetadataMapper.isValidBookIdentity(selectedGrade, it, null) }
+    }
+    val valid = selectedGrade in grades && selectedSubject in eligibleSubjectKeys &&
         componentKey.trim().matches(Regex("^[A-Z][A-Z0-9_]{1,31}$")) && displayName.isNotBlank()
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -91,7 +95,18 @@ private fun AddSubjectComponentDialog(
                 ExposedDropdownMenuBox(expanded = gradeExpanded, onExpandedChange = { gradeExpanded = it }) {
                     OutlinedTextField(value = grades[selectedGrade] ?: "", onValueChange = {}, readOnly = true, label = { Text("1. اختر الصف") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(gradeExpanded) }, modifier = Modifier.menuAnchor().fillMaxWidth().testTag("component_grade_dropdown"))
                     ExposedDropdownMenu(expanded = gradeExpanded, onDismissRequest = { gradeExpanded = false }) {
-                        gradeKeys.forEach { key -> DropdownMenuItem(text = { Text(grades[key] ?: key) }, onClick = { selectedGrade = key; gradeExpanded = false }, modifier = Modifier.testTag("component_grade_$key")) }
+                        gradeKeys.forEach { key -> DropdownMenuItem(text = { Text(grades[key] ?: key) }, onClick = {
+                                selectedGrade = key
+                                if (selectedSubject !in subjectKeys.filter { subject ->
+                                        BookMetadataMapper.isValidBookIdentity(key, subject, null)
+                                    }
+                                ) {
+                                    selectedSubject = subjectKeys.firstOrNull { subject ->
+                                        BookMetadataMapper.isValidBookIdentity(key, subject, null)
+                                    }.orEmpty()
+                                }
+                                gradeExpanded = false
+                            }, modifier = Modifier.testTag("component_grade_$key")) }
                     }
                 }
                 ExposedDropdownMenuBox(expanded = subjectExpanded, onExpandedChange = { subjectExpanded = it }) {
