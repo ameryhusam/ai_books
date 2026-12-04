@@ -690,7 +690,9 @@ class LibraryStudioIntegrationUiTest {
                 }
             }
 
-            composeRule.onNodeWithTag("catalog_subject_ENG").performScrollTo().performClick()
+            composeRule.onNodeWithTag("catalog_subject_dropdown").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("catalog_subject_ENG").performClick()
             composeRule.onNodeWithTag("open_add_subject_component_dialog").performScrollTo().performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("component_grade_dropdown").assertIsDisplayed()
@@ -717,9 +719,13 @@ class LibraryStudioIntegrationUiTest {
                     is WorkspacePathContract.ParseResult.Invalid
             )
 
-            composeRule.onNodeWithTag("catalog_subject_ENG").performScrollTo()
+            composeRule.onNodeWithTag("catalog_subject_dropdown").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("catalog_subject_ENG").performClick()
             composeRule.onAllNodesWithText("• قارئ إضافي (READING)").assertCountEquals(1)
-            composeRule.onNodeWithTag("catalog_subject_ARAB").performScrollTo().performClick()
+            composeRule.onNodeWithTag("catalog_subject_dropdown").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("catalog_subject_ARAB").performClick()
             composeRule.onAllNodesWithText("• النحو (GRAMMAR)").assertCountEquals(1)
             composeRule.onAllNodesWithText("• قارئ إضافي (READING)").assertCountEquals(0)
 
