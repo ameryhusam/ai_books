@@ -279,7 +279,7 @@ class QuestionBankPassQuizUiTest {
 
         composeRule.waitForIdle()
         scrollListToTag("qb_hierarchy_grade")
-        composeRule.onNodeWithTag("qb_hierarchy_grade").assertTextContains("الصف الحالي")
+        composeRule.onNodeWithTag("qb_hierarchy_grade").assertTextContains("المسار الأكاديمي")
         composeRule.onNodeWithTag("qb_hierarchy_subject_SCI").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("question_card_q_science").assertIsDisplayed()
