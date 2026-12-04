@@ -368,14 +368,14 @@ class LibraryStudioIntegrationUiTest {
         assertEquals("SCI_P01", openedBookKey)
         assertEquals(StudioGenerationMode.BULK_QUESTIONS, openedMode)
 
-        // Filter NEEDS_REVIEW keeps MATH_P01 and hides SCI_P01
-        composeRule.onNodeWithTag("library_filter_needs_review").performScrollTo().performClick()
-        composeRule.onAllNodesWithTag("tree_book_node_SCI_P01").assertCountEquals(0)
-        composeRule.onNodeWithTag("tree_book_node_MATH_P01").assertIsDisplayed()
-
         // Switch from the selected subject to the explicit all-materials view.
         composeRule.onNodeWithTag("library_subject_filter_all").performClick()
         composeRule.waitForIdle()
+
+        // Filter NEEDS_REVIEW keeps MATH_P01 and hides SCI_P01 across all materials.
+        composeRule.onNodeWithTag("library_filter_needs_review").performScrollTo().performClick()
+        composeRule.onAllNodesWithTag("tree_book_node_SCI_P01").assertCountEquals(0)
+        composeRule.onNodeWithTag("tree_book_node_MATH_P01").assertIsDisplayed()
 
         // Single-book delete opens confirmation dialog and confirms callback
         composeRule.onNodeWithTag("book_delete_MATH_P01").performClick()
