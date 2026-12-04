@@ -180,6 +180,10 @@ fun QuestionBankScreen(
     var selectedBookKey by remember(workspace?.workspaceId) { mutableStateOf("") }
     var selectedUnitKey by remember(workspace?.workspaceId) { mutableStateOf("") }
     var selectedHierarchyLessonKey by remember(workspace?.workspaceId) { mutableStateOf("") }
+    val approvedConceptTitlesByKey = remember(concepts) {
+        concepts.filter { it.reviewStatus == "APPROVED" }
+            .associate { it.conceptKey to it.title }
+    }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingQuestion by remember { mutableStateOf<QuestionItem?>(null) }
     var showQuizDialog by remember { mutableStateOf(false) }
@@ -830,6 +834,7 @@ fun QuestionBankScreen(
                     ) { item ->
                         QuestionBankCard(
                             item = item,
+                            approvedConceptTitlesByKey = approvedConceptTitlesByKey,
                             stats = questionStats[item.id],
                             targetLesson = if (onlyCurrentLesson) selectedLesson else null,
                             onEdit = { editingQuestion = item },
@@ -1179,6 +1184,7 @@ fun QuestionBankScreen(
 @Composable
 private fun QuestionBankCard(
     item: QuestionItem,
+    approvedConceptTitlesByKey: Map<String, String>,
     stats: QuestionMasteryStats?,
     targetLesson: LessonRef?,
     onEdit: () -> Unit,
@@ -1234,11 +1240,15 @@ private fun QuestionBankCard(
                         )
                     }
                 }
-                val conceptLabel = ConceptMasteryEngine.effectiveConceptTag(item)
-                if (conceptLabel.isNotBlank()) {
+                val linkedConceptTitles = item.conceptKeys.mapNotNull(approvedConceptTitlesByKey::get).distinct()
+                val conceptLabels = linkedConceptTitles.ifEmpty {
+                    listOf(ConceptMasteryEngine.effectiveConceptTag(item)).filter(String::isNotBlank)
+                }
+                conceptLabels.forEach { conceptLabel ->
                     Surface(shape = RoundedCornerShape(8.dp), color = EduMint) {
                         Text(
-                            text = if (item.sourceType == QuestionSourceType.BOOK_EXTRACTED) "التصنيف: $conceptLabel" else conceptLabel,
+                            text = if (linkedConceptTitles.isNotEmpty()) conceptLabel
+                                else if (item.sourceType == QuestionSourceType.BOOK_EXTRACTED) "التصنيف: $conceptLabel" else conceptLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = EduGreenDark,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
