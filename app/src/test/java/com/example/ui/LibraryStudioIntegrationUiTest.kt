@@ -287,12 +287,12 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onAllNodesWithTag("admin_book_content_progress_card").assertCountEquals(0)
         composeRule.onAllNodesWithText("API فعال").assertCountEquals(0)
 
-        // Priority card triggers direct Studio handoff in BULK_FULL_CONTENT mode
+        // Priority card triggers direct Studio handoff in FULL_LESSON_CONTENT mode
         composeRule.onNodeWithTag("library_screen_scroll")
             .performScrollToNode(hasTestTag("library_priority_studio_button"))
         composeRule.onNodeWithTag("library_priority_studio_button").assertIsDisplayed().performClick()
         assertEquals("SCI_P01", capturedBookKey)
-        assertEquals(StudioGenerationMode.BULK_FULL_CONTENT, capturedMode)
+        assertEquals(StudioGenerationMode.FULL_LESSON_CONTENT, capturedMode)
 
         // Maintenance tools stay collapsed by default until toggled, while Sync remains accessible
         composeRule.onAllNodesWithTag("delete_workspace_button").assertCountEquals(0)
@@ -551,15 +551,15 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onAllNodesWithTag("source_input").assertCountEquals(0)
         composeRule.onNodeWithTag("question_count_10").assertExists()
 
-        // Switch to BULK_FULL_CONTENT: shows full curriculum pipeline panel
+        // Switch to FULL_LESSON_CONTENT: shows full curriculum pipeline panel
         composeRule.onNodeWithTag("studio_screen_scroll")
-            .performScrollToNode(hasTestTag("studio_mode_bulk_full_content"))
-        composeRule.onNodeWithTag("studio_mode_bulk_full_content").performClick()
+            .performScrollToNode(hasTestTag("studio_mode_full_lesson_content"))
+        composeRule.onNodeWithTag("studio_mode_full_lesson_content").performClick()
         composeRule.waitForIdle()
-        assertEquals(StudioGenerationMode.BULK_FULL_CONTENT, mode)
+        assertEquals(StudioGenerationMode.FULL_LESSON_CONTENT, mode)
         composeRule.onNodeWithTag("studio_screen_scroll")
-            .performScrollToNode(hasTestTag("studio_bulk_full_panel"))
-        composeRule.onNodeWithTag("studio_bulk_full_panel").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("studio_full_lesson_panel"))
+        composeRule.onNodeWithTag("studio_full_lesson_panel").assertIsDisplayed()
         composeRule.onAllNodesWithTag("studio_bulk_questions_panel").assertCountEquals(0)
         assertTrue(true)
     }
