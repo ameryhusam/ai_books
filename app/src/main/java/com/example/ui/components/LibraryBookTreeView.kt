@@ -812,7 +812,7 @@ fun LibraryBookTreeView(
                                     OutlinedButton(
                                         onClick = {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onOpenBookInStudio(book.bookKey, StudioGenerationMode.BULK_FULL_CONTENT)
+                                            onOpenBookInStudio(book.bookKey, StudioGenerationMode.FULL_LESSON_CONTENT)
                                         },
                                         shape = RoundedCornerShape(10.dp),
                                         border = BorderStroke(1.dp, EduGreenDark.copy(alpha = 0.5f)),
