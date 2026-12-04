@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.workspace.BookFileNameSuggestion
 import com.example.data.workspace.BookIndexIntakeDraft
+import com.example.data.workspace.BookMetadataMapper
 import com.example.data.workspace.PdfBoxBookImageRenderer
 import com.example.data.workspace.PdfConversionFailureKind
 import com.example.data.workspace.PdfImageRenderProfile
@@ -138,7 +139,7 @@ fun PdfSourceSummaryCard(
             verticalAlignment = Alignment.Top
         ) {
             Surface(
-                modifier = Modifier.size(width = 86.dp, height = 116.dp),
+                modifier = Modifier.size(width = 132.dp, height = 184.dp).testTag("book_cover_large_preview"),
                 shape = RoundedCornerShape(10.dp),
                 color = EduFieldBg,
                 border = BorderStroke(1.dp, EduLine)
@@ -147,7 +148,7 @@ fun PdfSourceSummaryCard(
                     Image(
                         bitmap = coverBitmap.asImageBitmap(),
                         contentDescription = "معاينة غلاف الكتاب",
-                        contentScale = ContentScale.Crop,
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
@@ -195,6 +196,37 @@ fun PdfSourceSummaryCard(
                     SourceMetricChip("الدقة المختارة: ${selectedProfile.labelAr} (${selectedProfile.maxDpi.toInt()} DPI)")
                     SourceMetricChip("الحجم التقديري للصور: ~${selectedAssessment.estimatedMinMb}–${selectedAssessment.estimatedMaxMb} م.ب")
                 }
+            }
+        }
+
+        // Explicit metadata summary keeps the cover-derived book identity readable
+        // before the administrator commits the registration.
+        Column(
+            modifier = Modifier.fillMaxWidth().testTag("book_cover_metadata_summary"),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                text = draft.bookTitle.ifBlank { "اسم الكتاب غير محدد" },
+                style = MaterialTheme.typography.titleMedium,
+                color = EduInk,
+                fontWeight = FontWeight.Bold
+            )
+            val gradeName = BookMetadataMapper.gradeDisplayName(draft.gradeKey, draft.gradeName)
+            val subjectName = BookMetadataMapper.subjectDisplayName(draft.subjectKey, draft.subjectName)
+            val componentName = BookMetadataMapper.componentDisplayName(draft.componentKey)
+            listOfNotNull(
+                gradeName?.let { "الصف: $it" },
+                subjectName?.let { "المادة: $it" },
+                componentName?.let { "القسم: $it" },
+                draft.editionKey.takeIf { it.isNotBlank() }?.let { "الطبعة: $it" },
+                when (draft.partKey) {
+                    "P01" -> "الجزء: الأول"
+                    "P02" -> "الجزء: الثاني"
+                    "BOTH" -> "الجزء: الكتاب كاملاً"
+                    else -> null
+                }
+            ).forEach { value ->
+                Text(value, style = MaterialTheme.typography.bodyMedium, color = EduInk)
             }
         }
 
