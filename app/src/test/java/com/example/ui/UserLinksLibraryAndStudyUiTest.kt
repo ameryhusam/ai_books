@@ -430,7 +430,7 @@ class UserLinksLibraryAndStudyUiTest {
             editionKey = "2026",
             partKey = "P01",
             relativePath = "G04/2026/ARAB/P01",
-            lessonsCount = 1
+            lessonsCount = 2
         )
         val lesson = LessonRef(
             grade = "G04",
@@ -446,18 +446,25 @@ class UserLinksLibraryAndStudyUiTest {
             pdfPageEnd = 4,
             pageRange = "1-3"
         )
+        val secondLesson = lesson.copy(
+            lessonKey = "L02",
+            title = "الدرس الثاني",
+            pdfPageStart = null,
+            pdfPageEnd = null,
+            pageRange = null
+        )
         val summary = DashboardSummary(
             hasWorkspace = true,
             workspaceTitle = "الصف الرابع",
             gradeKey = "G04",
-            totalLessons = 1,
+            totalLessons = 2,
             completedLessons = 0,
             bookProgress = listOf(
                 BookProgressSummary(
                     book = book,
                     completedLessons = 0,
                     preparedLessons = 1,
-                    totalLessons = 1,
+                    totalLessons = 2,
                     completionPercent = 0,
                     preparationPercent = 100,
                     earnedPoints = 0
@@ -469,13 +476,25 @@ class UserLinksLibraryAndStudyUiTest {
                     unitTitle = "الوحدة الأولى",
                     bookTitle = book.title,
                     completedCount = 0,
-                    totalCount = 1,
+                    totalCount = 2,
                     completionPercent = 0,
                     questionsCount = 2,
                     generatedContentCount = 1,
                     nodes = listOf(
                         LearningLessonNode(
                             lesson = lesson,
+                            status = LearningNodeStatus.READY,
+                            isCompleted = false,
+                            draftsCount = 1,
+                            approvedDraftsCount = 1,
+                            packagesCount = 0,
+                            publishedPackagesCount = 0,
+                            pointsEarned = 0,
+                            maxPossiblePoints = 20,
+                            questionsCount = 2
+                        ),
+                        LearningLessonNode(
+                            lesson = secondLesson,
                             status = LearningNodeStatus.READY,
                             isCompleted = false,
                             draftsCount = 1,
@@ -513,6 +532,8 @@ class UserLinksLibraryAndStudyUiTest {
         composeRule.onNodeWithTag("student_book_card_${book.bookKey}").assertIsDisplayed()
         composeRule.onNodeWithTag("dashboard_next_pdf_button").assertDoesNotExist()
         composeRule.onNodeWithTag("path_pdf_${lesson.lessonKey}").assertDoesNotExist()
+        composeRule.onNodeWithTag("path_study_${lesson.lessonKey}").assertIsDisplayed()
+        composeRule.onNodeWithTag("path_study_${secondLesson.lessonKey}").assertIsNotEnabled()
         composeRule.onAllNodesWithText("عرض PDF").assertCountEquals(0)
     }
 
