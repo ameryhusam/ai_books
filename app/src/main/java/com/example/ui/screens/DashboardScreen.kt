@@ -98,6 +98,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.repository.EduMiniRepository
+import com.example.data.repository.LessonSequenceGate
 import com.example.model.AchievementBadge
 import com.example.model.BadgeCategory
 import com.example.model.BookContentProgressSummary
@@ -223,6 +224,15 @@ fun DashboardScreen(
     }
     val allBookNodes = remember(bookFilteredUnits) {
         bookFilteredUnits.flatMap { it.nodes }
+    }
+    val orderedLessonsByBook = remember(allBookNodes) {
+        allBookNodes.groupBy { it.lesson.bookKey }
+            .mapValues { (_, nodes) -> nodes.map { it.lesson } }
+    }
+    val completedLessonKeys = remember(allBookNodes) {
+        allBookNodes.filter { it.isCompleted }
+            .map { LessonSequenceGate.key(it.lesson) }
+            .toSet()
     }
     val filterCounts = remember(allBookNodes, isLearner) {
         mapOf(
@@ -640,6 +650,11 @@ fun DashboardScreen(
                                     stepNumber = idx + 1,
                                     isLast = idx == unitPath.nodes.lastIndex,
                                     isRightAligned = isLearner && idx % 2 == 1,
+                                    isLocked = isLearner && !LessonSequenceGate.isUnlocked(
+                                        lesson = node.lesson,
+                                        orderedBookLessons = orderedLessonsByBook[node.lesson.bookKey].orEmpty(),
+                                        completedLessonKeys = completedLessonKeys
+                                    ),
                                     node = node,
                                     showApprovedOnly = isLearner,
                                     showStudioAction = !isLearner,
@@ -2048,6 +2063,7 @@ private fun LearningPathNodeRow(
     stepNumber: Int,
     isLast: Boolean,
     isRightAligned: Boolean = false,
+    isLocked: Boolean = false,
     node: LearningLessonNode,
     showApprovedOnly: Boolean,
     showStudioAction: Boolean,
@@ -2066,11 +2082,12 @@ private fun LearningPathNodeRow(
         node.questionsCount == 0 &&
         node.quizAttemptedCount == 0
     ) LearningNodeStatus.NOT_STARTED else node.status
-    val (nodeColor, borderColor, bgColor) = when (displayStatus) {
-        LearningNodeStatus.COMPLETED -> Triple(EduGreen, EduGreen, EduMint.copy(alpha = 0.4f))
-        LearningNodeStatus.READY -> Triple(EduPurple, EduPurple.copy(alpha = 0.55f), EduWhite)
-        LearningNodeStatus.IN_PROGRESS -> Triple(EduOrange, EduOrange.copy(alpha = 0.6f), EduWhite)
-        LearningNodeStatus.NOT_STARTED -> Triple(EduMuted, EduLine, EduWhite)
+    val (nodeColor, borderColor, bgColor) = when {
+        isLocked -> Triple(EduMuted, EduLine, EduBg)
+        displayStatus == LearningNodeStatus.COMPLETED -> Triple(EduGreen, EduGreen, EduMint.copy(alpha = 0.4f))
+        displayStatus == LearningNodeStatus.READY -> Triple(EduPurple, EduPurple.copy(alpha = 0.55f), EduWhite)
+        displayStatus == LearningNodeStatus.IN_PROGRESS -> Triple(EduOrange, EduOrange.copy(alpha = 0.6f), EduWhite)
+        else -> Triple(EduMuted, EduLine, EduWhite)
     }
 
     Row(
@@ -2086,6 +2103,7 @@ private fun LearningPathNodeRow(
                 modifier = Modifier.weight(1f),
                 node = node,
                 displayStatus = displayStatus,
+                isLocked = isLocked,
                 borderColor = borderColor,
                 bgColor = bgColor,
                 visibleDraftsCount = visibleDraftsCount,
@@ -2101,6 +2119,7 @@ private fun LearningPathNodeRow(
                 isLast = isLast,
                 nodeColor = nodeColor,
                 isCompleted = node.isCompleted,
+                isLocked = isLocked,
                 modifier = Modifier.width(34.dp).fillMaxHeight()
             )
         } else {
@@ -2115,6 +2134,7 @@ private fun LearningPathNodeRow(
                 modifier = Modifier.weight(1f),
                 node = node,
                 displayStatus = displayStatus,
+                isLocked = isLocked,
                 borderColor = borderColor,
                 bgColor = bgColor,
                 visibleDraftsCount = visibleDraftsCount,
@@ -2136,6 +2156,7 @@ private fun LearningPathTimelineRail(
     isLast: Boolean,
     nodeColor: Color,
     isCompleted: Boolean,
+    isLocked: Boolean,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -2149,15 +2170,20 @@ private fun LearningPathTimelineRail(
             modifier = Modifier.size(32.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                if (isCompleted) {
-                    Icon(
+                when {
+                    isCompleted -> Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = "مكتمل",
                         tint = EduWhite,
                         modifier = Modifier.size(18.dp)
                     )
-                } else {
-                    Text(
+                    isLocked -> Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = "درس مقفل",
+                        tint = EduMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    else -> Text(
                         text = stepNumber.toString(),
                         style = MaterialTheme.typography.labelMedium,
                         color = nodeColor
@@ -2190,6 +2216,7 @@ private fun LearningPathNodeCard(
     modifier: Modifier,
     node: LearningLessonNode,
     displayStatus: LearningNodeStatus,
+    isLocked: Boolean,
     borderColor: Color,
     bgColor: Color,
     visibleDraftsCount: Int,
@@ -2217,7 +2244,7 @@ private fun LearningPathNodeCard(
                     color = EduInk
                 )
                 val details = buildString {
-                    append(displayStatus.labelAr)
+                    append(if (isLocked) "مقفل حتى اجتياز الدروس السابقة" else displayStatus.labelAr)
                     node.lesson.pageRange?.let { append(" • ص $it") }
                     if (node.questionsCount > 0) append(" • ${node.questionsCount} سؤال")
                 }
@@ -2264,13 +2291,27 @@ private fun LearningPathNodeCard(
             Button(
                 onClick = onOpenStudentStudy,
                 shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
+                enabled = !isLocked,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = EduGreen,
+                    contentColor = EduWhite,
+                    disabledContainerColor = EduBg,
+                    disabledContentColor = EduMuted
+                ),
                 modifier = Modifier.minimumInteractiveComponentSize().testTag("path_study_${node.lesson.lessonKey}")
             ) {
-                Icon(imageVector = Icons.Rounded.School, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(
+                    imageVector = if (isLocked) Icons.Outlined.Lock else Icons.Rounded.School,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
-                    text = if (node.isCompleted) "مراجعة الدرس" else "دراسة الدرس والاختبار",
+                    text = when {
+                        isLocked -> "أكمل الدروس السابقة"
+                        node.isCompleted -> "مراجعة الدرس"
+                        else -> "دراسة الدرس والاختبار"
+                    },
                     style = MaterialTheme.typography.labelMedium
                 )
             }
