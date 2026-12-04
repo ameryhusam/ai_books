@@ -930,6 +930,7 @@ private fun AuthenticatedEduMiniContent(
 
                                 AppPage.QUIZ_BANK -> QuestionBankScreen(
                                     questions = workspaceQuestions,
+                                    workspace = state.workspace,
                                     assessments = workspaceAssessments,
                                     attempts = workspaceAttempts,
                                     questionStats = questionStats,
