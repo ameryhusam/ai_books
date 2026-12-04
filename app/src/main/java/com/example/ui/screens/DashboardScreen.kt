@@ -2128,6 +2128,7 @@ private fun LearningPathNodeRow(
                 isLast = isLast,
                 nodeColor = nodeColor,
                 isCompleted = node.isCompleted,
+                isLocked = isLocked,
                 modifier = Modifier.width(34.dp).fillMaxHeight()
             )
             LearningPathNodeCard(
