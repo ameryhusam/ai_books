@@ -538,6 +538,11 @@ class ResponsiveRoleAndPolicyUiTest {
 
         composeRule.onNodeWithText("الجمع").assertIsDisplayed()
         composeRule.onNodeWithText("math.addition").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("edit_question_q-concept-title").performClick()
+        composeRule.onNodeWithText("المفاهيم المعتمدة المرتبطة").assertIsDisplayed()
+        composeRule.onNodeWithText("الجمع").assertIsDisplayed()
+        composeRule.onNodeWithText("math.addition").assertDoesNotExist()
     }
 
 
