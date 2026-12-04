@@ -499,7 +499,9 @@ fun QuestionBankScreen(
                                         )
                                         availableSubjects.forEach { subject ->
                                             EduPill(
-                                                text = subjectNamesByKey[subject.subjectKey]?.takeIf { it.isNotBlank() }\n                                                    ?: subject.subjectName?.takeIf { it.isNotBlank() }\n                                                    ?: "مادة غير مسماة",
+                                                text = subjectNamesByKey[subject.subjectKey]?.takeIf { it.isNotBlank() }
+                                                    ?: subject.subjectName?.takeIf { it.isNotBlank() }
+                                                    ?: "مادة غير مسماة",
                                                 active = selectedSubjectKey == subject.subjectKey,
                                                 onClick = {
                                                     selectedSubjectKey = subject.subjectKey
