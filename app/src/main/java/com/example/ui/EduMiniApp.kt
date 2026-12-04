@@ -774,6 +774,8 @@ private fun AuthenticatedEduMiniContent(
                                     workspace = state.workspace,
                                     workspaces = state.workspaces,
                                     onSelectWorkspace = viewModel::selectWorkspace,
+                                    gradeNamesByKey = state.curriculumGrades,
+                                    subjectNamesByKey = state.curriculumSubjects,
                                     workspaces = state.workspaces,
                                     selectedBookKey = state.selectedBookKey,
                                     selectedLesson = state.selectedLesson,
