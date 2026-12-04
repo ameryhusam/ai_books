@@ -222,9 +222,12 @@ fun BookMetadataReviewCard(
     val grades = availableGrades
     val subjects = availableSubjects
     val components = availableComponentsBySubject[draft.subjectKey.uppercase()].orEmpty()
-    val hasGrade = grades.containsKey(draft.gradeKey.uppercase())
-    val identityValid = remember(draft.gradeKey, draft.subjectKey, draft.componentKey, grades, components, subjects) {
-        grades.containsKey(draft.gradeKey.uppercase()) &&
+    // Room catalog entries take precedence; the bundled canonical curriculum is a safe
+    // fallback for already-recognized grade keys when a workspace has not loaded its catalog yet.
+    val hasGrade = grades.containsKey(draft.gradeKey.uppercase()) ||
+        BookMetadataMapper.gradeDisplayName(draft.gradeKey) != null
+    val identityValid = remember(draft.gradeKey, draft.subjectKey, draft.componentKey, hasGrade, components, subjects) {
+        hasGrade &&
             subjects.containsKey(draft.subjectKey.uppercase()) &&
             (draft.componentKey.isNullOrBlank() || components.containsKey(draft.componentKey.uppercase()))
     }
@@ -250,6 +253,7 @@ fun BookMetadataReviewCard(
     var componentExpanded by remember { mutableStateOf(false) }
 
     val selectedGradeDisplay = grades[draft.gradeKey.uppercase()]
+        ?: BookMetadataMapper.gradeDisplayName(draft.gradeKey)
         ?: draft.gradeName.takeIf { it.isNotBlank() }
         ?: "اختر الصف الدراسي"
     val selectedSubjectDisplay = if (!hasGrade) "اختر الصف أولاً" else {
@@ -585,7 +589,7 @@ fun BookMetadataReviewCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "تنبيه: التركيبة المحددة (${grades[draft.gradeKey.uppercase()] ?: draft.gradeName.ifBlank { "صف غير محدد" }} / ${subjects[draft.subjectKey.uppercase()] ?: draft.subjectName?.ifBlank { "مادة غير محددة" } ?: "مادة غير محددة"}${draft.componentKey?.let { key -> " / ${components[key] ?: BookMetadataMapper.componentDisplayName(key) ?: "قسم غير معروف"}" } ?: ""}) غير مكتملة أو غير متوافقة مع كتالوج المناهج المعتمد.",
+                    text = "تنبيه: التركيبة المحددة (${grades[draft.gradeKey.uppercase()] ?: BookMetadataMapper.gradeDisplayName(draft.gradeKey) ?: draft.gradeName.ifBlank { "صف غير محدد" }} / ${subjects[draft.subjectKey.uppercase()] ?: draft.subjectName?.ifBlank { "مادة غير محددة" } ?: "مادة غير محددة"}${draft.componentKey?.let { key -> " / ${components[key] ?: BookMetadataMapper.componentDisplayName(key) ?: "قسم غير معروف"}" } ?: ""}) غير مكتملة أو غير متوافقة مع كتالوج المناهج المعتمد.",
                     style = MaterialTheme.typography.bodySmall,
                     color = EduOrange
                 )
