@@ -143,6 +143,7 @@ fun LibraryScreen(
     onExportBackupJson: () -> Unit = {},
     onRestoreBackupJson: () -> Unit = {},
     isAdmin: Boolean = false,
+    curriculumGrades: Map<String, String> = emptyMap(),
     curriculumSubjects: Map<String, String> = emptyMap(),
     curriculumComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     onRegisterCurriculumComponent: (String, String, String) -> Unit = { _, _, _ -> },
@@ -212,6 +213,7 @@ fun LibraryScreen(
             if (isAdmin) {
                 item(key = "subject_components_management") {
                     SubjectComponentsManagementCard(
+                        grades = curriculumGrades,
                         subjects = curriculumSubjects,
                         componentsBySubject = curriculumComponentsBySubject,
                         onRegisterComponent = onRegisterCurriculumComponent
