@@ -87,6 +87,7 @@ fun PdfSourceSummaryCard(
     draft: BookIndexIntakeDraft,
     coverPreviewPath: String?,
     selectedProfile: PdfImageRenderProfile,
+    availableComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     fileSuggestion: BookFileNameSuggestion?,
     onApplySuggestion: (BookFileNameSuggestion) -> Unit,
     modifier: Modifier = Modifier
@@ -213,7 +214,10 @@ fun PdfSourceSummaryCard(
             )
             val gradeName = BookMetadataMapper.gradeDisplayName(draft.gradeKey, draft.gradeName)
             val subjectName = BookMetadataMapper.subjectDisplayName(draft.subjectKey, draft.subjectName)
-            val componentName = BookMetadataMapper.componentDisplayName(draft.componentKey)
+            val componentName = draft.componentKey?.let { key ->
+                availableComponentsBySubject[draft.subjectKey]?.get(key)
+                    ?: BookMetadataMapper.componentDisplayName(key)
+            }
             listOfNotNull(
                 gradeName?.let { "الصف: $it" },
                 subjectName?.let { "المادة: $it" },
