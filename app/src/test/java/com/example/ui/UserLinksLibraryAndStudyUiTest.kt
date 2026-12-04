@@ -245,6 +245,7 @@ class UserLinksLibraryAndStudyUiTest {
                         StudentStudyDialog(
                             lesson = lesson,
                             bookRelativePath = bookRel,
+                            showAdminShortcuts = true,
                             drafts = listOf(interactiveDraft),
                             packages = emptyList(),
                             lessonQuestions = emptyList(),
@@ -276,6 +277,45 @@ class UserLinksLibraryAndStudyUiTest {
         } finally {
             tempWorkspace.deleteRecursively()
         }
+    }
+
+    @Test
+    fun learnerStudyDialogDoesNotExposeOriginalBookPageViewer() {
+        val lesson = LessonRef(
+            grade = "G04",
+            rootPath = "/workspace",
+            bookKey = "G04_2026_ARAB_P01",
+            bookTitle = "اللغة العربية",
+            subjectKey = "ARAB",
+            unitKey = "U01",
+            unitTitle = "الوحدة الأولى",
+            lessonKey = "L01",
+            title = "الدرس الأول",
+            workspaceId = "ws-learner",
+            pdfPageStart = 2,
+            pdfPageEnd = 3,
+            pageRange = "1-2"
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    StudentStudyDialog(
+                        lesson = lesson,
+                        bookRelativePath = "G04/2026/ARAB/P01",
+                        drafts = emptyList(),
+                        packages = emptyList(),
+                        lessonQuestions = emptyList(),
+                        isCompleted = false,
+                        onSubmitLessonQuiz = { _, _ -> },
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("student_study_tab_0").assertDoesNotExist()
+        composeRule.onNodeWithTag("interactive_side_page_viewer").assertDoesNotExist()
     }
 
     @Test
