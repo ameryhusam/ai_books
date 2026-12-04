@@ -2553,9 +2553,9 @@ private fun StudioGenerationControlPanel(
                     val baseLabel = book.subjectName?.takeIf { it.isNotBlank() } ?: book.title
                     val hasSameSubjectSiblings = subjectBooks.count { it.subjectKey == book.subjectKey } > 1
                     val pillLabel = if (hasSameSubjectSiblings) {
-                        val comp = book.componentKey?.takeIf { it.isNotBlank() }
-                        if (comp != null && !baseLabel.contains(comp, ignoreCase = true)) {
-                            "$baseLabel • $comp"
+                        val componentLabel = book.componentKey?.let { BookMetadataMapper.componentDisplayName(it) }
+                        if (componentLabel != null && !baseLabel.contains(componentLabel, ignoreCase = true)) {
+                            "$baseLabel • $componentLabel"
                         } else {
                             book.title
                         }
