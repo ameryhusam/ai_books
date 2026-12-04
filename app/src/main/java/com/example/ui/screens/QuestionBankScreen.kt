@@ -164,7 +164,9 @@ fun QuestionBankScreen(
     modifier: Modifier = Modifier,
     workspace: ImportedWorkspace? = null,
     workspaces: List<WorkspaceSummary> = emptyList(),
-    onSelectWorkspace: (String) -> Unit = {}
+    onSelectWorkspace: (String) -> Unit = {},
+    gradeNamesByKey: Map<String, String> = emptyMap(),
+    subjectNamesByKey: Map<String, String> = emptyMap()
 ) {
     var activeTab by remember { mutableIntStateOf(0) } // 0: Questions, 1: Assessments
     var searchQuery by remember { mutableStateOf("") }
@@ -460,7 +462,7 @@ fun QuestionBankScreen(
                                         ) {
                                             workspaces.distinctBy { it.gradeKey }.forEach { gradeWorkspace ->
                                                 EduPill(
-                                                    text = gradeWorkspace.gradeKey,
+                                                    text = gradeNamesByKey[gradeWorkspace.gradeKey]?.takeIf { it.isNotBlank() } ?: "الصف الدراسي",
                                                     active = gradeWorkspace.workspaceId == workspace.workspaceId,
                                                     onClick = {
                                                         if (gradeWorkspace.workspaceId != workspace.workspaceId) {
@@ -473,7 +475,7 @@ fun QuestionBankScreen(
                                         }
                                     } else {
                                         Text(
-                                            text = workspace.gradeKey,
+                                            text = gradeNamesByKey[workspace.gradeKey]?.takeIf { it.isNotBlank() } ?: "الصف الحالي",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = EduInk
                                         )
@@ -497,7 +499,7 @@ fun QuestionBankScreen(
                                         )
                                         availableSubjects.forEach { subject ->
                                             EduPill(
-                                                text = subject.subjectName?.takeIf { it.isNotBlank() } ?: subject.subjectKey,
+                                                text = subjectNamesByKey[subject.subjectKey]?.takeIf { it.isNotBlank() }\n                                                    ?: subject.subjectName?.takeIf { it.isNotBlank() }\n                                                    ?: "مادة غير مسماة",
                                                 active = selectedSubjectKey == subject.subjectKey,
                                                 onClick = {
                                                     selectedSubjectKey = subject.subjectKey
