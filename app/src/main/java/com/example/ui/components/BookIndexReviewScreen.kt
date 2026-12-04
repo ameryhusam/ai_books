@@ -360,7 +360,7 @@ fun BookIndexReviewScreen(
                                 }
                             )
                         } else {
-                            CoverPreviewCard(state.coverPreviewPath)
+                            CoverPreviewCard(state.coverPreviewPath, draft)
                         }
                         if (state.isRegistered && !awaitingArchiveViewer && !workspaceRoot.isNullOrBlank() && registeredBookRelativePath != null) {
                             BookTocImageSelector(
@@ -1148,7 +1148,7 @@ private fun ValidationErrorsSummaryCard(validationErrors: List<String>) {
 }
 
 @Composable
-private fun CoverPreviewCard(path: String?) {
+private fun CoverPreviewCard(path: String?, draft: BookIndexIntakeDraft) {
     val bitmap = remember(path) { path?.let { BitmapFactory.decodeFile(it) } }
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1161,16 +1161,34 @@ private fun CoverPreviewCard(path: String?) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("معاينة غلاف الكتاب — صفحة PDF الأولى", style = MaterialTheme.typography.titleSmall, color = EduInk, fontWeight = FontWeight.Bold)
+            Text("معاينة غلاف الكتاب — صفحة PDF الأولى", style = MaterialTheme.typography.titleMedium, color = EduInk, fontWeight = FontWeight.Bold)
             if (bitmap != null) {
                 Image(
                     bitmap = bitmap.asImageBitmap(),
                     contentDescription = "معاينة غلاف الكتاب",
-                    modifier = Modifier.fillMaxWidth().height(220.dp),
+                    modifier = Modifier.fillMaxWidth().height(300.dp).testTag("registered_book_cover_preview"),
                     contentScale = ContentScale.Fit
                 )
             } else {
                 Text("لم تتوفر معاينة الغلاف.", style = MaterialTheme.typography.bodySmall, color = EduRed)
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().testTag("registered_book_cover_metadata"),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(draft.bookTitle.ifBlank { "اسم الكتاب غير محدد" }, style = MaterialTheme.typography.titleMedium, color = EduInk, fontWeight = FontWeight.Bold)
+                BookMetadataMapper.gradeDisplayName(draft.gradeKey, draft.gradeName)?.let {
+                    Text("الصف: $it", style = MaterialTheme.typography.bodyMedium, color = EduInk)
+                }
+                BookMetadataMapper.subjectDisplayName(draft.subjectKey, draft.subjectName)?.let {
+                    Text("المادة: $it", style = MaterialTheme.typography.bodyMedium, color = EduInk)
+                }
+                BookMetadataMapper.componentDisplayName(draft.componentKey)?.let {
+                    Text("القسم: $it", style = MaterialTheme.typography.bodyMedium, color = EduInk)
+                }
+                draft.editionKey.takeIf { it.isNotBlank() }?.let {
+                    Text("الطبعة: $it", style = MaterialTheme.typography.bodyMedium, color = EduInk)
+                }
             }
         }
     }
