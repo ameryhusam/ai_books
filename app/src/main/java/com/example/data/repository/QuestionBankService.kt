@@ -34,8 +34,20 @@ class QuestionBankService(
 
     fun observeQuestions(workspaceId: String): Flow<List<QuestionItem>> {
         if (workspaceId.isBlank()) return flowOf(emptyList())
-        return dao.observeQuestionsForWorkspace(workspaceId).map { entities ->
-            QuestionBankEngine.markDuplicates(entities.map { it.toModel() })
+        return combine(
+            dao.observeQuestionsForWorkspace(workspaceId),
+            dao.observeQuestionConceptMappingsForWorkspace(workspaceId),
+            dao.observeConcepts(workspaceId)
+        ) { entities, mappings, concepts ->
+            val conceptKeyById = concepts.associate { it.id to it.conceptKey }
+            val keysByQuestion = mappings.groupBy { it.questionId }.mapValues { (_, links) ->
+                links.mapNotNull { link -> conceptKeyById[link.conceptId] }.distinct()
+            }
+            QuestionBankEngine.markDuplicates(
+                entities.map { entity ->
+                    entity.toModel().copy(conceptKeys = keysByQuestion[entity.id].orEmpty())
+                }
+            )
         }
     }
 
