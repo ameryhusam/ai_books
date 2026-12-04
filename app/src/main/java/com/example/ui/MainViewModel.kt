@@ -5681,23 +5681,32 @@ class MainViewModel(
         val workspace = snapshot.workspace ?: return
         val bookKey = snapshot.selectedBookKey.ifBlank { snapshot.selectedLesson?.bookKey.orEmpty() }
         val targetBook = workspace.books.firstOrNull { it.bookKey == bookKey }
-        val lessons = workspace.lessons
-            .filter { lesson ->
-                if (targetBook == null) lesson.bookKey == bookKey
-                else lesson.subjectKey == targetBook.subjectKey && lesson.componentKey == targetBook.componentKey
-            }
-            .sortedWith(compareBy<LessonRef> { it.sortOrder }.thenBy { it.bookKey }.thenBy { it.unitKey }.thenBy { it.lessonKey })
+        val lessons = if (snapshot.studioGenerationMode == StudioGenerationMode.FULL_LESSON_CONTENT) {
+            snapshot.selectedLesson?.takeIf { it.bookKey == bookKey }?.let(::listOf).orEmpty()
+        } else {
+            workspace.lessons
+                .filter { lesson ->
+                    if (targetBook == null) lesson.bookKey == bookKey
+                    else lesson.subjectKey == targetBook.subjectKey && lesson.componentKey == targetBook.componentKey
+                }
+                .sortedWith(compareBy<LessonRef> { it.sortOrder }.thenBy { it.bookKey }.thenBy { it.unitKey }.thenBy { it.lessonKey })
+        }
         val apiKey = snapshot.providers
             .filter { it.provider == snapshot.selectedProvider && it.enabled && it.apiKey.isNotBlank() }
             .minWithOrNull(compareBy<ProviderConfig> { it.priority }.thenBy { it.createdAt })
         if (lessons.isEmpty() || apiKey == null) {
-            _uiState.update { it.copy(alert = AlertMessage("تعذر بدء الدفعة", "تحقق من اختيار المادة ومفتاح API المفعّل.")) }
+            val reason = if (snapshot.studioGenerationMode == StudioGenerationMode.FULL_LESSON_CONTENT && snapshot.selectedLesson == null) {
+                "اختر درساً أولاً لإكمال محتوياته."
+            } else {
+                "تحقق من اختيار المصدر ومفتاح API المفعّل."
+            }
+            _uiState.update { it.copy(alert = AlertMessage("تعذر بدء التوليد", reason)) }
             return
         }
 
         val plannedTasks = when (snapshot.studioGenerationMode) {
             StudioGenerationMode.BULK_QUESTIONS -> listOf(TaskType.QUESTIONS)
-            StudioGenerationMode.BULK_FULL_CONTENT -> LessonAuthoringOrchestrator.fullLessonPlan()
+            StudioGenerationMode.FULL_LESSON_CONTENT -> LessonAuthoringOrchestrator.fullLessonPlan()
             StudioGenerationMode.SINGLE_LESSON -> emptyList()
         }
         val operation = snapshot.studioGenerationOperation
@@ -5705,7 +5714,11 @@ class MainViewModel(
         val newGenerationJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             _uiState.update {
                 it.copy(isBusy = true, bulkGenerationSummary = "", generationProgressPercent = 0,
-                    generationStage = "تهيئة دفعة " + lessons.size + " درساً")
+                    generationStage = if (snapshot.studioGenerationMode == StudioGenerationMode.FULL_LESSON_CONTENT) {
+                        "تهيئة محتويات الدرس"
+                    } else {
+                        "تهيئة دفعة أسئلة لـ " + lessons.size + " درساً"
+                    })
             }
             var savedCount = 0
             var skippedCount = 0
