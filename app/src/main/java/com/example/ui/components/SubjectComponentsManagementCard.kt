@@ -26,11 +26,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.data.workspace.BookMetadataMapper
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubjectComponentsManagementCard(
+    grades: Map<String, String>,
     subjects: Map<String, String>,
     componentsBySubject: Map<String, Map<String, String>>,
     onRegisterComponent: (subjectKey: String, componentKey: String, displayName: String) -> Unit,
@@ -67,12 +67,12 @@ fun SubjectComponentsManagementCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddSubjectComponentDialog(
+    grades: Map<String, String>,
     subjects: Map<String, String>,
     onDismiss: () -> Unit,
     onConfirm: (String, String, String) -> Unit
 ) {
-    val grades = remember { BookMetadataMapper.allGrades() }
-    val gradeKeys = remember { grades.keys.sorted() }
+    val gradeKeys = remember(grades) { grades.keys.sorted() }
     val subjectKeys = remember(subjects) { subjects.keys.sorted() }
     var selectedGrade by remember { mutableStateOf("G04".takeIf { it in grades } ?: gradeKeys.firstOrNull().orEmpty()) }
     var selectedSubject by remember(subjectKeys) { mutableStateOf(subjectKeys.firstOrNull().orEmpty()) }
