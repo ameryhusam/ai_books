@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WorkspacePathContractTest {
+
+    @Test
+    fun relativeCoverPathResolvesAgainstWorkspaceRootWhileAbsoluteAndSafPathsRemainUnchanged() {
+        val root = Files.createTempDirectory("workspace-cover-path").toFile()
+        try {
+            val cover = java.io.File(root, "G07/2026/SCI/BOTH/cover.png")
+            cover.parentFile?.mkdirs()
+            cover.writeBytes(byteArrayOf(1, 2, 3))
+
+            assertEquals(cover.canonicalPath, UriIO.resolveWorkspacePath(root.absolutePath, "G07/2026/SCI/BOTH/cover.png"))
+            assertEquals(cover.absolutePath, UriIO.resolveWorkspacePath(root.absolutePath, cover.absolutePath))
+            assertEquals("content://provider/document/cover", UriIO.resolveWorkspacePath(root.absolutePath, "content://provider/document/cover"))
+            assertNull(UriIO.resolveWorkspacePath(root.absolutePath, "../../outside/cover.png"))
+            assertNull(UriIO.resolveWorkspacePath(null, "G07/2026/SCI/BOTH/cover.png"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
     @Test fun parsesSubjectWithoutComponent() {
         val result = WorkspacePathContract.parse("G07/2026/SCI/P01") as WorkspacePathContract.ParseResult.Resolved
         assertEquals("G07", result.value.gradeKey)

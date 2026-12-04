@@ -78,6 +78,7 @@ fun BookCoverImage(
     coverPath: String?,
     bookTitle: String,
     subjectKey: String,
+    workspaceRootPath: String? = null,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 12.dp,
     targetWidthPx: Int = 420
@@ -90,7 +91,7 @@ fun BookCoverImage(
             null
         } else {
             withContext(Dispatchers.IO) {
-                decodeScaledBitmap(context, coverPath, targetWidthPx)
+                decodeScaledBitmap(context, coverPath, targetWidthPx, workspaceRootPath)
             }
         }
     }
@@ -186,6 +187,7 @@ fun BookCoverImage(
 fun BookCoverPreviewDialog(
     book: BookRef,
     progress: BookProgressSummary?,
+    workspaceRootPath: String? = null,
     onOpenBookPdf: (() -> Unit)?,
     onSelectBook: () -> Unit,
     onDismiss: () -> Unit
@@ -223,6 +225,7 @@ fun BookCoverPreviewDialog(
                     coverPath = book.coverPath,
                     bookTitle = book.title,
                     subjectKey = book.subjectKey,
+                    workspaceRootPath = workspaceRootPath,
                     cornerRadius = 16.dp,
                     targetWidthPx = 800,
                     modifier = Modifier
@@ -314,10 +317,10 @@ private val coverCache = object : LruCache<String, Bitmap>(24) {}
 private fun decodeScaledBitmap(context: Context, pathOrUri: String, reqWidth: Int): Bitmap? {
     val key = "$pathOrUri#$reqWidth"
     coverCache.get(key)?.let { if (!it.isRecycled) return it }
-    if (!UriIO.exists(context, pathOrUri)) return null
+    if (!UriIO.exists(context, resolvedPath)) return null
     return runCatching {
         val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        UriIO.openInputStream(context, pathOrUri)?.use { stream ->
+        UriIO.openInputStream(context, resolvedPath)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, boundsOpts)
         }
         var inSampleSize = 1

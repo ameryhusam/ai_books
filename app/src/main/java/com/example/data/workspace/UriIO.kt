@@ -15,6 +15,22 @@ import java.io.InputStream
  */
 object UriIO {
 
+    /** Resolves a stored cover path against its owning workspace without changing SAF URIs or absolute paths. */
+    fun resolveWorkspacePath(workspaceRootPath: String?, pathOrUri: String?): String? {
+        val target = pathOrUri?.trim().orEmpty()
+        if (target.isBlank()) return null
+        if (isContentUri(target) || File(target).isAbsolute) return target
+        val rootValue = workspaceRootPath?.trim().orEmpty()
+        if (rootValue.isBlank()) return null
+        val relative = WorkspacePathContract.normalizeRelativePath(target) ?: return null
+        return runCatching {
+            val root = File(rootValue).canonicalFile
+            val resolved = File(root, relative).canonicalFile
+            val rootPrefix = root.path.trimEnd(File.separatorChar) + File.separator
+            resolved.takeIf { it.path.startsWith(rootPrefix) }?.absolutePath
+        }.getOrNull()
+    }
+
     fun isContentUri(pathOrUri: String?): Boolean =
         !pathOrUri.isNullOrBlank() && pathOrUri.trim().startsWith("content://", ignoreCase = true)
 

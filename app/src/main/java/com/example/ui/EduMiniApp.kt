@@ -691,6 +691,7 @@ private fun AuthenticatedEduMiniContent(
                                     selectedBookFilterKey = dashboardState.selectedBookKey,
                                     bookmarkedLessons = bookmarkedLessons,
                                     bookCoversByKey = bookCoversByKey,
+                                    workspaceRootPath = state.workspace?.rootPath,
                                     onSelectLearner = viewModel::selectLearnerProfile,
                                     onAddLearner = viewModel::addLearnerProfile,
                                     onSelectBookFilter = viewModel::selectDashboardBookFilter,

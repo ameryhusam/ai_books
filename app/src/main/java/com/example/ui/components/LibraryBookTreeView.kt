@@ -513,6 +513,7 @@ fun LibraryBookTreeView(
                                 coverPath = book.coverPath,
                                 bookTitle = book.title,
                                 subjectKey = book.subjectKey,
+                                workspaceRootPath = workspace?.rootPath,
                                 cornerRadius = 12.dp,
                                 targetWidthPx = 280,
                                 modifier = Modifier

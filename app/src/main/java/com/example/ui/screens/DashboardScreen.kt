@@ -156,6 +156,7 @@ fun DashboardScreen(
     selectedBookFilterKey: String = "",
     bookmarkedLessons: List<LessonRef> = emptyList(),
     bookCoversByKey: Map<String, String?> = emptyMap(),
+    workspaceRootPath: String? = null,
     onSelectLearner: (String) -> Unit = {},
     onAddLearner: (String, String?) -> Unit = { _, _ -> },
     onSelectBookFilter: (String) -> Unit = {},
@@ -1084,6 +1085,7 @@ private fun NextRecommendedStepCard(
             BookCoverImage(
                 coverPath = coverPath,
                 bookTitle = lesson.bookTitle,
+                workspaceRootPath = workspaceRootPath,
                 subjectKey = lesson.subjectKey,
                 cornerRadius = 10.dp,
                 targetWidthPx = 220,
@@ -1944,6 +1946,7 @@ private fun UnitPathHeaderCard(
                     coverPath = coverPath,
                     bookTitle = unitPath.bookTitle,
                     subjectKey = subjectKey,
+                    workspaceRootPath = workspaceRootPath,
                     cornerRadius = 8.dp,
                     targetWidthPx = 140,
                     modifier = Modifier.size(width = 34.dp, height = 46.dp)
