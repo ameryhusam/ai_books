@@ -2518,6 +2518,7 @@ private fun StudentBooksShowcaseSection(
                                 coverPath = coverPath,
                                 bookTitle = book.title,
                                 subjectKey = book.subjectKey,
+                                workspaceRootPath = workspaceRootPath,
                                 cornerRadius = 11.dp,
                                 targetWidthPx = 420,
                                 modifier = Modifier.size(width = 118.dp, height = 148.dp)
