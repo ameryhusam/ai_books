@@ -84,9 +84,9 @@ fun BookCoverImage(
     targetWidthPx: Int = 420
 ) {
     val context = LocalContext.current
-    var bitmap by remember(coverPath) { mutableStateOf<Bitmap?>(null) }
+    var bitmap by remember(coverPath, workspaceRootPath) { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(coverPath, targetWidthPx) {
+    LaunchedEffect(coverPath, workspaceRootPath, targetWidthPx) {
         bitmap = if (coverPath.isNullOrBlank()) {
             null
         } else {
@@ -314,8 +314,14 @@ fun BookCoverPreviewDialog(
 
 private val coverCache = object : LruCache<String, Bitmap>(24) {}
 
-private fun decodeScaledBitmap(context: Context, pathOrUri: String, reqWidth: Int): Bitmap? {
-    val key = "$pathOrUri#$reqWidth"
+private fun decodeScaledBitmap(
+    context: Context,
+    pathOrUri: String,
+    reqWidth: Int,
+    workspaceRootPath: String?
+): Bitmap? {
+    val resolvedPath = UriIO.resolveWorkspacePath(workspaceRootPath, pathOrUri) ?: return null
+    val key = "$resolvedPath#$reqWidth"
     coverCache.get(key)?.let { if (!it.isRecycled) return it }
     if (!UriIO.exists(context, resolvedPath)) return null
     return runCatching {
@@ -335,7 +341,7 @@ private fun decodeScaledBitmap(context: Context, pathOrUri: String, reqWidth: In
             this.inSampleSize = inSampleSize.coerceAtLeast(1)
             inPreferredConfig = Bitmap.Config.RGB_565
         }
-        UriIO.openInputStream(context, pathOrUri)?.use { stream ->
+        UriIO.openInputStream(context, resolvedPath)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, decodeOpts)
         }?.also { decoded ->
             coverCache.put(key, decoded)
