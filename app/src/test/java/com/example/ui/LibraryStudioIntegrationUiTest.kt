@@ -699,7 +699,7 @@ class LibraryStudioIntegrationUiTest {
             composeRule.onNodeWithTag("component_grade_dropdown").assertIsDisplayed()
             composeRule.onNodeWithTag("component_subject_dropdown").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("اللغة الإنجليزية").performClick()
+            composeRule.onNodeWithTag("component_subject_ENG").performClick()
             composeRule.onNodeWithTag("catalog_component_key_input").performTextInput("READING")
             composeRule.onNodeWithTag("catalog_component_name_input").performTextInput("قارئ إضافي")
             composeRule.onNodeWithTag("catalog_component_name_input").assertTextContains("قارئ إضافي")
