@@ -173,6 +173,19 @@ class LessonPassQuizMembershipTest {
             approvedBy = null
         )
         dao.upsertConcept(draftConcept)
+        // Defensive corruption fixture: a stale/invalid imported mapping must not be
+        // hydrated as a canonical concept link while the concept remains a draft.
+        dao.insertQuestionConceptMappings(
+            listOf(
+                com.example.data.local.QuestionConceptEntity(
+                    workspaceId = "ws-1",
+                    questionId = inserted.id,
+                    conceptId = draftConcept.id,
+                    approvedAt = "2026-12-05T00:00:00Z",
+                    approvedBy = "invalid-import"
+                )
+            )
+        )
         assertTrue(
             runCatching {
                 repository.mapQuestionToApprovedConcepts("ws-1", inserted.id, listOf(draftConcept.id), "teacher-1")
