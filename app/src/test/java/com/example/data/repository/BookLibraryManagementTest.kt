@@ -217,7 +217,7 @@ class BookLibraryManagementTest {
                     lessonTitle = "درس العلوم",
                     type = "mcq",
                     prompt = "سؤال؟",
-                    optionsJson = "[\"أ\",\"ب\"]",
+            optionsJson = """["أ","ب"]""", correctAnswer = "أ", rationale = "دليل",
                     correctAnswer = "أ",
                     rationale = "تعليل",
                     difficulty = "easy",
