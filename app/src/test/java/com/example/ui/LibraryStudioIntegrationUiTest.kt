@@ -369,7 +369,7 @@ class LibraryStudioIntegrationUiTest {
         assertEquals(StudioGenerationMode.BULK_QUESTIONS, openedMode)
 
         // Switch from the selected subject to the explicit all-materials view.
-        composeRule.onNodeWithTag("library_subject_filter_all").performClick()
+        composeRule.onNodeWithTag("library_subject_filter_all").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         // Filter NEEDS_REVIEW keeps MATH_P01 and hides SCI_P01 across all materials.

@@ -2237,7 +2237,7 @@ private fun StudioBookQuickReferenceCard(
 ) {
     if (book == null) return
     val subjectDisplay = book.subjectName?.takeIf { it.isNotBlank() } ?: BookMetadataMapper.subjectDisplayName(book.subjectKey) ?: "مادة دراسية"
-    val componentSuffix = book.componentKey?.let(BookMetadataMapper::componentDisplayName)?.let { " • $it" }.orEmpty()
+    val componentSuffix = book.componentKey?.let { BookMetadataMapper.componentDisplayName(it) }?.let { " • $it" }.orEmpty()
     EduPanel(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
