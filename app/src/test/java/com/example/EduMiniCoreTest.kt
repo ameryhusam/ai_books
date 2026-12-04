@@ -2533,15 +2533,13 @@ class EduMiniCoreTest {
                 """.trimIndent()
                 File(bookDir, "index.json").writeText(indexRaw)
                 File(bookDir, "book_manifest.json").writeText(manifestRaw)
-                if (componentKey != "WORKBOOK") {
-                    val relativeBookPath = bookDir.relativeTo(rootDir).invariantSeparatorsPath
-                    com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
-                        relativeBookPath, 2, 2
-                    ).forEach { relative ->
-                        File(rootDir, relative).apply {
-                            parentFile?.mkdirs()
-                            writeBytes(byteArrayOf(1, 2, 3))
-                        }
+                val relativeBookPath = bookDir.relativeTo(rootDir).invariantSeparatorsPath
+                com.example.data.workspace.RoomBookIndexProjection.lessonPageImageRelativePaths(
+                    relativeBookPath, 2, 2
+                ).forEach { relative ->
+                    File(rootDir, relative).apply {
+                        parentFile?.mkdirs()
+                        writeBytes(byteArrayOf(1, 2, 3))
                     }
                 }
             }
@@ -2563,8 +2561,8 @@ class EduMiniCoreTest {
             val inspection = binder.inspectDirectory(rootDir)
             assertEquals(2, inspection.grades.size)
             assertTrue(inspection.grades.any { it.gradeKey == "G04" && it.lessonsCount == 1 })
-            assertTrue(inspection.grades.any { it.gradeKey == "G07" && it.booksCount == 5 && it.lessonsCount == 5 })
-            assertTrue(inspection.errors.any { it.contains("WORKBOOK") })
+            assertTrue(inspection.grades.any { it.gradeKey == "G07" && it.booksCount == 6 && it.lessonsCount == 6 })
+            assertFalse(inspection.errors.any { it.contains("WORKBOOK") })
 
             val bound = binder.bindSingleGrade(rootDir.absolutePath, "G04")
             assertEquals("G04", bound.workspace.gradeKey)
@@ -2585,15 +2583,15 @@ class EduMiniCoreTest {
             assertEquals("مقارنة الكسور المتكافئة", bound.preloadedQuestions.first().conceptTag)
 
             val boundScience = binder.bindSingleGrade(rootDir.absolutePath, "G07")
-            assertEquals(5, boundScience.workspace.books.size)
-            assertEquals(5, boundScience.workspace.indexRecords.size)
-            assertTrue(boundScience.workspace.warnings.any { it.contains("WORKBOOK") })
+            assertEquals(6, boundScience.workspace.books.size)
+            assertEquals(6, boundScience.workspace.indexRecords.size)
+            assertFalse(boundScience.workspace.warnings.any { it.contains("WORKBOOK") })
             val scienceBook = boundScience.workspace.books.single { it.subjectKey == "SCI" }
             assertEquals("العلوم", scienceBook.subjectName)
             assertEquals("العلوم والحياة", scienceBook.title)
             assertNull(scienceBook.componentKey)
             assertEquals(
-                setOf("COURSE"),
+                setOf("COURSE", "WORKBOOK"),
                 boundScience.workspace.books.filter { it.subjectKey == "ENG" }.mapNotNull { it.componentKey }.toSet()
             )
             assertEquals(
@@ -2604,6 +2602,7 @@ class EduMiniCoreTest {
                 setOf(
                     "G07|2026|SCI|BASE|P01",
                     "G07|2026|ENG|COURSE|P01",
+                    "G07|2026|ENG|WORKBOOK|P01",
                     "G07|2026|SOC|GEO|P01",
                     "G07|2026|SOC|HIST|P01",
                     "G07|2026|SOC|TARBIA|P01"
