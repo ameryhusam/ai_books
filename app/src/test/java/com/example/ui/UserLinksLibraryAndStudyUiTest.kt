@@ -511,7 +511,8 @@ class UserLinksLibraryAndStudyUiTest {
 
         composeRule.onNodeWithTag("student_books_showcase_section").assertIsDisplayed()
         composeRule.onNodeWithTag("student_book_card_${book.bookKey}").assertIsDisplayed()
-        composeRule.onNodeWithTag("dashboard_next_pdf_button").assertTextContains("صفحات الدرس")
+        composeRule.onNodeWithTag("dashboard_next_pdf_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("path_pdf_${lesson.lessonKey}").assertDoesNotExist()
         composeRule.onAllNodesWithText("عرض PDF").assertCountEquals(0)
     }
 
