@@ -33,12 +33,14 @@ object InteractiveLessonParser {
         val sectionsArray = root["sections"] as? JsonArray ?: return null
         val allowedSection = setOf("id", "title", "conceptTag", "explanation", "visualType", "visualDescription", "workedExample", "checkpoint")
         val allowedCheckpoint = setOf("question", "options", "answer")
+        val allowedVisualTypes = setOf("", "none", "diagram", "table", "process", "comparison", "timeline", "formula")
         val sections = sectionsArray.mapIndexed { index, element ->
             val item = element as? JsonObject ?: return null
             if (item.keys.any { it !in allowedSection }) return null
             val sectionTitle = string(item, "title")
             val explanation = string(item, "explanation")
-            if (sectionTitle.isBlank() || explanation.isBlank()) return null
+            val visualType = string(item, "visualType")
+            if (sectionTitle.isBlank() || explanation.isBlank() || visualType !in allowedVisualTypes) return null
             val checkpointElement = item["checkpoint"]
             val checkpoint = checkpointElement as? JsonObject
             if (checkpointElement != null && checkpoint == null) return null
@@ -57,7 +59,7 @@ object InteractiveLessonParser {
                 title = sectionTitle,
                 conceptTag = string(item, "conceptTag"),
                 explanation = explanation,
-                visualType = string(item, "visualType"),
+                visualType = visualType,
                 visualDescription = string(item, "visualDescription"),
                 workedExample = string(item, "workedExample"),
                 checkpointQuestion = checkpointQuestion,
