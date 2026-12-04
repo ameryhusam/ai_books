@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -428,4 +429,157 @@ class EduMiniDatabaseFreshSchemaTest {
             context.deleteDatabase(name)
         }
     }
+
+    @Test
+    fun persistApprovedObjectivesRollsBackObjectiveInsertAndDraftStatusOnFailure() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = database.eduMiniDao()
+            dao.insertDraft(
+                DraftEntity(
+                    id = "draft-objectives",
+                    workspaceId = "ws-atomic",
+                    gradeKey = "G07",
+                    bookKey = "MATH",
+                    unitKey = "unit-1",
+                    lessonKey = "lesson-1",
+                    task = "LEARNING_OBJECTIVES",
+                    title = "أهداف الدرس",
+                    provider = "test",
+                    model = "test",
+                    createdAt = "2026-12-04T00:00:00Z",
+                    content = "{}",
+                    status = "DRAFT"
+                )
+            )
+            database.openHelper.writableDatabase.execSQL(
+                """
+                CREATE TRIGGER abort_learning_objective_insert
+                BEFORE INSERT ON learning_objectives
+                BEGIN
+                    SELECT RAISE(ABORT, 'forced objective insert failure');
+                END
+                """.trimIndent()
+            )
+            val objective = LearningObjectiveEntity(
+                id = "objective-atomic",
+                workspaceId = "ws-atomic",
+                bookKey = "MATH",
+                unitKey = "unit-1",
+                lessonKey = "lesson-1",
+                objectiveKey = "objective-1",
+                title = "يحدد الفكرة",
+                description = "تحديد الفكرة الرئيسة",
+                performanceIndicator = "يحدد الفكرة بدقة",
+                cognitiveLevel = "فهم",
+                sourceEvidence = "نص الدرس",
+                createdAt = "2026-12-04T00:00:00Z"
+            )
+
+            try {
+                dao.persistApprovedObjectives("draft-objectives", listOf(objective))
+                fail("Expected objective insert trigger to abort the transaction")
+            } catch (expected: Exception) {
+                // SQLite trigger failure must roll back both the objective and draft status.
+            }
+
+            assertEquals("DRAFT", dao.getDraftById("draft-objectives")?.status)
+            assertTrue(
+                dao.getLearningObjectivesForLesson("ws-atomic", "MATH", "unit-1", "lesson-1").isEmpty()
+            )
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun persistApprovedConceptMapRollsBackConceptAndDraftStatusWhenMappingInsertFails() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = database.eduMiniDao()
+            dao.insertDraft(
+                DraftEntity(
+                    id = "draft-concepts",
+                    workspaceId = "ws-atomic",
+                    gradeKey = "G07",
+                    bookKey = "MATH",
+                    unitKey = "unit-1",
+                    lessonKey = "lesson-1",
+                    task = "CONCEPT_MAP",
+                    title = "خريطة المفاهيم",
+                    provider = "test",
+                    model = "test",
+                    createdAt = "2026-12-04T00:00:00Z",
+                    content = "{}",
+                    status = "DRAFT"
+                )
+            )
+            val objective = LearningObjectiveEntity(
+                id = "objective-existing",
+                workspaceId = "ws-atomic",
+                bookKey = "MATH",
+                unitKey = "unit-1",
+                lessonKey = "lesson-1",
+                objectiveKey = "objective-existing",
+                title = "يشرح المفهوم",
+                description = "شرح المفهوم",
+                performanceIndicator = "يشرح بدقة",
+                cognitiveLevel = "فهم",
+                sourceEvidence = "نص الدرس",
+                reviewStatus = "APPROVED",
+                createdAt = "2026-12-03T00:00:00Z",
+                approvedAt = "2026-12-03T00:01:00Z",
+                approvedBy = "teacher-1"
+            )
+            dao.upsertLearningObjective(objective)
+            database.openHelper.writableDatabase.execSQL(
+                """
+                CREATE TRIGGER abort_objective_concept_insert
+                BEFORE INSERT ON objective_concepts
+                BEGIN
+                    SELECT RAISE(ABORT, 'forced objective concept insert failure');
+                END
+                """.trimIndent()
+            )
+            val concept = ConceptEntity(
+                id = "concept-atomic",
+                workspaceId = "ws-atomic",
+                conceptKey = "concept-atomic",
+                title = "المفهوم",
+                description = "وصف المفهوم",
+                sourceEvidence = "دليل من الدرس",
+                createdAt = "2026-12-04T00:00:00Z"
+            )
+            val mapping = ObjectiveConceptEntity(
+                workspaceId = "ws-atomic",
+                objectiveId = objective.id,
+                conceptId = concept.id,
+                approvedAt = "2026-12-04T00:01:00Z",
+                approvedBy = "teacher-1"
+            )
+
+            try {
+                dao.persistApprovedConceptMap("draft-concepts", listOf(concept), listOf(mapping))
+                fail("Expected objective-concept mapping trigger to abort the transaction")
+            } catch (expected: Exception) {
+                // The preceding concept upsert and draft status update must be rolled back too.
+            }
+
+            assertEquals("DRAFT", dao.getDraftById("draft-concepts")?.status)
+            assertNull(dao.getConcept(concept.id))
+            assertTrue(dao.observeObjectiveConceptMappingsForWorkspace("ws-atomic").first().isEmpty())
+            assertEquals(objective, dao.getLearningObjectiveByKey(
+                "ws-atomic", "MATH", "unit-1", "lesson-1", "objective-existing"
+            ))
+        } finally {
+            database.close()
+        }
+    }
+
 }
