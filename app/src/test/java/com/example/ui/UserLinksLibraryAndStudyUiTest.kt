@@ -219,7 +219,7 @@ class UserLinksLibraryAndStudyUiTest {
                           "title": "الفكرة الرئيسية",
                           "conceptTag": "فهم",
                           "explanation": "نص الدرس التفاعلي التعليمي",
-                          "visualType": "text",
+                          "visualType": "diagram",
                           "visualDescription": "عرض الفكرة في فقرة واضحة.",
                           "workedExample": "مثال مبسط.",
                           "checkpoint": {
@@ -264,6 +264,9 @@ class UserLinksLibraryAndStudyUiTest {
             // Side-by-side / pinned book page viewer is displayed alongside interactive content
             composeRule.onNodeWithTag("interactive_side_page_viewer").assertIsDisplayed()
             composeRule.onNodeWithText("1. الفكرة الرئيسية").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("المحور 1 من 1").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("افهم الفكرة").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("تطبيق عملي").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("study_toggle_pdf_button")
                 .assertIsDisplayed()
                 .assertTextContains("إخفاء صفحات الكتاب")

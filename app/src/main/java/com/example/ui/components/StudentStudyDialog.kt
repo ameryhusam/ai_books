@@ -490,47 +490,102 @@ fun StudentStudyDialog(
                                                         Surface(
                                                             color = EduMint,
                                                             shape = RoundedCornerShape(12.dp),
-                                                            modifier = Modifier.size(38.dp)
+                                                            modifier = Modifier.size(42.dp)
                                                         ) {
                                                             androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                                                                Text((index + 1).toString(), color = EduGreenDark, fontWeight = FontWeight.Bold)
+                                                                Text(
+                                                                    (index + 1).toString(),
+                                                                    color = EduGreenDark,
+                                                                    style = MaterialTheme.typography.titleMedium,
+                                                                    fontWeight = FontWeight.ExtraBold
+                                                                )
                                                             }
                                                         }
                                                         Column(modifier = Modifier.weight(1f)) {
-                                                            Text(section.title, style = MaterialTheme.typography.titleMedium, color = EduInk, fontWeight = FontWeight.Bold)
+                                                            Text(
+                                                                "المحور ${index + 1} من ${interactiveLesson.sections.size}",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = EduMuted
+                                                            )
+                                                            Text(
+                                                                "${index + 1}. ${section.title}",
+                                                                style = MaterialTheme.typography.titleMedium,
+                                                                color = EduInk,
+                                                                fontWeight = FontWeight.Bold
+                                                            )
                                                             if (section.conceptTag.isNotBlank()) {
-                                                                Text(section.conceptTag, style = MaterialTheme.typography.labelMedium, color = EduPurple)
+                                                                Text(
+                                                                    section.conceptTag,
+                                                                    style = MaterialTheme.typography.labelMedium,
+                                                                    color = EduPurple
+                                                                )
                                                             }
                                                         }
                                                     }
-                                                    EduMarkdownReader(text = section.explanation, headerLabel = "الفكرة الأساسية")
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                    EduMarkdownReader(
+                                                        text = section.explanation,
+                                                        headerLabel = "افهم الفكرة"
+                                                    )
                                                     if (section.visualDescription.isNotBlank()) {
                                                         Surface(
                                                             color = EduBg,
                                                             shape = RoundedCornerShape(14.dp),
                                                             modifier = Modifier.fillMaxWidth()
                                                         ) {
-                                                            Column(modifier = Modifier.padding(12.dp)) {
-                                                                Text(
-                                                                    text = when (section.visualType) {
-                                                                        "diagram" -> "مخطط توضيحي"
-                                                                        "table" -> "مقارنة منظمة"
-                                                                        "process" -> "تسلسل الخطوات"
-                                                                        "comparison" -> "أوجه المقارنة"
-                                                                        "timeline" -> "تسلسل زمني"
-                                                                        "formula" -> "قاعدة أو صيغة"
-                                                                        else -> "توضيح"
-                                                                    },
-                                                                    style = MaterialTheme.typography.labelLarge,
-                                                                    color = EduGreenDark,
-                                                                    fontWeight = FontWeight.Bold
-                                                                )
+                                                            Column(
+                                                                modifier = Modifier.padding(12.dp),
+                                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                            ) {
+                                                                Row(
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                                ) {
+                                                                    Icon(
+                                                                        Icons.Outlined.Image,
+                                                                        contentDescription = null,
+                                                                        tint = EduGreenDark,
+                                                                        modifier = Modifier.size(18.dp)
+                                                                    )
+                                                                    Text(
+                                                                        text = when (section.visualType) {
+                                                                            "diagram" -> "العلاقة بين العناصر"
+                                                                            "table" -> "عرض منظم للمعلومات"
+                                                                            "process" -> "خطوات متتابعة"
+                                                                            "comparison" -> "قارن بين المفاهيم"
+                                                                            "timeline" -> "الترتيب الزمني"
+                                                                            "formula" -> "القاعدة أو القانون"
+                                                                            else -> "توضيح إضافي"
+                                                                        },
+                                                                        style = MaterialTheme.typography.labelLarge,
+                                                                        color = EduGreenDark,
+                                                                        fontWeight = FontWeight.Bold
+                                                                    )
+                                                                }
                                                                 EduMarkdownReader(text = section.visualDescription)
                                                             }
                                                         }
                                                     }
                                                     if (section.workedExample.isNotBlank()) {
-                                                        EduMarkdownReader(text = section.workedExample, headerLabel = "مثال محلول")
+                                                        Surface(
+                                                            color = EduYellow.copy(alpha = 0.12f),
+                                                            shape = RoundedCornerShape(14.dp),
+                                                            border = BorderStroke(1.dp, EduYellow.copy(alpha = 0.35f)),
+                                                            modifier = Modifier.fillMaxWidth()
+                                                        ) {
+                                                            Column(
+                                                                modifier = Modifier.padding(12.dp),
+                                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                            ) {
+                                                                Text(
+                                                                    "تطبيق عملي",
+                                                                    style = MaterialTheme.typography.labelLarge,
+                                                                    color = EduGreenDark,
+                                                                    fontWeight = FontWeight.Bold
+                                                                )
+                                                                EduMarkdownReader(text = section.workedExample)
+                                                            }
+                                                        }
                                                     }
                                                 }
                                                 if (section.checkpointQuestion.isNotBlank() && section.checkpointOptions.isNotEmpty()) {
@@ -538,8 +593,13 @@ fun StudentStudyDialog(
                                                         section = section,
                                                         onAnswered = { selected, correct, isCorrect ->
                                                             onInteractiveQuestionAnswered(
-                                                                section.checkpointQuestion, section.conceptTag.ifBlank { lesson.title }, selected, correct, isCorrect,
-                                                                section.checkpointOptions, "interactive_lesson_checkpoint"
+                                                                section.checkpointQuestion,
+                                                                section.conceptTag.ifBlank { lesson.title },
+                                                                selected,
+                                                                correct,
+                                                                isCorrect,
+                                                                section.checkpointOptions,
+                                                                "interactive_lesson_checkpoint"
                                                             )
                                                         }
                                                     )
