@@ -2585,7 +2585,10 @@ class EduMiniCoreTest {
             val boundScience = binder.bindSingleGrade(rootDir.absolutePath, "G07")
             assertEquals(6, boundScience.workspace.books.size)
             assertEquals(6, boundScience.workspace.indexRecords.size)
-            assertFalse(boundScience.workspace.warnings.any { it.contains("WORKBOOK") })
+            assertFalse(
+                "Unexpected WORKBOOK warning(s): ${boundScience.workspace.warnings}; errors=${boundScience.workspace.errors}; inspectionWarnings=${inspection.warnings}; inspectionErrors=${inspection.errors}",
+                boundScience.workspace.warnings.any { it.contains("WORKBOOK") }
+            )
             val scienceBook = boundScience.workspace.books.single { it.subjectKey == "SCI" }
             assertEquals("العلوم", scienceBook.subjectName)
             assertEquals("العلوم والحياة", scienceBook.title)
