@@ -354,13 +354,14 @@ fun BookIndexReviewScreen(
                                 draft = draft,
                                 coverPreviewPath = state.coverPreviewPath,
                                 selectedProfile = state.renderProfile,
+                                availableComponentsBySubject = availableComponentsBySubject,
                                 fileSuggestion = fileSuggestion,
                                 onApplySuggestion = { suggestion ->
                                     onUpdateDraft { BookIndexDraftEditor.applyFileNameSuggestion(it, suggestion) }
                                 }
                             )
                         } else {
-                            CoverPreviewCard(state.coverPreviewPath, draft)
+                            CoverPreviewCard(state.coverPreviewPath, draft, availableComponentsBySubject)
                         }
                         if (state.isRegistered && !awaitingArchiveViewer && !workspaceRoot.isNullOrBlank() && registeredBookRelativePath != null) {
                             BookTocImageSelector(
@@ -1148,7 +1149,7 @@ private fun ValidationErrorsSummaryCard(validationErrors: List<String>) {
 }
 
 @Composable
-private fun CoverPreviewCard(path: String?, draft: BookIndexIntakeDraft) {
+private fun CoverPreviewCard(path: String?, draft: BookIndexIntakeDraft, availableComponentsBySubject: Map<String, Map<String, String>>) {
     val bitmap = remember(path) { path?.let { BitmapFactory.decodeFile(it) } }
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1183,8 +1184,10 @@ private fun CoverPreviewCard(path: String?, draft: BookIndexIntakeDraft) {
                 BookMetadataMapper.subjectDisplayName(draft.subjectKey, draft.subjectName)?.let {
                     Text("المادة: $it", style = MaterialTheme.typography.bodyMedium, color = EduInk)
                 }
-                BookMetadataMapper.componentDisplayName(draft.componentKey)?.let {
-                    Text("القسم: $it", style = MaterialTheme.typography.bodyMedium, color = EduInk)
+                draft.componentKey?.let { key ->
+                    val name = availableComponentsBySubject[draft.subjectKey]?.get(key)
+                        ?: BookMetadataMapper.componentDisplayName(key)
+                    name?.let { Text("القسم: $it", style = MaterialTheme.typography.bodyMedium, color = EduInk) }
                 }
                 draft.editionKey.takeIf { it.isNotBlank() }?.let {
                     Text("الطبعة: $it", style = MaterialTheme.typography.bodyMedium, color = EduInk)
