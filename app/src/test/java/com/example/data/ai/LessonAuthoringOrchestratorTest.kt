@@ -41,6 +41,27 @@ class LessonAuthoringOrchestratorTest {
 
 
     @Test
+    fun resumePlanKeepsOrderAndRunsOnlyStagesWithoutPersistedDrafts() {
+        val plan = LessonAuthoringOrchestrator.fullLessonPlan()
+        val persisted = setOf(
+            TaskType.LESSON_TEXT,
+            TaskType.OBJECTIVES,
+            TaskType.CONCEPTS,
+            TaskType.EXPLANATION,
+            TaskType.VOCABULARY
+        )
+
+        val remaining = LessonAuthoringOrchestrator.remainingTasks(plan, persisted)
+
+        assertEquals(plan.drop(5), remaining)
+        assertEquals(
+            remaining,
+            LessonAuthoringOrchestrator.remainingTasks(plan, persisted)
+        )
+        assertEquals(emptyList<TaskType>(), LessonAuthoringOrchestrator.remainingTasks(plan, plan.toSet()))
+    }
+
+    @Test
     fun masterContractKeepsApprovalAndReviewAuthorityOutsideTheModel() {
         val context = LessonAuthoringOrchestrator.masterContext(TaskType.CONTENT_REVIEW)
 
