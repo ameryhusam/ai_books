@@ -426,7 +426,7 @@ fun BookMetadataReviewCard(
         // Fixed slot 3: Subject Dropdown
         ExposedDropdownMenuBox(
             expanded = subjectExpanded,
-            onExpandedChange = { if (hasGrade) subjectExpanded = !subjectExpanded },
+            onExpandedChange = { expanded -> if (hasGrade) subjectExpanded = expanded },
             modifier = Modifier.fillMaxWidth()
         ) {
             OutlinedTextField(
