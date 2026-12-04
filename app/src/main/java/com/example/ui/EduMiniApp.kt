@@ -825,6 +825,7 @@ private fun AuthenticatedEduMiniContent(
                                         restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                                     },
                                     isAdmin = state.userRole == UserRole.ADMIN,
+                                    curriculumGrades = state.curriculumGrades,
                                     curriculumSubjects = state.curriculumSubjects,
                                     curriculumComponentsBySubject = state.curriculumComponentsBySubject,
                                     onRegisterCurriculumComponent = viewModel::registerCurriculumComponent
