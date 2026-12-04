@@ -660,6 +660,7 @@ class LibraryStudioIntegrationUiTest {
                             .testTag("component_manager_test_scroll")
                     ) {
                         SubjectComponentsManagementCard(
+                            grades = grades,
                             subjects = subjects,
                             componentsBySubject = componentsBySubject,
                             onRegisterComponent = { subject, key, name ->
