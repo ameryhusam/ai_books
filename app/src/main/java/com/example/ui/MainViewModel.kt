@@ -5761,7 +5761,7 @@ class MainViewModel(
                         val effectiveTask = if (operation == StudioGenerationOperation.REVIEW) TaskType.CONTENT_REVIEW else originalTask
                         val sourceForRequest = if (originalTask == TaskType.LESSON_TEXT && operation != StudioGenerationOperation.REVIEW && source.isBlank()) "" else source
                         val conceptContextForTask = if (
-                            operation != StudioGenerationOperation.REVIEW && originalTask == TaskType.QUESTIONS
+                            originalTask == TaskType.QUESTIONS
                         ) {
                             repository.getApprovedConceptPromptContext(workspace.workspaceId, lesson)
                         } else {

@@ -56,6 +56,12 @@ class LearningMapContextBuilderTest {
         assertTrue(result.contains("conceptKey: fractions"))
         assertTrue(result.contains("conceptKeys"))
         assertTrue(result.contains("لا تُخرج conceptId"))
+        assertTrue(
+            QuestionResponseContract.schemaFor(
+                listOf(com.example.model.QuestionType.MCQ.id),
+                com.example.model.QuestionDifficulty.MEDIUM.id
+            ).contains("conceptKeys")
+        )
     }
 
     @Test

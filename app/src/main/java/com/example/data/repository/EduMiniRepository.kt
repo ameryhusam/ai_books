@@ -4013,7 +4013,6 @@ class EduMiniRepository(
                 append("  title: ").append(concept.title).append("\n")
                 append("  description: ").append(concept.description).append("\n")
                 append("  sourceEvidence: ").append(concept.sourceEvidence).append("\n")
-                append("  stableId (application-owned): ").append(concept.id).append("\n")
             }
         }.trim()
     }

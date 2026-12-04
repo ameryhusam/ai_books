@@ -312,7 +312,7 @@ object QuestionBankEngine {
                 options = options,
                 correctAnswer = payload.correctAnswer.trim(),
                 conceptTag = payload.conceptTag.trim(),
-                conceptKeys = payload.conceptKeys.map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct(),
+                conceptKeys = payload.conceptKeys.map { LearningMapParser.normalizeKey(it) }.filter { it.isNotBlank() }.distinct(),
                 rationale = payload.rationale.trim(),
                 sourcePages = payload.sourcePages.trim()
             )
