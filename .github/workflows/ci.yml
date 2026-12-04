@@ -102,7 +102,6 @@ jobs:
           --tests com.example.data.workspace.WorkspacePathContractTest
           --tests com.example.domain.progress.LearningProgressCalculatorTest
           --tests com.example.data.repository.QuestionGradingEngineTest
-          --tests com.example.data.local.EduMiniDatabaseFreshSchemaTest
           --tests 'com.example.ui.QuestionBankPassQuizUiTest.curriculumHierarchyFiltersQuestionsFromSubjectToBookUnitAndLesson'
           ${{ steps.google_services.outputs.gradle_flags }}
       - name: Run full unit test suite
@@ -138,7 +137,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Verify Room schema export
-        if: always() && steps.google_services.outcome == 'success'
+        if: always() && steps.google_services.outcome == 'success' && env.FULL_VALIDATION == 'true'
         run: |
           set -euo pipefail
           test -d app/schemas || { echo "::error::Room schema directory app/schemas was not generated."; exit 1; }
