@@ -1,5 +1,7 @@
 package com.example.data.repository
 
+import com.example.data.local.LearningObjectiveEntity
+
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
