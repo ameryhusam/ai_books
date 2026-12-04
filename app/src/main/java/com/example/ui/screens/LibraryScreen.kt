@@ -384,7 +384,7 @@ fun LibraryScreen(
                         imageReadyLessonsCount = imageReadyLessonsCount,
                         overallReadinessPercent = overallReadinessPercent,
                         readyBooksCount = readyBooksCount,
-                        gradeKey = workspace?.gradeKey
+                        gradeLabel = workspace?.let { curriculumGrades[it.gradeKey.uppercase()] ?: BookMetadataMapper.gradeDisplayName(it.gradeKey) ?: it.title }
                     )
                 }
 

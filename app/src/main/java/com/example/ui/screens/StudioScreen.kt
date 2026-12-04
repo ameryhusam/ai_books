@@ -654,7 +654,7 @@ private fun StudioWorkbench(
                 draftsCount = taskDrafts.size,
                 onOpenLessonSwitcher = onOpenLessonSwitcher,
                 onPreviewLessonPdf = activeBook?.sourcePdfPath?.let { pdf ->
-                    val subjectDisplay = activeBook.subjectName?.takeIf { it.isNotBlank() } ?: activeBook.subjectKey
+                    val subjectDisplay = activeBook.subjectName?.takeIf { it.isNotBlank() } ?: BookMetadataMapper.subjectDisplayName(activeBook.subjectKey) ?: "مادة دراسية"
                     val previewTitle = selectedLesson?.title ?: activeBook.title
                     { onPreviewPdf(pdf, previewTitle, "$subjectDisplay • ${activeBook.title}") }
                 },
