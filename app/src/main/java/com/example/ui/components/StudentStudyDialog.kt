@@ -508,7 +508,7 @@ fun StudentStudyDialog(
                                                                 color = EduMuted
                                                             )
                                                             Text(
-                                                                section.title,
+                                                                "${index + 1}. ${section.title}",
                                                                 style = MaterialTheme.typography.titleMedium,
                                                                 color = EduInk,
                                                                 fontWeight = FontWeight.Bold
