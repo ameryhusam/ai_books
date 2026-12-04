@@ -49,16 +49,12 @@ class InteractiveLessonParserTest {
 
 
     @Test
-    fun interactiveLessonOutputStaysConciseAndUsesRenderableVisualTypes() {
-        val tooManySections = valid.replace(
-            "\"sections\": [",
-            "\"sections\": [" + (1..6).joinToString(",") { index ->
-                """{"id":"extra-$index","title":"مفهوم $index","explanation":"شرح مختصر"}"""
-            } + ","
+    fun rejectsVisualTypesThatHaveNoStudentRenderer() {
+        val unsupportedVisual = valid.replace(
+            "\"visualType\": \"diagram\"",
+            "\"visualType\": \"three_d_model\""
         )
-        // The parser remains backward-compatible and validates structure; section-count guidance
-        // is enforced by the generation prompt rather than silently truncating valid teacher content.
-        assertNotNull(InteractiveLessonParser.parseStrictJson(tooManySections, setOf("book-q-1")))
+        assertNull(InteractiveLessonParser.parseStrictJson(unsupportedVisual, setOf("book-q-1")))
     }
 
     @Test
