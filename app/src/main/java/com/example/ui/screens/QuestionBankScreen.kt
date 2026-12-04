@@ -90,6 +90,7 @@ import com.example.model.AssessmentAttemptRecord
 import com.example.model.AssessmentKind
 import com.example.model.AssessmentRecord
 import com.example.model.LessonRef
+import com.example.model.ImportedWorkspace
 import com.example.model.MasteryStatus
 import com.example.model.QuestionDifficulty
 import com.example.model.QuestionItem
@@ -159,7 +160,8 @@ fun QuestionBankScreen(
     lessonQuizPassPercent: Int = com.example.data.repository.EduMiniRepository.LESSON_QUIZ_PASS_PERCENT,
     learnerNamesById: Map<String, String> = emptyMap(),
     onOpenStudio: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    workspace: ImportedWorkspace? = null
 ) {
     var activeTab by remember { mutableIntStateOf(0) } // 0: Questions, 1: Assessments
     var searchQuery by remember { mutableStateOf("") }
@@ -168,6 +170,10 @@ fun QuestionBankScreen(
     var selectedSourceFilter by remember { mutableStateOf(QuestionSourceFilter.ALL) }
     var onlyCurrentLesson by remember { mutableStateOf(false) }
     var onlyLessonPassQuiz by remember { mutableStateOf(false) }
+    var selectedSubjectKey by remember(workspace?.workspaceId) { mutableStateOf("") }
+    var selectedBookKey by remember(workspace?.workspaceId) { mutableStateOf("") }
+    var selectedUnitKey by remember(workspace?.workspaceId) { mutableStateOf("") }
+    var selectedHierarchyLessonKey by remember(workspace?.workspaceId) { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingQuestion by remember { mutableStateOf<QuestionItem?>(null) }
     var showQuizDialog by remember { mutableStateOf(false) }
@@ -178,6 +184,34 @@ fun QuestionBankScreen(
     var activeTimedAssessment by remember { mutableStateOf<AssessmentRecord?>(null) }
     val clipboardManager = LocalClipboardManager.current
 
+    val workspaceLessons = remember(workspace, questions) {
+        workspace?.lessons.orEmpty().filter { lesson ->
+            questions.any { it.bookKey == lesson.bookKey && it.unitKey == lesson.unitKey && it.lessonKey == lesson.lessonKey }
+        }
+    }
+    val availableSubjects = remember(workspace, workspaceLessons) {
+        workspace?.books.orEmpty()
+            .filter { book -> workspaceLessons.any { it.bookKey == book.bookKey } }
+            .distinctBy { it.subjectKey }
+            .sortedBy { it.subjectName?.ifBlank { null } ?: it.subjectKey }
+    }
+    val availableBooks = remember(workspace, selectedSubjectKey, workspaceLessons) {
+        workspace?.books.orEmpty().filter { book ->
+            (selectedSubjectKey.isBlank() || book.subjectKey == selectedSubjectKey) &&
+                workspaceLessons.any { it.bookKey == book.bookKey }
+        }
+    }
+    val availableUnits = remember(workspaceLessons, selectedBookKey) {
+        workspaceLessons.filter { selectedBookKey.isBlank() || it.bookKey == selectedBookKey }
+            .distinctBy { it.bookKey to it.unitKey }
+    }
+    val availableHierarchyLessons = remember(workspaceLessons, selectedBookKey, selectedUnitKey) {
+        workspaceLessons.filter { lesson ->
+            (selectedBookKey.isBlank() || lesson.bookKey == selectedBookKey) &&
+                (selectedUnitKey.isBlank() || lesson.unitKey == selectedUnitKey)
+        }
+    }
+
     val filtered = remember(
         questions,
         searchQuery,
@@ -186,7 +220,11 @@ fun QuestionBankScreen(
         selectedSourceFilter,
         onlyCurrentLesson,
         onlyLessonPassQuiz,
-        selectedLesson
+        selectedLesson,
+        selectedSubjectKey,
+        selectedBookKey,
+        selectedUnitKey,
+        selectedHierarchyLessonKey
     ) {
         val q = searchQuery.trim()
         questions.filter { item ->
@@ -200,6 +238,11 @@ fun QuestionBankScreen(
             val matchesLesson = !onlyCurrentLesson || selectedLesson == null ||
                 (item.bookKey == selectedLesson.bookKey && item.unitKey == selectedLesson.unitKey && item.lessonKey == selectedLesson.lessonKey)
             val matchesPassQuiz = !onlyLessonPassQuiz || item.includedInLessonPassQuiz
+            val matchesSubject = selectedSubjectKey.isBlank() ||
+                workspace?.books?.any { it.bookKey == item.bookKey && it.subjectKey == selectedSubjectKey } == true
+            val matchesBook = selectedBookKey.isBlank() || item.bookKey == selectedBookKey
+            val matchesUnit = selectedUnitKey.isBlank() || item.unitKey == selectedUnitKey
+            val matchesHierarchyLesson = selectedHierarchyLessonKey.isBlank() || item.lessonKey == selectedHierarchyLessonKey
             val matchesType = selectedType == null || item.type == selectedType
             val matchesDiff = selectedDifficulty == null || item.difficulty == selectedDifficulty
             val matchesSearch = q.isEmpty() ||
@@ -207,7 +250,7 @@ fun QuestionBankScreen(
                 item.lessonTitle.contains(q, ignoreCase = true) ||
                 item.conceptTag.contains(q, ignoreCase = true) ||
                 item.rationale.contains(q, ignoreCase = true)
-            matchesSource && matchesLesson && matchesPassQuiz && matchesType && matchesDiff && matchesSearch
+            matchesSource && matchesLesson && matchesPassQuiz && matchesSubject && matchesBook && matchesUnit && matchesHierarchyLesson && matchesType && matchesDiff && matchesSearch
         }
     }
 
@@ -396,6 +439,123 @@ fun QuestionBankScreen(
                                 .fillMaxWidth()
                                 .testTag("question_search_input")
                         )
+
+                        if (workspace != null) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "المسار الأكاديمي • الصف ${workspace.gradeKey}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = EduGreenDark,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.testTag("qb_hierarchy_grade")
+                                )
+                                if (availableSubjects.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        EduPill(
+                                            text = "كل المواد",
+                                            active = selectedSubjectKey.isBlank(),
+                                            onClick = {
+                                                selectedSubjectKey = ""
+                                                selectedBookKey = ""
+                                                selectedUnitKey = ""
+                                                selectedHierarchyLessonKey = ""
+                                            },
+                                            testTag = "qb_hierarchy_all_subjects"
+                                        )
+                                        availableSubjects.forEach { subject ->
+                                            EduPill(
+                                                text = subject.subjectName?.takeIf { it.isNotBlank() } ?: subject.subjectKey,
+                                                active = selectedSubjectKey == subject.subjectKey,
+                                                onClick = {
+                                                    selectedSubjectKey = subject.subjectKey
+                                                    selectedBookKey = ""
+                                                    selectedUnitKey = ""
+                                                    selectedHierarchyLessonKey = ""
+                                                },
+                                                testTag = "qb_hierarchy_subject_${subject.subjectKey}"
+                                            )
+                                        }
+                                    }
+                                }
+                                if (selectedSubjectKey.isNotBlank() || availableBooks.size > 1) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        EduPill(
+                                            text = "كل الكتب",
+                                            active = selectedBookKey.isBlank(),
+                                            onClick = {
+                                                selectedBookKey = ""
+                                                selectedUnitKey = ""
+                                                selectedHierarchyLessonKey = ""
+                                            }
+                                        )
+                                        availableBooks.forEach { book ->
+                                            EduPill(
+                                                text = book.title,
+                                                active = selectedBookKey == book.bookKey,
+                                                onClick = {
+                                                    selectedBookKey = book.bookKey
+                                                    selectedUnitKey = ""
+                                                    selectedHierarchyLessonKey = ""
+                                                },
+                                                testTag = "qb_hierarchy_book_${book.bookKey}"
+                                            )
+                                        }
+                                    }
+                                }
+                                if (selectedBookKey.isNotBlank() && availableUnits.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        EduPill(
+                                            text = "كل الوحدات",
+                                            active = selectedUnitKey.isBlank(),
+                                            onClick = {
+                                                selectedUnitKey = ""
+                                                selectedHierarchyLessonKey = ""
+                                            }
+                                        )
+                                        availableUnits.forEach { unit ->
+                                            EduPill(
+                                                text = unit.unitTitle,
+                                                active = selectedUnitKey == unit.unitKey,
+                                                onClick = {
+                                                    selectedUnitKey = unit.unitKey
+                                                    selectedHierarchyLessonKey = ""
+                                                },
+                                                testTag = "qb_hierarchy_unit_${unit.unitKey}"
+                                            )
+                                        }
+                                    }
+                                }
+                                if (selectedUnitKey.isNotBlank() && availableHierarchyLessons.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        EduPill(
+                                            text = "كل الدروس",
+                                            active = selectedHierarchyLessonKey.isBlank(),
+                                            onClick = { selectedHierarchyLessonKey = "" }
+                                        )
+                                        availableHierarchyLessons.forEach { lesson ->
+                                            EduPill(
+                                                text = lesson.title,
+                                                active = selectedHierarchyLessonKey == lesson.lessonKey,
+                                                onClick = { selectedHierarchyLessonKey = lesson.lessonKey },
+                                                testTag = "qb_hierarchy_lesson_${lesson.lessonKey}"
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
                         if (selectedLesson != null) {
                             Row(
