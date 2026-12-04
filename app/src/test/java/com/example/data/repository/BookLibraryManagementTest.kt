@@ -395,6 +395,8 @@ class BookLibraryManagementTest {
             bookKey = bookKey, unitKey = unit.unitKey, lessonKey = lesson.lessonKey,
             lessonTitle = lesson.title, type = "mcq", prompt = "ما المفهوم؟",
             optionsJson = """[\"أ\",\"ب\"]""",
+            correctAnswer = "أ",
+            rationale = "دليل",
             difficulty = "easy", sourcePages = "2", fingerprint = "source-question-fingerprint",
             reviewed = true, createdAt = "2026-01-01"
         )
