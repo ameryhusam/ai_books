@@ -14,13 +14,14 @@ class BookMetadataMapperComponentTest {
     }
 
     @Test
-    fun componentMembershipIsNotInferredFromBuiltInKeys() {
-        assertTrue(BookMetadataMapper.defaultComponentsForSubject("SOC").isEmpty())
-        assertTrue(BookMetadataMapper.defaultComponentsForSubject("ENG").isEmpty())
+    fun defaultComponentsAreDefinedOnlyForMultiBookSubjects() {
+        assertEquals(setOf("GEO", "HIST", "TARBIA"), BookMetadataMapper.defaultComponentsForSubject("SOC").keys)
+        assertEquals(setOf("COURSE", "WORKBOOK"), BookMetadataMapper.defaultComponentsForSubject("ENG").keys)
         assertTrue(BookMetadataMapper.defaultComponentsForSubject("SCI").isEmpty())
         assertTrue(BookMetadataMapper.defaultComponentsForSubject("ARAB").isEmpty())
         assertFalse(BookMetadataMapper.isDefaultComponentForSubject("SCI", "COURSE"))
         assertFalse(BookMetadataMapper.isDefaultComponentForSubject("ENG", "HIST"))
+        assertTrue(BookMetadataMapper.isDefaultComponentForSubject("SOC", "GEO"))
         assertTrue(
             WorkspacePathContract.parse("G07/2026/ENG/COURSE/P01")
                 is WorkspacePathContract.ParseResult.NeedsMapping
