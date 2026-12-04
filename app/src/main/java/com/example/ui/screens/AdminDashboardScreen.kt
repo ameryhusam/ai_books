@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -80,6 +81,7 @@ import com.example.ui.components.EduPanel
 import com.example.ui.components.EduPill
 import com.example.ui.components.EduYellowButton
 import com.example.ui.components.LocalPdfTextbookPickerCard
+import com.example.ui.theme.EduBreakpoints
 import com.example.ui.theme.EduFieldBg
 import com.example.ui.theme.EduGreen
 import com.example.ui.theme.EduGreenDark
@@ -93,6 +95,7 @@ import com.example.ui.theme.EduMuted
 import com.example.ui.theme.EduOrange
 import com.example.ui.theme.EduPurple
 import com.example.ui.theme.EduRed
+import com.example.ui.theme.EduSpacing
 import com.example.ui.theme.EduWhite
 
 private enum class StudentRosterFilter {
@@ -372,18 +375,55 @@ fun AdminDashboardScreen(
                     }
                 }
             } else {
-                items(filteredClasses, key = { "class_${it.workspaceId}" }) { classroom ->
-                    val roster = availableLearners.filter {
-                        it.enrolledGradeKey.equals(classroom.gradeKey, ignoreCase = true)
+                item(key = "classes_grid") {
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val isTablet = maxWidth >= EduBreakpoints.TabletMinWidth
+                        if (isTablet) {
+                            val rows = filteredClasses.chunked(2)
+                            Column(verticalArrangement = Arrangement.spacedBy(EduSpacing.sm)) {
+                                rows.forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(EduSpacing.sm)
+                                    ) {
+                                        pair.forEach { classroom ->
+                                            val roster = availableLearners.filter {
+                                                it.enrolledGradeKey.equals(classroom.gradeKey, ignoreCase = true)
+                                            }
+                                            ClassroomCard(
+                                                classroom = classroom,
+                                                isActive = classroom.workspaceId == activeWorkspaceId,
+                                                enrolledStudents = roster,
+                                                onOpenInLibrary = { onOpenClassInLibrary(classroom.workspaceId) },
+                                                onAssignStudents = { assigningClassTarget = classroom },
+                                                onRequestDelete = { pendingDeleteClass = classroom },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (pair.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(EduSpacing.sm)) {
+                                filteredClasses.forEach { classroom ->
+                                    val roster = availableLearners.filter {
+                                        it.enrolledGradeKey.equals(classroom.gradeKey, ignoreCase = true)
+                                    }
+                                    ClassroomCard(
+                                        classroom = classroom,
+                                        isActive = classroom.workspaceId == activeWorkspaceId,
+                                        enrolledStudents = roster,
+                                        onOpenInLibrary = { onOpenClassInLibrary(classroom.workspaceId) },
+                                        onAssignStudents = { assigningClassTarget = classroom },
+                                        onRequestDelete = { pendingDeleteClass = classroom }
+                                    )
+                                }
+                            }
+                        }
                     }
-                    ClassroomCard(
-                        classroom = classroom,
-                        isActive = classroom.workspaceId == activeWorkspaceId,
-                        enrolledStudents = roster,
-                        onOpenInLibrary = { onOpenClassInLibrary(classroom.workspaceId) },
-                        onAssignStudents = { assigningClassTarget = classroom },
-                        onRequestDelete = { pendingDeleteClass = classroom }
-                    )
                 }
             }
 
@@ -785,10 +825,11 @@ private fun ClassroomCard(
     enrolledStudents: List<LearnerProfile>,
     onOpenInLibrary: () -> Unit,
     onAssignStudents: () -> Unit,
-    onRequestDelete: () -> Unit
+    onRequestDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     EduPanel(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("admin_class_card_${classroom.gradeKey}"),
         borderColor = if (isActive) EduGreen else EduLine,

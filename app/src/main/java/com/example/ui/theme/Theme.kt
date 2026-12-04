@@ -18,22 +18,29 @@ private val EduMiniLightColorScheme = lightColorScheme(
     onSecondaryContainer = EduPurple,
     tertiary = EduYellow,
     onTertiary = EduInk,
+    tertiaryContainer = EduSecurityBg,
+    onTertiaryContainer = EduSecurityText,
     background = EduBg,
     onBackground = EduInk,
     surface = EduWhite,
     onSurface = EduInk,
     surfaceVariant = EduFieldBg,
     onSurfaceVariant = EduMuted,
+    surfaceContainerLowest = EduWhite,
+    surfaceContainerLow = EduFieldBg,
+    surfaceContainer = EduBg,
     outline = EduLine,
     outlineVariant = EduLine,
     error = EduRed,
-    onError = EduWhite
+    onError = EduWhite,
+    errorContainer = EduRed.copy(alpha = 0.12f),
+    onErrorContainer = EduRed
 )
 
 private val EduMiniShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp)
+    small = RoundedCornerShape(EduRadii.sm),
+    medium = RoundedCornerShape(EduRadii.md),
+    large = RoundedCornerShape(EduRadii.lg)
 )
 
 @Composable

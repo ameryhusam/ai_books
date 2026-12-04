@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -312,22 +310,20 @@ fun LibraryBookTreeView(
 
             if (workspace != null && workspace.books.isNotEmpty()) {
                 if (subjectOptions.size > 1) {
-                    LazyRow(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        contentPadding = PaddingValues(vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("library_subject_filter_strip")
                     ) {
-                        item(key = "subject_all") {
-                            EduPill(
-                                text = "كل المواد (${workspace.books.size})",
-                                active = selectedSubjectKey.isBlank(),
-                                onClick = { selectedSubjectKey = "" },
-                                testTag = "library_subject_filter_all"
-                            )
-                        }
-                        items(subjectOptions, key = { it.first }) { (sKey, sLabel, count) ->
+                        EduPill(
+                            text = "كل المواد (${workspace.books.size})",
+                            active = selectedSubjectKey.isBlank(),
+                            onClick = { selectedSubjectKey = "" },
+                            testTag = "library_subject_filter_all"
+                        )
+                        subjectOptions.forEach { (sKey, sLabel, count) ->
                             EduPill(
                                 text = "$sLabel ($count)",
                                 active = selectedSubjectKey.equals(sKey, ignoreCase = true),
@@ -363,12 +359,14 @@ fun LibraryBookTreeView(
                             .fillMaxWidth()
                             .testTag("library_lesson_search")
                     )
-                    LazyRow(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        contentPadding = PaddingValues(vertical = 2.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("library_part_filter_strip")
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("library_part_filter_strip")
                     ) {
-                        items(LibraryPartFilter.entries, key = { it.name }) { filter ->
+                        LibraryPartFilter.entries.forEach { filter ->
                             EduPill(
                                 text = filter.labelAr,
                                 active = partFilter == filter,
@@ -525,9 +523,10 @@ fun LibraryBookTreeView(
                             )
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Row(
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
@@ -536,8 +535,8 @@ fun LibraryBookTreeView(
                                         style = MaterialTheme.typography.titleSmall,
                                         color = EduInk,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                        maxLines = 1,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Surface(shape = RoundedCornerShape(8.dp), color = EduLilac) {
@@ -547,6 +546,24 @@ fun LibraryBookTreeView(
                                             color = EduPurple,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            expandedBookKeys = if (isBookExpanded) {
+                                                expandedBookKeys - book.bookKey
+                                            } else {
+                                                expandedBookKeys + book.bookKey
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("tree_book_expand_${book.bookKey}")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isBookExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                            contentDescription = if (isBookExpanded) "طي وحدات الكتاب" else "فتح وحدات الكتاب",
+                                            tint = EduGreenDark
                                         )
                                     }
                                 }
@@ -565,7 +582,7 @@ fun LibraryBookTreeView(
                                     trackColor = EduBg,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(5.dp)
+                                        .height(6.dp)
                                         .clip(RoundedCornerShape(3.dp))
                                 )
                                 FlowRow(
@@ -578,7 +595,7 @@ fun LibraryBookTreeView(
                                         color = if (needsReview) EduOrange.copy(alpha = 0.16f) else EduMint
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
@@ -586,7 +603,7 @@ fun LibraryBookTreeView(
                                                 imageVector = if (needsReview) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle,
                                                 contentDescription = null,
                                                 tint = if (needsReview) EduOrange else EduGreenDark,
-                                                modifier = Modifier.size(11.dp)
+                                                modifier = Modifier.size(12.dp)
                                             )
                                             Text(
                                                 text = if (needsReview) "يحتاج مراجعة" else "فهرس معتمد",
@@ -608,7 +625,7 @@ fun LibraryBookTreeView(
                                                 text = partBadgeLabel,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = EduInk,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                             )
                                         }
                                     }
@@ -618,7 +635,7 @@ fun LibraryBookTreeView(
                                                 text = workspace?.gradeKey.orEmpty(),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = EduInk,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                             )
                                         }
                                     }
@@ -629,7 +646,7 @@ fun LibraryBookTreeView(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = EduPurple,
                                                 fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                             )
                                         }
                                     }
@@ -639,38 +656,25 @@ fun LibraryBookTreeView(
                                                 text = "طبعة ${book.editionKey}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = EduMuted,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                    book.sourcePdfPath?.let { pdf ->
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = EduLilac,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .minimumInteractiveComponentSize()
-                                                .clickable {
-                                                    onPreviewPdf(
-                                                        pdf,
-                                                        book.title,
-                                                        "${book.subjectName ?: book.subjectKey} • صفحات الكتاب"
-                                                    )
-                                                }
-                                        ) {
-                                            Text(
-                                                text = "صفحات الكتاب",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = EduPurple,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                             )
                                         }
                                     }
                                 }
                             }
-                            IconButton(
+                        }
+
+                        // Always-accessible secondary book row (Cover preview, PDF source preview, Delete)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedButton(
                                 onClick = { onPreviewBookCover(book) },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, EduLine),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .testTag("book_preview_cover_${book.bookKey}")
@@ -679,9 +683,29 @@ fun LibraryBookTreeView(
                                     imageVector = Icons.Outlined.Preview,
                                     contentDescription = "معاينة غلاف الكتاب",
                                     tint = EduGreenDark,
-                                    modifier = Modifier.size(19.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("الغلاف", style = MaterialTheme.typography.labelSmall, color = EduGreenDark)
                             }
+                            book.sourcePdfPath?.let { pdf ->
+                                OutlinedButton(
+                                    onClick = {
+                                        onPreviewPdf(
+                                            pdf,
+                                            book.title,
+                                            "${book.subjectName ?: book.subjectKey} • صفحات الكتاب"
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.45f)),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Text("صفحات الكتاب", style = MaterialTheme.typography.labelSmall, color = EduPurple)
+                                }
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
                             if (onDeleteBook != null) {
                                 IconButton(
                                     onClick = { pendingDeleteBook = book },
@@ -696,24 +720,6 @@ fun LibraryBookTreeView(
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
-                            }
-                            IconButton(
-                                onClick = {
-                                    expandedBookKeys = if (isBookExpanded) {
-                                        expandedBookKeys - book.bookKey
-                                    } else {
-                                        expandedBookKeys + book.bookKey
-                                    }
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("tree_book_expand_${book.bookKey}")
-                            ) {
-                                Icon(
-                                    imageVector = if (isBookExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                    contentDescription = if (isBookExpanded) "طي وحدات الكتاب" else "فتح وحدات الكتاب",
-                                    tint = EduGreenDark
-                                )
                             }
                         }
 

@@ -537,6 +537,7 @@ fun BookIndexReviewScreen(
                                     draft = draft,
                                     coverPreviewPath = state.coverPreviewPath,
                                     selectedProfile = state.renderProfile,
+                                    availableComponentsBySubject = availableComponentsBySubject,
                                     fileSuggestion = fileSuggestion,
                                     onApplySuggestion = { suggestion ->
                                         onUpdateDraft { BookIndexDraftEditor.applyFileNameSuggestion(it, suggestion) }

@@ -199,7 +199,9 @@ class QuestionBankPassQuizUiTest {
                 .assertIsEnabled()
                 .performClick()
 
-            composeRule.waitForIdle()
+            composeRule.waitUntil(timeoutMillis = 3_000) {
+                composeRule.onAllNodesWithTag("pass_quiz_badge_q_mcq").fetchSemanticsNodes().isNotEmpty()
+            }
 
             assertTrue(dao.getQuestionById("q_mcq")!!.includedInLessonPassQuiz)
             assertFalse(dao.getQuestionById("q_short")!!.includedInLessonPassQuiz)
@@ -216,7 +218,9 @@ class QuestionBankPassQuizUiTest {
             scrollListToTag("toggle_pass_quiz_q_mcq")
             composeRule.onNodeWithTag("toggle_pass_quiz_q_mcq")
                 .performClick()
-            composeRule.waitForIdle()
+            composeRule.waitUntil(timeoutMillis = 3_000) {
+                composeRule.onAllNodesWithTag("pass_quiz_badge_q_mcq").fetchSemanticsNodes().isEmpty()
+            }
 
             assertFalse(dao.getQuestionById("q_mcq")!!.includedInLessonPassQuiz)
             composeRule.onAllNodesWithTag("pass_quiz_badge_q_mcq").assertCountEquals(0)

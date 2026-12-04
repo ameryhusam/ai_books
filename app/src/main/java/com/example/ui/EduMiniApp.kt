@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.example.ui.theme.EduBreakpoints
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.AdminPanelSettings
@@ -527,7 +529,7 @@ private fun AuthenticatedEduMiniContent(
     val haptic = LocalHapticFeedback.current
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isWide = maxWidth >= 720.dp
+        val isWide = maxWidth >= EduBreakpoints.TabletMinWidth
 
         if (state.userRole == UserRole.ENTRY) {
             RoleEntryScreen(
@@ -542,7 +544,8 @@ private fun AuthenticatedEduMiniContent(
                 onSelectLearner = viewModel::selectLearnerProfile,
                 onSelectParent = viewModel::selectParentProfile,
                 onSelectRole = viewModel::selectRole,
-                onBindDirectFolder = { folderPickerLauncher.launch(null) }
+                onBindDirectFolder = { folderPickerLauncher.launch(null) },
+                modifier = Modifier.navigationBarsPadding()
             )
         } else {
             val isSecondaryTab = when (state.userRole) {
@@ -560,6 +563,7 @@ private fun AuthenticatedEduMiniContent(
                 viewModel.navigateTo(fallback)
             }
 
+            val showBottomBar = !isWide && state.userRole != UserRole.PARENT
             Scaffold(
                 containerColor = EduBg,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -583,13 +587,12 @@ private fun AuthenticatedEduMiniContent(
                         isCloudAuthenticated = state.isCloudAuthenticated,
                         canSwitchRole = state.authenticatedUserRole !in setOf(UserRole.LEARNER, UserRole.PARENT),
                         onOpenSearch = viewModel::openGlobalSearch,
-                        onOpenSettings = { viewModel.navigateTo(AppPage.SETTINGS) },
                         onSwitchRole = viewModel::switchToRoleEntry,
                         onSignOut = onSignOut
                     )
                 },
                 bottomBar = {
-                    if (!isWide && state.userRole != UserRole.PARENT) {
+                    if (showBottomBar) {
                         EduBottomNavigationBar(
                             userRole = state.userRole,
                             currentPage = state.page,
@@ -605,6 +608,7 @@ private fun AuthenticatedEduMiniContent(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
+                        .let { if (!showBottomBar) it.navigationBarsPadding() else it }
                 ) {
                     if (isWide && state.userRole != UserRole.PARENT) {
                         EduNavigationRail(
@@ -1365,6 +1369,7 @@ private fun AuthRoleVerificationScreen(
             .fillMaxSize()
             .background(EduBg)
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(20.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1485,7 +1490,6 @@ private fun EduTopBar(
     isCloudAuthenticated: Boolean = false,
     canSwitchRole: Boolean = true,
     onOpenSearch: () -> Unit,
-    onOpenSettings: () -> Unit,
     onSwitchRole: () -> Unit,
     onSignOut: () -> Unit = {}
 ) {
@@ -1504,8 +1508,8 @@ private fun EduTopBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                modifier = Modifier.size(42.dp),
-                shape = RoundedCornerShape(13.dp),
+                modifier = Modifier.size(40.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = EduWhite,
                 border = BorderStroke(1.dp, EduLine)
             ) {
@@ -1520,8 +1524,9 @@ private fun EduTopBar(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     color = EduInk,
+                    fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1578,7 +1583,8 @@ private fun EduTopBar(
                 Spacer(modifier = Modifier.width(6.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = EduWhite
+                    color = EduWhite,
+                    border = BorderStroke(1.dp, EduLine)
                 ) {
                     IconButton(
                         onClick = onOpenSearch,
@@ -1594,31 +1600,12 @@ private fun EduTopBar(
                     }
                 }
             }
-            if (isAdmin) {
-                Spacer(modifier = Modifier.width(6.dp))
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = EduWhite
-                ) {
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("top_settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = stringResource(R.string.cd_settings_button),
-                            tint = EduInk
-                        )
-                    }
-                }
-            }
             if (isCloudAuthenticated) {
                 Spacer(modifier = Modifier.width(6.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = EduWhite
+                    color = EduWhite,
+                    border = BorderStroke(1.dp, EduLine)
                 ) {
                     IconButton(
                         onClick = onSignOut,
@@ -1635,11 +1622,12 @@ private fun EduTopBar(
                 }
             }
         }
+        HorizontalDivider(color = EduLine.copy(alpha = 0.7f), thickness = 1.dp)
     }
 }
 
 @Composable
-private fun EduBottomNavigationBar(
+internal fun EduBottomNavigationBar(
     userRole: UserRole,
     currentPage: AppPage,
     onSelectPage: (AppPage) -> Unit
@@ -1652,7 +1640,7 @@ private fun EduBottomNavigationBar(
         unselectedTextColor = EduMuted
     )
 
-    Column {
+    Column(modifier = Modifier.testTag("edu_bottom_navigation_bar")) {
         HorizontalDivider(color = EduLine, thickness = 1.dp)
         NavigationBar(
             containerColor = EduWhite,
@@ -1821,7 +1809,7 @@ private fun EduBottomNavigationBar(
 }
 
 @Composable
-private fun EduNavigationRail(
+internal fun EduNavigationRail(
     userRole: UserRole,
     currentPage: AppPage,
     onSelectPage: (AppPage) -> Unit
@@ -1836,7 +1824,9 @@ private fun EduNavigationRail(
 
     NavigationRail(
         containerColor = EduWhite,
-        modifier = Modifier.fillMaxHeight()
+        modifier = Modifier
+            .fillMaxHeight()
+            .testTag("edu_navigation_rail")
     ) {
         Spacer(modifier = Modifier.size(12.dp))
         if (userRole == UserRole.LEARNER) {
@@ -1854,7 +1844,8 @@ private fun EduNavigationRail(
                     )
                 },
                 label = { Text(stringResource(R.string.nav_dashboard)) },
-                colors = railColors
+                colors = railColors,
+                modifier = Modifier.testTag("rail_dashboard")
             )
             NavigationRailItem(
                 selected = currentPage == AppPage.LEARNER_MASTERY,
@@ -1870,7 +1861,8 @@ private fun EduNavigationRail(
                     )
                 },
                 label = { Text(stringResource(R.string.nav_mastery)) },
-                colors = railColors
+                colors = railColors,
+                modifier = Modifier.testTag("rail_mastery")
             )
         } else {
             NavigationRailItem(
@@ -1887,7 +1879,8 @@ private fun EduNavigationRail(
                     )
                 },
                 label = { Text(stringResource(R.string.nav_admin_dashboard)) },
-                colors = railColors
+                colors = railColors,
+                modifier = Modifier.testTag("rail_admin_dashboard")
             )
             NavigationRailItem(
                 selected = currentPage == AppPage.LIBRARY,
@@ -1903,7 +1896,8 @@ private fun EduNavigationRail(
                     )
                 },
                 label = { Text(stringResource(R.string.nav_library)) },
-                colors = railColors
+                colors = railColors,
+                modifier = Modifier.testTag("rail_library")
             )
             NavigationRailItem(
                 selected = currentPage == AppPage.STUDIO,
@@ -1919,7 +1913,8 @@ private fun EduNavigationRail(
                     )
                 },
                 label = { Text(stringResource(R.string.nav_studio)) },
-                colors = railColors
+                colors = railColors,
+                modifier = Modifier.testTag("rail_studio")
             )
             NavigationRailItem(
                 selected = currentPage == AppPage.QUIZ_BANK,
@@ -1935,7 +1930,8 @@ private fun EduNavigationRail(
                     )
                 },
                 label = { Text(stringResource(R.string.nav_quiz_bank)) },
-                colors = railColors
+                colors = railColors,
+                modifier = Modifier.testTag("rail_quiz_bank")
             )
             NavigationRailItem(
                 selected = currentPage == AppPage.SETTINGS,
@@ -1951,7 +1947,8 @@ private fun EduNavigationRail(
                     )
                 },
                 label = { Text(stringResource(R.string.nav_settings)) },
-                colors = railColors
+                colors = railColors,
+                modifier = Modifier.testTag("rail_settings")
             )
         }
     }

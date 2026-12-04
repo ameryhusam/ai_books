@@ -59,6 +59,7 @@ import com.example.ui.components.EduPanel
 import com.example.ui.components.RadialProgressIndicator
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduBlue
+import com.example.ui.theme.EduBreakpoints
 import com.example.ui.theme.EduFieldBg
 import com.example.ui.theme.EduGreen
 import com.example.ui.theme.EduGreenDark
@@ -72,6 +73,7 @@ import com.example.ui.theme.EduMuted
 import com.example.ui.theme.EduOrange
 import com.example.ui.theme.EduPurple
 import com.example.ui.theme.EduRed
+import com.example.ui.theme.EduSpacing
 import com.example.ui.theme.EduWhite
 
 /**
@@ -257,11 +259,37 @@ fun ParentDashboardScreen(
                         }
                     }
                 } else {
-                    items(
-                        items = summary.subjectSummaries,
-                        key = { "parent_subj_${it.book.bookKey}" }
-                    ) { subject ->
-                        ParentSubjectCard(subject = subject)
+                    item(key = "parent_subjects_grid") {
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val isTablet = maxWidth >= EduBreakpoints.TabletMinWidth
+                            if (isTablet) {
+                                val rows = summary.subjectSummaries.chunked(2)
+                                Column(verticalArrangement = Arrangement.spacedBy(EduSpacing.sm)) {
+                                    rows.forEach { pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(EduSpacing.sm)
+                                        ) {
+                                            pair.forEach { subject ->
+                                                ParentSubjectCard(
+                                                    subject = subject,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            if (pair.size == 1) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(EduSpacing.sm)) {
+                                    summary.subjectSummaries.forEach { subject ->
+                                        ParentSubjectCard(subject = subject)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -392,7 +420,7 @@ private fun ParentHeroCard(
 @Composable
 private fun ParentKpiGrid(summary: ParentProgressSummary) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val wide = maxWidth >= 660.dp
+        val wide = maxWidth >= EduBreakpoints.TabletMinWidth
         if (wide) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -569,7 +597,10 @@ private fun ParentProctoringCard(proctoring: ParentProctoringSummary) {
 }
 
 @Composable
-private fun ParentSubjectCard(subject: ParentSubjectSummary) {
+private fun ParentSubjectCard(
+    subject: ParentSubjectSummary,
+    modifier: Modifier = Modifier
+) {
     val badgeColor = when (subject.statusLabel) {
         "متفوق" -> EduGreenDark
         "يحتاج متابعة" -> EduOrange
@@ -577,7 +608,7 @@ private fun ParentSubjectCard(subject: ParentSubjectSummary) {
         else -> EduMuted
     }
     EduPanel(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("parent_subject_card_${subject.book.bookKey}")
     ) {

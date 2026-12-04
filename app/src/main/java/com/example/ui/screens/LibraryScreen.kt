@@ -7,12 +7,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.example.ui.theme.EduBreakpoints
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Add
@@ -194,182 +197,254 @@ fun LibraryScreen(
             .minByOrNull { it.readinessPercent }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .widthIn(max = 1000.dp)
-                .fillMaxSize()
-                .testTag("library_screen_scroll"),
-            contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item(key = "library_command_header") {
-                LibraryCommandHeader(
-                    workspace = workspace,
-                    workspaces = workspaces,
-                    onBindDirectFolder = onBindDirectFolder,
-                    onSelectWorkspace = onSelectWorkspace,
-                    onOpenGlobalSearch = onOpenGlobalSearch
-                )
-            }
+        val isTablet = maxWidth >= EduBreakpoints.TabletMinWidth
 
-            if (isAdmin) {
-                item(key = "subject_components_management") {
-                    SubjectComponentsManagementCard(
-                        grades = curriculumGrades,
-                        subjects = curriculumSubjects,
-                        componentsBySubject = curriculumComponentsBySubject,
-                        onRegisterComponent = onRegisterCurriculumComponent
-                    )
-                }
-            }
-
-            item(key = "pdf_textbook_picker") {
-                LocalPdfTextbookPickerCard(
-                    userRole = UserRole.ADMIN,
-                    hasActiveAiProvider = hasActiveAiProvider,
-                    activeGradeKey = workspace?.gradeKey,
-                    isBusy = isBusy,
-                    compact = true,
-                    onPickPdf = onPickStandalonePdf,
-                    cardTestTag = "library_local_pdf_picker_card",
-                    ctaTestTag = "open_standalone_pdf_button"
-                )
-            }
-
-            item(key = "library_kpis") {
-                Row(
+        if (isTablet) {
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 1200.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                LazyColumn(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("library_kpi_row"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .weight(0.58f)
+                        .fillMaxHeight()
+                        .testTag("library_screen_scroll"),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    LibraryKpiCard(
-                        value = books.size.toString(),
-                        label = "الكتب",
-                        sublabel = if (reviewNeededBooks.isNotEmpty()) {
-                            "${reviewNeededBooks.size} للمراجعة"
-                        } else if (books.isNotEmpty()) {
-                            "${books.size} معتمد"
-                        } else {
-                            workspace?.gradeKey ?: "—"
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("library_kpi_books")
-                    )
-                    LibraryKpiCard(
-                        value = lessons.size.toString(),
-                        label = stringResource(R.string.stat_lessons_label),
-                        sublabel = "$imageReadyLessonsCount بنطاق صور",
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("library_kpi_lessons")
-                    )
-                    LibraryKpiCard(
-                        value = "$overallReadinessPercent%",
-                        label = "جاهزية المحتوى",
-                        sublabel = if (books.isNotEmpty()) "$readyBooksCount/${books.size} مكتمل" else "بانتظار كتاب",
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("library_kpi_readiness")
-                    )
-                }
-            }
-
-            if (workspace != null && books.isNotEmpty()) {
-                item(key = "priority_next_action") {
-                    LibraryPriorityActionCard(
-                        reviewNeededBooks = reviewNeededBooks,
-                        priorityIncompleteBook = priorityIncompleteBook,
-                        onSelectBook = onSelectBook,
-                        onOpenBookInStudio = onOpenBookInStudio
-                    )
-                }
-            }
-
-            item(key = "library_book_tree") {
-                LibraryBookTreeView(
-                    workspace = workspace,
-                    selectedBookKey = selectedBookKey,
-                    selectedLesson = selectedLesson,
-                    bookContentProgress = bookContentProgress,
-                    lessonReadiness = lessonContentReadiness,
-                    onSelectBook = onSelectBook,
-                    onPreviewBookCover = onPreviewBookCover,
-                    onOpenLessonInStudio = onOpenLesson,
-                    onOpenBookInStudio = onOpenBookInStudio,
-                    onDeleteBook = onDeleteBook,
-                    onOpenStudentStudy = onOpenStudentStudy,
-                    onPreviewPdf = onPreviewPdf
-                )
-            }
-
-            if (isAdmin && selectedArchiveBook != null) {
-                item(key = "selected_book_archive_browser") {
-                    EduPanel(modifier = Modifier.fillMaxWidth()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("أرشيف صور الكتاب", style = MaterialTheme.typography.titleSmall, color = EduInk, fontWeight = FontWeight.Bold)
-                            Text(
-                                "${selectedArchiveBook.title} • ${selectedArchiveBook.totalPdfPages.coerceAtLeast(0)} صفحة PDF مسجلة",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = EduMuted
+                    item(key = "library_command_header") {
+                        LibraryCommandHeader(
+                            workspace = workspace,
+                            workspaces = workspaces,
+                            onBindDirectFolder = onBindDirectFolder,
+                            onSelectWorkspace = onSelectWorkspace,
+                            onOpenGlobalSearch = onOpenGlobalSearch
+                        )
+                    }
+                    item(key = "library_kpis") {
+                        LibraryKpisRow(
+                            booksCount = books.size,
+                            reviewNeededCount = reviewNeededBooks.size,
+                            lessonsCount = lessons.size,
+                            imageReadyLessonsCount = imageReadyLessonsCount,
+                            overallReadinessPercent = overallReadinessPercent,
+                            readyBooksCount = readyBooksCount,
+                            gradeKey = workspace?.gradeKey
+                        )
+                    }
+                    if (workspace != null && books.isNotEmpty()) {
+                        item(key = "priority_next_action") {
+                            LibraryPriorityActionCard(
+                                reviewNeededBooks = reviewNeededBooks,
+                                priorityIncompleteBook = priorityIncompleteBook,
+                                onSelectBook = onSelectBook,
+                                onOpenBookInStudio = onOpenBookInStudio
                             )
-                            OutlinedButton(
-                                onClick = { archiveBook = selectedArchiveBook },
-                                enabled = !isBusy && archiveRootIsLocal && selectedArchiveBook.totalPdfPages > 1,
-                                modifier = Modifier.fillMaxWidth().testTag("open_registered_book_archive_button")
-                            ) {
-                                Icon(Icons.Rounded.FolderOpen, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text("استعراض الصور وتحديد صفحات الفهرس")
-                            }
-                            if (!archiveRootIsLocal) {
-                                Text("هذا المجلد مرتبط بمصدر SAF خارجي. استورد الصور إلى مساحة العمل المحلية أولاً حتى يعمل العارض دون الاعتماد على URI خارجي.", style = MaterialTheme.typography.bodySmall, color = EduOrange)
-                            } else if (selectedArchiveBook.totalPdfPages <= 1) {
-                                Text("لا توجد صفحات محتوى مسجلة بعد الغلاف.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
-                            }
-                            val savedTocRange = selectedArchiveBook.tocPdfPageStart != null &&
-                                selectedArchiveBook.tocPdfPageEnd != null
-                            OutlinedButton(
-                                onClick = { onDiscoverBookIndex(selectedArchiveBook) },
-                                enabled = !isBusy && archiveRootIsLocal && savedTocRange,
-                                modifier = Modifier.fillMaxWidth().testTag("discover_registered_book_index_button")
-                            ) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text("استخراج الفهرس بالذكاء الاصطناعي")
-                            }
-                            if (!savedTocRange) {
-                                Text("احفظ نطاق صفحات الفهرس أولاً قبل بدء الاستخراج.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
-                            }
                         }
+                    }
+                    item(key = "library_book_tree") {
+                        LibraryBookTreeView(
+                            workspace = workspace,
+                            selectedBookKey = selectedBookKey,
+                            selectedLesson = selectedLesson,
+                            bookContentProgress = bookContentProgress,
+                            lessonReadiness = lessonContentReadiness,
+                            onSelectBook = onSelectBook,
+                            onPreviewBookCover = onPreviewBookCover,
+                            onOpenLessonInStudio = onOpenLesson,
+                            onOpenBookInStudio = onOpenBookInStudio,
+                            onDeleteBook = onDeleteBook,
+                            onOpenStudentStudy = onOpenStudentStudy,
+                            onPreviewPdf = onPreviewPdf
+                        )
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(0.42f)
+                        .fillMaxHeight()
+                        .testTag("library_secondary_pane"),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item(key = "pdf_textbook_picker") {
+                        LocalPdfTextbookPickerCard(
+                            userRole = UserRole.ADMIN,
+                            hasActiveAiProvider = hasActiveAiProvider,
+                            activeGradeKey = workspace?.gradeKey,
+                            isBusy = isBusy,
+                            compact = true,
+                            onPickPdf = onPickStandalonePdf,
+                            cardTestTag = "library_local_pdf_picker_card",
+                            ctaTestTag = "open_standalone_pdf_button"
+                        )
+                    }
+                    if (isAdmin && selectedArchiveBook != null) {
+                        item(key = "selected_book_archive_browser") {
+                            SelectedBookArchiveBrowserCard(
+                                selectedArchiveBook = selectedArchiveBook,
+                                isBusy = isBusy,
+                                archiveRootIsLocal = archiveRootIsLocal,
+                                onOpenArchive = { archiveBook = selectedArchiveBook },
+                                onDiscoverBookIndex = { onDiscoverBookIndex(selectedArchiveBook) }
+                            )
+                        }
+                    }
+                    if (isAdmin) {
+                        item(key = "subject_components_management") {
+                            SubjectComponentsManagementCard(
+                                grades = curriculumGrades,
+                                subjects = curriculumSubjects,
+                                componentsBySubject = curriculumComponentsBySubject,
+                                onRegisterComponent = onRegisterCurriculumComponent
+                            )
+                        }
+                    }
+                    item(key = "workspace_tools_drawer") {
+                        WorkspaceMaintenanceDrawer(
+                            workspace = workspace,
+                            selectedBookKey = selectedBookKey,
+                            isBusy = isBusy,
+                            diskUsageBytes = diskUsageBytes,
+                            cloudDraftsState = cloudDraftsState,
+                            cloudProgressState = cloudProgressState,
+                            expanded = toolsExpanded,
+                            onToggleExpanded = { toolsExpanded = !toolsExpanded },
+                            onSyncWorkspaceToCloud = onSyncWorkspaceToCloud,
+                            onRefreshIndex = onRefreshIndex,
+                            onPickZip = onPickZip,
+                            onPickImagesFolder = onPickImagesFolder,
+                            onExportBackupJson = onExportBackupJson,
+                            onRestoreBackupJson = onRestoreBackupJson,
+                            onExportWorkspace = onExportWorkspace,
+                            onRequestDeleteWorkspace = { confirmDeleteWorkspace = true }
+                        )
                     }
                 }
             }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 1000.dp)
+                    .fillMaxSize()
+                    .testTag("library_screen_scroll"),
+                contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item(key = "library_command_header") {
+                    LibraryCommandHeader(
+                        workspace = workspace,
+                        workspaces = workspaces,
+                        onBindDirectFolder = onBindDirectFolder,
+                        onSelectWorkspace = onSelectWorkspace,
+                        onOpenGlobalSearch = onOpenGlobalSearch
+                    )
+                }
 
-            item(key = "workspace_tools_drawer") {
-                WorkspaceMaintenanceDrawer(
-                    workspace = workspace,
-                    selectedBookKey = selectedBookKey,
-                    isBusy = isBusy,
-                    diskUsageBytes = diskUsageBytes,
-                    cloudDraftsState = cloudDraftsState,
-                    cloudProgressState = cloudProgressState,
-                    expanded = toolsExpanded,
-                    onToggleExpanded = { toolsExpanded = !toolsExpanded },
-                    onSyncWorkspaceToCloud = onSyncWorkspaceToCloud,
-                    onRefreshIndex = onRefreshIndex,
-                    onPickZip = onPickZip,
-                    onPickImagesFolder = onPickImagesFolder,
-                    onExportBackupJson = onExportBackupJson,
-                    onRestoreBackupJson = onRestoreBackupJson,
-                    onExportWorkspace = onExportWorkspace,
-                    onRequestDeleteWorkspace = { confirmDeleteWorkspace = true }
-                )
+                if (isAdmin) {
+                    item(key = "subject_components_management") {
+                        SubjectComponentsManagementCard(
+                            grades = curriculumGrades,
+                            subjects = curriculumSubjects,
+                            componentsBySubject = curriculumComponentsBySubject,
+                            onRegisterComponent = onRegisterCurriculumComponent
+                        )
+                    }
+                }
+
+                item(key = "pdf_textbook_picker") {
+                    LocalPdfTextbookPickerCard(
+                        userRole = UserRole.ADMIN,
+                        hasActiveAiProvider = hasActiveAiProvider,
+                        activeGradeKey = workspace?.gradeKey,
+                        isBusy = isBusy,
+                        compact = true,
+                        onPickPdf = onPickStandalonePdf,
+                        cardTestTag = "library_local_pdf_picker_card",
+                        ctaTestTag = "open_standalone_pdf_button"
+                    )
+                }
+
+                item(key = "library_kpis") {
+                    LibraryKpisRow(
+                        booksCount = books.size,
+                        reviewNeededCount = reviewNeededBooks.size,
+                        lessonsCount = lessons.size,
+                        imageReadyLessonsCount = imageReadyLessonsCount,
+                        overallReadinessPercent = overallReadinessPercent,
+                        readyBooksCount = readyBooksCount,
+                        gradeKey = workspace?.gradeKey
+                    )
+                }
+
+                if (workspace != null && books.isNotEmpty()) {
+                    item(key = "priority_next_action") {
+                        LibraryPriorityActionCard(
+                            reviewNeededBooks = reviewNeededBooks,
+                            priorityIncompleteBook = priorityIncompleteBook,
+                            onSelectBook = onSelectBook,
+                            onOpenBookInStudio = onOpenBookInStudio
+                        )
+                    }
+                }
+
+                item(key = "library_book_tree") {
+                    LibraryBookTreeView(
+                        workspace = workspace,
+                        selectedBookKey = selectedBookKey,
+                        selectedLesson = selectedLesson,
+                        bookContentProgress = bookContentProgress,
+                        lessonReadiness = lessonContentReadiness,
+                        onSelectBook = onSelectBook,
+                        onPreviewBookCover = onPreviewBookCover,
+                        onOpenLessonInStudio = onOpenLesson,
+                        onOpenBookInStudio = onOpenBookInStudio,
+                        onDeleteBook = onDeleteBook,
+                        onOpenStudentStudy = onOpenStudentStudy,
+                        onPreviewPdf = onPreviewPdf
+                    )
+                }
+
+                if (isAdmin && selectedArchiveBook != null) {
+                    item(key = "selected_book_archive_browser") {
+                        SelectedBookArchiveBrowserCard(
+                            selectedArchiveBook = selectedArchiveBook,
+                            isBusy = isBusy,
+                            archiveRootIsLocal = archiveRootIsLocal,
+                            onOpenArchive = { archiveBook = selectedArchiveBook },
+                            onDiscoverBookIndex = { onDiscoverBookIndex(selectedArchiveBook) }
+                        )
+                    }
+                }
+
+                item(key = "workspace_tools_drawer") {
+                    WorkspaceMaintenanceDrawer(
+                        workspace = workspace,
+                        selectedBookKey = selectedBookKey,
+                        isBusy = isBusy,
+                        diskUsageBytes = diskUsageBytes,
+                        cloudDraftsState = cloudDraftsState,
+                        cloudProgressState = cloudProgressState,
+                        expanded = toolsExpanded,
+                        onToggleExpanded = { toolsExpanded = !toolsExpanded },
+                        onSyncWorkspaceToCloud = onSyncWorkspaceToCloud,
+                        onRefreshIndex = onRefreshIndex,
+                        onPickZip = onPickZip,
+                        onPickImagesFolder = onPickImagesFolder,
+                        onExportBackupJson = onExportBackupJson,
+                        onRestoreBackupJson = onRestoreBackupJson,
+                        onExportWorkspace = onExportWorkspace,
+                        onRequestDeleteWorkspace = { confirmDeleteWorkspace = true }
+                    )
+                }
             }
         }
     }
@@ -1127,6 +1202,126 @@ private fun WorkspaceMaintenanceDrawer(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryKpisRow(
+    booksCount: Int,
+    reviewNeededCount: Int,
+    lessonsCount: Int,
+    imageReadyLessonsCount: Int,
+    overallReadinessPercent: Int,
+    readyBooksCount: Int,
+    gradeKey: String?
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("library_kpi_row"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        LibraryKpiCard(
+            value = booksCount.toString(),
+            label = "الكتب",
+            sublabel = if (reviewNeededCount > 0) {
+                "$reviewNeededCount للمراجعة"
+            } else if (booksCount > 0) {
+                "$booksCount معتمد"
+            } else {
+                gradeKey ?: "—"
+            },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("library_kpi_books")
+        )
+        LibraryKpiCard(
+            value = lessonsCount.toString(),
+            label = stringResource(R.string.stat_lessons_label),
+            sublabel = "$imageReadyLessonsCount بنطاق صور",
+            modifier = Modifier
+                .weight(1f)
+                .testTag("library_kpi_lessons")
+        )
+        LibraryKpiCard(
+            value = "$overallReadinessPercent%",
+            label = "جاهزية المحتوى",
+            sublabel = if (booksCount > 0) "$readyBooksCount/$booksCount مكتمل" else "بانتظار كتاب",
+            modifier = Modifier
+                .weight(1f)
+                .testTag("library_kpi_readiness")
+        )
+    }
+}
+
+@Composable
+private fun SelectedBookArchiveBrowserCard(
+    selectedArchiveBook: BookRef,
+    isBusy: Boolean,
+    archiveRootIsLocal: Boolean,
+    onOpenArchive: () -> Unit,
+    onDiscoverBookIndex: () -> Unit
+) {
+    EduPanel(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "أرشيف صور الكتاب",
+                style = MaterialTheme.typography.titleSmall,
+                color = EduInk,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "${selectedArchiveBook.title} • ${selectedArchiveBook.totalPdfPages.coerceAtLeast(0)} صفحة PDF مسجلة",
+                style = MaterialTheme.typography.bodySmall,
+                color = EduMuted
+            )
+            OutlinedButton(
+                onClick = onOpenArchive,
+                enabled = !isBusy && archiveRootIsLocal && selectedArchiveBook.totalPdfPages > 1,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("open_registered_book_archive_button")
+            ) {
+                Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("استعراض الصور وتحديد صفحات الفهرس")
+            }
+            if (!archiveRootIsLocal) {
+                Text(
+                    text = "هذا المجلد مرتبط بمصدر SAF خارجي. استورد الصور إلى مساحة العمل المحلية أولاً حتى يعمل العارض دون الاعتماد على URI خارجي.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduOrange
+                )
+            } else if (selectedArchiveBook.totalPdfPages <= 1) {
+                Text(
+                    text = "لا توجد صفحات محتوى مسجلة بعد الغلاف.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduMuted
+                )
+            }
+            val savedTocRange = selectedArchiveBook.tocPdfPageStart != null &&
+                selectedArchiveBook.tocPdfPageEnd != null
+            OutlinedButton(
+                onClick = onDiscoverBookIndex,
+                enabled = !isBusy && archiveRootIsLocal && savedTocRange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("discover_registered_book_index_button")
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("استخراج الفهرس بالذكاء الاصطناعي")
+            }
+            if (!savedTocRange) {
+                Text(
+                    text = "احفظ نطاق صفحات الفهرس أولاً قبل بدء الاستخراج.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduMuted
+                )
             }
         }
     }

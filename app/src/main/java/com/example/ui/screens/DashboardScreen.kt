@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,8 +49,8 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Quiz
@@ -126,6 +128,7 @@ import com.example.ui.components.LocalPdfTextbookPickerCard
 import com.example.ui.components.StudentPerformanceChartCard
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduBlue
+import com.example.ui.theme.EduBreakpoints
 import com.example.ui.theme.EduGreen
 import com.example.ui.theme.EduGreenDark
 import com.example.ui.theme.EduHeroKicker
@@ -138,6 +141,7 @@ import com.example.ui.theme.EduMuted
 import com.example.ui.theme.EduOrange
 import com.example.ui.theme.EduPurple
 import com.example.ui.theme.EduRed
+import com.example.ui.theme.EduSpacing
 import com.example.ui.theme.EduWhite
 import com.example.ui.theme.EduYellow
 
@@ -290,13 +294,19 @@ fun DashboardScreen(
             modifier = Modifier
                 .widthIn(max = 1040.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(
+                start = EduSpacing.md,
+                end = EduSpacing.md,
+                top = if (isLearner) 6.dp else EduSpacing.sm,
+                bottom = EduSpacing.xxl
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (isLearner) 7.dp else EduSpacing.sm)
         ) {
             item(key = "dashboard_hero") {
                 DashboardHeroCard(
                     summary = displaySummary,
                     isLearner = isLearner,
+                    compact = isLearner,
                     onOpenGlobalSearch = onOpenGlobalSearch
                 )
             }
@@ -327,16 +337,18 @@ fun DashboardScreen(
                     )
                 }
 
-                item(key = "dashboard_empty_pdf_picker") {
-                    LocalPdfTextbookPickerCard(
-                        userRole = userRole,
-                        hasActiveAiProvider = hasActiveAiProvider,
-                        activeGradeKey = activeLearner.enrolledGradeKey,
-                        isBusy = isBusy,
-                        onPickPdf = onPickLocalTextbookPdf,
-                        cardTestTag = "dashboard_empty_pdf_picker_card",
-                        ctaTestTag = "dashboard_empty_pdf_picker_button"
-                    )
+                if (!isLearner) {
+                    item(key = "dashboard_empty_pdf_picker") {
+                        LocalPdfTextbookPickerCard(
+                            userRole = userRole,
+                            hasActiveAiProvider = hasActiveAiProvider,
+                            activeGradeKey = activeLearner.enrolledGradeKey,
+                            isBusy = isBusy,
+                            onPickPdf = onPickLocalTextbookPdf,
+                            cardTestTag = "dashboard_empty_pdf_picker_card",
+                            ctaTestTag = "dashboard_empty_pdf_picker_button"
+                        )
+                    }
                 }
 
                 if (displaySummary.badges.isNotEmpty()) {
@@ -364,6 +376,7 @@ fun DashboardScreen(
                             coverPath = bookCoversByKey[nextLesson.bookKey],
                             workspaceRootPath = workspaceRootPath,
                             showStudioAction = !isLearner,
+                            compact = isLearner,
                             onOpenStudentStudy = { onOpenStudentStudy(nextLesson) },
                             onPreviewPdf = if (
                                 !isLearner &&
@@ -390,6 +403,27 @@ fun DashboardScreen(
                             onClearBookFilter = { onSelectBookFilter("") }
                         )
                     }
+                } else if (isLearner && summary.bookProgress.isEmpty()) {
+                    item(key = "learner_no_books_notice") {
+                        EduPanel(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("learner_no_books_notice"),
+                            containerColor = EduBg,
+                            borderColor = EduLine
+                        ) {
+                            Text(
+                                text = "لا توجد كتب دراسية مضافة لهذا الصف بعد.",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = EduInk
+                            )
+                            Text(
+                                text = "ستظهر كتبك ومسار الدروس هنا تلقائياً فور إضافتها ونشرها من حساب المعلم أو مدير النظام.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduMuted
+                            )
+                        }
+                    }
                 }
 
                 if (!isLearner && summary.weakConcepts.isNotEmpty()) {
@@ -402,139 +436,99 @@ fun DashboardScreen(
                     }
                 }
 
-                if (bookmarkedLessons.isNotEmpty()) {
+                if (!isLearner && bookmarkedLessons.isNotEmpty()) {
                     item(key = "bookmarked_lessons") {
                         BookmarkedLessonsStrip(
                             lessons = bookmarkedLessons,
                             onOpenStudentStudy = onOpenStudentStudy,
                             onPreviewLessonPdf = onPreviewLessonPages,
-                            showSourcePageAction = !isLearner
+                            showSourcePageAction = true
                         )
                     }
-                }
-
-                item(key = "kpi_grid") {
-                    DashboardKpiGrid(summary = displaySummary, isLearner = isLearner)
                 }
 
                 if (!isLearner) {
-                    item(key = "student_performance_chart") {
-                    StudentPerformanceChartCard(
-                        concepts = conceptMasterySummaries,
-                        unitPaths = bookFilteredUnits,
-                        overallCompletionPercent = summary.overallCompletionPercent,
-                        activeLearner = activeLearner,
-                        availableLearners = availableLearners,
-                        availableGrades = availableGrades,
-                        onSelectLearner = onSelectLearner,
-                        onAddLearner = onAddLearner,
-                        onSelectConceptForReinforcement = onLaunchConceptReinforcement
-                    )
+                    item(key = "kpi_grid") {
+                        DashboardKpiGrid(summary = displaySummary, isLearner = false)
                     }
-                }
 
-                if (summary.bookProgress.isNotEmpty() || (!isLearner && bookContentProgress.isNotEmpty())) {
-                    item(key = "books_progress_heading") {
-                        Text(
-                            text = if (isLearner) {
-                                stringResource(R.string.dashboard_books_progress_heading)
-                            } else {
-                                "تقدم إنجاز وتوليد محتويات الكتب"
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                            color = EduInk,
-                            modifier = Modifier.padding(top = 4.dp)
+                    item(key = "student_performance_chart") {
+                        StudentPerformanceChartCard(
+                            concepts = conceptMasterySummaries,
+                            unitPaths = bookFilteredUnits,
+                            overallCompletionPercent = summary.overallCompletionPercent,
+                            activeLearner = activeLearner,
+                            availableLearners = availableLearners,
+                            availableGrades = availableGrades,
+                            onSelectLearner = onSelectLearner,
+                            onAddLearner = onAddLearner,
+                            onSelectConceptForReinforcement = onLaunchConceptReinforcement
                         )
                     }
-                    if (!isLearner && bookContentProgress.isNotEmpty()) {
-                        item(key = "admin_content_progress") {
-                            BookContentProgressCard(
-                                bookContentProgress = bookContentProgress,
-                                selectedBookKey = activeBookKey.ifBlank { null },
-                                onSelectBook = { bookKey ->
-                                    onSelectBookFilter(if (activeBookKey == bookKey) "" else bookKey)
-                                }
+
+                    if (summary.bookProgress.isNotEmpty() || bookContentProgress.isNotEmpty()) {
+                        item(key = "books_progress_heading") {
+                            Text(
+                                text = "تقدم إنجاز وتوليد محتويات الكتب",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = EduInk,
+                                modifier = Modifier.padding(top = 4.dp)
                             )
                         }
-                    } else if (isLearner && summary.bookProgress.isNotEmpty()) {
-                        item(key = "learning_progress") {
-                            LearningProgress(
-                                bookProgress = summary.bookProgress,
-                                selectedBookKey = activeBookKey.ifBlank { null },
-                                onSelectBook = { bookKey ->
-                                    onSelectBookFilter(if (activeBookKey == bookKey) "" else bookKey)
-                                }
-                            )
-                        }
-                    }
-                    if (summary.bookProgress.size > 1) {
-                        item(key = "book_filter_strip") {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                EduPill(
-                                    text = "كل المواد (${summary.totalLessons})",
-                                    active = activeBookKey.isBlank(),
-                                    onClick = { onSelectBookFilter("") },
-                                    testTag = "dashboard_filter_all_books"
+                        if (bookContentProgress.isNotEmpty()) {
+                            item(key = "admin_content_progress") {
+                                BookContentProgressCard(
+                                    bookContentProgress = bookContentProgress,
+                                    selectedBookKey = activeBookKey.ifBlank { null },
+                                    onSelectBook = { bookKey ->
+                                        onSelectBookFilter(if (activeBookKey == bookKey) "" else bookKey)
+                                    }
                                 )
-                                summary.bookProgress.forEach { bp ->
+                            }
+                        }
+                        if (summary.bookProgress.size > 1) {
+                            item(key = "book_filter_strip") {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     EduPill(
-                                        text = "${bp.book.title} (${bp.completedLessons}/${bp.totalLessons})",
-                                        active = activeBookKey == bp.book.bookKey,
-                                        onClick = {
-                                            onSelectBookFilter(
-                                                if (activeBookKey == bp.book.bookKey) "" else bp.book.bookKey
-                                            )
-                                        },
-                                        testTag = "dashboard_filter_book_${bp.book.bookKey}"
+                                        text = "كل المواد (${summary.totalLessons})",
+                                        active = activeBookKey.isBlank(),
+                                        onClick = { onSelectBookFilter("") },
+                                        testTag = "dashboard_filter_all_books"
                                     )
+                                    summary.bookProgress.forEach { bp ->
+                                        EduPill(
+                                            text = "${bp.book.title} (${bp.completedLessons}/${bp.totalLessons})",
+                                            active = activeBookKey == bp.book.bookKey,
+                                            onClick = {
+                                                onSelectBookFilter(
+                                                    if (activeBookKey == bp.book.bookKey) "" else bp.book.bookKey
+                                                )
+                                            },
+                                            testTag = "dashboard_filter_book_${bp.book.bookKey}"
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                if (isLearner && summary.bookProgress.isEmpty()) {
-                    item(key = "learner_add_pdf_textbook_picker") {
-                        LocalPdfTextbookPickerCard(
-                            userRole = UserRole.LEARNER,
-                            hasActiveAiProvider = hasActiveAiProvider,
-                            activeGradeKey = summary.gradeKey.ifBlank { activeLearner.enrolledGradeKey },
-                            isBusy = isBusy,
-                            compact = true,
-                            onPickPdf = onPickLocalTextbookPdf,
-                            cardTestTag = "learner_dashboard_pdf_picker_card",
-                            ctaTestTag = "learner_dashboard_pdf_picker_button"
+                    item(key = "study_streak_card") {
+                        StudyStreakCard(
+                            currentStreakDays = summary.currentStreakDays,
+                            longestStreakDays = summary.longestStreakDays
                         )
                     }
-                }
 
-                item(key = "study_streak_card") {
-                    StudyStreakCard(
-                        currentStreakDays = summary.currentStreakDays,
-                        longestStreakDays = summary.longestStreakDays
-                    )
-                }
-
-                item(key = "badges_section") {
-                    BadgesAndMilestonesSection(
-                        badges = displaySummary.badges,
-                        unlockedCount = displaySummary.unlockedBadgesCount,
-                        selectedCategory = selectedCategory,
-                        onSelectCategory = { selectedCategory = it },
-                        onBadgeClick = { selectedBadge = it }
-                    )
-                }
-
-                if (isLearner) {
-                    item(key = "learning_progress_report_learner") {
-                        LearningProgressReportCard(
-                            report = learningProgressReport,
-                            isLearner = true,
-                            learnerName = activeLearner.displayName,
-                            onExport = onExportLearningReport
+                    item(key = "badges_section") {
+                        BadgesAndMilestonesSection(
+                            badges = displaySummary.badges,
+                            unlockedCount = displaySummary.unlockedBadgesCount,
+                            selectedCategory = selectedCategory,
+                            onSelectCategory = { selectedCategory = it },
+                            onBadgeClick = { selectedBadge = it }
                         )
                     }
                 }
@@ -549,11 +543,11 @@ fun DashboardScreen(
                 }
 
                 item(key = "learning_path_heading") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 6.dp),
+                                .padding(top = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -581,18 +575,22 @@ fun DashboardScreen(
                         }
 
                         if (bookFilteredUnits.isNotEmpty()) {
-                            UnitStatusSummaryStrip(
-                                completedUnits = completedUnitsCount,
-                                inProgressUnits = inProgressUnitsCount,
-                                notStartedUnits = notStartedUnitsCount,
-                                allCollapsed = dashboardState.collapsedUnitKeys.size >= bookFilteredUnits.size,
-                                onToggleExpandAll = {
-                                    onToggleAllUnitsExpanded(bookFilteredUnits.map { it.unitKey })
-                                }
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            if (!isLearner || bookFilteredUnits.size > 1) {
+                                UnitStatusSummaryStrip(
+                                    completedUnits = completedUnitsCount,
+                                    inProgressUnits = inProgressUnitsCount,
+                                    notStartedUnits = notStartedUnitsCount,
+                                    allCollapsed = dashboardState.collapsedUnitKeys.size >= bookFilteredUnits.size,
+                                    onToggleExpandAll = {
+                                        onToggleAllUnitsExpanded(bookFilteredUnits.map { it.unitKey })
+                                    }
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
                                 DashboardLessonFilter.entries.forEach { filter ->
                                     val count = filterCounts[filter] ?: 0
@@ -677,17 +675,65 @@ fun DashboardScreen(
                     }
                 }
 
-                if (isLearner && summary.bookProgress.isNotEmpty()) {
-                    item(key = "learner_add_pdf_textbook_picker_bottom") {
-                        LocalPdfTextbookPickerCard(
-                            userRole = UserRole.LEARNER,
-                            hasActiveAiProvider = hasActiveAiProvider,
-                            activeGradeKey = summary.gradeKey.ifBlank { activeLearner.enrolledGradeKey },
-                            isBusy = isBusy,
-                            compact = true,
-                            onPickPdf = onPickLocalTextbookPdf,
-                            cardTestTag = "learner_dashboard_pdf_picker_card",
-                            ctaTestTag = "learner_dashboard_pdf_picker_button"
+                if (isLearner) {
+                    if (bookmarkedLessons.isNotEmpty()) {
+                        item(key = "bookmarked_lessons_learner") {
+                            BookmarkedLessonsStrip(
+                                lessons = bookmarkedLessons,
+                                onOpenStudentStudy = onOpenStudentStudy,
+                                onPreviewLessonPdf = onPreviewLessonPages,
+                                showSourcePageAction = false
+                            )
+                        }
+                    }
+
+                    item(key = "kpi_grid_learner") {
+                        DashboardKpiGrid(summary = displaySummary, isLearner = true)
+                    }
+
+                    if (summary.bookProgress.isNotEmpty()) {
+                        item(key = "books_progress_heading_learner") {
+                            Text(
+                                text = stringResource(R.string.dashboard_books_progress_heading),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = EduInk,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        item(key = "learning_progress") {
+                            LearningProgress(
+                                bookProgress = summary.bookProgress,
+                                selectedBookKey = activeBookKey.ifBlank { null },
+                                onSelectBook = { bookKey ->
+                                    onSelectBookFilter(if (activeBookKey == bookKey) "" else bookKey)
+                                }
+                            )
+                        }
+                    }
+
+                    item(key = "study_streak_card_learner") {
+                        StudyStreakCard(
+                            currentStreakDays = summary.currentStreakDays,
+                            longestStreakDays = summary.longestStreakDays
+                        )
+                    }
+
+                    item(key = "badges_section_learner") {
+                        BadgesAndMilestonesSection(
+                            badges = displaySummary.badges,
+                            unlockedCount = displaySummary.unlockedBadgesCount,
+                            selectedCategory = selectedCategory,
+                            onSelectCategory = { selectedCategory = it },
+                            onBadgeClick = { selectedBadge = it }
+                        )
+                    }
+
+                    item(key = "learning_progress_report_learner") {
+                        LearningProgressReportCard(
+                            report = learningProgressReport,
+                            isLearner = true,
+                            learnerName = activeLearner.displayName,
+                            onExport = onExportLearningReport
                         )
                     }
                 }
@@ -707,6 +753,7 @@ fun DashboardScreen(
 private fun DashboardHeroCard(
     summary: DashboardSummary,
     isLearner: Boolean,
+    compact: Boolean = false,
     onOpenGlobalSearch: () -> Unit
 ) {
     val animatedCompletion by animateFloatAsState(
@@ -749,100 +796,158 @@ private fun DashboardHeroCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(if (compact) PaddingValues(horizontal = 12.dp, vertical = 9.dp) else PaddingValues(18.dp)),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 14.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     CompletionRing(
                         progress = animatedCompletion,
-                        percentText = "${summary.overallCompletionPercent}%"
+                        percentText = "${summary.overallCompletionPercent}%",
+                        size = if (compact) 54.dp else 86.dp
                     )
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = EduWhite.copy(alpha = 0.18f)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = EduWhite.copy(alpha = 0.18f)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Star,
-                                    contentDescription = null,
-                                    tint = EduYellow,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "المستوى ${summary.level} • ${summary.levelTitle}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = EduWhite
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Star,
+                                        contentDescription = null,
+                                        tint = EduYellow,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "المستوى ${summary.level} • ${summary.levelTitle}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EduWhite
+                                    )
+                                }
+                            }
+                            if (compact && summary.hasWorkspace) {
+                                IconButton(
+                                    onClick = onOpenGlobalSearch,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("dashboard_global_search_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = "البحث الشامل في الدروس والمسودات والأسئلة",
+                                        tint = EduWhite
+                                    )
+                                }
                             }
                         }
                         Text(
-                            text = if (summary.hasWorkspace) {
+                            text = if (compact && summary.hasWorkspace) {
+                                "${summary.workspaceTitle} • ${summary.totalPoints} نقطة XP"
+                            } else if (summary.hasWorkspace) {
                                 summary.workspaceTitle
                             } else {
                                 stringResource(R.string.dashboard_hero_title)
                             },
-                            style = MaterialTheme.typography.titleLarge,
-                            color = EduWhite
+                            style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                            color = EduWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = if (isLearner) "${summary.totalPoints} نقطة XP • واصل رحلتك التعليمية" else "${summary.totalPoints} نقطة XP • جاهزية المحتوى ${summary.preparationPercent}%",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = EduHeroSub
-                        )
+                        if (!compact || !summary.hasWorkspace) {
+                            Text(
+                                text = if (isLearner) "${summary.totalPoints} نقطة XP • واصل رحلتك التعليمية" else "${summary.totalPoints} نقطة XP • جاهزية المحتوى ${summary.preparationPercent}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduHeroSub
+                            )
+                        }
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (compact) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Canvas(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(5.dp)
+                        ) {
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.22f),
+                                cornerRadius = CornerRadius(12f, 12f),
+                                size = size
+                            )
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(listOf(EduYellow, EduHeroKicker)),
+                                cornerRadius = CornerRadius(12f, 12f),
+                                size = Size(width = size.width * animatedLevelProgress, height = size.height)
+                            )
+                        }
                         Text(
-                            text = "التقدم نحو المستوى ${summary.level + 1}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = EduHeroKicker
-                        )
-                        Text(
-                            text = "${summary.pointsIntoLevel} / ${summary.pointsPerLevel} XP",
+                            text = "${summary.pointsIntoLevel}/${summary.pointsPerLevel} XP للمستوى ${summary.level + 1}",
                             style = MaterialTheme.typography.labelSmall,
                             color = EduYellow
                         )
                     }
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(9.dp)
-                    ) {
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = 0.22f),
-                            cornerRadius = CornerRadius(12f, 12f),
-                            size = size
-                        )
-                        drawRoundRect(
-                            brush = Brush.horizontalGradient(listOf(EduYellow, EduHeroKicker)),
-                            cornerRadius = CornerRadius(12f, 12f),
-                            size = Size(width = size.width * animatedLevelProgress, height = size.height)
-                        )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "التقدم نحو المستوى ${summary.level + 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EduHeroKicker
+                            )
+                            Text(
+                                text = "${summary.pointsIntoLevel} / ${summary.pointsPerLevel} XP",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EduYellow
+                            )
+                        }
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(9.dp)
+                        ) {
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.22f),
+                                cornerRadius = CornerRadius(12f, 12f),
+                                size = size
+                            )
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(listOf(EduYellow, EduHeroKicker)),
+                                cornerRadius = CornerRadius(12f, 12f),
+                                size = Size(width = size.width * animatedLevelProgress, height = size.height)
+                            )
+                        }
                     }
                 }
 
-                if (summary.hasWorkspace) {
+                if (summary.hasWorkspace && !compact) {
                     OutlinedButton(
                         onClick = onOpenGlobalSearch,
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, EduWhite.copy(alpha = 0.5f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
@@ -870,16 +975,17 @@ private fun DashboardHeroCard(
 @Composable
 private fun CompletionRing(
     progress: Float,
-    percentText: String
+    percentText: String,
+    size: androidx.compose.ui.unit.Dp = 86.dp
 ) {
     Box(
-        modifier = Modifier.size(86.dp),
+        modifier = Modifier.size(size),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokeWidth = 9.dp.toPx()
+            val strokeWidth = if (size < 76.dp) 7.dp.toPx() else 9.dp.toPx()
             val inset = strokeWidth / 2f
-            val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+            val arcSize = Size(this.size.width - strokeWidth, this.size.height - strokeWidth)
             drawArc(
                 color = Color.White.copy(alpha = 0.22f),
                 startAngle = 0f,
@@ -902,7 +1008,11 @@ private fun CompletionRing(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = percentText,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                style = if (size < 76.dp) {
+                    MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+                } else {
+                    MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold)
+                },
                 color = EduWhite
             )
             Text(
@@ -917,37 +1027,35 @@ private fun CompletionRing(
 @Composable
 private fun DashboardKpiGrid(summary: DashboardSummary, isLearner: Boolean = false) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val isWide = maxWidth >= 680.dp
+        val isWide = maxWidth >= EduBreakpoints.TabletMinWidth
         if (isLearner) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    KpiCard(
-                        title = "نسبة الإنجاز",
-                        value = "${summary.overallCompletionPercent}%",
-                        subtitle = "من دروس المسار",
-                        icon = Icons.Rounded.Route,
-                        accent = EduGreen,
-                        modifier = Modifier.weight(1f)
-                    )
-                    KpiCard(
-                        title = "الدروس المكتملة",
-                        value = "${summary.completedLessons}/${summary.totalLessons}",
-                        subtitle = "خطوات أنجزتها",
-                        icon = Icons.Rounded.Check,
-                        accent = EduBlue,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                KpiCard(
+                    title = "نسبة الإنجاز",
+                    value = "${summary.overallCompletionPercent}%",
+                    subtitle = "من دروس المسار",
+                    icon = Icons.Rounded.Route,
+                    accent = EduGreen,
+                    modifier = Modifier.weight(1f)
+                )
+                KpiCard(
+                    title = "الدروس",
+                    value = "${summary.completedLessons}/${summary.totalLessons}",
+                    subtitle = "مكتملة",
+                    icon = Icons.Rounded.Check,
+                    accent = EduBlue,
+                    modifier = Modifier.weight(1f)
+                )
                 KpiCard(
                     title = "نقاطك",
                     value = "${summary.totalPoints}",
-                    subtitle = "تُكسبها بالتعلم والاجتياز",
+                    subtitle = "XP",
                     icon = Icons.Rounded.Bolt,
                     accent = EduOrange,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.weight(1f)
                 )
             }
         } else if (isWide) {
@@ -1097,19 +1205,21 @@ private fun NextRecommendedStepCard(
     coverPath: String?,
     workspaceRootPath: String?,
     showStudioAction: Boolean,
+    compact: Boolean = false,
     onOpenStudentStudy: () -> Unit,
     onPreviewPdf: (() -> Unit)?,
     onOpenInStudio: () -> Unit
 ) {
     EduPanel(
         modifier = Modifier.fillMaxWidth(),
+        contentPadding = if (compact) PaddingValues(10.dp) else PaddingValues(16.dp),
         containerColor = EduMint.copy(alpha = 0.55f),
         borderColor = EduGreen.copy(alpha = 0.5f)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             BookCoverImage(
                 coverPath = coverPath,
@@ -1118,54 +1228,95 @@ private fun NextRecommendedStepCard(
                 subjectKey = lesson.subjectKey,
                 cornerRadius = 10.dp,
                 targetWidthPx = 220,
-                modifier = Modifier.size(width = 48.dp, height = 64.dp)
+                modifier = Modifier.size(width = if (compact) 36.dp else 44.dp, height = if (compact) 46.dp else 56.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "خطوتك التالية في مسار التعلّم",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = EduGreenDark
-                )
-                Text(
-                    text = lesson.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = EduInk
-                )
+                if (compact) {
+                    Text(
+                        text = "خطوتك التالية: ${lesson.title}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EduInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Text(
+                        text = "خطوتك التالية في مسار التعلّم",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EduGreenDark
+                    )
+                    Text(
+                        text = lesson.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EduInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Text(
                     text = "${lesson.bookTitle} • ${lesson.unitTitle}" +
                         (lesson.pageRange?.let { " • ص $it" } ?: ""),
                     style = MaterialTheme.typography.bodySmall,
-                    color = EduMuted
+                    color = EduMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+            }
+            if (compact && onPreviewPdf == null && !showStudioAction) {
+                Button(
+                    onClick = onOpenStudentStudy,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EduYellow,
+                        contentColor = EduInk
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("dashboard_student_study_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.School,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "ابدأ",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
             }
         }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Button(
-                onClick = onOpenStudentStudy,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = EduYellow,
-                    contentColor = EduInk
-                ),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("dashboard_student_study_button")
+        if (!(compact && onPreviewPdf == null && !showStudioAction)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.School,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = "ابدأ التعلّم والمذاكرة",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
+                Button(
+                    onClick = onOpenStudentStudy,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EduYellow,
+                        contentColor = EduInk
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("dashboard_student_study_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.School,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "ابدأ التعلّم والمذاكرة",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
             if (onPreviewPdf != null) {
                 OutlinedButton(
                     onClick = onPreviewPdf,
@@ -1211,6 +1362,7 @@ private fun NextRecommendedStepCard(
                         color = EduInk
                     )
                 }
+            }
             }
         }
     }
@@ -1965,8 +2117,8 @@ private fun UnitPathHeaderCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1980,7 +2132,7 @@ private fun UnitPathHeaderCard(
                     workspaceRootPath = workspaceRootPath,
                     cornerRadius = 8.dp,
                     targetWidthPx = 140,
-                    modifier = Modifier.size(width = 34.dp, height = 46.dp)
+                    modifier = Modifier.size(width = 30.dp, height = 40.dp)
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
@@ -2230,6 +2382,7 @@ private fun LearningPathNodeCard(
 ) {
     EduPanel(
         modifier = modifier.padding(bottom = 2.dp),
+        contentPadding = PaddingValues(11.dp),
         containerColor = bgColor,
         borderColor = borderColor
     ) {
@@ -2510,7 +2663,7 @@ private fun StudentBooksShowcaseSection(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("student_books_showcase_section"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2522,10 +2675,10 @@ private fun StudentBooksShowcaseSection(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.MenuBook,
+                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                     contentDescription = null,
                     tint = EduGreenDark,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = "كتبي الدراسية",
@@ -2589,68 +2742,67 @@ private fun StudentBooksShowcaseSection(
                     color = if (isSelected) EduMint.copy(alpha = 0.55f) else EduWhite,
                     border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) EduGreen else EduLine),
                     modifier = Modifier
-                        .width(146.dp)
+                        .width(196.dp)
                         .clip(shape)
                         .minimumInteractiveComponentSize()
                         .clickable { onSelectBook(book.bookKey) }
                         .testTag("student_book_card_${book.bookKey}")
                 ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    Row(
+                        modifier = Modifier.padding(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(contentAlignment = Alignment.TopEnd) {
-                            BookCoverImage(
-                                coverPath = coverPath,
-                                bookTitle = book.title,
-                                subjectKey = book.subjectKey,
-                                workspaceRootPath = workspaceRootPath,
-                                cornerRadius = 11.dp,
-                                targetWidthPx = 420,
-                                modifier = Modifier.size(width = 118.dp, height = 148.dp)
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (bp.completionPercent >= 100) EduGreen else EduInk.copy(alpha = 0.82f),
-                                modifier = Modifier.padding(6.dp)
-                            ) {
-                                Text(
-                                    text = "${bp.completionPercent}%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = EduWhite,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
+                        BookCoverImage(
+                            coverPath = coverPath,
+                            bookTitle = book.title,
+                            subjectKey = book.subjectKey,
+                            workspaceRootPath = workspaceRootPath,
+                            cornerRadius = 10.dp,
+                            targetWidthPx = 240,
+                            modifier = Modifier.size(width = 40.dp, height = 52.dp)
+                        )
                         Column(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Text(
-                                text = book.title,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = EduInk,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = book.title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = EduInk,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (bp.completionPercent >= 100) EduGreen else EduInk.copy(alpha = 0.82f)
+                                ) {
+                                    Text(
+                                        text = "${bp.completionPercent}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EduWhite,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                             Text(
                                 text = buildString {
                                     append(book.subjectName ?: book.subjectKey)
                                     if (!partLabel.isNullOrBlank()) append(" • $partLabel")
+                                    append(" • ${bp.completedLessons}/${bp.totalLessons} درس")
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = EduMuted,
+                                color = if (isSelected) EduGreenDark else EduMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${bp.completedLessons}/${bp.totalLessons} درس",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isSelected) EduGreenDark else EduBlue,
-                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }

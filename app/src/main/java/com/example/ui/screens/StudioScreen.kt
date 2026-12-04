@@ -128,8 +128,10 @@ import com.example.ui.components.EduPanel
 import com.example.ui.components.EduPill
 import com.example.ui.components.EduYellowButton
 import com.example.ui.components.LessonPageImageViewer
+import com.example.ui.components.StudioLessonReadinessStrip
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduBlue
+import com.example.ui.theme.EduBreakpoints
 import com.example.ui.theme.EduFieldBg
 import com.example.ui.theme.EduGreen
 import com.example.ui.theme.EduGreenDark
@@ -235,7 +237,7 @@ fun StudioScreen(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val useSplitPane = maxWidth >= 840.dp && selectedLesson != null
+        val useSplitPane = maxWidth >= EduBreakpoints.TabletMinWidth && selectedLesson != null
 
         if (useSplitPane) {
             Row(
@@ -315,6 +317,7 @@ fun StudioScreen(
                     isBusy = isBusy,
                     onBackToLibrary = onBackToLibrary,
                     onOpenLessonSwitcher = { showLessonSwitcher = true },
+                    onOpenPromptSourcesDialog = onOpenPromptSourcesDialog,
                     onPreviewPdf = onPreviewPdf,
                     onShowFeedback = onShowFeedback,
                     onSelectTask = onSelectTask,
@@ -397,6 +400,7 @@ fun StudioScreen(
                     isBusy = isBusy,
                     onBackToLibrary = onBackToLibrary,
                     onOpenLessonSwitcher = { showLessonSwitcher = true },
+                    onOpenPromptSourcesDialog = onOpenPromptSourcesDialog,
                     onPreviewPdf = onPreviewPdf,
                     onShowFeedback = onShowFeedback,
                     onSelectTask = onSelectTask,
@@ -494,6 +498,7 @@ private fun StudioWorkbench(
     isBusy: Boolean,
     onBackToLibrary: () -> Unit,
     onOpenLessonSwitcher: () -> Unit,
+    onOpenPromptSourcesDialog: () -> Unit,
     onPreviewPdf: (String, String, String?) -> Unit,
     onShowFeedback: (String) -> Unit,
     onSelectTask: (TaskType) -> Unit,
@@ -682,6 +687,19 @@ private fun StudioWorkbench(
             }
         }
 
+        if (selectedLesson != null && studioGenerationMode == StudioGenerationMode.SINGLE_LESSON) {
+            item(key = "studio_readiness_strip") {
+                StudioLessonReadinessStrip(
+                    selectedLesson = selectedLesson,
+                    activeTask = studioTask,
+                    lessonDrafts = lessonDrafts,
+                    lessonPackages = lessonPackages,
+                    hasStoredLessonText = !currentLessonTextContent.isNullOrBlank(),
+                    onSelectTask = onSelectTask
+                )
+            }
+        }
+
         item(key = "workbench_segmented_tabs") {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -752,11 +770,34 @@ private fun StudioWorkbench(
                         if (studioGenerationMode == StudioGenerationMode.SINGLE_LESSON) {
                         // Task Blueprint Carousel
                         EduPanel(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = stringResource(R.string.studio_task_heading),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = EduInk
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.studio_task_heading),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = EduInk,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = onOpenPromptSourcesDialog,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.45f)),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("studio_prompt_sources_button")
+                                ) {
+                                    Text(
+                                        text = "المخططات والأوامر",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EduPurple,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
 
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1538,13 +1579,40 @@ private fun StudioWorkbench(
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text("معاينة الأنشطة التعليمية (JSON)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                                         }
-                                        Text(
-                                            text = "يتم إنشاء الحزمة ونشرها للطالب بعد اعتماد المسودة من قائمة المسودات.",
-                                            color = EduMuted,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            modifier = Modifier.padding(horizontal = 4.dp)
-                                        )
                                     }
+                                }
+                            }
+                            if (studioTask == TaskType.EDUCATIONAL_ACTIVITIES) {
+                                OutlinedButton(
+                                    onClick = { onPublishInteractiveBundle(null) },
+                                    enabled = !isBusy && selectedLesson != null,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, EduGreen),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("publish_interactive_bundle_button")
+                                ) {
+                                    Icon(Icons.Rounded.Publish, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("بناء ونشر حزمة الأنشطة للطالب", color = EduGreenDark, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            if (studioTask == TaskType.CONTENT_REVIEW || taskDrafts.any { it.task == TaskType.CONTENT_REVIEW }) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = EduLilac.copy(alpha = 0.55f),
+                                    border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.35f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("content_review_readonly_notice")
+                                ) {
+                                    Text(
+                                        text = "تقارير المراجعة بالذكاء الاصطناعي مخصصة للقراءة والتدقيق فقط؛ لا تُعتمد ولا تُنشر للطلاب.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = EduInk,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
                                 }
                             }
                         }
@@ -1558,11 +1626,14 @@ private fun StudioWorkbench(
                             )
                             taskDrafts.forEach { draft ->
                                 val statusEnum = DraftStatus.fromId(draft.status)
+                                val isFinalized = statusEnum == DraftStatus.APPROVED || statusEnum == DraftStatus.PUBLISHED
+                                val canApproveDraft = draft.task != TaskType.CONTENT_REVIEW && !isFinalized
                                 EduPanel(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(16.dp))
                                         .clickable { onLoadDraft(draft) }
+                                        .testTag("studio_draft_card_${draft.id}")
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1571,12 +1642,12 @@ private fun StudioWorkbench(
                                     ) {
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
-                                            color = if (statusEnum == DraftStatus.APPROVED) EduMint else EduLilac
+                                            color = if (isFinalized) EduMint else EduLilac
                                         ) {
                                             Text(
                                                 text = "v${draft.version} • ${draft.task.labelAr}",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = if (statusEnum == DraftStatus.APPROVED) EduGreenDark else EduPurple,
+                                                color = if (isFinalized) EduGreenDark else EduPurple,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                             )
@@ -1606,13 +1677,15 @@ private fun StudioWorkbench(
                                                 )
                                             }
                                         }
-                                        if (statusEnum != DraftStatus.APPROVED) {
+                                        if (canApproveDraft) {
                                             IconButton(
                                                 onClick = {
                                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                     onApproveDraft(draft.id)
                                                 },
-                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("approve_draft_${draft.id}")
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Outlined.CheckCircle,
@@ -1660,6 +1733,8 @@ private fun StudioWorkbench(
                                 }
                                 matchingCloudDrafts.forEach { cd ->
                                     val cdStatus = cd.statusOrDefault()
+                                    val isCdFinalized = cdStatus == DraftStatus.APPROVED || cdStatus == DraftStatus.PUBLISHED
+                                    val canApproveCloud = cd.taskTypeOrDefault() != TaskType.CONTENT_REVIEW && !isCdFinalized
                                     EduPanel(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1673,12 +1748,12 @@ private fun StudioWorkbench(
                                         ) {
                                             Surface(
                                                 shape = RoundedCornerShape(8.dp),
-                                                color = if (cdStatus == DraftStatus.APPROVED) EduMint else EduLilac
+                                                color = if (isCdFinalized) EduMint else EduLilac
                                             ) {
                                                 Text(
                                                     text = "سحابة v${cd.version} • ${cd.taskTypeOrDefault().labelAr}",
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = if (cdStatus == DraftStatus.APPROVED) EduGreenDark else EduPurple,
+                                                    color = if (isCdFinalized) EduGreenDark else EduPurple,
                                                     fontWeight = FontWeight.Bold,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                                 )
@@ -1696,7 +1771,7 @@ private fun StudioWorkbench(
                                                     maxLines = 2
                                                 )
                                             }
-                                            if (cdStatus != DraftStatus.APPROVED) {
+                                            if (canApproveCloud) {
                                                 IconButton(
                                                     onClick = { onApproveCloudDraft(cd) },
                                                     modifier = Modifier.minimumInteractiveComponentSize()

@@ -175,6 +175,7 @@ fun QuestionBankScreen(
     var selectedSourceFilter by remember { mutableStateOf(QuestionSourceFilter.ALL) }
     var onlyCurrentLesson by remember { mutableStateOf(false) }
     var onlyLessonPassQuiz by remember { mutableStateOf(false) }
+    var showTypeDifficultyFilters by remember { mutableStateOf(false) }
     var selectedSubjectKey by remember(workspace?.workspaceId) { mutableStateOf("") }
     var selectedBookKey by remember(workspace?.workspaceId) { mutableStateOf("") }
     var selectedUnitKey by remember(workspace?.workspaceId) { mutableStateOf("") }
@@ -298,8 +299,8 @@ fun QuestionBankScreen(
                 .widthIn(max = 1000.dp)
                 .fillMaxSize()
                 .testTag("question_bank_list"),
-            contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item(key = "qb_hero") {
                 Surface(
@@ -310,8 +311,8 @@ fun QuestionBankScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
                             text = "QUESTION BANK & ASSESSMENT",
@@ -329,8 +330,10 @@ fun QuestionBankScreen(
                             color = EduHeroSub
                         )
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             EduPill(
                                 text = "بنك الأسئلة (${questions.size})",
@@ -428,8 +431,63 @@ fun QuestionBankScreen(
             }
 
             if (activeTab == 0) {
+                item(key = "qb_pass_quiz_summary") {
+                    EduPanel(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lesson_pass_quiz_summary_card"),
+                        contentPadding = PaddingValues(10.dp),
+                        borderColor = if (effectiveSelectedPassQuizCount > 0) EduGreen else EduLine,
+                        containerColor = if (effectiveSelectedPassQuizCount > 0) EduMint.copy(alpha = 0.25f) else EduWhite
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = if (selectedLesson != null) {
+                                        "اختبار اجتياز الدرس: ${selectedLesson.title}"
+                                    } else {
+                                        "أسئلة اختبار اجتياز الدرس"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = EduInk
+                                )
+                                Text(
+                                    text = if (selectedLesson != null) {
+                                        "المختار للدرس الحالي: $effectiveSelectedPassQuizCount سؤال • إجمالي كل الدروس: ${selectedPassQuizAllLessons.size}"
+                                    } else {
+                                        "إجمالي الأسئلة المختارة لاجتياز الدروس: $effectiveSelectedPassQuizCount سؤال"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (effectiveSelectedPassQuizCount > 0) EduGreenDark else EduMuted,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.testTag("lesson_pass_quiz_selected_count")
+                                )
+                            }
+                        }
+                        if (effectiveSelectedPassQuizCount == 0) {
+                            Text(
+                                text = if (selectedLesson != null) {
+                                    "لم يُختر أي سؤال لاختبار اجتياز الدرس بعد. فعّل التبديل على أسئلة الاختيار من متعدد أو الصح والخطأ المعتمدة فقط — لا يتم اعتماد أسئلة الكتاب تلقائياً."
+                                } else {
+                                    "فعّل التبديل على الأسئلة المعتمدة لاختيارها لاختبار اجتياز الدرس."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduOrange,
+                                modifier = Modifier.testTag("lesson_pass_quiz_empty_state")
+                            )
+                        }
+                    }
+                }
+
                 item(key = "qb_filters") {
-                    EduPanel(modifier = Modifier.fillMaxWidth()) {
+                    EduPanel(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(10.dp)
+                    ) {
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
@@ -454,17 +512,120 @@ fun QuestionBankScreen(
                                 .testTag("question_search_input")
                         )
 
-                        if (workspace != null) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = "المسار الأكاديمي • الصف",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = EduGreenDark,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.testTag("qb_hierarchy_grade")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            QuestionSourceFilter.entries.forEach { sf ->
+                                EduPill(
+                                    text = sf.labelAr,
+                                    active = selectedSourceFilter == sf,
+                                    onClick = { selectedSourceFilter = sf },
+                                    testTag = "qb_source_filter_${sf.name.lowercase()}"
+                                )
+                            }
+                            EduPill(
+                                text = "في اختبار اجتياز الدرس (${selectedPassQuizAllLessons.size})",
+                                active = onlyLessonPassQuiz,
+                                onClick = { onlyLessonPassQuiz = !onlyLessonPassQuiz },
+                                testTag = "qb_filter_pass_quiz_only"
+                            )
+                            val activeMoreCount = (if (selectedType != null) 1 else 0) +
+                                (if (selectedDifficulty != null) 1 else 0) +
+                                (if (selectedLesson != null && onlyCurrentLesson) 1 else 0)
+                            EduPill(
+                                text = if (showTypeDifficultyFilters) {
+                                    "إخفاء نوع/مستوى السؤال"
+                                } else if (activeMoreCount > 0) {
+                                    "تصفية النوع والمستوى ($activeMoreCount)"
+                                } else {
+                                    "تصفية النوع والمستوى"
+                                },
+                                active = showTypeDifficultyFilters || activeMoreCount > 0,
+                                onClick = { showTypeDifficultyFilters = !showTypeDifficultyFilters },
+                                testTag = "qb_toggle_type_difficulty_filters"
+                            )
+                        }
+
+                        if (showTypeDifficultyFilters) {
+                            if (selectedLesson != null) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    EduPill(
+                                        text = "كل الدروس (${questions.size})",
+                                        active = !onlyCurrentLesson,
+                                        onClick = { onlyCurrentLesson = false }
                                     )
-                                    if (workspaces.isNotEmpty()) {
+                                    EduPill(
+                                        text = "الدرس: ${selectedLesson.title}",
+                                        active = onlyCurrentLesson,
+                                        onClick = { onlyCurrentLesson = true }
+                                    )
+                                }
+                            }
+
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                EduPill(
+                                    text = "كل الأنواع",
+                                    active = selectedType == null,
+                                    onClick = { selectedType = null }
+                                )
+                                QuestionType.entries.forEach { t ->
+                                    EduPill(
+                                        text = t.labelAr,
+                                        active = selectedType == t,
+                                        onClick = { selectedType = t }
+                                    )
+                                }
+                            }
+
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                EduPill(
+                                    text = "كل المستويات",
+                                    active = selectedDifficulty == null,
+                                    onClick = { selectedDifficulty = null }
+                                )
+                                QuestionDifficulty.entries.forEach { d ->
+                                    EduPill(
+                                        text = d.labelAr,
+                                        active = selectedDifficulty == d,
+                                        onClick = { selectedDifficulty = d }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (workspace != null) {
+                    item(key = "qb_hierarchy_filters") {
+                        EduPanel(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(10.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                if (workspaces.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = "المسار الأكاديمي",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = EduGreenDark,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.testTag("qb_hierarchy_grade")
+                                        )
                                         Row(
                                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                             horizontalArrangement = Arrangement.spacedBy(7.dp)
@@ -483,7 +644,20 @@ fun QuestionBankScreen(
                                                 )
                                             }
                                         }
-                                    } else {
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "المسار الأكاديمي",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = EduGreenDark,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.testTag("qb_hierarchy_grade")
+                                        )
                                         Text(
                                             text = gradeNamesByKey[workspace.gradeKey]?.takeIf { it.isNotBlank() } ?: "الصف الحالي",
                                             style = MaterialTheme.typography.bodySmall,
@@ -607,127 +781,6 @@ fun QuestionBankScreen(
                                     }
                                 }
                             }
-                        }
-
-                        if (selectedLesson != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                EduPill(
-                                    text = "كل الدروس (${questions.size})",
-                                    active = !onlyCurrentLesson,
-                                    onClick = { onlyCurrentLesson = false }
-                                )
-                                EduPill(
-                                    text = "الدرس: ${selectedLesson.title}",
-                                    active = onlyCurrentLesson,
-                                    onClick = { onlyCurrentLesson = true }
-                                )
-                            }
-                        }
-
-                        Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                            EduPill(
-                                text = "كل الأنواع",
-                                active = selectedType == null,
-                                onClick = { selectedType = null }
-                            )
-                            QuestionType.entries.forEach { t ->
-                                EduPill(
-                                    text = t.labelAr,
-                                    active = selectedType == t,
-                                    onClick = { selectedType = t }
-                                )
-                            }
-                        }
-
-                        Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                            QuestionSourceFilter.entries.forEach { sf ->
-                                EduPill(
-                                    text = sf.labelAr,
-                                    active = selectedSourceFilter == sf,
-                                    onClick = { selectedSourceFilter = sf },
-                                    testTag = "qb_source_filter_${sf.name.lowercase()}"
-                                )
-                            }
-                        }
-
-                        Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                            EduPill(
-                                text = "كل المستويات",
-                                active = selectedDifficulty == null,
-                                onClick = { selectedDifficulty = null }
-                            )
-                            QuestionDifficulty.entries.forEach { d ->
-                                EduPill(
-                                    text = d.labelAr,
-                                    active = selectedDifficulty == d,
-                                    onClick = { selectedDifficulty = d }
-                                )
-                            }
-                            EduPill(
-                                text = "في اختبار اجتياز الدرس (${selectedPassQuizAllLessons.size})",
-                                active = onlyLessonPassQuiz,
-                                onClick = { onlyLessonPassQuiz = !onlyLessonPassQuiz },
-                                testTag = "qb_filter_pass_quiz_only"
-                            )
-                        }
-                    }
-                }
-
-                item(key = "qb_pass_quiz_summary") {
-                    EduPanel(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("lesson_pass_quiz_summary_card"),
-                        borderColor = if (effectiveSelectedPassQuizCount > 0) EduGreen else EduLine,
-                        containerColor = if (effectiveSelectedPassQuizCount > 0) EduMint.copy(alpha = 0.25f) else EduWhite
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = if (selectedLesson != null) {
-                                        "اختبار اجتياز الدرس: ${selectedLesson.title}"
-                                    } else {
-                                        "أسئلة اختبار اجتياز الدرس"
-                                    },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = EduInk
-                                )
-                                Text(
-                                    text = if (selectedLesson != null) {
-                                        "المختار للدرس الحالي: $effectiveSelectedPassQuizCount سؤال • إجمالي كل الدروس: ${selectedPassQuizAllLessons.size}"
-                                    } else {
-                                        "إجمالي الأسئلة المختارة لاجتياز الدروس: $effectiveSelectedPassQuizCount سؤال"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (effectiveSelectedPassQuizCount > 0) EduGreenDark else EduMuted,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.testTag("lesson_pass_quiz_selected_count")
-                                )
-                            }
-                        }
-                        if (effectiveSelectedPassQuizCount == 0) {
-                            Text(
-                                text = "لم يُختر أي سؤال لاختبار اجتياز الدرس بعد. فعّل التبديل على أسئلة الاختيار من متعدد أو الصح والخطأ المعتمدة فقط — لا يتم اعتماد أسئلة الكتاب تلقائياً.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = EduOrange,
-                                modifier = Modifier.testTag("lesson_pass_quiz_empty_state")
-                            )
                         }
                     }
                 }
@@ -1067,19 +1120,35 @@ fun QuestionBankScreen(
 
     activeTimedAssessment?.let { asm ->
         val byId = questions.associateBy { it.id }
-        val examQuestions = asm.questionIds.mapNotNull { byId[it] }.filter { it.reviewed }
-        if (examQuestions.size != asm.questionIds.size) {
+        val launchValidation = LessonQuizSourcePolicy.validateAssessmentForLaunch(asm, byId)
+        if (!launchValidation.isValid) {
             AlertDialog(
                 onDismissRequest = { activeTimedAssessment = null },
-                title = { Text("تعذر بدء التقييم") },
-                text = { Text("بعض أسئلة هذا التقييم لم تعد معتمدة للمراجعة. راجع بنك الأسئلة وحدّث التقييم قبل تشغيله.") },
+                containerColor = EduWhite,
+                title = { Text("تعذر بدء التقييم", color = EduInk) },
+                text = {
+                    Text(
+                        text = launchValidation.failureReasonAr.ifBlank {
+                            "تعذر تشغيل التقييم لعدم مطابقة الأسئلة لسياسة الامتحان المعتمدة."
+                        },
+                        color = EduInk,
+                        modifier = Modifier.testTag("assessment_launch_blocked_reason")
+                    )
+                },
                 confirmButton = {
-                    TextButton(onClick = { activeTimedAssessment = null }) {
-                        Text("حسناً")
+                    TextButton(
+                        onClick = { activeTimedAssessment = null },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("assessment_launch_blocked_confirm")
+                    ) {
+                        Text("حسناً", color = EduGreenDark, fontWeight = FontWeight.Bold)
                     }
-                }
+                },
+                modifier = Modifier.testTag("assessment_launch_blocked_dialog")
             )
-        } else if (examQuestions.isNotEmpty()) {
+        } else {
+            val examQuestions = launchValidation.eligibleQuestions
             TimedExamRunnerDialog(
                 assessment = asm,
                 questions = examQuestions,
@@ -1102,8 +1171,6 @@ fun QuestionBankScreen(
                     )
                 }
             )
-        } else {
-            activeTimedAssessment = null
         }
     }
 }
