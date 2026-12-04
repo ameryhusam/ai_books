@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.LayoutDirection
@@ -42,6 +43,7 @@ import com.example.model.QuestionDifficulty
 import com.example.model.QuestionItem
 import com.example.model.QuestionSourceType
 import com.example.model.QuestionType
+import com.example.data.local.ConceptEntity
 import com.example.model.TaskType
 import com.example.model.UnitCompletionStatus
 import com.example.model.UserRole
@@ -476,4 +478,66 @@ class ResponsiveRoleAndPolicyUiTest {
         composeRule.onNodeWithTag("publish_interactive_bundle_button").performClick()
         assertTrue(bundlePublished)
     }
+
+    @Test
+    fun questionBankShowsApprovedConceptTitlesInsteadOfTechnicalKeysInRtlCompactLayout() {
+        val question = QuestionItem(
+            id = "q-concept-title",
+            workspaceId = "ws-1",
+            gradeKey = "G04",
+            bookKey = "ARAB",
+            unitKey = "unit_01",
+            lessonKey = "lesson_01",
+            lessonTitle = "الدرس",
+            type = QuestionType.MCQ,
+            prompt = "ما ناتج 2 + 2؟",
+            options = listOf("3", "4"),
+            correctAnswer = "4",
+            rationale = "نجمع العددين.",
+            difficulty = QuestionDifficulty.EASY,
+            sourcePages = "5",
+            fingerprint = "fp-concept-title",
+            reviewed = true,
+            createdAt = "2026-12-05T00:00:00Z",
+            conceptTag = "الجمع",
+            conceptKeys = listOf("math.addition")
+        )
+        val concept = ConceptEntity(
+            id = "concept-addition",
+            workspaceId = "ws-1",
+            conceptKey = "math.addition",
+            title = "الجمع",
+            description = "جمع عددين",
+            sourceEvidence = "درس العمليات",
+            reviewStatus = "APPROVED",
+            createdAt = "2026-12-05T00:00:00Z",
+            approvedAt = "2026-12-05T00:00:00Z",
+            approvedBy = "teacher-1"
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    Box(modifier = Modifier.width(320.dp).height(900.dp)) {
+                        QuestionBankScreen(
+                            questions = listOf(question),
+                            selectedLesson = null,
+                            hasWorkspace = true,
+                            onAddManualQuestion = { _, _, _, _, _, _, _ -> },
+                            onToggleReviewed = { _, _ -> },
+                            onDeleteQuestion = {},
+                            onQuizCompleted = { _, _, _, _ -> },
+                            onOpenStudio = {},
+                            concepts = listOf(concept)
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("الجمع").assertIsDisplayed()
+        composeRule.onNodeWithText("math.addition").assertDoesNotExist()
+    }
+
+
 }
