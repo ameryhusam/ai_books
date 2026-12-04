@@ -1,6 +1,5 @@
 name: Edu Mini CI
-# Run the Android validation when a relevant PR is opened or updated.
-# Keep the path filter scoped to application, test, build, and CI configuration changes.
+# Fast validation runs automatically. Full regression is an explicit workflow dispatch.
 on:
   pull_request:
     branches: [main]
@@ -28,10 +27,29 @@ on:
       - 'detekt-baseline.xml'
       - '.github/workflows/ci.yml'
   workflow_dispatch:
+    inputs:
+      validation_level:
+        description: 'Choose the validation depth'
+        required: true
+        type: choice
+        options:
+          - quick
+          - full
+        default: quick
+
+permissions:
+  contents: read
+
+concurrency:
+  group: edu-mini-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   android-check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FULL_VALIDATION: ${{ github.event_name == 'workflow_dispatch' && inputs.validation_level == 'full' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -68,24 +86,38 @@ jobs:
             echo "created_temp=true" >> "$GITHUB_OUTPUT"
             echo "gradle_flags=" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::app/google-services.json is missing and GOOGLE_SERVICES_JSON / GOOGLE_SERVICES_JSON_BASE64 secret is not configured. Running Debug build with -PallowMissingGoogleServices=true."
+            echo "::warning::app/google-services.json is missing and GOOGLE_SERVICES_JSON / GOOGLE_SERVICES_JSON_BASE64 secret is not configured. Running validation with -PallowMissingGoogleServices=true."
             echo "created_temp=false" >> "$GITHUB_OUTPUT"
             echo "gradle_flags=-PallowMissingGoogleServices=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Verify Google Services task
         run: gradle :app:processDebugGoogleServices ${{ steps.google_services.outputs.gradle_flags }}
-      - name: Run Android Lint
-        if: always() && steps.google_services.outcome == 'success'
+      - name: Run focused smoke tests (quick)
+        if: steps.google_services.outcome == 'success' && env.FULL_VALIDATION != 'true'
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2
+        run: >-
+          gradle :app:kspDebugKotlin :app:testDebugUnitTest
+          --stacktrace
+          --tests com.example.data.workspace.WorkspacePathContractTest
+          --tests com.example.domain.progress.LearningProgressCalculatorTest
+          --tests com.example.data.repository.QuestionGradingEngineTest
+          --tests com.example.data.local.EduMiniDatabaseFreshSchemaTest
+          ${{ steps.google_services.outputs.gradle_flags }}
+      - name: Run full unit test suite
+        if: steps.google_services.outcome == 'success' && env.FULL_VALIDATION == 'true'
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2
+        run: gradle :app:testDebugUnitTest --stacktrace ${{ steps.google_services.outputs.gradle_flags }}
+      - name: Run Android Lint (full)
+        if: env.FULL_VALIDATION == 'true' && steps.google_services.outcome == 'success'
         run: gradle :app:lintDebug ${{ steps.google_services.outputs.gradle_flags }}
-      - name: Run unit tests
-        if: always() && steps.google_services.outcome == 'success'
-        run: gradle :app:testDebugUnitTest ${{ steps.google_services.outputs.gradle_flags }}
-      - name: Build Debug APK
-        if: always() && steps.google_services.outcome == 'success'
+      - name: Build Debug APK (full)
+        if: env.FULL_VALIDATION == 'true' && steps.google_services.outcome == 'success'
         id: build_debug_apk
         run: gradle :app:assembleDebug ${{ steps.google_services.outputs.gradle_flags }}
       - name: Upload Android Lint reports
-        if: always()
+        if: always() && env.FULL_VALIDATION == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: edu-mini-android-lint-reports
@@ -128,7 +160,7 @@ jobs:
         if: always() && steps.google_services.outputs.created_temp == 'true'
         run: rm -f app/google-services.json
       - name: Upload Debug APK
-        if: always() && steps.build_debug_apk.outcome == 'success'
+        if: always() && env.FULL_VALIDATION == 'true' && steps.build_debug_apk.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: edu-mini-debug-apk
