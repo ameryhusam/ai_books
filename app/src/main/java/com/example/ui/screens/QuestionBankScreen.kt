@@ -193,7 +193,7 @@ fun QuestionBankScreen(
         workspace?.books.orEmpty()
             .filter { book -> workspaceLessons.any { it.bookKey == book.bookKey } }
             .distinctBy { it.subjectKey }
-            .sortedBy { it.subjectName?.ifBlank { null } ?: it.subjectKey }
+            .sortedBy { it.subjectName?.takeIf { name -> name.isNotBlank() } ?: it.subjectKey }
     }
     val availableBooks = remember(workspace, selectedSubjectKey, workspaceLessons) {
         workspace?.books.orEmpty().filter { book ->
