@@ -142,6 +142,8 @@ class BookRegistrationScreenUiTest {
 
         // PDF Source summary + filename smart suggestion
         composeRule.onNodeWithTag("pdf_source_summary_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("book_cover_large_preview").assertIsDisplayed()
+        composeRule.onNodeWithTag("book_cover_metadata_summary").assertIsDisplayed()
         composeRule.onNodeWithTag("apply_filename_suggestion_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals("G04", reviewState.draft.gradeKey)
