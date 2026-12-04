@@ -11,9 +11,13 @@ class LessonAuthoringOrchestratorTest {
         val plan = LessonAuthoringOrchestrator.fullLessonPlan()
 
         assertTrue(plan.indexOf(TaskType.OBJECTIVES) < plan.indexOf(TaskType.CONCEPTS))
-        assertTrue(plan.indexOf(TaskType.CONCEPTS) < plan.indexOf(TaskType.SOURCE_QUESTIONS))
-        assertTrue(plan.indexOf(TaskType.SOURCE_QUESTIONS) < plan.indexOf(TaskType.EXPLANATION))
-        assertTrue(plan.indexOf(TaskType.EXPLANATION) < plan.indexOf(TaskType.QUESTIONS))
+        assertTrue(plan.indexOf(TaskType.CONCEPTS) < plan.indexOf(TaskType.EXPLANATION))
+        assertTrue(plan.indexOf(TaskType.EXPLANATION) < plan.indexOf(TaskType.VOCABULARY))
+        assertTrue(plan.indexOf(TaskType.VOCABULARY) < plan.indexOf(TaskType.WORKED_EXAMPLES))
+        assertTrue(plan.indexOf(TaskType.WORKED_EXAMPLES) < plan.indexOf(TaskType.SUMMARY))
+        assertTrue(plan.indexOf(TaskType.SUMMARY) < plan.indexOf(TaskType.SOURCE_QUESTIONS))
+        assertTrue(plan.indexOf(TaskType.SOURCE_QUESTIONS) < plan.indexOf(TaskType.LESSON_REVIEW))
+        assertTrue(plan.indexOf(TaskType.LESSON_REVIEW) < plan.indexOf(TaskType.QUESTIONS))
         assertTrue(plan.indexOf(TaskType.QUESTIONS) < plan.indexOf(TaskType.INTERACTIVE_LESSON))
     }
 
