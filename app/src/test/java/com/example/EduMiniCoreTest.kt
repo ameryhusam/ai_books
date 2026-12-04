@@ -6585,6 +6585,20 @@ class EduMiniCoreTest {
             db.close()
         }
     }
+
+    @Test
+    fun geminiSchemaNormalizationRemovesAdditionalPropertiesAtEveryDepthAndPreservesCanonicalInput() {
+        val canonical = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"type":"object","additionalProperties":false,"properties":{"items":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"name":{"type":"string"}}}}}}"""
+        )
+        val normalized = AiGenerationService().normalizeGeminiSchema(canonical).toString()
+
+        assertTrue(normalized.contains("\"OBJECT\""))
+        assertTrue(normalized.contains("\"ARRAY\""))
+        assertTrue(normalized.contains("\"STRING\""))
+        assertTrue(!normalized.contains("additionalProperties"))
+        assertTrue(canonical.toString().contains("additionalProperties"))
+    }
 }
 
 private val testKeyStoreMap = java.util.concurrent.ConcurrentHashMap<String, java.security.Key>()
