@@ -773,9 +773,6 @@ private fun AuthenticatedEduMiniContent(
                                 AppPage.LIBRARY -> LibraryScreen(
                                     workspace = state.workspace,
                                     workspaces = state.workspaces,
-                                    onSelectWorkspace = viewModel::selectWorkspace,
-                                    gradeNamesByKey = state.curriculumGrades,
-                                    subjectNamesByKey = state.curriculumSubjects,
                                     workspaces = state.workspaces,
                                     selectedBookKey = state.selectedBookKey,
                                     selectedLesson = state.selectedLesson,
@@ -935,6 +932,10 @@ private fun AuthenticatedEduMiniContent(
                                 AppPage.QUIZ_BANK -> QuestionBankScreen(
                                     questions = workspaceQuestions,
                                     workspace = state.workspace,
+                                    workspaces = state.workspaces,
+                                    onSelectWorkspace = viewModel::selectWorkspace,
+                                    gradeNamesByKey = state.curriculumGrades,
+                                    subjectNamesByKey = state.curriculumSubjects,
                                     assessments = workspaceAssessments,
                                     attempts = workspaceAttempts,
                                     questionStats = questionStats,
