@@ -634,6 +634,7 @@ fun DashboardScreen(
                                 LearningPathNodeRow(
                                     stepNumber = idx + 1,
                                     isLast = idx == unitPath.nodes.lastIndex,
+                                    isRightAligned = idx % 2 == 1,
                                     node = node,
                                     showApprovedOnly = isLearner,
                                     showStudioAction = !isLearner,
@@ -2036,6 +2037,7 @@ private fun UnitPathHeaderCard(
 private fun LearningPathNodeRow(
     stepNumber: Int,
     isLast: Boolean,
+    isRightAligned: Boolean = false,
     node: LearningLessonNode,
     showApprovedOnly: Boolean,
     showStudioAction: Boolean,
@@ -2065,229 +2067,256 @@ private fun LearningPathNodeRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .width(34.dp)
-                .fillMaxHeight()
+        if (isRightAligned) {
+            Spacer(modifier = Modifier.width(16.dp))
+            LearningPathNodeCard(
+                modifier = Modifier.weight(1f),
+                node = node,
+                displayStatus = displayStatus,
+                borderColor = borderColor,
+                bgColor = bgColor,
+                visibleDraftsCount = visibleDraftsCount,
+                visiblePackagesCount = visiblePackagesCount,
+                showStudioAction = showStudioAction,
+                lessonQuizPassPercent = lessonQuizPassPercent,
+                onOpenStudentStudy = onOpenStudentStudy,
+                onPreviewPdf = onPreviewPdf,
+                onOpenInStudio = onOpenInStudio
+            )
+            LearningPathTimelineRail(
+                stepNumber = stepNumber,
+                isLast = isLast,
+                nodeColor = nodeColor,
+                isCompleted = node.isCompleted,
+                modifier = Modifier.width(34.dp).fillMaxHeight()
+            )
+        } else {
+            LearningPathTimelineRail(
+                stepNumber = stepNumber,
+                isLast = isLast,
+                nodeColor = nodeColor,
+                isCompleted = node.isCompleted,
+                modifier = Modifier.width(34.dp).fillMaxHeight()
+            )
+            LearningPathNodeCard(
+                modifier = Modifier.weight(1f),
+                node = node,
+                displayStatus = displayStatus,
+                borderColor = borderColor,
+                bgColor = bgColor,
+                visibleDraftsCount = visibleDraftsCount,
+                visiblePackagesCount = visiblePackagesCount,
+                showStudioAction = showStudioAction,
+                lessonQuizPassPercent = lessonQuizPassPercent,
+                onOpenStudentStudy = onOpenStudentStudy,
+                onPreviewPdf = onPreviewPdf,
+                onOpenInStudio = onOpenInStudio
+            )
+            Spacer(modifier = Modifier.width(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun LearningPathTimelineRail(
+    stepNumber: Int,
+    isLast: Boolean,
+    nodeColor: Color,
+    isCompleted: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier.fillMaxHeight()
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = if (isCompleted) EduGreen else EduWhite,
+            border = BorderStroke(2.dp, nodeColor),
+            modifier = Modifier.size(32.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = if (node.isCompleted) EduGreen else EduWhite,
-                border = BorderStroke(2.dp, nodeColor),
-                modifier = Modifier.size(32.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (node.isCompleted) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "مكتمل",
-                            tint = EduWhite,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    } else {
-                        Text(
-                            text = stepNumber.toString(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = nodeColor
-                        )
-                    }
-                }
-            }
-            if (!isLast) {
-                Canvas(
-                    modifier = Modifier
-                        .width(3.dp)
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .padding(vertical = 4.dp)
-                ) {
-                    drawLine(
-                        color = if (node.isCompleted) EduGreen else EduLine,
-                        start = Offset(size.width / 2f, 0f),
-                        end = Offset(size.width / 2f, size.height),
-                        strokeWidth = 3.dp.toPx(),
-                        cap = StrokeCap.Round
+            Box(contentAlignment = Alignment.Center) {
+                if (isCompleted) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "مكتمل",
+                        tint = EduWhite,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else {
+                    Text(
+                        text = stepNumber.toString(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = nodeColor
                     )
                 }
             }
         }
+        if (!isLast) {
+            Canvas(
+                modifier = Modifier
+                    .width(3.dp)
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(vertical = 4.dp)
+            ) {
+                drawLine(
+                    color = if (isCompleted) EduGreen else EduLine,
+                    start = Offset(size.width / 2f, 0f),
+                    end = Offset(size.width / 2f, size.height),
+                    strokeWidth = 3.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+    }
+}
 
-        EduPanel(
-            modifier = Modifier
-                .weight(1f)
-                .padding(bottom = 2.dp),
-            containerColor = bgColor,
-            borderColor = borderColor
+@Composable
+private fun LearningPathNodeCard(
+    modifier: Modifier,
+    node: LearningLessonNode,
+    displayStatus: LearningNodeStatus,
+    borderColor: Color,
+    bgColor: Color,
+    visibleDraftsCount: Int,
+    visiblePackagesCount: Int,
+    showStudioAction: Boolean,
+    lessonQuizPassPercent: Int,
+    onOpenStudentStudy: () -> Unit,
+    onPreviewPdf: (() -> Unit)?,
+    onOpenInStudio: () -> Unit
+) {
+    EduPanel(
+        modifier = modifier.padding(bottom = 2.dp),
+        containerColor = bgColor,
+        borderColor = borderColor
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = node.lesson.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = EduInk
+                )
+                val details = buildString {
+                    append(displayStatus.labelAr)
+                    node.lesson.pageRange?.let { append(" • ص $it") }
+                    if (node.questionsCount > 0) append(" • ${node.questionsCount} سؤال")
+                }
+                Text(
+                    text = details,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduMuted
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = EduYellow.copy(alpha = 0.25f)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = node.lesson.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = EduInk
-                    )
-                    val details = buildString {
-                        append(displayStatus.labelAr)
-                        node.lesson.pageRange?.let { append(" • ص $it") }
-                        if (node.questionsCount > 0) append(" • ${node.questionsCount} سؤال")
-                    }
-                    Text(
-                        text = details,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EduMuted
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = EduYellow.copy(alpha = 0.25f)
-                ) {
-                    Text(
-                        text = "${node.pointsEarned}/${node.maxPossiblePoints} XP",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = EduInk,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
+                Text(
+                    text = "${node.pointsEarned}/${node.maxPossiblePoints} XP",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EduInk,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
             }
+        }
 
-            if (node.hasGeneratedMaterials || node.quizAttemptedCount > 0) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (visibleDraftsCount > 0) {
-                        LessonMetaChip(
-                            icon = Icons.Rounded.Description,
-                            label = "ملخص/شرح ($visibleDraftsCount)",
-                            tint = EduBlue
-                        )
-                    }
-                    if (visiblePackagesCount > 0) {
-                        LessonMetaChip(
-                            icon = Icons.Rounded.Code,
-                            label = "تفاعلي ($visiblePackagesCount)",
-                            tint = EduPurple
-                        )
-                    }
-                    if (node.questionsCount > 0) {
-                        LessonMetaChip(
-                            icon = Icons.Rounded.Quiz,
-                            label = "اختبار: ${node.questionsCount} سؤال",
-                            tint = EduGreenDark
-                        )
-                    }
-                }
-            }
-
+        if (node.hasGeneratedMaterials || node.quizAttemptedCount > 0) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Button(
-                    onClick = onOpenStudentStudy,
+                if (visibleDraftsCount > 0) {
+                    LessonMetaChip(icon = Icons.Rounded.Description, label = "ملخص/شرح ($visibleDraftsCount)", tint = EduBlue)
+                }
+                if (visiblePackagesCount > 0) {
+                    LessonMetaChip(icon = Icons.Rounded.Code, label = "تفاعلي ($visiblePackagesCount)", tint = EduPurple)
+                }
+                if (node.questionsCount > 0) {
+                    LessonMetaChip(icon = Icons.Rounded.Quiz, label = "اختبار: ${node.questionsCount} سؤال", tint = EduGreenDark)
+                }
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Button(
+                onClick = onOpenStudentStudy,
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("path_study_${node.lesson.lessonKey}")
+            ) {
+                Icon(imageVector = Icons.Rounded.School, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = if (node.isCompleted) "مراجعة الدرس" else "دراسة الدرس والاختبار",
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+            if (onPreviewPdf != null) {
+                OutlinedButton(
+                    onClick = onPreviewPdf,
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = EduGreen,
-                        contentColor = EduWhite
-                    ),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("path_study_${node.lesson.lessonKey}")
+                    border = BorderStroke(1.dp, EduGreen),
+                    modifier = Modifier.minimumInteractiveComponentSize().testTag("path_pdf_${node.lesson.lessonKey}")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.School,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = if (node.isCompleted) "مراجعة الدرس" else "دراسة الدرس والاختبار",
-                        style = MaterialTheme.typography.labelMedium
-                    )
+                    Icon(imageVector = Icons.Outlined.Image, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("صفحات", style = MaterialTheme.typography.labelMedium, color = EduGreenDark)
                 }
-                if (onPreviewPdf != null) {
-                    OutlinedButton(
-                        onClick = onPreviewPdf,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, EduGreen),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("path_pdf_${node.lesson.lessonKey}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Image,
-                            contentDescription = null,
-                            tint = EduGreenDark,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "صفحات",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = EduGreenDark
-                        )
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = when {
+                    node.isCompleted -> EduMint
+                    node.quizAttemptedCount > 0 -> EduOrange.copy(alpha = 0.14f)
+                    else -> EduBg
+                },
+                border = BorderStroke(
+                    1.dp,
+                    when {
+                        node.isCompleted -> EduGreen
+                        node.quizAttemptedCount > 0 -> EduOrange
+                        else -> EduLine
                     }
-                }
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = when {
-                        node.isCompleted -> EduMint
-                        node.quizAttemptedCount > 0 -> EduOrange.copy(alpha = 0.14f)
-                        else -> EduBg
+                )
+            ) {
+                Text(
+                    text = when {
+                        node.isCompleted -> "مكتمل بالاختبار ✓"
+                        node.quizAttemptedCount > 0 -> "أعد الاختبار (${lessonQuizPassPercent}%+)"
+                        else -> "يُكمل باجتياز الاختبار"
                     },
-                    border = BorderStroke(
-                        1.dp,
-                        when {
-                            node.isCompleted -> EduGreen
-                            node.quizAttemptedCount > 0 -> EduOrange
-                            else -> EduLine
-                        }
-                    )
+                    style = MaterialTheme.typography.labelSmall,
+                    color = when {
+                        node.isCompleted -> EduGreenDark
+                        node.quizAttemptedCount > 0 -> EduInk
+                        else -> EduMuted
+                    },
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+            }
+            if (showStudioAction) {
+                OutlinedButton(
+                    onClick = onOpenInStudio,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, EduLine),
+                    modifier = Modifier.minimumInteractiveComponentSize().testTag("path_open_studio_${node.lesson.lessonKey}")
                 ) {
-                    Text(
-                        text = when {
-                            node.isCompleted -> "مكتمل بالاختبار ✓"
-                            node.quizAttemptedCount > 0 -> "أعد الاختبار (${lessonQuizPassPercent}%+)"
-                            else -> "يُكمل باجتياز الاختبار"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = when {
-                            node.isCompleted -> EduGreenDark
-                            node.quizAttemptedCount > 0 -> EduInk
-                            else -> EduMuted
-                        },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                    )
-                }
-                if (showStudioAction) {
-                    OutlinedButton(
-                        onClick = onOpenInStudio,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, EduLine),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("path_open_studio_${node.lesson.lessonKey}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = "تحرير في الاستوديو",
-                            tint = EduMuted,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Studio",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = EduMuted
-                        )
-                    }
+                    Icon(imageVector = Icons.Rounded.AutoAwesome, contentDescription = "تحرير في الاستوديو", tint = EduMuted, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Studio", style = MaterialTheme.typography.labelSmall, color = EduMuted)
                 }
             }
         }
