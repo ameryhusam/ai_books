@@ -634,7 +634,7 @@ fun DashboardScreen(
                                 LearningPathNodeRow(
                                     stepNumber = idx + 1,
                                     isLast = idx == unitPath.nodes.lastIndex,
-                                    isRightAligned = idx % 2 == 1,
+                                    isRightAligned = isLearner && idx % 2 == 1,
                                     node = node,
                                     showApprovedOnly = isLearner,
                                     showStudioAction = !isLearner,
