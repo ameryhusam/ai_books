@@ -937,6 +937,7 @@ private fun AuthenticatedEduMiniContent(
                                     onAddManualQuestion = viewModel::addManualQuestion,
                                     onUpdateQuestion = viewModel::updateQuestion,
                                     onToggleReviewed = viewModel::toggleQuestionReviewed,
+                                    onSetLessonPassQuizMembership = viewModel::setQuestionIncludedInLessonPassQuiz,
                                     onDeleteQuestion = viewModel::deleteQuestion,
                                     onQuizCompleted = viewModel::recordQuizCompleted,
                                     onRecordQuestionAttempts = viewModel::recordStandaloneQuestionAttempts,

@@ -1,6 +1,8 @@
 package com.example.domain.quiz
 
+import com.example.data.repository.QuestionGradingEngine
 import com.example.model.AssessmentRecord
+import com.example.model.LessonRef
 import com.example.model.QuestionItem
 import com.example.model.QuestionSourceType
 import com.example.model.QuestionType
@@ -44,6 +46,53 @@ data class ExamLaunchValidationResult(
  */
 object LessonQuizSourcePolicy {
 
+    val LESSON_PASS_QUIZ_ELIGIBLE_TYPES: Set<QuestionType> = setOf(
+        QuestionType.MCQ,
+        QuestionType.TRUE_FALSE
+    )
+
+    fun lessonPassQuizIneligibilityReasonAr(
+        question: QuestionItem,
+        targetLesson: LessonRef? = null
+    ): String? {
+        if (question.sourceType == QuestionSourceType.INTERACTIVE_CHECKPOINT ||
+            question.id.startsWith("q-int-")
+        ) {
+            return "نقاط التحقق التفاعلية لا تُضاف لاختبار اجتياز الدرس."
+        }
+        if (targetLesson != null &&
+            (question.bookKey != targetLesson.bookKey ||
+                question.unitKey != targetLesson.unitKey ||
+                question.lessonKey != targetLesson.lessonKey)
+        ) {
+            return "السؤال لا ينتمي إلى الدرس المحدد."
+        }
+        if (!question.reviewed) {
+            return "يجب اعتماد مراجعة السؤال أولاً."
+        }
+        if (QuestionGradingEngine.requiresTeacherReview(question.type) ||
+            question.type !in LESSON_PASS_QUIZ_ELIGIBLE_TYPES
+        ) {
+            return "يدعم اختبار اجتياز الدرس أسئلة الاختيار من متعدد والصح والخطأ فقط."
+        }
+        if (question.correctAnswer.isBlank()) {
+            return "يجب تحديد الإجابة النموذجية أولاً."
+        }
+        return null
+    }
+
+    fun isEligibleForLessonPassQuiz(
+        question: QuestionItem,
+        targetLesson: LessonRef? = null
+    ): Boolean = lessonPassQuizIneligibilityReasonAr(question, targetLesson) == null
+
+    fun filterSelectedLessonPassQuizQuestions(
+        lessonQuestions: List<QuestionItem>,
+        targetLesson: LessonRef? = null
+    ): List<QuestionItem> = lessonQuestions.filter { question ->
+        question.includedInLessonPassQuiz && isEligibleForLessonPassQuiz(question, targetLesson)
+    }
+
     fun resolveLessonPassQuizQuestions(
         lessonQuestions: List<QuestionItem>,
         linkedBookQuestionIds: List<String> = emptyList()
@@ -55,7 +104,7 @@ object LessonQuizSourcePolicy {
             it.sourceType == QuestionSourceType.BOOK_EXTRACTED &&
                 it.reviewed &&
                 !it.id.startsWith("q-int-") &&
-                it.type in setOf(QuestionType.MCQ, QuestionType.TRUE_FALSE)
+                it.type in LESSON_PASS_QUIZ_ELIGIBLE_TYPES
         }
         if (reviewedBookQuestions.isEmpty()) return emptyList()
         val linkedIds = linkedBookQuestionIds.toSet()

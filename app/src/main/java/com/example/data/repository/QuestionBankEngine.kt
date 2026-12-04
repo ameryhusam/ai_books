@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import java.security.MessageDigest
 import java.time.Instant
@@ -445,7 +446,8 @@ object QuestionBankEngine {
                 reviewed = false,
                 createdAt = now,
                 conceptTag = conceptTag,
-                sourceType = QuestionSourceType.AI_GENERATED
+                sourceType = QuestionSourceType.AI_GENERATED,
+                includedInLessonPassQuiz = (obj["includedInLessonPassQuiz"] as? JsonPrimitive)?.booleanOrNull ?: false
             )
         }
     }

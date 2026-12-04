@@ -132,3 +132,10 @@ The source and regression-test changes have been committed to `main`. This envir
 The progress report uses question-attempt and assessment-attempt history already stored in Room; no new Room entity or migration was introduced for the report. The learner progression policy is implemented in the ViewModel and tested as a pure policy, but a full UI/device test is still required to confirm every navigation entry point respects the gate.
 
 Run the focused and full commands in `docs/LOCAL_ANDROID_TESTING.md`. Before release, back up a real version-14 database and verify upgrade to version 15 while retaining existing records under `learner_default`.
+
+## Issue #22 Phase 2 update (Schema 29 -> 30)
+
+- Room `EduMiniDatabase` is now at version `30` with `exportSchema = true` and exported schema snapshot `app/schemas/com.example.data.local.EduMiniDatabase/30.json`.
+- `MIGRATION_29_30` executes `ALTER TABLE questions ADD COLUMN included_in_lesson_pass_quiz INTEGER NOT NULL DEFAULT 0` non-destructively so existing questions and related tables remain intact and default to `false`.
+- See `docs/ISSUE_22_PHASE_2_LESSON_PASS_QUIZ_MEMBERSHIP.md` for full Phase 2 details (Phases 3–5 remain open).
+

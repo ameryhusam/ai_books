@@ -4447,6 +4447,23 @@ class EduMiniRepository(
         dao.updateQuestionReviewed(questionId, !reviewed)
     }
 
+    suspend fun setQuestionIncludedInLessonPassQuiz(
+        questionId: String,
+        included: Boolean,
+        targetLesson: LessonRef? = null
+    ) {
+        val entity = dao.getQuestionById(questionId)
+            ?: throw IllegalArgumentException("السؤال غير موجود في قاعدة البيانات.")
+        if (included) {
+            val reason = LessonQuizSourcePolicy.lessonPassQuizIneligibilityReasonAr(
+                question = entity.toModel(),
+                targetLesson = targetLesson
+            )
+            require(reason == null) { reason.orEmpty() }
+        }
+        dao.updateQuestionLessonPassQuizMembership(questionId, included)
+    }
+
     suspend fun deleteQuestion(questionId: String) {
         dao.deleteQuestionGraph(questionId)
     }
@@ -4789,7 +4806,8 @@ class EduMiniRepository(
                         promptUsed = q.promptUsed,
                         responseSchemaJson = q.responseSchemaJson,
                         sourceIndexSha256 = q.sourceIndexSha256,
-                        sourceType = q.sourceType
+                        sourceType = q.sourceType,
+                        includedInLessonPassQuiz = q.includedInLessonPassQuiz
                     )
                 }
             )
@@ -5635,7 +5653,8 @@ class EduMiniRepository(
             promptUsed = promptUsed,
             responseSchemaJson = responseSchemaJson,
             sourceIndexSha256 = sourceIndexSha256,
-            sourceType = QuestionSourceType.fromId(sourceType)
+            sourceType = QuestionSourceType.fromId(sourceType),
+            includedInLessonPassQuiz = includedInLessonPassQuiz
         )
     }
 
@@ -5663,7 +5682,8 @@ class EduMiniRepository(
         promptUsed = promptUsed,
         responseSchemaJson = responseSchemaJson,
         sourceIndexSha256 = sourceIndexSha256,
-        sourceType = sourceType.id
+        sourceType = sourceType.id,
+        includedInLessonPassQuiz = includedInLessonPassQuiz
     )
 
     private fun QuestionAttemptEntity.toModel() = QuestionAttemptRecord(

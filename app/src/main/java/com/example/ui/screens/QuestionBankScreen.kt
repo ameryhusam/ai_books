@@ -50,6 +50,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -135,6 +137,7 @@ fun QuestionBankScreen(
     onAddManualQuestion: (QuestionType, String, List<String>, String, String, QuestionDifficulty, String) -> Unit,
     onUpdateQuestion: (String, QuestionType, String, List<String>, String, String, QuestionDifficulty, String, Boolean) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     onToggleReviewed: (String, Boolean) -> Unit,
+    onSetLessonPassQuizMembership: (String, Boolean) -> Unit = { _, _ -> },
     onDeleteQuestion: (String) -> Unit,
     onQuizCompleted: (Int, Int, Int, Int) -> Unit,
     onRecordQuestionAttempts: (List<QuestionItem>, Map<String, String>, String) -> Unit = { _, _, _ -> },
@@ -163,6 +166,7 @@ fun QuestionBankScreen(
     var selectedDifficulty by remember { mutableStateOf<QuestionDifficulty?>(null) }
     var selectedSourceFilter by remember { mutableStateOf(QuestionSourceFilter.ALL) }
     var onlyCurrentLesson by remember { mutableStateOf(false) }
+    var onlyLessonPassQuiz by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingQuestion by remember { mutableStateOf<QuestionItem?>(null) }
     var showQuizDialog by remember { mutableStateOf(false) }
@@ -180,6 +184,7 @@ fun QuestionBankScreen(
         selectedDifficulty,
         selectedSourceFilter,
         onlyCurrentLesson,
+        onlyLessonPassQuiz,
         selectedLesson
     ) {
         val q = searchQuery.trim()
@@ -193,6 +198,7 @@ fun QuestionBankScreen(
             }
             val matchesLesson = !onlyCurrentLesson || selectedLesson == null ||
                 (item.bookKey == selectedLesson.bookKey && item.unitKey == selectedLesson.unitKey && item.lessonKey == selectedLesson.lessonKey)
+            val matchesPassQuiz = !onlyLessonPassQuiz || item.includedInLessonPassQuiz
             val matchesType = selectedType == null || item.type == selectedType
             val matchesDiff = selectedDifficulty == null || item.difficulty == selectedDifficulty
             val matchesSearch = q.isEmpty() ||
@@ -200,12 +206,27 @@ fun QuestionBankScreen(
                 item.lessonTitle.contains(q, ignoreCase = true) ||
                 item.conceptTag.contains(q, ignoreCase = true) ||
                 item.rationale.contains(q, ignoreCase = true)
-            matchesSource && matchesLesson && matchesType && matchesDiff && matchesSearch
+            matchesSource && matchesLesson && matchesPassQuiz && matchesType && matchesDiff && matchesSearch
         }
     }
 
     val reviewedCount = remember(questions) { questions.count { it.reviewed } }
     val duplicatesCount = remember(questions) { questions.count { it.isDuplicate } }
+    val selectedPassQuizForLesson = remember(questions, selectedLesson) {
+        if (selectedLesson != null) {
+            LessonQuizSourcePolicy.filterSelectedLessonPassQuizQuestions(questions, selectedLesson)
+        } else {
+            emptyList()
+        }
+    }
+    val selectedPassQuizAllLessons = remember(questions) {
+        LessonQuizSourcePolicy.filterSelectedLessonPassQuizQuestions(questions, null)
+    }
+    val effectiveSelectedPassQuizCount = if (selectedLesson != null) {
+        selectedPassQuizForLesson.size
+    } else {
+        selectedPassQuizAllLessons.size
+    }
     val playableQuestions = remember(filtered) {
         filtered.filter { it.reviewed && (it.options.isNotEmpty() || it.correctAnswer.isNotBlank()) }
     }
@@ -217,7 +238,8 @@ fun QuestionBankScreen(
         LazyColumn(
             modifier = Modifier
                 .widthIn(max = 1000.dp)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .testTag("question_bank_list"),
             contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -440,6 +462,59 @@ fun QuestionBankScreen(
                                     onClick = { selectedDifficulty = d }
                                 )
                             }
+                            EduPill(
+                                text = "في اختبار اجتياز الدرس (${selectedPassQuizAllLessons.size})",
+                                active = onlyLessonPassQuiz,
+                                onClick = { onlyLessonPassQuiz = !onlyLessonPassQuiz },
+                                testTag = "qb_filter_pass_quiz_only"
+                            )
+                        }
+                    }
+                }
+
+                item(key = "qb_pass_quiz_summary") {
+                    EduPanel(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lesson_pass_quiz_summary_card"),
+                        borderColor = if (effectiveSelectedPassQuizCount > 0) EduGreen else EduLine,
+                        containerColor = if (effectiveSelectedPassQuizCount > 0) EduMint.copy(alpha = 0.25f) else EduWhite
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = if (selectedLesson != null) {
+                                        "اختبار اجتياز الدرس: ${selectedLesson.title}"
+                                    } else {
+                                        "أسئلة اختبار اجتياز الدرس"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = EduInk
+                                )
+                                Text(
+                                    text = if (selectedLesson != null) {
+                                        "المختار للدرس الحالي: $effectiveSelectedPassQuizCount سؤال • إجمالي كل الدروس: ${selectedPassQuizAllLessons.size}"
+                                    } else {
+                                        "إجمالي الأسئلة المختارة لاجتياز الدروس: $effectiveSelectedPassQuizCount سؤال"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (effectiveSelectedPassQuizCount > 0) EduGreenDark else EduMuted,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.testTag("lesson_pass_quiz_selected_count")
+                                )
+                            }
+                        }
+                        if (effectiveSelectedPassQuizCount == 0) {
+                            Text(
+                                text = "لم يُختر أي سؤال لاختبار اجتياز الدرس بعد. فعّل التبديل على أسئلة الاختيار من متعدد أو الصح والخطأ المعتمدة فقط — لا يتم اعتماد أسئلة الكتاب تلقائياً.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduOrange,
+                                modifier = Modifier.testTag("lesson_pass_quiz_empty_state")
+                            )
                         }
                     }
                 }
@@ -490,8 +565,12 @@ fun QuestionBankScreen(
                         QuestionBankCard(
                             item = item,
                             stats = questionStats[item.id],
+                            targetLesson = if (onlyCurrentLesson) selectedLesson else null,
                             onEdit = { editingQuestion = item },
                             onToggleReviewed = { onToggleReviewed(item.id, item.reviewed) },
+                            onToggleLessonPassQuiz = {
+                                onSetLessonPassQuizMembership(item.id, !item.includedInLessonPassQuiz)
+                            },
                             onDelete = { onDeleteQuestion(item.id) }
                         )
                     }
@@ -821,10 +900,16 @@ fun QuestionBankScreen(
 private fun QuestionBankCard(
     item: QuestionItem,
     stats: QuestionMasteryStats?,
+    targetLesson: LessonRef?,
     onEdit: () -> Unit,
     onToggleReviewed: () -> Unit,
+    onToggleLessonPassQuiz: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val ineligibilityReason = remember(item, targetLesson) {
+        LessonQuizSourcePolicy.lessonPassQuizIneligibilityReasonAr(item, targetLesson)
+    }
+    val isEligibleForPassQuiz = ineligibilityReason == null
     EduPanel(
         modifier = Modifier
             .fillMaxWidth()
@@ -876,6 +961,20 @@ private fun QuestionBankCard(
                             text = if (item.sourceType == QuestionSourceType.BOOK_EXTRACTED) "التصنيف: $conceptLabel" else conceptLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = EduGreenDark,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                if (item.includedInLessonPassQuiz) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isEligibleForPassQuiz) EduMint else EduOrange.copy(alpha = 0.16f),
+                        modifier = Modifier.testTag("pass_quiz_badge_${item.id}")
+                    ) {
+                        Text(
+                            text = if (isEligibleForPassQuiz) "في اختبار اجتياز الدرس" else "مُضمّن لكنه غير مؤهل حالياً",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isEligibleForPassQuiz) EduGreenDark else EduOrange,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
@@ -1016,6 +1115,61 @@ private fun QuestionBankCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = EduMuted
             )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (item.includedInLessonPassQuiz) EduMint.copy(alpha = 0.5f) else EduBg.copy(alpha = 0.65f),
+            border = BorderStroke(1.dp, if (item.includedInLessonPassQuiz) EduGreen else EduLine),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "إدراج في اختبار اجتياز الدرس",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isEligibleForPassQuiz || item.includedInLessonPassQuiz) EduInk else EduMuted
+                    )
+                    if (ineligibilityReason != null) {
+                        Text(
+                            text = ineligibilityReason,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (item.includedInLessonPassQuiz) EduOrange else EduMuted,
+                            modifier = Modifier.testTag("pass_quiz_ineligible_reason_${item.id}")
+                        )
+                    } else {
+                        Text(
+                            text = if (item.includedInLessonPassQuiz) {
+                                "مفعّل ضمن أسئلة اجتياز درس «${item.lessonTitle}»"
+                            } else {
+                                "مؤهل لاختبار اجتياز درس «${item.lessonTitle}»"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (item.includedInLessonPassQuiz) EduGreenDark else EduMuted
+                        )
+                    }
+                }
+                Switch(
+                    checked = item.includedInLessonPassQuiz,
+                    onCheckedChange = { onToggleLessonPassQuiz() },
+                    enabled = item.includedInLessonPassQuiz || isEligibleForPassQuiz,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = EduWhite,
+                        checkedTrackColor = EduGreen,
+                        uncheckedThumbColor = EduWhite,
+                        uncheckedTrackColor = EduLine
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("toggle_pass_quiz_${item.id}")
+                )
+            }
         }
 
         val meta = buildString {

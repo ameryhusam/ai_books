@@ -285,7 +285,8 @@ data class QuestionEntity(
     @ColumnInfo(name = "prompt_used", defaultValue = "''") val promptUsed: String = "",
     @ColumnInfo(name = "response_schema_json", defaultValue = "''") val responseSchemaJson: String = "",
     @ColumnInfo(name = "source_index_sha256", defaultValue = "''") val sourceIndexSha256: String = "",
-    @ColumnInfo(name = "source_type", defaultValue = "'LEGACY_UNKNOWN'") val sourceType: String = "LEGACY_UNKNOWN"
+    @ColumnInfo(name = "source_type", defaultValue = "'LEGACY_UNKNOWN'") val sourceType: String = "LEGACY_UNKNOWN",
+    @ColumnInfo(name = "included_in_lesson_pass_quiz", defaultValue = "0") val includedInLessonPassQuiz: Boolean = false
 )
 
 @Entity(
@@ -1107,6 +1108,9 @@ interface EduMiniDao {
     @Query("UPDATE questions SET concept_tag = :conceptTag WHERE id = :questionId")
     suspend fun updateQuestionConceptTag(questionId: String, conceptTag: String)
 
+    @Query("UPDATE questions SET included_in_lesson_pass_quiz = :included WHERE id = :questionId")
+    suspend fun updateQuestionLessonPassQuizMembership(questionId: String, included: Boolean): Int
+
     @Query("DELETE FROM questions WHERE id = :questionId")
     suspend fun deleteQuestionById(questionId: String)
 
@@ -1548,7 +1552,7 @@ interface EduMiniDao {
         UserAccountEntity::class,
         ParentStudentLinkEntity::class
     ],
-    version = 29,
+    version = 30,
     exportSchema = true
 )
 abstract class EduMiniDatabase : RoomDatabase() {
@@ -1784,6 +1788,14 @@ abstract class EduMiniDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_29_30 = object : Migration(29, 30) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE questions ADD COLUMN included_in_lesson_pass_quiz INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
         @Volatile
         private var instance: EduMiniDatabase? = null
 
@@ -1794,7 +1806,7 @@ abstract class EduMiniDatabase : RoomDatabase() {
                     EduMiniDatabase::class.java,
                     "edu-mini-local.db"
                 )
-                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29)
+                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30)
                     .fallbackToDestructiveMigration()
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .addCallback(CurriculumCatalogSeedCallback())

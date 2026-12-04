@@ -382,7 +382,8 @@ class QuestionBankService(
             promptUsed = promptUsed,
             responseSchemaJson = responseSchemaJson,
             sourceIndexSha256 = sourceIndexSha256,
-            sourceType = QuestionSourceType.fromId(sourceType)
+            sourceType = QuestionSourceType.fromId(sourceType),
+            includedInLessonPassQuiz = includedInLessonPassQuiz
         )
     }
 
@@ -410,7 +411,8 @@ class QuestionBankService(
         promptUsed = promptUsed,
         responseSchemaJson = responseSchemaJson,
         sourceIndexSha256 = sourceIndexSha256,
-        sourceType = sourceType.id
+        sourceType = sourceType.id,
+        includedInLessonPassQuiz = includedInLessonPassQuiz
     )
 
     private fun QuestionAttemptEntity.toModel() = QuestionAttemptRecord(

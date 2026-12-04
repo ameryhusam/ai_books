@@ -2586,7 +2586,7 @@ class EduMiniCoreTest {
             assertEquals(6, boundScience.workspace.books.size)
             assertEquals(6, boundScience.workspace.indexRecords.size)
             assertFalse(
-                "Unexpected WORKBOOK warning(s): ${boundScience.workspace.warnings}; errors=${boundScience.workspace.errors}; inspectionWarnings=${inspection.warnings}; inspectionErrors=${inspection.errors}",
+                "Unexpected WORKBOOK warning(s): ${boundScience.workspace.warnings}; bookKeys=${boundScience.workspace.books.map { it.bookKey }}; inspectionWarnings=${inspection.warnings}; inspectionErrors=${inspection.errors}",
                 boundScience.workspace.warnings.any { it.contains("WORKBOOK") }
             )
             val scienceBook = boundScience.workspace.books.single { it.subjectKey == "SCI" }

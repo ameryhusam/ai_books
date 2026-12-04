@@ -4500,6 +4500,34 @@ class MainViewModel(
         }
     }
 
+    fun setQuestionIncludedInLessonPassQuiz(questionId: String, included: Boolean) {
+        viewModelScope.launch {
+            runCatching {
+                repository.setQuestionIncludedInLessonPassQuiz(
+                    questionId = questionId,
+                    included = included,
+                    targetLesson = null
+                )
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        toastMessage = if (included) {
+                            "تمت إضافة السؤال إلى اختبار اجتياز الدرس"
+                        } else {
+                            "تمت إزالة السؤال من اختبار اجتياز الدرس"
+                        }
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        toastMessage = error.message ?: "السؤال غير مؤهل لاختبار اجتياز الدرس."
+                    )
+                }
+            }
+        }
+    }
+
     fun deleteQuestion(questionId: String) {
         viewModelScope.launch {
             repository.deleteQuestion(questionId)

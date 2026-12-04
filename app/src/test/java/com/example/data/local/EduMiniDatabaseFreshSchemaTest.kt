@@ -7,6 +7,10 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import kotlinx.coroutines.flow.first
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -34,7 +38,7 @@ class EduMiniDatabaseFreshSchemaTest {
 
         try {
             val sqlite = database.openHelper.writableDatabase
-            assertEquals(29, sqlite.version)
+            assertEquals(30, sqlite.version)
 
             val tables = buildSet {
                 sqlite.query(
@@ -99,6 +103,12 @@ class EduMiniDatabaseFreshSchemaTest {
             assertTrue(parentLinkColumns.containsAll(setOf(
                 "parent_user_id", "student_user_id", "created_at", "created_by"
             )))
+            val questionColumns = buildSet {
+                sqlite.query("PRAGMA table_info(questions)").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(1))
+                }
+            }
+            assertTrue(questionColumns.contains("included_in_lesson_pass_quiz"))
 
             val dao = database.eduMiniDao()
             dao.upsertConcept(
@@ -579,6 +589,102 @@ class EduMiniDatabaseFreshSchemaTest {
             ))
         } finally {
             database.close()
+        }
+    }
+
+    @Test
+    fun migration2930PreservesExistingQuestionsAndRelatedTablesWithDefaultPassQuizFalse() {
+        val dbName = "migration-29-30-test.db"
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(dbName)
+        val schemaDir = listOf(
+            java.io.File("schemas/com.example.data.local.EduMiniDatabase"),
+            java.io.File("app/schemas/com.example.data.local.EduMiniDatabase")
+        ).first { it.isDirectory }
+        val schema29Raw = java.io.File(schemaDir, "29.json").readText(Charsets.UTF_8)
+        val schema30Raw = java.io.File(schemaDir, "30.json").readText(Charsets.UTF_8)
+        val schema29Db = Json.parseToJsonElement(schema29Raw).jsonObject["database"]!!.jsonObject
+        val schema30Db = Json.parseToJsonElement(schema30Raw).jsonObject["database"]!!.jsonObject
+        assertEquals(29, schema29Db["version"]!!.jsonPrimitive.content.toInt())
+        assertEquals(30, schema30Db["version"]!!.jsonPrimitive.content.toInt())
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(29) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        schema29Db["entities"]!!.jsonArray.forEach { entityEl ->
+                            val entityObj = entityEl.jsonObject
+                            val tableName = entityObj["tableName"]!!.jsonPrimitive.content
+                            val createSql = entityObj["createSql"]!!.jsonPrimitive.content
+                                .replace("\${TABLE_NAME}", tableName)
+                            db.execSQL(createSql)
+                            entityObj["indices"]?.jsonArray?.forEach { idxEl ->
+                                val idxSql = idxEl.jsonObject["createSql"]!!.jsonPrimitive.content
+                                    .replace("\${TABLE_NAME}", tableName)
+                                db.execSQL(idxSql)
+                            }
+                        }
+                        db.execSQL(
+                            """
+                            INSERT INTO workspaces (workspaceId, gradeKey, rootPath, title, filesCount, warningsJson, importedAt)
+                            VALUES ('ws-29', 'G07', '/tmp/ws', 'مساحة سابع', 1, '[]', 1000)
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO books (workspaceId, bookKey, editionKey, title, subjectKey, componentKey, relativePath, lessonsCount, coverPath, sourcePdfPath, partKey, offset, approvalStatus, requiresReview, totalPdfPages, sourceFileName, sourceSha256, sourceReviewStatus)
+                            VALUES ('ws-29', 'SCI', '2026', 'العلوم', 'SCI', NULL, 'G07/2026/SCI/P01', 1, NULL, NULL, 'P01', 0, 'APPROVED', 0, 10, NULL, NULL, 'VERIFIED')
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO questions (id, workspace_id, grade_key, book_key, unit_key, lesson_key, lesson_title, type, prompt, options_json, correct_answer, rationale, difficulty, source_pages, fingerprint, reviewed, created_at, concept_tag, draft_id, template_id, prompt_used, response_schema_json, source_index_sha256, source_type)
+                            VALUES ('q-legacy-29', 'ws-29', 'G07', 'SCI', 'u1', 'l1', 'الدرس الأول', 'MCQ', 'ما وحدة الكتلة؟', '["كغم","متر"]', 'كغم', 'وحدة دولية', 'MEDIUM', '10', 'fp-29', 1, '2026-12-01T00:00:00Z', 'الكتلة', '', '', '', '', '', 'BOOK_EXTRACTED')
+                            """.trimIndent()
+                        )
+                    }
+
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val db = helper.writableDatabase
+            EduMiniDatabase.MIGRATION_29_30.migrate(db)
+
+            db.query("SELECT id, prompt, reviewed, source_type, included_in_lesson_pass_quiz FROM questions WHERE id = 'q-legacy-29'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("q-legacy-29", cursor.getString(0))
+                assertEquals("ما وحدة الكتلة؟", cursor.getString(1))
+                assertEquals(1, cursor.getInt(2))
+                assertEquals("BOOK_EXTRACTED", cursor.getString(3))
+                assertEquals(0, cursor.getInt(4))
+            }
+            db.query("SELECT title FROM books WHERE workspaceId = 'ws-29' AND bookKey = 'SCI'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("العلوم", cursor.getString(0))
+            }
+            db.query("SELECT title FROM workspaces WHERE workspaceId = 'ws-29'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("مساحة سابع", cursor.getString(0))
+            }
+
+            // Verify migrated questions columns match exported 30.json schema
+            val actualQuestionColumns = buildSet {
+                db.query("PRAGMA table_info(questions)").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(1))
+                }
+            }
+            val expectedQuestionColumns = schema30Db["entities"]!!.jsonArray
+                .first { it.jsonObject["tableName"]!!.jsonPrimitive.content == "questions" }
+                .jsonObject["fields"]!!.jsonArray
+                .map { it.jsonObject["columnName"]!!.jsonPrimitive.content }
+                .toSet()
+            assertEquals(expectedQuestionColumns, actualQuestionColumns)
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
         }
     }
 

@@ -97,7 +97,8 @@ data class BackupQuestionDto(
     val promptUsed: String = "",
     val responseSchemaJson: String = "",
     val sourceIndexSha256: String = "",
-    val sourceType: String = "LEGACY_UNKNOWN"
+    val sourceType: String = "LEGACY_UNKNOWN",
+    val includedInLessonPassQuiz: Boolean = false
 )
 
 @Serializable
@@ -764,6 +765,7 @@ object WorkspaceExporter {
                                 put("templateId", q.templateId)
                                 put("sourceIndexSha256", q.sourceIndexSha256)
                                 put("sourceType", q.sourceType.id)
+                                put("includedInLessonPassQuiz", q.includedInLessonPassQuiz)
                                 put("promptUsed", q.promptUsed)
                                 put("responseSchemaJson", q.responseSchemaJson)
                             })
@@ -1057,7 +1059,8 @@ object WorkspaceExporter {
                     promptUsed = it.promptUsed,
                     responseSchemaJson = it.responseSchemaJson,
                     sourceIndexSha256 = it.sourceIndexSha256,
-                    sourceType = it.sourceType
+                    sourceType = it.sourceType,
+                    includedInLessonPassQuiz = it.includedInLessonPassQuiz
                 )
             },
             questionAttempts = questionAttempts.map {

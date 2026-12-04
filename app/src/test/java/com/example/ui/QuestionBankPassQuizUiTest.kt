@@ -1,0 +1,289 @@
+package com.example.ui
+
+import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.ai.AiGenerationService
+import com.example.data.local.EduMiniDatabase
+import com.example.data.local.QuestionEntity
+import com.example.data.packageimport.InteractivePackageImporter
+import com.example.data.repository.EduMiniRepository
+import com.example.data.security.ProviderStorage
+import com.example.data.workspace.PdfBookSplitter
+import com.example.data.workspace.WorkspaceImporter
+import com.example.model.LessonRef
+import com.example.model.QuestionDifficulty
+import com.example.model.QuestionItem
+import com.example.model.QuestionSourceType
+import com.example.model.QuestionType
+import com.example.ui.screens.QuestionBankScreen
+import com.example.ui.theme.EduMiniTheme
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class QuestionBankPassQuizUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private lateinit var context: Context
+    private lateinit var db: EduMiniDatabase
+    private lateinit var repository: EduMiniRepository
+
+    private val lesson = LessonRef(
+        grade = "G07",
+        rootPath = "/tmp/ws",
+        bookKey = "SCI",
+        bookTitle = "العلوم",
+        subjectKey = "SCI",
+        unitKey = "unit_1",
+        unitTitle = "الوحدة الأولى",
+        lessonKey = "lesson_1",
+        title = "الحركة"
+    )
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        db = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        repository = EduMiniRepository(
+            dao = db.eduMiniDao(),
+            providerStorage = ProviderStorage(context),
+            workspaceImporter = WorkspaceImporter(context),
+            aiGenerationService = AiGenerationService(),
+            pdfBookSplitter = PdfBookSplitter(context),
+            interactivePackageImporter = InteractivePackageImporter(context),
+            appContext = context,
+            roomDatabase = db
+        )
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    @Test
+    fun openingQuestionBankShowsEmptyPassQuizStateWithoutAutoEnablingAnyQuestion() {
+        val toggleCalls = mutableListOf<Pair<String, Boolean>>()
+        val qMcq = sampleQuestion("q_mcq", QuestionType.MCQ, reviewed = true)
+        val qTf = sampleQuestion(
+            "q_tf",
+            QuestionType.TRUE_FALSE,
+            options = listOf("صحيح", "خطأ"),
+            correctAnswer = "صحيح",
+            reviewed = true
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    QuestionBankScreen(
+                        questions = listOf(qMcq, qTf),
+                        selectedLesson = lesson,
+                        hasWorkspace = true,
+                        onAddManualQuestion = { _, _, _, _, _, _, _ -> },
+                        onToggleReviewed = { _, _ -> },
+                        onSetLessonPassQuizMembership = { id, included -> toggleCalls += id to included },
+                        onDeleteQuestion = {},
+                        onQuizCompleted = { _, _, _, _ -> },
+                        onOpenStudio = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertTrue(toggleCalls.isEmpty())
+        scrollListToTag("lesson_pass_quiz_summary_card")
+        composeRule.onNodeWithTag("lesson_pass_quiz_summary_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("lesson_pass_quiz_selected_count").assertTextContains("0", substring = true)
+        composeRule.onNodeWithTag("lesson_pass_quiz_empty_state").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("pass_quiz_badge_q_mcq").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("pass_quiz_badge_q_tf").assertCountEquals(0)
+    }
+
+    @Test
+    fun togglingEligibleQuestionPersistsMembershipInRoomAndUpdatesUiCountAndBadge() {
+        runBlocking {
+            val dao = db.eduMiniDao()
+            val qMcq = sampleQuestion("q_mcq", QuestionType.MCQ, reviewed = true)
+            val qShort = sampleQuestion(
+                "q_short",
+                QuestionType.SHORT_ANSWER,
+                options = emptyList(),
+                correctAnswer = "إجابة نموذجية",
+                reviewed = true
+            )
+            val qUnreviewed = sampleQuestion("q_unrev", QuestionType.MCQ, reviewed = false)
+            dao.insertQuestions(listOf(qMcq.toTestEntity(), qShort.toTestEntity(), qUnreviewed.toTestEntity()))
+
+            composeRule.setContent {
+                val scope = rememberCoroutineScope()
+                val questions by repository.observeQuestionsForWorkspace("ws-ui").collectAsState(initial = emptyList())
+
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    EduMiniTheme {
+                        QuestionBankScreen(
+                            questions = questions,
+                            selectedLesson = lesson,
+                            hasWorkspace = true,
+                            onAddManualQuestion = { _, _, _, _, _, _, _ -> },
+                            onToggleReviewed = { _, _ -> },
+                            onSetLessonPassQuizMembership = { id, included ->
+                                scope.launch {
+                                    repository.setQuestionIncludedInLessonPassQuiz(id, included, lesson)
+                                }
+                            },
+                            onDeleteQuestion = {},
+                            onQuizCompleted = { _, _, _, _ -> },
+                            onOpenStudio = {}
+                        )
+                    }
+                }
+            }
+
+            composeRule.waitForIdle()
+            scrollListToTag("lesson_pass_quiz_summary_card")
+            composeRule.onNodeWithTag("lesson_pass_quiz_selected_count")
+                .assertTextContains("0", substring = true)
+
+            // Ineligible questions must be disabled and explain why
+            scrollListToTag("toggle_pass_quiz_q_short")
+            composeRule.onNodeWithTag("toggle_pass_quiz_q_short")
+                .assertIsNotEnabled()
+            composeRule.onNodeWithTag("pass_quiz_ineligible_reason_q_short").assertIsDisplayed()
+
+            scrollListToTag("toggle_pass_quiz_q_unrev")
+            composeRule.onNodeWithTag("toggle_pass_quiz_q_unrev")
+                .assertIsNotEnabled()
+            composeRule.onNodeWithTag("pass_quiz_ineligible_reason_q_unrev").assertIsDisplayed()
+
+            // Eligible MCQ can be toggled ON and persists in Room
+            scrollListToTag("toggle_pass_quiz_q_mcq")
+            composeRule.onNodeWithTag("toggle_pass_quiz_q_mcq")
+                .assertIsEnabled()
+                .performClick()
+
+            composeRule.waitForIdle()
+
+            assertTrue(dao.getQuestionById("q_mcq")!!.includedInLessonPassQuiz)
+            assertFalse(dao.getQuestionById("q_short")!!.includedInLessonPassQuiz)
+            assertFalse(dao.getQuestionById("q_unrev")!!.includedInLessonPassQuiz)
+
+            scrollListToTag("pass_quiz_badge_q_mcq")
+            composeRule.onNodeWithTag("pass_quiz_badge_q_mcq").assertIsDisplayed()
+            scrollListToTag("lesson_pass_quiz_summary_card")
+            composeRule.onNodeWithTag("lesson_pass_quiz_selected_count")
+                .assertTextContains("1", substring = true)
+            composeRule.onAllNodesWithTag("lesson_pass_quiz_empty_state").assertCountEquals(0)
+
+            // Toggling OFF persists removal
+            scrollListToTag("toggle_pass_quiz_q_mcq")
+            composeRule.onNodeWithTag("toggle_pass_quiz_q_mcq")
+                .performClick()
+            composeRule.waitForIdle()
+
+            assertFalse(dao.getQuestionById("q_mcq")!!.includedInLessonPassQuiz)
+            composeRule.onAllNodesWithTag("pass_quiz_badge_q_mcq").assertCountEquals(0)
+            scrollListToTag("lesson_pass_quiz_summary_card")
+            composeRule.onNodeWithTag("lesson_pass_quiz_selected_count")
+                .assertTextContains("0", substring = true)
+        }
+    }
+
+    private fun scrollListToTag(tag: String) {
+        composeRule.onNodeWithTag("question_bank_list")
+            .performScrollToNode(hasTestTag(tag))
+        composeRule.waitForIdle()
+    }
+
+    private fun sampleQuestion(
+        id: String,
+        type: QuestionType,
+        options: List<String> = listOf("أ", "ب"),
+        correctAnswer: String = "أ",
+        reviewed: Boolean = true
+    ) = QuestionItem(
+        id = id,
+        workspaceId = "ws-ui",
+        gradeKey = "G07",
+        bookKey = lesson.bookKey,
+        unitKey = lesson.unitKey,
+        lessonKey = lesson.lessonKey,
+        lessonTitle = lesson.title,
+        type = type,
+        prompt = "سؤال $id",
+        options = options,
+        correctAnswer = correctAnswer,
+        rationale = "تفسير",
+        difficulty = QuestionDifficulty.MEDIUM,
+        sourcePages = "4",
+        fingerprint = "fp-$id",
+        reviewed = reviewed,
+        createdAt = "2026-12-04T00:00:00Z",
+        conceptTag = "الحركة",
+        sourceType = QuestionSourceType.BOOK_EXTRACTED,
+        includedInLessonPassQuiz = false
+    )
+
+    private fun QuestionItem.toTestEntity() = QuestionEntity(
+        id = id,
+        workspaceId = workspaceId,
+        gradeKey = gradeKey,
+        bookKey = bookKey,
+        unitKey = unitKey,
+        lessonKey = lessonKey,
+        lessonTitle = lessonTitle,
+        type = type.id,
+        prompt = prompt,
+        optionsJson = Json.encodeToString(options),
+        correctAnswer = correctAnswer,
+        rationale = rationale,
+        difficulty = difficulty.id,
+        sourcePages = sourcePages,
+        fingerprint = fingerprint,
+        reviewed = reviewed,
+        createdAt = createdAt,
+        conceptTag = conceptTag,
+        draftId = draftId,
+        templateId = templateId,
+        promptUsed = promptUsed,
+        responseSchemaJson = responseSchemaJson,
+        sourceIndexSha256 = sourceIndexSha256,
+        sourceType = sourceType.id,
+        includedInLessonPassQuiz = includedInLessonPassQuiz
+    )
+}

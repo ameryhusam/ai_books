@@ -935,7 +935,8 @@ data class QuestionItem(
     val promptUsed: String = "",
     val responseSchemaJson: String = "",
     val sourceIndexSha256: String = "",
-    val sourceType: QuestionSourceType = QuestionSourceType.LEGACY_UNKNOWN
+    val sourceType: QuestionSourceType = QuestionSourceType.LEGACY_UNKNOWN,
+    val includedInLessonPassQuiz: Boolean = false
 )
 
 enum class AssessmentKind(val id: String, val labelAr: String) {
