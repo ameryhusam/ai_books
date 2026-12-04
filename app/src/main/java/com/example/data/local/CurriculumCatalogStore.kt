@@ -218,6 +218,20 @@ class CurriculumCatalogSeedCallback : androidx.room.RoomDatabase.Callback() {
         insert("GRADE", BookMetadataMapper.allGrades())
         insert("SUBJECT", BookMetadataMapper.allSubjects())
         insert("COMPONENT", BookMetadataMapper.allComponents())
+
+        // Seed default subject-section links as well as catalog entries. INSERT OR IGNORE
+        // preserves administrator-created associations and avoids duplicate rows on reopen.
+        BookMetadataMapper.allSubjects().keys.forEach { subjectKey ->
+            BookMetadataMapper.defaultComponentsForSubject(subjectKey).keys.forEach { componentKey ->
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key)
+                    VALUES (?, ?)
+                    """.trimIndent(),
+                    arrayOf(subjectKey, componentKey)
+                )
+            }
+        }
     }
 }
 
