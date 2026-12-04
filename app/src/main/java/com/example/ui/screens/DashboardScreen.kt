@@ -352,6 +352,7 @@ fun DashboardScreen(
                         NextRecommendedStepCard(
                             lesson = nextLesson,
                             coverPath = bookCoversByKey[nextLesson.bookKey],
+                            workspaceRootPath = workspaceRootPath,
                             showStudioAction = !isLearner,
                             onOpenStudentStudy = { onOpenStudentStudy(nextLesson) },
                             onPreviewPdf = if (nextLesson.pdfPageStart != null && nextLesson.pdfPageEnd != null) {
@@ -367,6 +368,7 @@ fun DashboardScreen(
                         StudentBooksShowcaseSection(
                             bookProgress = summary.bookProgress,
                             bookCoversByKey = bookCoversByKey,
+                            workspaceRootPath = workspaceRootPath,
                             selectedBookKey = activeBookKey,
                             onSelectBook = { bookKey ->
                                 onSelectBookFilter(if (activeBookKey == bookKey) "" else bookKey)
@@ -619,6 +621,7 @@ fun DashboardScreen(
                                 unitPath = unitPath,
                                 coverPath = bookCoversByKey[unitBookKey],
                                 subjectKey = unitLesson?.subjectKey ?: unitBookKey,
+                                workspaceRootPath = workspaceRootPath,
                                 isExpanded = isExpanded,
                                 onToggleExpand = { onToggleUnitExpanded(unitPath.unitKey) }
                             )
@@ -1067,6 +1070,7 @@ private fun KpiCard(
 private fun NextRecommendedStepCard(
     lesson: LessonRef,
     coverPath: String?,
+    workspaceRootPath: String?,
     showStudioAction: Boolean,
     onOpenStudentStudy: () -> Unit,
     onPreviewPdf: (() -> Unit)?,
@@ -1899,6 +1903,7 @@ private fun UnitPathHeaderCard(
     unitPath: LearningUnitPath,
     coverPath: String?,
     subjectKey: String,
+    workspaceRootPath: String?,
     isExpanded: Boolean,
     onToggleExpand: () -> Unit
 ) {
@@ -2415,6 +2420,7 @@ private fun DashboardEmptyOnboarding(
 private fun StudentBooksShowcaseSection(
     bookProgress: List<BookProgressSummary>,
     bookCoversByKey: Map<String, String?>,
+    workspaceRootPath: String?,
     selectedBookKey: String,
     onSelectBook: (String) -> Unit,
     onClearBookFilter: () -> Unit
