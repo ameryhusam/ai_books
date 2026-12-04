@@ -83,6 +83,13 @@ class InteractiveCheckpointIsolationTest {
             assertEquals("q-official", questions.single { it.id == "q-official" }.id)
             assertTrue(attempt!!.questionId.startsWith("q-int-"))
             assertEquals("INTERACTIVE_CHECKPOINT", questions.single { it.id == attempt.questionId }.sourceType)
+
+            // Keep independent attempt histories, but surface the cross-source duplicate
+            // candidate so the teacher can decide whether to merge or retain both.
+            val observed = QuestionBankService(dao).observeQuestions("ws").first()
+            assertEquals(2, observed.size)
+            assertTrue(observed.all { it.isDuplicate })
+            assertEquals(2, dao.observeQuestionsForWorkspace("ws").first().size)
         } finally {
             db.close()
         }

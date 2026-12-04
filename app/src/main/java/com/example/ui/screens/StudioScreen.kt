@@ -2452,7 +2452,11 @@ private fun StudioGenerateActionButtons(
                     StudioGenerationOperation.REVIEW -> "مراجعة محتوى الدرس"
                 }
                 StudioGenerationMode.BULK_QUESTIONS -> "بدء توليد بنك الأسئلة للمادة"
-                StudioGenerationMode.FULL_LESSON_CONTENT -> "بدء توليد كامل محتوى المادة"
+                StudioGenerationMode.FULL_LESSON_CONTENT -> when (operation) {
+                    StudioGenerationOperation.GENERATE -> "استكمال محتويات الدرس الناقصة"
+                    StudioGenerationOperation.UPDATE -> "تحديث محتويات الدرس"
+                    StudioGenerationOperation.REVIEW -> "مراجعة محتويات الدرس"
+                }
             }
         },
         onClick = onGenerate,
@@ -2620,7 +2624,7 @@ private fun StudioGenerationControlPanel(
 
         Text(
             text = when (operation) {
-                StudioGenerationOperation.GENERATE -> "الإنشاء يحفظ مسودة جديدة، ويتجاوز العناصر المكتملة في الدفعات."
+                StudioGenerationOperation.GENERATE -> "الاستكمال يعيد استخدام كل مسودة محفوظة كنقطة إنجاز، ويولّد المراحل الناقصة فقط دون إعادة كتابة المحتوى المحفوظ."
                 StudioGenerationOperation.UPDATE -> "التحديث يطوّر المسودة السابقة بإصدار جديد دون حذف القديم."
                 StudioGenerationOperation.REVIEW -> "المراجعة تُنشئ تقرير تدقيق منفصلاً دون تعديل المحتوى الأصلي."
             },

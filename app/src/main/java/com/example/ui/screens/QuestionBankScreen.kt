@@ -180,6 +180,10 @@ fun QuestionBankScreen(
     var selectedBookKey by remember(workspace?.workspaceId) { mutableStateOf("") }
     var selectedUnitKey by remember(workspace?.workspaceId) { mutableStateOf("") }
     var selectedHierarchyLessonKey by remember(workspace?.workspaceId) { mutableStateOf("") }
+    val approvedConceptTitlesByKey = remember(concepts) {
+        concepts.filter { it.reviewStatus == "APPROVED" }
+            .associate { it.conceptKey to it.title }
+    }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingQuestion by remember { mutableStateOf<QuestionItem?>(null) }
     var showQuizDialog by remember { mutableStateOf(false) }
@@ -830,6 +834,7 @@ fun QuestionBankScreen(
                     ) { item ->
                         QuestionBankCard(
                             item = item,
+                            approvedConceptTitlesByKey = approvedConceptTitlesByKey,
                             stats = questionStats[item.id],
                             targetLesson = if (onlyCurrentLesson) selectedLesson else null,
                             onEdit = { editingQuestion = item },
@@ -1075,6 +1080,7 @@ fun QuestionBankScreen(
             initialCorrectAnswer = qToEdit.correctAnswer,
             initialRationale = qToEdit.rationale,
             initialConcept = qToEdit.conceptTag.ifBlank { qToEdit.lessonTitle },
+            initialApprovedConceptTitles = qToEdit.conceptKeys.mapNotNull(approvedConceptTitlesByKey::get).distinct(),
             initialReviewed = qToEdit.reviewed,
             showReviewedToggle = true,
             preserveSourceText = qToEdit.sourceType == QuestionSourceType.BOOK_EXTRACTED,
@@ -1179,6 +1185,7 @@ fun QuestionBankScreen(
 @Composable
 private fun QuestionBankCard(
     item: QuestionItem,
+    approvedConceptTitlesByKey: Map<String, String>,
     stats: QuestionMasteryStats?,
     targetLesson: LessonRef?,
     onEdit: () -> Unit,
@@ -1234,11 +1241,15 @@ private fun QuestionBankCard(
                         )
                     }
                 }
-                val conceptLabel = ConceptMasteryEngine.effectiveConceptTag(item)
-                if (conceptLabel.isNotBlank()) {
+                val linkedConceptTitles = item.conceptKeys.mapNotNull(approvedConceptTitlesByKey::get).distinct()
+                val conceptLabels = linkedConceptTitles.ifEmpty {
+                    listOf(ConceptMasteryEngine.effectiveConceptTag(item)).filter(String::isNotBlank)
+                }
+                conceptLabels.forEach { conceptLabel ->
                     Surface(shape = RoundedCornerShape(8.dp), color = EduMint) {
                         Text(
-                            text = if (item.sourceType == QuestionSourceType.BOOK_EXTRACTED) "التصنيف: $conceptLabel" else conceptLabel,
+                            text = if (linkedConceptTitles.isNotEmpty()) conceptLabel
+                                else if (item.sourceType == QuestionSourceType.BOOK_EXTRACTED) "التصنيف: $conceptLabel" else conceptLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = EduGreenDark,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -1473,6 +1484,7 @@ private fun QuestionEditorDialog(
     initialCorrectAnswer: String = "",
     initialRationale: String = "",
     initialConcept: String = "",
+    initialApprovedConceptTitles: List<String> = emptyList(),
     initialReviewed: Boolean = false,
     showReviewedToggle: Boolean = false,
     preserveSourceText: Boolean = false,
@@ -1536,6 +1548,49 @@ private fun QuestionEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (initialApprovedConceptTitles.isNotEmpty()) {
+                    Surface(
+                        color = EduMint.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                "المفاهيم المعتمدة المرتبطة",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = EduGreenDark,
+                                fontWeight = FontWeight.Bold
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                initialApprovedConceptTitles.forEach { title ->
+                                    Surface(
+                                        color = EduWhite,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.35f))
+                                    ) {
+                                        Text(
+                                            title,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EduGreenDark,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                "تُحفظ هذه الروابط كما هي عند تعديل السؤال. لإضافتها أو تغييرها استخدم إدارة المفاهيم.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduMuted
+                            )
+                        }
+                    }
+                }
                 val optionsHint = when (type) {
                     QuestionType.MCQ -> "الخيارات (سطر لكل خيار)"
                     QuestionType.ORDERING -> "العناصر بالترتيب الصحيح (سطر لكل عنصر)"

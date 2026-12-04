@@ -5743,12 +5743,19 @@ class MainViewModel(
                     val sourceWasStored = source.isNotBlank()
                     var conceptContext = latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
                     var objectiveContext = latestByTask[TaskType.OBJECTIVES]?.content.orEmpty()
-                    val lessonTaskPlan = if (snapshot.studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS) {
+                    val plannedLessonTaskPlan = if (snapshot.studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS) {
                         LessonAuthoringOrchestrator.questionBankPlan(
                             hasStoredLessonText = source.isNotBlank(),
                             hasObjectiveDraft = latestByTask[TaskType.OBJECTIVES] != null
                         )
                     } else plannedTasks
+                    val lessonTaskPlan = if (operation == StudioGenerationOperation.GENERATE) {
+                        LessonAuthoringOrchestrator.remainingTasks(plannedLessonTaskPlan, latestByTask.keys)
+                    } else {
+                        plannedLessonTaskPlan
+                    }
+                    // Existing drafts are durable checkpoints: resume only missing stages.
+                    skippedCount += plannedLessonTaskPlan.size - lessonTaskPlan.size
 
                     if (source.isBlank() && (lesson.pdfPageStart == null || lesson.pdfPageEnd == null || lesson.pdfPageEnd < lesson.pdfPageStart)) {
                         failures += lesson.title + ": لا يوجد نص محفوظ أو ملف PDF يمكن استخراج النص منه."
@@ -5759,10 +5766,6 @@ class MainViewModel(
                         kotlinx.coroutines.currentCoroutineContext().ensureActive()
                         val existing = latestByTask[originalTask]
                         if (originalTask == TaskType.LESSON_TEXT && sourceWasStored && operation == StudioGenerationOperation.GENERATE) {
-                            skippedCount++
-                            continue
-                        }
-                        if (operation == StudioGenerationOperation.GENERATE && existing != null) {
                             skippedCount++
                             continue
                         }
@@ -5858,8 +5861,9 @@ class MainViewModel(
                                 template = promptTemplates.value.firstOrNull { it.task == effectiveTask },
                                 catalogModels = snapshot.aiModelCatalog,
                                 onProgress = { percent, stage ->
-                                    val totalSteps = (lessons.size * lessonTaskPlan.size).coerceAtLeast(1)
-                                    val completedSteps = lessonIndex * lessonTaskPlan.size + taskIndex
+                                    val totalSteps = (lessons.size * plannedLessonTaskPlan.size).coerceAtLeast(1)
+                                    val completedSteps = lessonIndex * plannedLessonTaskPlan.size +
+                                        (plannedLessonTaskPlan.size - lessonTaskPlan.size) + taskIndex
                                     val overall = ((completedSteps * 100) / totalSteps) + (percent / totalSteps)
                                     _uiState.update {
                                         it.copy(generationProgressPercent = overall.coerceIn(0, 99),
@@ -5952,7 +5956,7 @@ class MainViewModel(
                 _uiState.update {
                     it.copy(
                         bulkGenerationSummary = "أُوقفت الدفعة بعد حفظ " + savedCount +
-                            " مسودة. يمكن تشغيلها مجدداً؛ ستُتجاوز العناصر الموجودة عند اختيار «إنشاء».",
+                            " مسودة. اختر «إنشاء» مجدداً لاستكمال المراحل الناقصة؛ ستُستخدم المسودات المحفوظة كنقاط استئناف دون إعادة توليدها.",
                         toastMessage = "تم إيقاف الدفعة مع الاحتفاظ بالمسودات المحفوظة."
                     )
                 }

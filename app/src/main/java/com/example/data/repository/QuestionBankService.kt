@@ -39,7 +39,9 @@ class QuestionBankService(
             dao.observeQuestionConceptMappingsForWorkspace(workspaceId),
             dao.observeConcepts(workspaceId)
         ) { entities, mappings, concepts ->
-            val conceptKeyById = concepts.associate { it.id to it.conceptKey }
+            val conceptKeyById = concepts
+                .filter { it.reviewStatus == "APPROVED" }
+                .associate { it.id to it.conceptKey }
             val keysByQuestion = mappings.groupBy { it.questionId }.mapValues { (_, links) ->
                 links.mapNotNull { link -> conceptKeyById[link.conceptId] }.distinct()
             }
@@ -385,7 +387,7 @@ class QuestionBankService(
             rationale = rationale,
             difficulty = QuestionDifficulty.fromId(difficulty),
             sourcePages = sourcePages,
-            fingerprint = fingerprint,
+            fingerprint = fingerprint.ifBlank { QuestionBankEngine.computeFingerprint(prompt) },
             reviewed = reviewed,
             createdAt = createdAt,
             conceptTag = conceptTag.ifBlank { lessonTitle },
