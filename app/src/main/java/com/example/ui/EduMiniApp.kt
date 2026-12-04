@@ -773,7 +773,6 @@ private fun AuthenticatedEduMiniContent(
                                 AppPage.LIBRARY -> LibraryScreen(
                                     workspace = state.workspace,
                                     workspaces = state.workspaces,
-                                    workspaces = state.workspaces,
                                     selectedBookKey = state.selectedBookKey,
                                     selectedLesson = state.selectedLesson,
                                     activeProvidersCount = state.providers.count { it.enabled },
