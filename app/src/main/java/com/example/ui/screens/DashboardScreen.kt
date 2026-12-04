@@ -355,8 +355,12 @@ fun DashboardScreen(
                             workspaceRootPath = workspaceRootPath,
                             showStudioAction = !isLearner,
                             onOpenStudentStudy = { onOpenStudentStudy(nextLesson) },
-                            onPreviewPdf = if (nextLesson.pdfPageStart != null && nextLesson.pdfPageEnd != null) {
-                                { onOpenStudentStudy(nextLesson) }
+                            onPreviewPdf = if (
+                                !isLearner &&
+                                nextLesson.pdfPageStart != null &&
+                                nextLesson.pdfPageEnd != null
+                            ) {
+                                { onPreviewLessonPages(nextLesson) }
                             } else null,
                             onOpenInStudio = { onOpenLessonInStudio(nextLesson) }
                         )
@@ -393,7 +397,8 @@ fun DashboardScreen(
                         BookmarkedLessonsStrip(
                             lessons = bookmarkedLessons,
                             onOpenStudentStudy = onOpenStudentStudy,
-                            onPreviewLessonPdf = onPreviewLessonPages
+                            onPreviewLessonPdf = onPreviewLessonPages,
+                            showSourcePageAction = !isLearner
                         )
                     }
                 }
@@ -1334,7 +1339,8 @@ private fun WeakConceptsReinforcementCard(
 private fun BookmarkedLessonsStrip(
     lessons: List<LessonRef>,
     onOpenStudentStudy: (LessonRef) -> Unit,
-    onPreviewLessonPdf: (LessonRef) -> Unit
+    onPreviewLessonPdf: (LessonRef) -> Unit,
+    showSourcePageAction: Boolean
 ) {
     EduPanel(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -1364,11 +1370,11 @@ private fun BookmarkedLessonsStrip(
                     onClick = { onOpenStudentStudy(l) },
                     testTag = "bookmark_pill_${l.lessonKey}"
                 )
-                if (l.pdfPageStart != null && l.pdfPageEnd != null) {
+                if (showSourcePageAction && l.pdfPageStart != null && l.pdfPageEnd != null) {
                     EduPill(
-                        text = "صور",
+                        text = "صور المصدر",
                         active = true,
-                        onClick = { onOpenStudentStudy(l) }
+                        onClick = { onPreviewLessonPdf(l) }
                     )
                 }
             }
