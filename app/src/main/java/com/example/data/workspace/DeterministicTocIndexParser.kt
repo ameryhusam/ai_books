@@ -480,6 +480,35 @@ object DeterministicTocIndexParser {
         val nonEmptyBuckets = buckets.filter { it.lessons.isNotEmpty() }
         if (nonEmptyBuckets.isEmpty()) return emptyList()
 
+        for (i in 0 until nonEmptyBuckets.size - 1) {
+            val currentBucket = nonEmptyBuckets[i]
+            val nextBucket = nonEmptyBuckets[i + 1]
+            val lastLesson = currentBucket.lessons.lastOrNull()
+            val firstNextLesson = nextBucket.lessons.firstOrNull()
+            if (lastLesson != null && firstNextLesson != null) {
+                val lastEnd = lastLesson.printedEnd ?: lastLesson.printedStart
+                val nextStart = firstNextLesson.printedStart
+                if (nextStart > lastEnd + 1) {
+                    val hasReview = currentBucket.lessons.any { l ->
+                        val t = l.title.lowercase(Locale.ROOT)
+                        t.contains("تقويم") || t.contains("مراجعة") || t.contains("اختبار") || t.contains("أسئلة") || t.contains("تمارين")
+                    }
+                    if (!hasReview) {
+                        val reviewNum = currentBucket.lessons.size + 1
+                        currentBucket.lessons.add(
+                            RawLessonEntry(
+                                lessonKey = "lesson_${reviewNum.toString().padStart(2, '0')}",
+                                title = "تقويم ومراجعة الوحدة",
+                                printedStart = lastEnd + 1,
+                                printedEnd = nextStart - 1,
+                                evidence = "مستخرجة آلياً من فارق الصفحات بين الوحدات (ص ${lastEnd + 1}–${nextStart - 1})"
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
         val flatLessons = nonEmptyBuckets.flatMap { it.lessons }
         val inferredEndByEntry = IdentityHashMapCompat<RawLessonEntry, Int?>()
         for (i in flatLessons.indices) {
