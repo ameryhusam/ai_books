@@ -219,7 +219,7 @@ class UserLinksLibraryAndStudyUiTest {
                           "title": "الفكرة الرئيسية",
                           "conceptTag": "فهم",
                           "explanation": "نص الدرس التفاعلي التعليمي",
-                          "visualType": "text",
+                          "visualType": "diagram",
                           "visualDescription": "عرض الفكرة في فقرة واضحة.",
                           "workedExample": "مثال مبسط.",
                           "checkpoint": {
