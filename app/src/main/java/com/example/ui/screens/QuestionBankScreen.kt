@@ -91,6 +91,7 @@ import com.example.model.AssessmentKind
 import com.example.model.AssessmentRecord
 import com.example.model.LessonRef
 import com.example.model.ImportedWorkspace
+import com.example.model.WorkspaceSummary
 import com.example.model.MasteryStatus
 import com.example.model.QuestionDifficulty
 import com.example.model.QuestionItem
@@ -161,7 +162,9 @@ fun QuestionBankScreen(
     learnerNamesById: Map<String, String> = emptyMap(),
     onOpenStudio: () -> Unit,
     modifier: Modifier = Modifier,
-    workspace: ImportedWorkspace? = null
+    workspace: ImportedWorkspace? = null,
+    workspaces: List<WorkspaceSummary> = emptyList(),
+    onSelectWorkspace: (String) -> Unit = {}
 ) {
     var activeTab by remember { mutableIntStateOf(0) } // 0: Questions, 1: Assessments
     var searchQuery by remember { mutableStateOf("") }
@@ -442,13 +445,40 @@ fun QuestionBankScreen(
 
                         if (workspace != null) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = "المسار الأكاديمي • الصف ${workspace.gradeKey}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = EduGreenDark,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.testTag("qb_hierarchy_grade")
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "المسار الأكاديمي • الصف",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = EduGreenDark,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.testTag("qb_hierarchy_grade")
+                                    )
+                                    if (workspaces.isNotEmpty()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            workspaces.distinctBy { it.gradeKey }.forEach { gradeWorkspace ->
+                                                EduPill(
+                                                    text = gradeWorkspace.gradeKey,
+                                                    active = gradeWorkspace.workspaceId == workspace.workspaceId,
+                                                    onClick = {
+                                                        if (gradeWorkspace.workspaceId != workspace.workspaceId) {
+                                                            onSelectWorkspace(gradeWorkspace.workspaceId)
+                                                        }
+                                                    },
+                                                    testTag = "qb_hierarchy_grade_${gradeWorkspace.gradeKey}"
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        Text(
+                                            text = workspace.gradeKey,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = EduInk
+                                        )
+                                    }
+                                }
                                 if (availableSubjects.isNotEmpty()) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
