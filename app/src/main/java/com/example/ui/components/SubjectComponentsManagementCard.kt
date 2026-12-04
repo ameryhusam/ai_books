@@ -12,6 +12,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -46,7 +47,7 @@ fun SubjectComponentsManagementCard(
             Text("اختر المادة لعرض أقسامها الافتراضية والمخصصة. تُقرأ المواد والأقسام مباشرة من قاعدة البيانات.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (subjectKeys.isEmpty()) Text("لا توجد مواد مفعّلة في كتالوج Room.") else {
                 ExposedDropdownMenuBox(expanded = subjectExpanded, onExpandedChange = { subjectExpanded = it }) {
-                    OutlinedTextField(value = subjects[selectedSubject] ?: selectedSubject, onValueChange = {}, readOnly = true, label = { Text("المادة") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(subjectExpanded) }, modifier = Modifier.menuAnchor().fillMaxWidth().testTag("catalog_subject_dropdown"))
+                    OutlinedTextField(value = subjects[selectedSubject] ?: selectedSubject, onValueChange = {}, readOnly = true, label = { Text("المادة") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(subjectExpanded) }, modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth().testTag("catalog_subject_dropdown"))
                     ExposedDropdownMenu(expanded = subjectExpanded, onDismissRequest = { subjectExpanded = false }) {
                         subjectKeys.forEach { key -> DropdownMenuItem(text = { Text(subjects[key] ?: key) }, onClick = { selectedSubject = key; subjectExpanded = false }, modifier = Modifier.testTag("catalog_subject_$key")) }
                     }
@@ -90,13 +91,13 @@ private fun AddSubjectComponentDialog(
                 ExposedDropdownMenuBox(expanded = gradeExpanded, onExpandedChange = { gradeExpanded = it }) {
                     OutlinedTextField(value = grades[selectedGrade] ?: "", onValueChange = {}, readOnly = true, label = { Text("1. اختر الصف") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(gradeExpanded) }, modifier = Modifier.menuAnchor().fillMaxWidth().testTag("component_grade_dropdown"))
                     ExposedDropdownMenu(expanded = gradeExpanded, onDismissRequest = { gradeExpanded = false }) {
-                        gradeKeys.forEach { key -> DropdownMenuItem(text = { Text(grades[key] ?: key) }, onClick = { selectedGrade = key; gradeExpanded = false }) }
+                        gradeKeys.forEach { key -> DropdownMenuItem(text = { Text(grades[key] ?: key) }, onClick = { selectedGrade = key; gradeExpanded = false }, modifier = Modifier.testTag("component_grade_$key")) }
                     }
                 }
                 ExposedDropdownMenuBox(expanded = subjectExpanded, onExpandedChange = { subjectExpanded = it }) {
                     OutlinedTextField(value = subjects[selectedSubject] ?: "", onValueChange = {}, readOnly = true, label = { Text("2. اختر المادة") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(subjectExpanded) }, modifier = Modifier.menuAnchor().fillMaxWidth().testTag("component_subject_dropdown"))
                     ExposedDropdownMenu(expanded = subjectExpanded, onDismissRequest = { subjectExpanded = false }) {
-                        subjectKeys.forEach { key -> DropdownMenuItem(text = { Text(subjects[key] ?: key) }, onClick = { selectedSubject = key; subjectExpanded = false }) }
+                        subjectKeys.forEach { key -> DropdownMenuItem(text = { Text(subjects[key] ?: key) }, onClick = { selectedSubject = key; subjectExpanded = false }, modifier = Modifier.testTag("component_subject_$key")) }
                     }
                 }
                 OutlinedTextField(value = componentKey, onValueChange = { componentKey = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '_' } }, label = { Text("3. رمز القسم") }, supportingText = { Text("من 2 إلى 32 حرفاً أو رقماً أو _، ويبدأ بحرف") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("catalog_component_key_input"))
