@@ -9,7 +9,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -315,8 +314,8 @@ class UserLinksLibraryAndStudyUiTest {
             }
         }
 
-        composeRule.onNodeWithTag("student_study_tab_0").assertDoesNotExist()
-        composeRule.onNodeWithTag("interactive_side_page_viewer").assertDoesNotExist()
+        composeRule.onAllNodesWithTag("student_study_tab_0").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("interactive_side_page_viewer").assertCountEquals(0)
     }
 
     @Test
@@ -530,8 +529,8 @@ class UserLinksLibraryAndStudyUiTest {
 
         composeRule.onNodeWithTag("student_books_showcase_section").assertIsDisplayed()
         composeRule.onNodeWithTag("student_book_card_${book.bookKey}").assertIsDisplayed()
-        composeRule.onNodeWithTag("dashboard_next_pdf_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("path_pdf_${lesson.lessonKey}").assertDoesNotExist()
+        composeRule.onAllNodesWithTag("dashboard_next_pdf_button").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("path_pdf_${lesson.lessonKey}").assertCountEquals(0)
         composeRule.onNodeWithTag("path_study_${lesson.lessonKey}").assertIsDisplayed()
         composeRule.onNodeWithTag("path_study_${secondLesson.lessonKey}").assertIsNotEnabled()
         composeRule.onAllNodesWithText("عرض PDF").assertCountEquals(0)
