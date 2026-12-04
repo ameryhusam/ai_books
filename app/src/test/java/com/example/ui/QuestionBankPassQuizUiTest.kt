@@ -28,6 +28,8 @@ import com.example.data.repository.EduMiniRepository
 import com.example.data.security.ProviderStorage
 import com.example.data.workspace.PdfBookSplitter
 import com.example.data.workspace.WorkspaceImporter
+import com.example.model.BookRef
+import com.example.model.ImportedWorkspace
 import com.example.model.LessonRef
 import com.example.model.QuestionDifficulty
 import com.example.model.QuestionItem
@@ -222,6 +224,77 @@ class QuestionBankPassQuizUiTest {
             composeRule.onNodeWithTag("lesson_pass_quiz_selected_count")
                 .assertTextContains("0", substring = true)
         }
+    }
+
+    @Test
+    fun curriculumHierarchyFiltersQuestionsFromSubjectToBookUnitAndLesson() {
+        val scienceQuestion = sampleQuestion("q_science", QuestionType.MCQ)
+        val mathQuestion = sampleQuestion("q_math", QuestionType.MCQ).copy(
+            bookKey = "MATH",
+            unitKey = "math_unit",
+            lessonKey = "math_lesson",
+            lessonTitle = "الجمع"
+        )
+        val scienceLesson = lesson
+        val mathLesson = lesson.copy(
+            bookKey = "MATH",
+            bookTitle = "الرياضيات",
+            subjectKey = "MATH",
+            unitKey = "math_unit",
+            unitTitle = "الأعداد",
+            lessonKey = "math_lesson",
+            title = "الجمع"
+        )
+        val workspace = ImportedWorkspace(
+            workspaceId = "ws-ui",
+            gradeKey = "G07",
+            rootPath = "/tmp/ws",
+            title = "مساحة الاختبار",
+            books = listOf(
+                BookRef("SCI", "العلوم", "SCI", relativePath = "science", lessonsCount = 1, subjectName = "العلوم"),
+                BookRef("MATH", "الرياضيات", "MATH", relativePath = "math", lessonsCount = 1, subjectName = "الرياضيات")
+            ),
+            lessons = listOf(scienceLesson, mathLesson),
+            filesCount = 2,
+            warnings = emptyList()
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    QuestionBankScreen(
+                        questions = listOf(scienceQuestion, mathQuestion),
+                        selectedLesson = null,
+                        hasWorkspace = true,
+                        onAddManualQuestion = { _, _, _, _, _, _, _ -> },
+                        onToggleReviewed = { _, _ -> },
+                        onDeleteQuestion = {},
+                        onQuizCompleted = { _, _, _, _ -> },
+                        onOpenStudio = {},
+                        workspace = workspace
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        scrollListToTag("qb_hierarchy_grade")
+        composeRule.onNodeWithTag("qb_hierarchy_grade").assertTextContains("G07")
+        composeRule.onNodeWithTag("qb_hierarchy_subject_SCI").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("question_card_q_science").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("question_card_q_math").assertCountEquals(0)
+
+        composeRule.onNodeWithTag("qb_hierarchy_book_SCI").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("qb_hierarchy_unit_unit_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("qb_hierarchy_unit_unit_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("qb_hierarchy_lesson_lesson_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("qb_hierarchy_lesson_lesson_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("question_card_q_science").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("question_card_q_math").assertCountEquals(0)
     }
 
     private fun scrollListToTag(tag: String) {
