@@ -1227,17 +1227,23 @@ private fun StudioWorkbench(
                             EduPanel(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("studio_bulk_full_panel")
+                                    .testTag("studio_full_lesson_panel")
                             ) {
                                 Text(
-                                    text = "مسار تجهيز كامل محتوى المادة",
+                                    text = "استكمال محتويات درس واحد",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = EduInk
                                 )
                                 Text(
-                                    text = "يشغّل خط الإنتاج الآلي لجميع دروس المادة المحددة اعتماداً على PDF/النص المحفوظ لكل درس، ويحفظ جميع المخرجات كمسودات للمراجعة:",
+                                    text = "ينفّذ مراحل إعداد الدرس المحدد بالترتيب، ويعتمد على نصه أو صفحاته المصدرية، ويحفظ كل مرحلة ناجحة كمسودة قابلة للاستئناف والمراجعة:",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = EduMuted
+                                )
+                                Text(
+                                    text = "الدرس المحدد: " + (selectedLesson?.title ?: "لم يتم اختيار درس"),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = EduGreenDark,
+                                    modifier = Modifier.testTag("studio_full_lesson_selected_title")
                                 )
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2446,7 +2452,7 @@ private fun StudioGenerateActionButtons(
                     StudioGenerationOperation.REVIEW -> "مراجعة محتوى الدرس"
                 }
                 StudioGenerationMode.BULK_QUESTIONS -> "بدء توليد بنك الأسئلة للمادة"
-                StudioGenerationMode.BULK_FULL_CONTENT -> "بدء توليد كامل محتوى المادة"
+                StudioGenerationMode.FULL_LESSON_CONTENT -> "بدء توليد كامل محتوى المادة"
             }
         },
         onClick = onGenerate,
@@ -2537,14 +2543,14 @@ private fun StudioGenerationControlPanel(
                 testTag = "studio_mode_bulk_questions"
             )
             EduPill(
-                text = "كامل المادة",
-                active = mode == StudioGenerationMode.BULK_FULL_CONTENT,
-                onClick = { onModeChange(StudioGenerationMode.BULK_FULL_CONTENT) },
-                testTag = "studio_mode_bulk_full_content"
+                text = "كامل محتويات الدرس",
+                active = mode == StudioGenerationMode.FULL_LESSON_CONTENT,
+                onClick = { onModeChange(StudioGenerationMode.FULL_LESSON_CONTENT) },
+                testTag = "studio_mode_full_lesson_content"
             )
         }
 
-        if (mode != StudioGenerationMode.SINGLE_LESSON) {
+        if (mode == StudioGenerationMode.BULK_QUESTIONS) {
             Text("الكتاب / المادة المستهدفة", style = MaterialTheme.typography.labelMedium, color = EduInk)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 items(subjectBooks, key = { it.subjectKey + "|" + it.componentKey.orEmpty() }) { book ->
