@@ -20,19 +20,17 @@ class LessonAuthoringOrchestratorTest {
     @Test
     fun questionBankPlanAddsOnlyMissingPrerequisites() {
         assertEquals(
-            listOf(TaskType.LESSON_TEXT, TaskType.OBJECTIVES, TaskType.CONCEPTS, TaskType.QUESTIONS),
+            listOf(TaskType.LESSON_TEXT, TaskType.OBJECTIVES, TaskType.QUESTIONS),
             LessonAuthoringOrchestrator.questionBankPlan(
                 hasStoredLessonText = false,
-                hasObjectiveDraft = false,
-                hasConceptDraft = false
+                hasObjectiveDraft = false
             )
         )
         assertEquals(
             listOf(TaskType.QUESTIONS),
             LessonAuthoringOrchestrator.questionBankPlan(
                 hasStoredLessonText = true,
-                hasObjectiveDraft = true,
-                hasConceptDraft = true
+                hasObjectiveDraft = true
             )
         )
     }
@@ -52,7 +50,7 @@ class LessonAuthoringOrchestratorTest {
     fun dependencyContractKeepsConceptsAndDownstreamTasksLinkedToMap() {
         assertEquals(setOf(TaskType.OBJECTIVES), LessonAuthoringOrchestrator.dependencies(TaskType.CONCEPTS))
         assertEquals(
-            setOf(TaskType.OBJECTIVES, TaskType.CONCEPTS),
+            setOf(TaskType.OBJECTIVES),
             LessonAuthoringOrchestrator.dependencies(TaskType.QUESTIONS)
         )
     }

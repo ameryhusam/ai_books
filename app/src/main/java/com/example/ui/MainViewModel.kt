@@ -5723,8 +5723,7 @@ class MainViewModel(
                     val lessonTaskPlan = if (snapshot.studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS) {
                         LessonAuthoringOrchestrator.questionBankPlan(
                             hasStoredLessonText = source.isNotBlank(),
-                            hasObjectiveDraft = latestByTask[TaskType.OBJECTIVES] != null,
-                            hasConceptDraft = latestByTask[TaskType.CONCEPTS] != null
+                            hasObjectiveDraft = latestByTask[TaskType.OBJECTIVES] != null
                         )
                     } else plannedTasks
 

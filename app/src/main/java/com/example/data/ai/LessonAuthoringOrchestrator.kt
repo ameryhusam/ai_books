@@ -38,24 +38,24 @@ object LessonAuthoringOrchestrator {
 
     fun questionBankPlan(
         hasStoredLessonText: Boolean,
-        hasObjectiveDraft: Boolean,
-        hasConceptDraft: Boolean
+        hasObjectiveDraft: Boolean
     ): List<TaskType> = buildList {
         if (!hasStoredLessonText) add(TaskType.LESSON_TEXT)
         if (!hasObjectiveDraft) add(TaskType.OBJECTIVES)
-        if (!hasConceptDraft) add(TaskType.CONCEPTS)
+        // Concepts are a separate teacher-reviewed stage. Never generate an unapproved
+        // concept draft and immediately treat it as a question-generation prerequisite.
         add(TaskType.QUESTIONS)
     }
 
     fun dependencies(task: TaskType): Set<TaskType> = when (task) {
         TaskType.CONCEPTS -> setOf(TaskType.OBJECTIVES)
+        TaskType.QUESTIONS -> setOf(TaskType.OBJECTIVES)
         TaskType.EXPLANATION,
         TaskType.SUMMARY,
         TaskType.VOCABULARY,
         TaskType.WORKED_EXAMPLES,
         TaskType.LESSON_REVIEW,
         TaskType.DIFFICULTY_ADAPTER,
-        TaskType.QUESTIONS,
         TaskType.INTERACTIVE_LESSON,
         TaskType.EDUCATIONAL_ACTIVITIES,
         TaskType.ASSESSMENT,
