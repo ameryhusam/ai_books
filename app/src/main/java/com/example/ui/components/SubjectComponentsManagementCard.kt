@@ -50,7 +50,7 @@ fun SubjectComponentsManagementCard(
                 ExposedDropdownMenuBox(expanded = subjectExpanded, onExpandedChange = { subjectExpanded = it }) {
                     OutlinedTextField(value = subjects[selectedSubject] ?: selectedSubject, onValueChange = {}, readOnly = true, label = { Text("المادة") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(subjectExpanded) }, modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth().testTag("catalog_subject_dropdown"))
                     ExposedDropdownMenu(expanded = subjectExpanded, onDismissRequest = { subjectExpanded = false }) {
-                        eligibleSubjectKeys.forEach { key -> DropdownMenuItem(text = { Text(subjects[key] ?: key) }, onClick = { selectedSubject = key; subjectExpanded = false }, modifier = Modifier.testTag("catalog_subject_$key")) }
+                        subjectKeys.forEach { key -> DropdownMenuItem(text = { Text(subjects[key] ?: key) }, onClick = { selectedSubject = key; subjectExpanded = false }, modifier = Modifier.testTag("catalog_subject_$key")) }
                     }
                 }
                 Text("الأقسام المسجلة: ${subjects[selectedSubject] ?: selectedSubject}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
@@ -60,7 +60,7 @@ fun SubjectComponentsManagementCard(
             }
         }
     }
-    if (showAddDialog) AddSubjectComponentDialog(subjects, { showAddDialog = false }) { subject, key, name ->
+    if (showAddDialog) AddSubjectComponentDialog(grades, subjects, { showAddDialog = false }) { subject, key, name ->
         onRegisterComponent(subject, key, name)
         showAddDialog = false
     }
@@ -93,7 +93,7 @@ private fun AddSubjectComponentDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ExposedDropdownMenuBox(expanded = gradeExpanded, onExpandedChange = { gradeExpanded = it }) {
-                    OutlinedTextField(value = grades[selectedGrade] ?: "", onValueChange = {}, readOnly = true, label = { Text("1. اختر الصف") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(gradeExpanded) }, modifier = Modifier.menuAnchor().fillMaxWidth().testTag("component_grade_dropdown"))
+                    OutlinedTextField(value = grades[selectedGrade] ?: "", onValueChange = {}, readOnly = true, label = { Text("1. اختر الصف") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(gradeExpanded) }, modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth().testTag("component_grade_dropdown"))
                     ExposedDropdownMenu(expanded = gradeExpanded, onDismissRequest = { gradeExpanded = false }) {
                         gradeKeys.forEach { key -> DropdownMenuItem(text = { Text(grades[key] ?: key) }, onClick = {
                                 selectedGrade = key
@@ -110,9 +110,10 @@ private fun AddSubjectComponentDialog(
                     }
                 }
                 ExposedDropdownMenuBox(expanded = subjectExpanded, onExpandedChange = { subjectExpanded = it }) {
-                    OutlinedTextField(value = subjects[selectedSubject] ?: "", onValueChange = {}, readOnly = true, label = { Text("2. اختر المادة") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(subjectExpanded) }, modifier = Modifier.menuAnchor().fillMaxWidth().testTag("component_subject_dropdown"))
+                    OutlinedTextField(value = subjects[selectedSubject] ?: "", onValueChange = {}, readOnly = true, label = { Text("2. اختر المادة") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(subjectExpanded) }, modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth().testTag("component_subject_dropdown"))
+                Text("تُعرض المواد المتوافقة مع الصف المختار فقط. ربط القسم في الكتالوج يكون بالمادة ويُستخدم عبر صفوفها.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     ExposedDropdownMenu(expanded = subjectExpanded, onDismissRequest = { subjectExpanded = false }) {
-                        subjectKeys.forEach { key -> DropdownMenuItem(text = { Text(subjects[key] ?: key) }, onClick = { selectedSubject = key; subjectExpanded = false }, modifier = Modifier.testTag("component_subject_$key")) }
+                        eligibleSubjectKeys.forEach { key -> DropdownMenuItem(text = { Text(subjects[key] ?: key) }, onClick = { selectedSubject = key; subjectExpanded = false }, modifier = Modifier.testTag("component_subject_$key")) }
                     }
                 }
                 OutlinedTextField(value = componentKey, onValueChange = { componentKey = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '_' } }, label = { Text("3. رمز القسم") }, supportingText = { Text("من 2 إلى 32 حرفاً أو رقماً أو _، ويبدأ بحرف") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("catalog_component_key_input"))
