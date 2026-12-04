@@ -6,6 +6,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.ai.AiGenerationService
 import com.example.data.firebase.FirestoreSyncRepository
 import com.example.data.local.BookEntity
+import com.example.data.local.ConceptEntity
+import com.example.data.local.QuestionConceptEntity
+import com.example.data.local.LearningObjectiveEntity
+import com.example.data.local.ObjectiveConceptEntity
 import com.example.data.local.DraftEntity
 import com.example.data.local.EduMiniDatabase
 import com.example.data.local.LessonEntity
@@ -34,6 +38,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -385,10 +390,38 @@ class BookLibraryManagementTest {
             pdfPageStart = 2,
             pdfPageEnd = 4
         )
+        val question = QuestionEntity(
+            id = "source-question", workspaceId = workspace.workspaceId, gradeKey = "G07",
+            bookKey = bookKey, unitKey = unit.unitKey, lessonKey = lesson.lessonKey,
+            lessonTitle = lesson.title, type = "mcq", prompt = "ما المفهوم؟",
+            optionsJson = "[\\"أ\\",\\"ب\\"]", correctAnswer = "أ", rationale = "دليل",
+            difficulty = "easy", sourcePages = "2", fingerprint = "source-question-fingerprint",
+            reviewed = true, createdAt = "2026-01-01"
+        )
+        val concept = ConceptEntity(
+            id = "source-concept", workspaceId = workspace.workspaceId, conceptKey = "concept_01",
+            title = "مفهوم", description = "وصف", sourceEvidence = "صفحة 2",
+            reviewStatus = "APPROVED", createdAt = "2026-01-01", approvedAt = "2026-01-02", approvedBy = "teacher"
+        )
+        val objective = LearningObjectiveEntity(
+            id = "source-objective", workspaceId = workspace.workspaceId, bookKey = bookKey,
+            unitKey = unit.unitKey, lessonKey = lesson.lessonKey, objectiveKey = "objective_01",
+            title = "هدف", description = "وصف الهدف", performanceIndicator = "يحدد المفهوم",
+            cognitiveLevel = "UNDERSTAND", sourceEvidence = "صفحة 2", priority = "CORE",
+            reviewStatus = "APPROVED", createdAt = "2026-01-01", approvedAt = "2026-01-02", approvedBy = "teacher"
+        )
+        val questionConcept = QuestionConceptEntity(
+            workspaceId = workspace.workspaceId, questionId = question.id, conceptId = concept.id,
+            approvedAt = "2026-01-02", approvedBy = "teacher"
+        )
+        val objectiveConcept = ObjectiveConceptEntity(
+            workspaceId = workspace.workspaceId, objectiveId = objective.id, conceptId = concept.id,
+            approvedAt = "2026-01-02", approvedBy = "teacher"
+        )
         val backup = WorkspaceExporter.serializeFullBackup(
             workspaceId = workspace.workspaceId,
             drafts = emptyList(),
-            questions = emptyList(),
+            questions = listOf(question),
             assessments = emptyList(),
             attempts = emptyList(),
             progress = emptyList(),
@@ -398,7 +431,11 @@ class BookLibraryManagementTest {
             workspace = workspace,
             books = listOf(book),
             units = listOf(unit),
-            lessons = listOf(lesson)
+            lessons = listOf(lesson),
+            concepts = listOf(concept),
+            questionConcepts = listOf(questionConcept),
+            learningObjectives = listOf(objective),
+            objectiveConcepts = listOf(objectiveConcept)
         )
 
         repository.importFullBackupJson(backup, "restored-workspace")
@@ -418,6 +455,28 @@ class BookLibraryManagementTest {
         assertEquals(2, restoredLessons.single().pdfPageStart)
         assertEquals(4, restoredLessons.single().pdfPageEnd)
         assertTrue(restoredLessons.single().rootPath.startsWith(context.filesDir.absolutePath))
+
+        val restoredQuestion = dao.observeQuestionsForWorkspace("restored-workspace").first().single()
+        val restoredConcept = dao.getConcept(
+            "concept-import-" + java.util.UUID.nameUUIDFromBytes(
+                "restored-workspace|concept|source-concept".toByteArray(Charsets.UTF_8)
+            ).toString()
+        )
+        val restoredObjective = dao.getLearningObjectiveByKey(
+            "restored-workspace", bookKey, unit.unitKey, lesson.lessonKey, "objective_01"
+        )
+        val restoredQuestionConcepts = dao.observeQuestionConceptMappingsForWorkspace("restored-workspace").first()
+        val restoredObjectiveConcepts = dao.observeObjectiveConceptMappingsForWorkspace("restored-workspace").first()
+        assertNotEquals("source-question", restoredQuestion.id)
+        assertEquals("restored-workspace", restoredQuestion.workspaceId)
+        assertNotNull(restoredConcept)
+        assertNotEquals("source-objective", restoredObjective?.id)
+        assertEquals(restoredQuestion.id, restoredQuestionConcepts.single().questionId)
+        assertEquals(restoredConcept!!.id, restoredQuestionConcepts.single().conceptId)
+        assertEquals(restoredObjective?.id, restoredObjectiveConcepts.single().objectiveId)
+        assertEquals(restoredConcept.id, restoredObjectiveConcepts.single().conceptId)
+        assertEquals("restored-workspace", restoredQuestionConcepts.single().workspaceId)
+        assertEquals("restored-workspace", restoredObjectiveConcepts.single().workspaceId)
     }
 
 }
