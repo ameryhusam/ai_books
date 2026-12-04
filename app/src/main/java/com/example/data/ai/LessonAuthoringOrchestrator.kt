@@ -47,6 +47,13 @@ object LessonAuthoringOrchestrator {
         add(TaskType.QUESTIONS)
     }
 
+    /**
+     * Resume contract: persisted task drafts are completed checkpoints. Keep the original
+     * task order and execute only missing stages; do not rewrite or re-approve saved drafts.
+     */
+    fun remainingTasks(plan: List<TaskType>, persistedTasks: Set<TaskType>): List<TaskType> =
+        plan.filterNot { it in persistedTasks }
+
     fun dependencies(task: TaskType): Set<TaskType> = when (task) {
         TaskType.CONCEPTS -> setOf(TaskType.OBJECTIVES)
         TaskType.QUESTIONS -> setOf(TaskType.OBJECTIVES)
