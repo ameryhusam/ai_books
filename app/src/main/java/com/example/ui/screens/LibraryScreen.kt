@@ -814,7 +814,7 @@ private fun LibraryPriorityActionCard(
                         onClick = {
                             onOpenBookInStudio(
                                 priorityIncompleteBook.book.bookKey,
-                                StudioGenerationMode.BULK_FULL_CONTENT
+                                StudioGenerationMode.FULL_LESSON_CONTENT
                             )
                         },
                         shape = RoundedCornerShape(10.dp),
