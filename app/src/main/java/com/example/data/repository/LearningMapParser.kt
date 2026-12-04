@@ -80,3 +80,42 @@ object LearningMapParser {
     fun normalizeKey(value: String): String =
         value.trim().lowercase().replace(Regex("[^\\p{L}\\p{N}_-]+"), "-").trim('-')
 }
+
+
+/**
+ * Resolves an extracted objective against an existing lesson objective without
+ * silently leaving a matching DRAFT row unapproved or overwriting an approved row.
+ */
+internal object LearningObjectiveApprovalPolicy {
+    fun resolve(
+        existing: LearningObjectiveEntity?,
+        candidate: LearningObjectiveEntity,
+        approvedAt: String,
+        approvedBy: String
+    ): LearningObjectiveEntity {
+        if (existing == null) return candidate
+
+        require(
+            existing.title == candidate.title &&
+                existing.description == candidate.description &&
+                existing.performanceIndicator == candidate.performanceIndicator &&
+                existing.cognitiveLevel == candidate.cognitiveLevel &&
+                existing.sourceEvidence == candidate.sourceEvidence &&
+                existing.priority == candidate.priority
+        ) {
+            "يوجد هدف بالمفتاح نفسه ومحتوى مختلف؛ لا تستبدل الهدف الموجود تلقائياً."
+        }
+
+        return when (existing.reviewStatus) {
+            "APPROVED" -> existing
+            "DRAFT" -> existing.copy(
+                reviewStatus = "APPROVED",
+                approvedAt = approvedAt,
+                approvedBy = approvedBy
+            )
+            else -> throw IllegalArgumentException(
+                "لا يمكن اعتماد هدف بحالة مراجعة " + existing.reviewStatus + " تلقائياً."
+            )
+        }
+    }
+}

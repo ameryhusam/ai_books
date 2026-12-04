@@ -3285,19 +3285,12 @@ class EduMiniRepository(
                     approvedBy = approvedBy
                 )
                 val previous = existing.firstOrNull { it.objectiveKey == key }
-                if (previous != null) {
-                    require(
-                        previous.title == candidate.title &&
-                        previous.description == candidate.description &&
-                        previous.performanceIndicator == candidate.performanceIndicator &&
-                        previous.cognitiveLevel == candidate.cognitiveLevel &&
-                        previous.sourceEvidence == candidate.sourceEvidence &&
-                        previous.priority == candidate.priority
-                    ) {
-                        "يوجد هدف معتمد بالمفتاح نفسه ومحتوى مختلف؛ لا تستبدل الهدف المعتمد تلقائياً."
-                    }
-                    previous
-                } else candidate
+                LearningObjectiveApprovalPolicy.resolve(
+                    existing = previous,
+                    candidate = candidate,
+                    approvedAt = now,
+                    approvedBy = approvedBy
+                )
             }
             val newObjectives = approvedObjectives.filter { candidate ->
                 existing.none { it.id == candidate.id && it.reviewStatus == "APPROVED" }
