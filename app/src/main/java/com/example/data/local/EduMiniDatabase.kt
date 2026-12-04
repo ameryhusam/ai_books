@@ -1076,6 +1076,17 @@ interface EduMiniDao {
     @Query("UPDATE questions SET reviewed = 1 WHERE draft_id = :draftId")
     suspend fun approveQuestionsForDraft(draftId: String): Int
 
+    @Transaction
+    suspend fun approveQuestionDraftWithConceptMappings(
+        draftId: String,
+        mappings: List<QuestionConceptEntity>
+    ): Int {
+        if (mappings.isNotEmpty()) insertQuestionConceptMappings(mappings)
+        val approvedCount = approveQuestionsForDraft(draftId)
+        updateDraftStatus(draftId, "APPROVED")
+        return approvedCount
+    }
+
     @Query("UPDATE questions SET reviewed = :reviewed WHERE id = :questionId")
     suspend fun updateQuestionReviewed(questionId: String, reviewed: Boolean)
 
@@ -1157,6 +1168,28 @@ interface EduMiniDao {
 
     @Query("SELECT * FROM concepts WHERE workspace_id = :workspaceId AND concept_key = :conceptKey LIMIT 1")
     suspend fun getConceptByWorkspaceKey(workspaceId: String, conceptKey: String): ConceptEntity?
+
+    @Query("""
+        SELECT DISTINCT c.* FROM concepts c
+        INNER JOIN objective_concepts oc
+            ON oc.concept_id = c.id AND oc.workspace_id = c.workspace_id
+        INNER JOIN learning_objectives lo
+            ON lo.id = oc.objective_id AND lo.workspace_id = oc.workspace_id
+        WHERE c.workspace_id = :workspaceId
+          AND lo.workspace_id = :workspaceId
+          AND lo.book_key = :bookKey
+          AND lo.unit_key = :unitKey
+          AND lo.lesson_key = :lessonKey
+          AND c.review_status = 'APPROVED'
+          AND lo.review_status = 'APPROVED'
+        ORDER BY c.concept_key
+    """)
+    suspend fun getApprovedConceptsForLesson(
+        workspaceId: String,
+        bookKey: String,
+        unitKey: String,
+        lessonKey: String
+    ): List<ConceptEntity>
 
     @Query("""
         SELECT * FROM learning_objectives

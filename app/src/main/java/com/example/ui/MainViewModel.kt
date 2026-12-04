@@ -5425,8 +5425,12 @@ class MainViewModel(
                     } ?: latestByTask[snapshot.task]?.takeIf { it.content == snapshot.generatedResult }
                 } else null
                 val objectiveContext = latestByTask[TaskType.OBJECTIVES]?.content.orEmpty()
-                val conceptContext = latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
                 val contextTask = if (operation == StudioGenerationOperation.REVIEW) snapshot.task else effectiveTask
+                val conceptContext = if (contextTask == TaskType.QUESTIONS) {
+                    repository.getApprovedConceptPromptContext(snapshot.workspace?.workspaceId.orEmpty(), lesson)
+                } else {
+                    latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
+                }
                 val learningMapContext = LearningMapContextBuilder.build(
                     task = contextTask,
                     objectiveContext = objectiveContext,
@@ -5756,6 +5760,13 @@ class MainViewModel(
 
                         val effectiveTask = if (operation == StudioGenerationOperation.REVIEW) TaskType.CONTENT_REVIEW else originalTask
                         val sourceForRequest = if (originalTask == TaskType.LESSON_TEXT && operation != StudioGenerationOperation.REVIEW && source.isBlank()) "" else source
+                        val conceptContextForTask = if (
+                            operation != StudioGenerationOperation.REVIEW && originalTask == TaskType.QUESTIONS
+                        ) {
+                            repository.getApprovedConceptPromptContext(workspace.workspaceId, lesson)
+                        } else {
+                            conceptContext
+                        }
                         val extra = buildString {
                             append(BookIndexPromptRegistry.blueprintFor(effectiveTask).quickInstructions)
                             append("\n\n")
@@ -5775,7 +5786,7 @@ class MainViewModel(
                             val learningMapContext = LearningMapContextBuilder.build(
                                 task = originalTask,
                                 objectiveContext = objectiveContext,
-                                conceptContext = conceptContext
+                                conceptContext = conceptContextForTask
                             )
                             if (learningMapContext.isNotBlank()) {
                                 append("\n")

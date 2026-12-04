@@ -885,7 +885,8 @@ data class QuestionContentPayload(
     @QuestionRequiredField val difficulty: String,
     val conceptTag: String = "",
     val rationale: String = "",
-    val sourcePages: String = ""
+    val sourcePages: String = "",
+    val conceptKeys: List<String> = emptyList()
 )
 
 @Serializable
@@ -939,7 +940,9 @@ data class QuestionItem(
     val responseSchemaJson: String = "",
     val sourceIndexSha256: String = "",
     val sourceType: QuestionSourceType = QuestionSourceType.LEGACY_UNKNOWN,
-    val includedInLessonPassQuiz: Boolean = false
+    val includedInLessonPassQuiz: Boolean = false,
+    /** Stable approved concept keys suggested by AI; persisted as canonical links only on teacher approval. */
+    val conceptKeys: List<String> = emptyList()
 )
 
 enum class AssessmentKind(val id: String, val labelAr: String) {

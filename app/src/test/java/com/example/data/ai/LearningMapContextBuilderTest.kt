@@ -43,6 +43,22 @@ class LearningMapContextBuilderTest {
     }
 
     @Test
+    fun questionGenerationReceivesApprovedConceptKeysAndExplicitMappingRules() {
+        val result = LearningMapContextBuilder.build(
+            task = TaskType.QUESTIONS,
+            objectiveContext = """{"objectiveKey":"OBJ-01"}""",
+            conceptContext = """- conceptKey: fractions
+  title: الكسور
+  stableId (application-owned): concept-ws-fractions"""
+        )
+
+        assertTrue(result.contains("OBJ-01"))
+        assertTrue(result.contains("conceptKey: fractions"))
+        assertTrue(result.contains("conceptKeys"))
+        assertTrue(result.contains("لا تُخرج conceptId"))
+    }
+
+    @Test
     fun unrelatedTasksDoNotReceiveLearningMapContext() {
         val result = LearningMapContextBuilder.build(
             task = TaskType.LESSON_TEXT,

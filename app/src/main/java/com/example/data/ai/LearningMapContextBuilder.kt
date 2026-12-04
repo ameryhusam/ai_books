@@ -41,9 +41,21 @@ object LearningMapContextBuilder {
                 append("\n\n")
             }
             if (conceptContext.isNotBlank()) {
-                append("خريطة المفاهيم المتاحة للدرس. استخدم المفاتيح والعلاقات الواردة كما هي، ولا تنشئ مفاهيم مرجعية مكررة:\n")
-                append(conceptContext.trim())
-                append("\n\n")
+                if (task == TaskType.QUESTIONS) {
+                    append("المفاهيم المعتمدة لهذا الدرس من قاعدة البيانات (المصدر المرجعي الوحيد للربط):\n")
+                    append(conceptContext.trim())
+                    append("\n")
+                    append("قواعد إلزامية لتوليد الأسئلة وربطها:\n")
+                    append("- أخرج conceptKeys في كل سؤال كمصفوفة من conceptKey واحد أو أكثر من القائمة أعلاه فقط.\n")
+                    append("- استخدم المفاتيح حرفياً دون تعديل أو ترجمة أو إنشاء مفاتيح جديدة.\n")
+                    append("- اجعل conceptTag اسماً مقروءاً للمفهوم، ولا تستخدمه بديلاً عن conceptKeys.\n")
+                    append("- إذا لم يوجد مفهوم مناسب فلا تخترع رابطاً؛ اترك conceptKeys فارغة.\n")
+                    append("- لا تُخرج conceptId؛ التطبيق وحده يحل المفاتيح إلى المعرفات الثابتة بعد اعتماد المعلم.\n\n")
+                } else {
+                    append("خريطة المفاهيم المتاحة للدرس. استخدم المفاتيح والعلاقات الواردة كما هي، ولا تنشئ مفاهيم مرجعية مكررة:\n")
+                    append(conceptContext.trim())
+                    append("\n\n")
+                }
             }
         }
     }.trim()

@@ -312,6 +312,7 @@ object QuestionBankEngine {
                 options = options,
                 correctAnswer = payload.correctAnswer.trim(),
                 conceptTag = payload.conceptTag.trim(),
+                conceptKeys = payload.conceptKeys.map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct(),
                 rationale = payload.rationale.trim(),
                 sourcePages = payload.sourcePages.trim()
             )
@@ -338,6 +339,7 @@ object QuestionBankEngine {
                 reviewed = false,
                 createdAt = createdAt,
                 conceptTag = payload.conceptTag.ifBlank { lesson.title },
+                conceptKeys = payload.conceptKeys,
                 sourceType = QuestionSourceType.AI_GENERATED
             )
         }

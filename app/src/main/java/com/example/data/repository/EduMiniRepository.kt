@@ -3398,8 +3398,55 @@ class EduMiniRepository(
         if (alreadyStoredForDraft == 0 && savedQuestions.isEmpty()) {
             throw IllegalArgumentException("لم يتم استخراج أسئلة صالحة من المسودة؛ لم يتم اعتمادها أو تغيير حالتها.")
         }
-        val approvedCount = dao.approveQuestionsForDraft(draft.id)
-        dao.updateDraftStatus(draftId, DraftStatus.APPROVED.id)
+        val conceptMappings = if (expectedBatch != null) {
+            val generatedQuestions = QuestionBankEngine.parseGeneratedQuestions(
+                rawText = draft.content,
+                workspaceId = draft.workspaceId,
+                lesson = lessonRef,
+                expectedCount = expectedBatch.count,
+                selectedTypeIds = expectedBatch.typeIds,
+                expectedDifficultyId = expectedBatch.difficultyId
+            )
+            val approvedConcepts = dao.getApprovedConceptsForLesson(
+                draft.workspaceId, lessonRef.bookKey, lessonRef.unitKey, lessonRef.lessonKey
+            )
+            val conceptsByKey = approvedConcepts.associateBy { it.conceptKey }
+            if (conceptsByKey.isNotEmpty()) {
+                require(generatedQuestions.all { it.conceptKeys.isNotEmpty() }) {
+                    "يجب ربط كل سؤال بمفهوم معتمد واحد على الأقل قبل اعتماد دفعة الأسئلة."
+                }
+            }
+            val storedByFingerprint = dao.observeQuestionsForWorkspace(draft.workspaceId).first()
+                .filter { it.draftId == draft.id }
+                .associateBy { it.fingerprint.ifBlank { QuestionBankEngine.computeFingerprint(it.prompt) } }
+            val mappingTimestamp = Instant.now().toString()
+            generatedQuestions.flatMap { generated ->
+                val question = storedByFingerprint[generated.fingerprint]
+                    ?: throw IllegalStateException("تعذر مطابقة السؤال المولّد مع سجل بنك الأسئلة الخاص بالمسودة.")
+                val keys = generated.conceptKeys.map { LearningMapParser.normalizeKey(it) }.distinct()
+                val unknownKeys = keys.filter { it !in conceptsByKey }
+                require(unknownKeys.isEmpty()) {
+                    "تحتوي الأسئلة على مفاتيح مفاهيم غير معتمدة أو لا تخص هذا الدرس: ${unknownKeys.joinToString()}."
+                }
+                keys.map { key ->
+                    val concept = conceptsByKey[key]
+                        ?: throw IllegalArgumentException("المفهوم غير متاح لهذا الدرس: $key")
+                    QuestionConceptEntity(
+                        workspaceId = draft.workspaceId,
+                        questionId = question.id,
+                        conceptId = concept.id,
+                        approvedAt = mappingTimestamp,
+                        approvedBy = approvedBy
+                    )
+                }
+            }
+        } else {
+            emptyList()
+        }
+        if (conceptMappings.isNotEmpty()) {
+            require(approvedBy.isNotBlank()) { "يجب تحديد المعلم الذي يعتمد روابط مفاهيم الأسئلة." }
+        }
+        val approvedCount = dao.approveQuestionDraftWithConceptMappings(draft.id, conceptMappings)
         return maxOf(approvedCount, savedQuestions.size)
     }
 
@@ -3948,6 +3995,28 @@ class EduMiniRepository(
 
     fun observeConceptsForWorkspace(workspaceId: String): Flow<List<com.example.data.local.ConceptEntity>> =
         if (workspaceId.isBlank()) flowOf(emptyList()) else dao.observeConcepts(workspaceId)
+
+    /**
+     * Returns only teacher-approved concepts linked to approved objectives in this exact lesson.
+     * Draft artifacts are deliberately excluded from the official question-generation context.
+     */
+    suspend fun getApprovedConceptPromptContext(workspaceId: String, lesson: LessonRef): String {
+        val canonicalWorkspaceId = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
+        if (canonicalWorkspaceId.isBlank()) return ""
+        val concepts = dao.getApprovedConceptsForLesson(
+            canonicalWorkspaceId, lesson.bookKey, lesson.unitKey, lesson.lessonKey
+        )
+        if (concepts.isEmpty()) return ""
+        return buildString {
+            concepts.forEach { concept ->
+                append("- conceptKey: ").append(concept.conceptKey).append("\n")
+                append("  title: ").append(concept.title).append("\n")
+                append("  description: ").append(concept.description).append("\n")
+                append("  sourceEvidence: ").append(concept.sourceEvidence).append("\n")
+                append("  stableId (application-owned): ").append(concept.id).append("\n")
+            }
+        }.trim()
+    }
 
     fun observeConceptEvidence(workspaceId: String, userId: String): Flow<CanonicalConceptMasteryEvidence> =
         questionGradingService.observeConceptEvidence(workspaceId, userId)
