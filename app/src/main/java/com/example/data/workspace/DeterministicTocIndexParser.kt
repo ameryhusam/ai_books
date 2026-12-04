@@ -480,47 +480,34 @@ object DeterministicTocIndexParser {
         val nonEmptyBuckets = buckets.filter { it.lessons.isNotEmpty() }
         if (nonEmptyBuckets.isEmpty()) return emptyList()
 
-        for (i in 0 until nonEmptyBuckets.size - 1) {
-            val currentBucket = nonEmptyBuckets[i]
-            val nextBucket = nonEmptyBuckets[i + 1]
+        // Keep the extracted curriculum faithful to the TOC: page gaps between units
+        // extend the previous unit's final lesson instead of fabricating a review lesson.
+        val flatLessons = nonEmptyBuckets.flatMap { it.lessons }
+        val boundaryNextStartByEntry = IdentityHashMapCompat<RawLessonEntry, Int>()
+        nonEmptyBuckets.zipWithNext().forEach { (currentBucket, nextBucket) ->
             val lastLesson = currentBucket.lessons.lastOrNull()
             val firstNextLesson = nextBucket.lessons.firstOrNull()
             if (lastLesson != null && firstNextLesson != null) {
-                val lastEnd = lastLesson.printedEnd ?: lastLesson.printedStart
-                val nextStart = firstNextLesson.printedStart
-                if (nextStart > lastEnd + 1) {
-                    val hasReview = currentBucket.lessons.any { l ->
-                        val t = l.title.lowercase(Locale.ROOT)
-                        t.contains("تقويم") || t.contains("مراجعة") || t.contains("اختبار") || t.contains("أسئلة") || t.contains("تمارين")
-                    }
-                    if (!hasReview) {
-                        val reviewNum = currentBucket.lessons.size + 1
-                        currentBucket.lessons.add(
-                            RawLessonEntry(
-                                lessonKey = "lesson_${reviewNum.toString().padStart(2, '0')}",
-                                title = "تقويم ومراجعة الوحدة",
-                                printedStart = lastEnd + 1,
-                                printedEnd = nextStart - 1,
-                                evidence = "مستخرجة آلياً من فارق الصفحات بين الوحدات (ص ${lastEnd + 1}–${nextStart - 1})"
-                            )
-                        )
-                    }
-                }
+                boundaryNextStartByEntry[lastLesson] = firstNextLesson.printedStart
             }
         }
 
-        val flatLessons = nonEmptyBuckets.flatMap { it.lessons }
         val inferredEndByEntry = IdentityHashMapCompat<RawLessonEntry, Int?>()
         for (i in flatLessons.indices) {
             val current = flatLessons[i]
             val explicitEnd = current.printedEnd?.takeIf { it >= current.printedStart && it <= totalPdfPages }
             val nextStart = flatLessons.getOrNull(i + 1)?.printedStart
-            val computedEnd = explicitEnd ?: if (nextStart != null && nextStart > current.printedStart) {
-                (nextStart - 1).coerceAtMost(totalPdfPages)
-            } else if (nextStart != null && nextStart == current.printedStart) {
-                current.printedStart
-            } else {
-                null
+            val nextUnitStart = boundaryNextStartByEntry[current]
+            val computedEnd = when {
+                nextUnitStart != null && nextUnitStart > current.printedStart -> {
+                    maxOf(explicitEnd ?: current.printedStart, nextUnitStart - 1).coerceAtMost(totalPdfPages)
+                }
+                explicitEnd != null -> explicitEnd
+                nextStart != null && nextStart > current.printedStart -> {
+                    (nextStart - 1).coerceAtMost(totalPdfPages)
+                }
+                nextStart != null && nextStart == current.printedStart -> current.printedStart
+                else -> null
             }
             inferredEndByEntry[current] = computedEnd
         }
