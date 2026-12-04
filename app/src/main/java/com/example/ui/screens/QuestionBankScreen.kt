@@ -1080,6 +1080,7 @@ fun QuestionBankScreen(
             initialCorrectAnswer = qToEdit.correctAnswer,
             initialRationale = qToEdit.rationale,
             initialConcept = qToEdit.conceptTag.ifBlank { qToEdit.lessonTitle },
+            initialApprovedConceptTitles = qToEdit.conceptKeys.mapNotNull(approvedConceptTitlesByKey::get).distinct(),
             initialReviewed = qToEdit.reviewed,
             showReviewedToggle = true,
             preserveSourceText = qToEdit.sourceType == QuestionSourceType.BOOK_EXTRACTED,
@@ -1483,6 +1484,7 @@ private fun QuestionEditorDialog(
     initialCorrectAnswer: String = "",
     initialRationale: String = "",
     initialConcept: String = "",
+    initialApprovedConceptTitles: List<String> = emptyList(),
     initialReviewed: Boolean = false,
     showReviewedToggle: Boolean = false,
     preserveSourceText: Boolean = false,
@@ -1546,6 +1548,49 @@ private fun QuestionEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (initialApprovedConceptTitles.isNotEmpty()) {
+                    Surface(
+                        color = EduMint.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                "المفاهيم المعتمدة المرتبطة",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = EduGreenDark,
+                                fontWeight = FontWeight.Bold
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                initialApprovedConceptTitles.forEach { title ->
+                                    Surface(
+                                        color = EduWhite,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.35f))
+                                    ) {
+                                        Text(
+                                            title,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EduGreenDark,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                "تُحفظ هذه الروابط كما هي عند تعديل السؤال. لإضافتها أو تغييرها استخدم إدارة المفاهيم.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduMuted
+                            )
+                        }
+                    }
+                }
                 val optionsHint = when (type) {
                     QuestionType.MCQ -> "الخيارات (سطر لكل خيار)"
                     QuestionType.ORDERING -> "العناصر بالترتيب الصحيح (سطر لكل عنصر)"
