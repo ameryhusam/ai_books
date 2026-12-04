@@ -5406,7 +5406,7 @@ class MainViewModel(
             operation == StudioGenerationOperation.REVIEW && snapshot.task == TaskType.QUESTIONS
         ) QuestionReviewContextBuilder.build(workspaceQuestions.value, lesson) else ""
         generationJob?.cancel()
-        generationJob = viewModelScope.launch {
+        val newGenerationJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             _uiState.update { it.copy(isBusy = true, activeDraftId = "", generatedResult = "", generatedDisplayResult = "", generationProgressPercent = 2, generationStage = "بدء تجهيز الطلب") }
             try {
                 // Match bulk authoring: resolve the latest lesson-scoped objective and concept
@@ -5702,7 +5702,7 @@ class MainViewModel(
         }
         val operation = snapshot.studioGenerationOperation
         generationJob?.cancel()
-        generationJob = viewModelScope.launch {
+        val newGenerationJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             _uiState.update {
                 it.copy(isBusy = true, bulkGenerationSummary = "", generationProgressPercent = 0,
                     generationStage = "تهيئة دفعة " + lessons.size + " درساً")
