@@ -89,6 +89,7 @@ import com.example.model.UserRoleResolution
 import com.example.model.WorkspaceSummary
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -3320,7 +3321,7 @@ class MainViewModel(
         }
 
         generationJob?.cancel()
-        generationJob = viewModelScope.launch {
+        val newGenerationJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             _uiState.update {
                 it.copy(
                     isBusy = true,
@@ -3429,6 +3430,8 @@ class MainViewModel(
                 }
             }
         }
+        generationJob = newGenerationJob
+        newGenerationJob.start()
     }
 
     fun dismissReinforcementQuiz() {
@@ -5670,6 +5673,8 @@ class MainViewModel(
                 }
             }
         }
+        generationJob = newGenerationJob
+        newGenerationJob.start()
     }
 
     private fun startBulkGeneration(snapshot: MainUiState, selectedModelId: String) {
@@ -5926,6 +5931,8 @@ class MainViewModel(
                 }
             }
         }
+        generationJob = newGenerationJob
+        newGenerationJob.start()
     }
 
     fun cancelActiveGeneration() {
