@@ -185,6 +185,11 @@ object QuestionBankEngine {
                 append("### السؤال ").append(index + 1).append("\n\n")
                 append(question.prompt).append("\n\n")
                 if (question.conceptTag.isNotBlank()) append("**المفهوم:** ").append(question.conceptTag).append("\n\n")
+                if (question.conceptKeys.isNotEmpty()) {
+                    append("**مفاتيح المفاهيم المقترحة للمراجعة:** ")
+                    append(question.conceptKeys.joinToString("، "))
+                    append("\n\n")
+                }
                 if (question.options.isNotEmpty()) {
                     question.options.forEachIndexed { optionIndex, option ->
                         append("- ").append(('أ' + optionIndex)).append(") ").append(option).append("\n")
