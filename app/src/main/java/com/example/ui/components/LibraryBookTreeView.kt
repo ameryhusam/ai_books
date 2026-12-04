@@ -363,11 +363,12 @@ fun LibraryBookTreeView(
                             .fillMaxWidth()
                             .testTag("library_lesson_search")
                     )
-                    FlowRow(
+                    LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("library_part_filter_strip")
                     ) {
-                        LibraryPartFilter.entries.forEach { filter ->
+                        items(LibraryPartFilter.entries, key = { it.name }) { filter ->
                             EduPill(
                                 text = filter.labelAr,
                                 active = partFilter == filter,
