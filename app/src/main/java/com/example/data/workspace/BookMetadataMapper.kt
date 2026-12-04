@@ -52,8 +52,7 @@ object BookMetadataMapper {
         "SCI" to "العلوم"
     )
 
-    // These component keys are evidenced by curriculum catalog detection rules and/or
-    // canonical curriculum definitions. Aliases are managed separately in Room.
+    // Canonical built-in section keys. Subject membership is seeded into Room below.
     private val components = linkedMapOf(
         "GEO" to "الجغرافيا",
         "HIST" to "التاريخ",
@@ -62,13 +61,26 @@ object BookMetadataMapper {
         "WORKBOOK" to "كتاب الأنشطة (Workbook)"
     )
 
-    /**
-     * Component-to-subject membership is intentionally not hard-coded here.
-     * Room's curriculum_subject_components relation is the sole authority.
-     */
-    fun defaultComponentsForSubject(subjectKey: String?): Map<String, String> = emptyMap()
+    // Defaults reflect the supported multi-book curriculum structure:
+    // Social Studies has separate geography/history/civics books; English has Course/Workbook.
+    // Science remains a single book and deliberately has no COURSE section.
+    private val defaultSubjectComponents = mapOf(
+        "SOC" to listOf("GEO", "HIST", "TARBIA"),
+        "ENG" to listOf("COURSE", "WORKBOOK")
+    )
 
-    fun isDefaultComponentForSubject(subjectKey: String?, componentKey: String?): Boolean = false
+    fun defaultComponentsForSubject(subjectKey: String?): Map<String, String> {
+        val subject = normalizeSubjectKey(subjectKey) ?: return emptyMap()
+        return defaultSubjectComponents[subject].orEmpty()
+            .mapNotNull { key -> components[key]?.let { key to it } }
+            .toMap()
+    }
+
+    fun isDefaultComponentForSubject(subjectKey: String?, componentKey: String?): Boolean {
+        val subject = normalizeSubjectKey(subjectKey) ?: return false
+        val component = normalizeComponentKey(componentKey) ?: return false
+        return component in defaultSubjectComponents[subject].orEmpty()
+    }
 
 
     private val basicGrades = (1..9).map { "G%02d".format(Locale.ROOT, it) }.toSet()
