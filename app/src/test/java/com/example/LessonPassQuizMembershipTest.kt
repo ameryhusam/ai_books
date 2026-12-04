@@ -7,6 +7,7 @@ import com.example.data.ai.AiGenerationService
 import com.example.data.local.BookEntity
 import com.example.data.local.EduMiniDatabase
 import com.example.data.local.QuestionEntity
+import com.example.data.local.ConceptEntity
 import com.example.data.local.WorkspaceEntity
 import com.example.data.packageimport.InteractivePackageImporter
 import com.example.data.repository.EduMiniRepository
@@ -134,6 +135,50 @@ class LessonPassQuizMembershipTest {
         )
         assertFalse(inserted.includedInLessonPassQuiz)
 
+        val originalEntity = dao.getQuestionById(inserted.id)!!
+        dao.insertQuestions(
+            listOf(
+                originalEntity.copy(
+                    draftId = "draft-preserved",
+                    templateId = "template-preserved",
+                    promptUsed = "prompt provenance",
+                    responseSchemaJson = """{"type":"object"}""",
+                    sourceIndexSha256 = "index-sha-preserved",
+                    sourceType = QuestionSourceType.AI_GENERATED.id,
+                    sourcePages = "12-13"
+                )
+            )
+        )
+        val approvedConcept = ConceptEntity(
+            id = "concept-motion-approved",
+            workspaceId = "ws-1",
+            conceptKey = "science.motion",
+            title = "الحركة",
+            description = "تغير موضع الجسم",
+            sourceEvidence = "نص الدرس",
+            reviewStatus = "APPROVED",
+            createdAt = "2026-12-05T00:00:00Z",
+            approvedAt = "2026-12-05T00:00:00Z",
+            approvedBy = "teacher-1"
+        )
+        dao.upsertConcept(approvedConcept)
+        repository.mapQuestionToApprovedConcepts("ws-1", inserted.id, listOf(approvedConcept.id), "teacher-1")
+
+        val draftConcept = approvedConcept.copy(
+            id = "concept-motion-draft",
+            conceptKey = "science.motion.draft",
+            title = "حركة غير معتمدة",
+            reviewStatus = "DRAFT",
+            approvedAt = null,
+            approvedBy = null
+        )
+        dao.upsertConcept(draftConcept)
+        assertTrue(
+            runCatching {
+                repository.mapQuestionToApprovedConcepts("ws-1", inserted.id, listOf(draftConcept.id), "teacher-1")
+            }.isFailure
+        )
+
         repository.setQuestionIncludedInLessonPassQuiz(inserted.id, true, lessonOne)
         val afterEnable = dao.getQuestionById(inserted.id)
         assertNotNull(afterEnable)
@@ -158,10 +203,19 @@ class LessonPassQuizMembershipTest {
         assertNotNull(afterEditEntity)
         assertEquals("ما الوحدة الدولية لقياس المسافة؟", afterEditEntity!!.prompt)
         assertTrue(afterEditEntity.includedInLessonPassQuiz)
+        assertEquals("draft-preserved", afterEditEntity.draftId)
+        assertEquals("template-preserved", afterEditEntity.templateId)
+        assertEquals("prompt provenance", afterEditEntity.promptUsed)
+        assertEquals("""{"type":"object"}""", afterEditEntity.responseSchemaJson)
+        assertEquals("index-sha-preserved", afterEditEntity.sourceIndexSha256)
+        assertEquals(QuestionSourceType.AI_GENERATED.id, afterEditEntity.sourceType)
+        assertEquals("12-13", afterEditEntity.sourcePages)
+        assertEquals(listOf(approvedConcept.id), dao.getApprovedConceptIdsForQuestion(inserted.id))
 
         val afterEditModel = repository.observeQuestionsForWorkspace("ws-1").first().first { it.id == inserted.id }
         assertEquals("ما الوحدة الدولية لقياس المسافة؟", afterEditModel.prompt)
         assertTrue(afterEditModel.includedInLessonPassQuiz)
+        assertEquals(listOf(approvedConcept.conceptKey), afterEditModel.conceptKeys)
     }
 
     // Group C: Backup & Workspace Export/Import
