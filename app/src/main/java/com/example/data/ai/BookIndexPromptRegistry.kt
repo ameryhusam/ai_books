@@ -190,8 +190,8 @@ object BookIndexPromptRegistry {
             titleAr = "تصميم درس تفاعلي شارح",
             subtitleAr = "شرح مرئي متدرج باستخدام النصوص والمخططات والعمليات والمقارنات ونقاط التحقق",
             sourcePath = "prompts/book_indexing/interactive_lesson.prompt.md",
-            roleInstruction = "بناء درس تعليمي تفاعلي كامل بصيغة JSON: شرح متدرج، أمثلة، وسائل توضيح، نقاط مذاكرة وملخص، وربط أسئلة الكتاب المعتمدة بمعرفاتها دون نسخها",
-            outputContract = "JSON: title, objective, introduction, sections[], keyPoints[], summary, bookQuestionIds[]؛ كل قسم يتضمن explanation وvisualDescription وworkedExample ونقطة تحقق اختيارية",
+            roleInstruction = "تصميم درس شارح موجز وعالي الوضوح، يركز حصراً على المعلومات والمفاهيم التي تحقق أهداف الدرس، ويعرضها في وحدات تعلم قصيرة متسلسلة بصيغة JSON، مع وسيلة بصرية نصية عند الحاجة ونقاط تحقق قليلة مرتبطة ببنك الأسئلة المعتمد.",
+            outputContract = "JSON version 1: title, objective, introduction, sections[3..6], keyPoints[3..5], summary, bookQuestionIds[]؛ كل قسم يشرح مفهوماً أساسياً واحداً، ويضيف تمثيلاً بصرياً أو مثالاً فقط عند الحاجة، ونقطة تحقق اختيارية قصيرة.",
             schemaSnippet = """
                 {
                   "type": "OBJECT",
@@ -209,7 +209,7 @@ object BookIndexPromptRegistry {
                           "title": { "type": "STRING" },
                           "conceptTag": { "type": "STRING" },
                           "explanation": { "type": "STRING" },
-                          "visualType": { "type": "STRING" },
+                          "visualType": { "type": "STRING", "enum": ["none", "diagram", "table", "process", "comparison", "timeline", "formula"] },
                           "visualDescription": { "type": "STRING" },
                           "workedExample": { "type": "STRING" },
                           "checkpoint": {
@@ -235,7 +235,19 @@ object BookIndexPromptRegistry {
                   "additionalProperties": false
                 }
             """.trimIndent(),
-            quickInstructions = "اشرح الدرس من البداية إلى النهاية بلغة مناسبة للصف، قسّمه إلى أقسام مترابطة، استخدم مثالاً عملياً ووسيلة توضيح مناسبة، ثم أبرز نقاط المذاكرة والملخص. أدرج معرفات أسئلة الكتاب المعتمدة في bookQuestionIds فقط ولا تنسخ نصوصها."
+            quickInstructions = """
+                أنشئ درساً تعليمياً احترافياً موجهاً للطالب، لا مقالة مطولة ولا مجموعة أنشطة.
+                الأولوية: أهداف الدرس المعتمدة ثم المفاهيم المرتبطة بها ثم المعلومات الضرورية لإتقانها.
+                استخدم 3 إلى 6 أقسام قصيرة مرتبة من الأساس إلى التطبيق؛ يعالج كل قسم مفهوماً واحداً فقط.
+                اجعل الشرح مباشراً ومناسباً للمرحلة الدراسية، وتجنب التكرار والمقدمات الإنشائية والمعلومات الخارجة عن المصدر.
+                لا تضع أكثر من فكرة رئيسية في الفقرة. استخدم نقاطاً قصيرة عند تعداد الحقائق أو الخطوات.
+                أضف visualDescription فقط عندما يوضح علاقة أو تسلسلاً أو مقارنة؛ اختر visualType من القيم المحددة، ولا تصف رسماً لا يستطيع التطبيق عرضه.
+                أضف مثالاً محلولاً فقط للمفهوم الذي يحتاج تطبيقاً، واجعله قصيراً ومتدرجاً.
+                اجعل نقاط التحقق قليلة ومحددة، تقيس فهماً أو تطبيقاً لهدف فعلي؛ لا تكرر سؤالاً موجوداً في بنك الأسئلة.
+                اجعل keyPoints من 3 إلى 5 نقاط لا غير، واكتب summary موجزاً يراجع ما يجب أن يتقنه الطالب.
+                اربط bookQuestionIds بمعرفات أسئلة الكتاب المعتمدة الواردة في السياق فقط؛ لا تخترع معرفات ولا تنسخ نصوص الأسئلة.
+                التزم حرفياً بمخطط JSON، schemaVersion=1، ولا تضف حقولاً أو HTML أو Markdown خارج JSON.
+            """.trimIndent()
         ),
         PromptBlueprintSpec(
             id = "prompt_educational_activities",
