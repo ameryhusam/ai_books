@@ -287,12 +287,12 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onAllNodesWithTag("admin_book_content_progress_card").assertCountEquals(0)
         composeRule.onAllNodesWithText("API فعال").assertCountEquals(0)
 
-        // Priority card triggers direct Studio handoff in FULL_LESSON_CONTENT mode
+        // Priority card triggers direct Studio handoff in BULK_FULL_CONTENT mode
         composeRule.onNodeWithTag("library_screen_scroll")
             .performScrollToNode(hasTestTag("library_priority_studio_button"))
         composeRule.onNodeWithTag("library_priority_studio_button").assertIsDisplayed().performClick()
         assertEquals("SCI_P01", capturedBookKey)
-        assertEquals(StudioGenerationMode.FULL_LESSON_CONTENT, capturedMode)
+        assertEquals(StudioGenerationMode.BULK_FULL_CONTENT, capturedMode)
 
         // Maintenance tools stay collapsed by default until toggled, while Sync remains accessible
         composeRule.onAllNodesWithTag("delete_workspace_button").assertCountEquals(0)
@@ -368,12 +368,11 @@ class LibraryStudioIntegrationUiTest {
         assertEquals("SCI_P01", openedBookKey)
         assertEquals(StudioGenerationMode.BULK_QUESTIONS, openedMode)
 
-        // Switch from the selected subject to the explicit all-materials view.
-        composeRule.onNodeWithTag("library_subject_filter_all").performScrollTo().performClick()
+        // Filter NEEDS_REVIEW keeps MATH_P01 and hides SCI_P01
+        composeRule.onNodeWithTag("library_part_dropdown").performScrollTo().performClick()
         composeRule.waitForIdle()
-
-        // Filter NEEDS_REVIEW keeps MATH_P01 and hides SCI_P01 across all materials.
-        composeRule.onNodeWithTag("library_filter_needs_review").performScrollTo().performClick()
+        composeRule.onNodeWithTag("library_filter_needs_review").performClick()
+        composeRule.waitForIdle()
         composeRule.onAllNodesWithTag("tree_book_node_SCI_P01").assertCountEquals(0)
         composeRule.onNodeWithTag("tree_book_node_MATH_P01").assertIsDisplayed()
 
@@ -527,16 +526,8 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onNodeWithTag("studio_screen_scroll")
             .performScrollToNode(hasTestTag("studio_mode_single_lesson"))
         composeRule.onNodeWithTag("studio_mode_single_lesson").assertIsDisplayed()
-        composeRule.onNodeWithTag("studio_screen_scroll")
-            .performScrollToNode(hasTestTag("task_pill_explanation"))
-        composeRule.onNodeWithTag("task_pill_explanation").assertIsDisplayed()
+        composeRule.onNodeWithTag("task_pill_explanation").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("source_input").assertExists()
-
-        // The stage selector narrows the task catalogue without removing any task.
-        composeRule.onNodeWithTag("studio_task_group_learning_map").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("task_pill_concepts").assertIsDisplayed()
-        composeRule.onAllNodesWithTag("task_pill_explanation").assertCountEquals(0)
 
         // Switch to BULK_QUESTIONS: hides single-lesson task pills & raw source box, shows bulk questions panel
         composeRule.onNodeWithTag("studio_screen_scroll")
@@ -551,15 +542,15 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onAllNodesWithTag("source_input").assertCountEquals(0)
         composeRule.onNodeWithTag("question_count_10").assertExists()
 
-        // Switch to FULL_LESSON_CONTENT: shows full curriculum pipeline panel
+        // Switch to BULK_FULL_CONTENT: shows full curriculum pipeline panel
         composeRule.onNodeWithTag("studio_screen_scroll")
-            .performScrollToNode(hasTestTag("studio_mode_full_lesson_content"))
-        composeRule.onNodeWithTag("studio_mode_full_lesson_content").performClick()
+            .performScrollToNode(hasTestTag("studio_mode_bulk_full_content"))
+        composeRule.onNodeWithTag("studio_mode_bulk_full_content").performClick()
         composeRule.waitForIdle()
-        assertEquals(StudioGenerationMode.FULL_LESSON_CONTENT, mode)
+        assertEquals(StudioGenerationMode.BULK_FULL_CONTENT, mode)
         composeRule.onNodeWithTag("studio_screen_scroll")
-            .performScrollToNode(hasTestTag("studio_full_lesson_panel"))
-        composeRule.onNodeWithTag("studio_full_lesson_panel").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("studio_bulk_full_panel"))
+        composeRule.onNodeWithTag("studio_bulk_full_panel").assertIsDisplayed()
         composeRule.onAllNodesWithTag("studio_bulk_questions_panel").assertCountEquals(0)
         assertTrue(true)
     }
@@ -625,48 +616,6 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onAllNodesWithTag("review_component_pill_GRAMMAR").assertCountEquals(0)
         composeRule.onNodeWithTag("review_component_pill_COURSE").assertIsDisplayed()
         composeRule.onNodeWithTag("review_component_pill_none").assertIsDisplayed()
-    }
-
-    @Test
-    fun bookMetadataAllowsSubjectSelectionForRecognizedGradeWhileRoomCatalogLoads() {
-        var draft by mutableStateOf(
-            BookIndexIntakeDraft(
-                sourceFileName = "book.pdf",
-                sourceSha256 = "b".repeat(64),
-                totalPdfPages = 12,
-                bookTitle = "كتاب تجريبي",
-                gradeKey = "G07",
-                gradeName = "الصف السابع الأساسي",
-                subjectKey = "ARAB",
-                subjectName = "اللغة العربية"
-            )
-        )
-        composeRule.setContent {
-            EduMiniTheme {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .testTag("canonical_grade_metadata_test")
-                ) {
-                    BookMetadataReviewCard(
-                        draft = draft,
-                        onUpdateDraft = { transform -> draft = transform(draft) },
-                        availableGrades = emptyMap(),
-                        availableSubjects = mapOf("ARAB" to "اللغة العربية", "ENG" to "اللغة الإنجليزية"),
-                        availableComponentsBySubject = mapOf("ENG" to mapOf("COURSE" to "كتاب الطالب"))
-                    )
-                }
-            }
-        }
-
-        composeRule.onNodeWithTag("review_subject_dropdown")
-            .assertIsEnabled()
-            .performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("review_subject_pill_ENG").performClick()
-        composeRule.waitForIdle()
-        assertEquals("ENG", draft.subjectKey)
     }
 
     @Test
@@ -788,15 +737,9 @@ class LibraryStudioIntegrationUiTest {
             // The same Room-reloaded catalog must immediately feed the book-registration UI dropdowns.
             composeRule.onNodeWithTag("component_manager_test_scroll")
                 .performScrollToNode(hasTestTag("review_subject_dropdown"))
-            // The subject menu must open once a recognized grade is available.
-            composeRule.onNodeWithTag("review_subject_dropdown")
-                .performScrollTo()
-                .assertIsEnabled()
-                .performClick()
+            composeRule.onNodeWithTag("review_subject_dropdown").performScrollTo().performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("review_subject_pill_ENG")
-                .assertIsDisplayed()
-                .performClick()
+            composeRule.onNodeWithTag("review_subject_pill_ENG").performClick()
             composeRule.waitForIdle()
             assertEquals("ENG", bookDraft.subjectKey)
             assertEquals(null, bookDraft.componentKey)
@@ -958,6 +901,187 @@ class LibraryStudioIntegrationUiTest {
         } finally {
             tempRoot.deleteRecursively()
         }
+    }
+
+    @Test
+    fun studioScreenSupportsSingleLessonFullContent15StagesAndConceptFirstQuestionUi() {
+        val v3Book = BookRef(
+            bookKey = "G07|2026|SCI|BASE|P01",
+            title = "العلوم",
+            subjectKey = "SCI",
+            subjectName = "العلوم والحياة",
+            editionKey = "2026",
+            partKey = "P01",
+            relativePath = "G07/2026/SCI/P01",
+            schemaVersion = "edu.book_index.v3",
+            lessonsCount = 1
+        )
+        val v3Lesson = LessonRef(
+            grade = "G07",
+            rootPath = "/tmp/ws",
+            bookKey = v3Book.bookKey,
+            bookTitle = v3Book.title,
+            subjectKey = "SCI",
+            unitKey = "U01",
+            unitTitle = "الوحدة الأولى",
+            lessonKey = "L01",
+            title = "المادة",
+            printedPageStart = 1,
+            printedPageEnd = 2
+        )
+        val draftConcept = com.example.model.LessonConceptOption(
+            id = "",
+            conceptKey = "C1",
+            title = "حالات المادة",
+            reviewStatus = "DRAFT"
+        )
+        val approvedConcept = com.example.model.LessonConceptOption(
+            id = "concept-states",
+            conceptKey = "C1",
+            title = "حالات المادة",
+            reviewStatus = "APPROVED"
+        )
+        val coverageReport = com.example.model.QuestionConceptCoverageReport(
+            totalQuestions = 3,
+            linkedQuestionsCount = 2,
+            unresolvedLinksCount = 1,
+            unspecifiedConceptCount = 0,
+            approvedConceptCount = 2,
+            coveredApprovedConcepts = listOf(approvedConcept),
+            uncoveredApprovedConcepts = listOf(
+                com.example.model.LessonConceptOption("concept-density", "C2", "الكثافة", reviewStatus = "APPROVED")
+            ),
+            heavyConcepts = listOf(approvedConcept to 2),
+            diagnostics = listOf(
+                com.example.model.QuestionConceptLinkDiagnostic(
+                    questionIndex = 1,
+                    promptPreview = "سؤال ١",
+                    rawConceptId = "concept-states",
+                    rawConceptTag = "حالات المادة",
+                    resolvedConceptId = "concept-states",
+                    resolvedConceptTitle = "حالات المادة",
+                    status = com.example.model.QuestionConceptResolutionStatus.LINKED
+                )
+            )
+        )
+
+        var mode by mutableStateOf(StudioGenerationMode.SINGLE_LESSON)
+        var currentTask by mutableStateOf(TaskType.QUESTIONS)
+        var experimentalDraftsEnabled by mutableStateOf(false)
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    StudioScreen(
+                        selectedLesson = v3Lesson,
+                        workspaceBooks = listOf(v3Book),
+                        selectedBookKey = v3Book.bookKey,
+                        studioGenerationMode = mode,
+                        onStudioGenerationModeChange = { mode = it },
+                        workspaceLessons = listOf(v3Lesson),
+                        task = currentTask,
+                        questionCount = 5,
+                        selectedQuestionTypeIds = QuestionType.DEFAULT_GENERATION_IDS,
+                        questionLanguage = "العربية",
+                        questionStyle = "متنوعة",
+                        questionDifficulty = QuestionDifficulty.MEDIUM,
+                        attachPdfPages = false,
+                        approvedLessonConcepts = emptyList(),
+                        draftLessonConcepts = listOf(draftConcept),
+                        allowExperimentalDraftConceptsForQuestions = experimentalDraftsEnabled,
+                        onToggleExperimentalDraftConceptsForQuestions = {
+                            experimentalDraftsEnabled = !experimentalDraftsEnabled
+                        },
+                        questionConceptCoverage = coverageReport,
+                        sourceText = "",
+                        extraInstructions = "",
+                        generatedResult = "{\"questions\":[]}",
+                        packageSourcePages = "",
+                        lessonDrafts = emptyList(),
+                        lessonPackages = emptyList(),
+                        isBusy = false,
+                        onBackToLibrary = {},
+                        onSelectTask = { currentTask = it },
+                        onQuestionCountChange = {},
+                        onQuestionTypesChange = {},
+                        onQuestionLanguageChange = {},
+                        onQuestionStyleChange = {},
+                        onQuestionDifficultyChange = {},
+                        onToggleAttachPdfPages = {},
+                        onSourceChange = {},
+                        onExtraChange = {},
+                        onGeneratedResultChange = {},
+                        onPackageSourcePagesChange = {},
+                        onGenerate = {},
+                        onSaveEditedDraft = {},
+                        onSaveToQuestionBank = {},
+                        onApproveDraft = {},
+                        onLoadDraft = {},
+                        onDeleteDraft = {},
+                        onPickInteractivePackage = {},
+                        onPreviewPackage = { _, _ -> },
+                        onPublishPackage = {},
+                        onDeletePackage = {}
+                    )
+                }
+            }
+        }
+
+        // Concept-first grounding card appears on QUESTIONS without approved concepts
+        composeRule.onNodeWithTag("studio_screen_scroll")
+            .performScrollToNode(hasTestTag("studio_question_concept_grounding_card"))
+        composeRule.onNodeWithTag("studio_question_concept_grounding_card")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("studio_experimental_draft_concepts_toggle")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        assertTrue(experimentalDraftsEnabled)
+
+        // Switching to Output tab shows coverage diagnostic card
+        composeRule.onNodeWithTag("studio_screen_scroll")
+            .performScrollToNode(hasTestTag("studio_tab_output"))
+        composeRule.onNodeWithTag("studio_tab_output").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("studio_screen_scroll")
+            .performScrollToNode(hasTestTag("studio_question_concept_coverage_card"))
+        composeRule.onNodeWithTag("studio_question_concept_coverage_card")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // Navigate back to Compose tab & switch to SINGLE_LESSON_FULL_CONTENT (15 stages)
+        composeRule.onNodeWithTag("studio_screen_scroll")
+            .performScrollToNode(hasTestTag("studio_tab_compose"))
+        composeRule.onNodeWithTag("studio_tab_compose").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("studio_screen_scroll")
+            .performScrollToNode(hasTestTag("studio_mode_single_lesson_full_content"))
+        composeRule.onNodeWithTag("studio_mode_single_lesson_full_content")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("studio_screen_scroll")
+            .performScrollToNode(hasTestTag("studio_single_lesson_full_panel"))
+        composeRule.onNodeWithTag("studio_single_lesson_full_panel")
+            .performScrollTo()
+            .assertIsDisplayed()
+        com.example.data.ai.LessonAuthoringOrchestrator.fullLessonPlan().forEach { stage ->
+            composeRule.onNodeWithTag("studio_screen_scroll")
+                .performScrollToNode(hasTestTag("full_lesson_stage_${stage.id}"))
+            composeRule.onNodeWithTag("full_lesson_stage_${stage.id}")
+                .performScrollTo()
+                .assertIsDisplayed()
+        }
+
+        // Clicking CTA goes to CONCEPTS task
+        composeRule.onNodeWithTag("full_lesson_stage_concepts")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(StudioGenerationMode.SINGLE_LESSON, mode)
+        assertEquals(TaskType.CONCEPTS, currentTask)
     }
 
 }

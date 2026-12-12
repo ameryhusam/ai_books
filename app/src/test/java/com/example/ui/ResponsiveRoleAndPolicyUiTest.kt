@@ -476,4 +476,80 @@ class ResponsiveRoleAndPolicyUiTest {
         composeRule.onNodeWithTag("publish_interactive_bundle_button").performClick()
         assertTrue(bundlePublished)
     }
+
+    @Test
+    fun narrowPhone320dpAndShortLandscape640x360RenderDashboardAndStudioCleanly() {
+        val book = sampleBook()
+        val lesson = sampleLesson()
+        val activeSummary = DashboardSummary(
+            hasWorkspace = true,
+            gradeKey = "G04",
+            workspaceTitle = "الصف الرابع",
+            totalLessons = 4,
+            completedLessons = 1,
+            overallCompletionPercent = 25,
+            bookProgress = listOf(
+                BookProgressSummary(
+                    book = book,
+                    completedLessons = 1,
+                    preparedLessons = 2,
+                    totalLessons = 4,
+                    completionPercent = 25,
+                    preparationPercent = 50,
+                    earnedPoints = 40
+                )
+            ),
+            weakConcepts = listOf(
+                com.example.model.ConceptMasterySummary(
+                    conceptTag = "الكسور العشرية والعمليات الحسابية عليها",
+                    lessonKey = lesson.lessonKey,
+                    lessonTitle = lesson.title,
+                    bookTitle = book.title,
+                    questionsCount = 3,
+                    attemptsCount = 4,
+                    correctCount = 1,
+                    wrongCount = 3,
+                    accuracyPercent = 25,
+                    status = com.example.model.MasteryStatus.NEEDS_REINFORCEMENT
+                )
+            ),
+            nextRecommendedLesson = lesson
+        )
+        var widthDp by mutableStateOf(320.dp)
+        var heightDp by mutableStateOf(640.dp)
+        var reinforceClicked = false
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                EduMiniTheme {
+                    Box(modifier = Modifier.width(widthDp).height(heightDp)) {
+                        DashboardScreen(
+                            summary = activeSummary,
+                            userRole = UserRole.ADMIN,
+                            onLaunchConceptReinforcement = { reinforceClicked = true }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Narrow phone (320x640): hero + KPI + weak-concept CTA must fit and click without clipping
+        composeRule.onNodeWithTag("dashboard_hero_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard_screen_scroll")
+            .performScrollToNode(hasTestTag("reinforce_concept_الكسور العشرية والعمليات الحسابية عليها"))
+        composeRule.onNodeWithTag("reinforce_concept_الكسور العشرية والعمليات الحسابية عليها")
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue(reinforceClicked)
+
+        // Short landscape (640x360): hero card & showcase remain scrollable and visible
+        composeRule.runOnIdle {
+            widthDp = 640.dp
+            heightDp = 360.dp
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dashboard_screen_scroll")
+            .performScrollToNode(hasTestTag("dashboard_hero_card"))
+        composeRule.onNodeWithTag("dashboard_hero_card").assertIsDisplayed()
+    }
 }

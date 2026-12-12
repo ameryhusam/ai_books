@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -420,8 +422,10 @@ class UserLinksLibraryAndStudyUiTest {
         composeRule.onNodeWithTag("tree_book_expand_${arabBook.bookKey}").performScrollTo().performClick()
         composeRule.onNodeWithTag("tree_unit_node_${arabBook.bookKey}_U01").assertIsDisplayed()
 
-        // Filter by MATH subject
-        composeRule.onNodeWithTag("library_subject_filter_MATH").performScrollTo().performClick()
+        // Filter by MATH subject via ordered dropdown
+        composeRule.onNodeWithTag("library_subject_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("library_subject_filter_MATH").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("library_subject_group_MATH").performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithTag("library_subject_group_ARAB").assertCountEquals(0)
@@ -539,7 +543,11 @@ class UserLinksLibraryAndStudyUiTest {
         composeRule.onNodeWithTag("student_book_card_${book.bookKey}").assertIsDisplayed()
         composeRule.onAllNodesWithTag("dashboard_next_pdf_button").assertCountEquals(0)
         composeRule.onAllNodesWithTag("path_pdf_${lesson.lessonKey}").assertCountEquals(0)
+        composeRule.onNodeWithTag("dashboard_screen_scroll")
+            .performScrollToNode(hasTestTag("path_study_${lesson.lessonKey}"))
         composeRule.onNodeWithTag("path_study_${lesson.lessonKey}").assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard_screen_scroll")
+            .performScrollToNode(hasTestTag("path_study_${secondLesson.lessonKey}"))
         composeRule.onNodeWithTag("path_study_${secondLesson.lessonKey}").assertIsNotEnabled()
         composeRule.onAllNodesWithText("عرض PDF").assertCountEquals(0)
     }
@@ -943,7 +951,9 @@ class UserLinksLibraryAndStudyUiTest {
         composeRule.onNodeWithTag("tree_unit_node_${v3Book.bookKey}_U01").performScrollTo().assertIsDisplayed()
 
         // WITH_IMAGES filter retains v3 book (printedPageStart=1..2) and drops image-less book
-        composeRule.onNodeWithTag("library_filter_with_images").performScrollTo().performClick()
+        composeRule.onNodeWithTag("library_part_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("library_filter_with_images").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tree_book_node_${v3Book.bookKey}").assertIsDisplayed()
         composeRule.onAllNodesWithTag("tree_book_node_${noImagesBook.bookKey}").assertCountEquals(0)

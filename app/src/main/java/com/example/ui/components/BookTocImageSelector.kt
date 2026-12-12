@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -17,8 +18,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.workspace.RoomBookIndexProjection
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +62,9 @@ fun BookTocImageSelector(
     // tapping "set start" must not recreate this state and reset the preview to page 2.
     var currentPage by remember(workspaceRoot, bookRelativePath, totalPdfPages) {
         mutableIntStateOf(startPage.toIntOrNull()?.coerceIn(2, lastContentPage) ?: 2)
+    }
+    var jumpPageInput by remember(workspaceRoot, bookRelativePath, totalPdfPages, currentPage) {
+        mutableStateOf(currentPage.toString())
     }
     var bitmap by remember(workspaceRoot, bookRelativePath, currentPage) {
         mutableStateOf<Bitmap?>(null)
@@ -112,8 +119,8 @@ fun BookTocImageSelector(
         tonalElevation = 1.dp
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 "استعراض صور الكتاب وتحديد صفحات الفهرس",
@@ -126,7 +133,7 @@ fun BookTocImageSelector(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Surface(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 560.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 360.dp),
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant
             ) {
@@ -153,7 +160,9 @@ fun BookTocImageSelector(
                 IconButton(
                     onClick = { currentPage = (currentPage - 1).coerceAtLeast(2) },
                     enabled = currentPage > 2,
-                    modifier = Modifier.testTag("toc_image_previous_page")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("toc_image_previous_page")
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "الصفحة السابقة")
                 }
@@ -164,9 +173,45 @@ fun BookTocImageSelector(
                 IconButton(
                     onClick = { currentPage = (currentPage + 1).coerceAtMost(totalPdfPages) },
                     enabled = currentPage < totalPdfPages,
-                    modifier = Modifier.testTag("toc_image_next_page")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("toc_image_next_page")
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "الصفحة التالية")
+                }
+            }
+            if (totalPdfPages >= 2) {
+                val parsedJump = jumpPageInput.toIntOrNull()
+                val jumpValid = parsedJump != null && parsedJump in 2..totalPdfPages
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = jumpPageInput,
+                        onValueChange = { jumpPageInput = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("انتقال إلى صفحة (2–$totalPdfPages)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = jumpPageInput.isNotEmpty() && !jumpValid,
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("toc_jump_page_input")
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            if (parsedJump != null) {
+                                currentPage = parsedJump.coerceIn(2, totalPdfPages)
+                            }
+                        },
+                        enabled = jumpValid,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("toc_jump_page_button")
+                    ) {
+                        Text("انتقال")
+                    }
                 }
             }
             Row(
@@ -180,7 +225,10 @@ fun BookTocImageSelector(
                         onRangeChanged(start.toString(), end.toString())
                     },
                     enabled = bitmap != null && totalPdfPages >= 2,
-                    modifier = Modifier.weight(1f).testTag("toc_set_start_page")
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("toc_set_start_page")
                 ) {
                     Text("تعيين بداية الفهرس")
                 }
@@ -191,7 +239,10 @@ fun BookTocImageSelector(
                         onRangeChanged(start.toString(), end.toString())
                     },
                     enabled = bitmap != null && totalPdfPages >= 2,
-                    modifier = Modifier.weight(1f).testTag("toc_set_end_page")
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("toc_set_end_page")
                 ) {
                     Text("تعيين نهاية الفهرس")
                 }

@@ -19,7 +19,39 @@ data class LearningProgressSnapshot(
     val books: List<BookProgressSummary>
 )
 
+data class LevelProgressStats(
+    val level: Int,
+    val levelTitle: String,
+    val pointsIntoLevel: Int,
+    val pointsPerLevel: Int
+)
+
 object LearningProgressCalculator {
+
+    const val DEFAULT_POINTS_PER_LEVEL = 150
+
+    fun resolveLevelStats(
+        totalPoints: Int,
+        pointsPerLevel: Int = DEFAULT_POINTS_PER_LEVEL
+    ): LevelProgressStats {
+        val safePerLevel = pointsPerLevel.coerceAtLeast(1)
+        val safePoints = totalPoints.coerceAtLeast(0)
+        val level = (safePoints / safePerLevel) + 1
+        val pointsIntoLevel = safePoints % safePerLevel
+        val levelTitle = when (level) {
+            1 -> "مستكشف المعرفة"
+            2 -> "باني المسار"
+            3 -> "مُصمّم الدروس"
+            4 -> "خبير التعلّم الذكي"
+            else -> "رائد الإبداع التعليمي"
+        }
+        return LevelProgressStats(
+            level = level,
+            levelTitle = levelTitle,
+            pointsIntoLevel = pointsIntoLevel,
+            pointsPerLevel = safePerLevel
+        )
+    }
 
     fun calculateCompletionPercent(completedCount: Int, totalCount: Int): Int {
         if (totalCount <= 0 || completedCount <= 0) return 0

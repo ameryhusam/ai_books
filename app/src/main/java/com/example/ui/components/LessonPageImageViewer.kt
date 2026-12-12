@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -163,7 +164,9 @@ fun LessonPageImageViewer(
                                 exportMessage = null
                                 pdfExportLauncher.launch(safeName)
                             },
-                            modifier = Modifier.testTag("lesson_images_export_pdf")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("lesson_images_export_pdf")
                         ) {
                             Text("تصدير PDF")
                         }
@@ -202,7 +205,9 @@ fun LessonPageImageViewer(
                 IconButton(
                     onClick = { if (pageIndex > 0) pageIndex-- },
                     enabled = pageIndex > 0,
-                    modifier = Modifier.testTag("lesson_image_prev_page")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("lesson_image_prev_page")
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "الصفحة السابقة")
                 }
@@ -213,7 +218,9 @@ fun LessonPageImageViewer(
                 IconButton(
                     onClick = { if (pageIndex < imageRelativePaths.lastIndex) pageIndex++ },
                     enabled = pageIndex < imageRelativePaths.lastIndex,
-                    modifier = Modifier.testTag("lesson_image_next_page")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("lesson_image_next_page")
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "الصفحة التالية")
                 }

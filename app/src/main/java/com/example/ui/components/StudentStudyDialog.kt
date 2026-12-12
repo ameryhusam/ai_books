@@ -1,9 +1,14 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -20,25 +25,37 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Quiz
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -62,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.local.LearningObjectiveEntity
 import com.example.data.local.QuestionResponseEntity
 import com.example.data.repository.EduMiniRepository
 import com.example.data.repository.QuestionBankEngine
@@ -77,6 +95,7 @@ import com.example.model.DraftRecord
 import com.example.model.DraftStatus
 import com.example.model.InteractivePackageRecord
 import com.example.model.InteractiveLessonSection
+import com.example.model.LessonConceptOption
 import com.example.model.QuestionSourceType
 import com.example.model.LessonQuizCompletionResult
 import com.example.model.LessonRef
@@ -84,15 +103,19 @@ import com.example.model.QuestionItem
 import com.example.model.QuestionMasteryStats
 import com.example.model.TaskType
 import com.example.ui.theme.EduBg
+import com.example.ui.theme.EduBlue
 import com.example.ui.theme.EduGreen
 import com.example.ui.theme.EduGreenDark
 import com.example.ui.theme.EduInk
+import com.example.ui.theme.EduLilac
 import com.example.ui.theme.EduLine
 import com.example.ui.theme.EduMint
 import com.example.ui.theme.EduMuted
 import com.example.ui.theme.EduOrange
 import com.example.ui.theme.EduPurple
 import com.example.ui.theme.EduRed
+import com.example.ui.theme.EduSecurityBg
+import com.example.ui.theme.EduSecurityText
 import com.example.ui.theme.EduWhite
 import com.example.ui.theme.EduYellow
 
@@ -102,10 +125,13 @@ fun StudentStudyDialog(
     lesson: LessonRef,
     bookRelativePath: String? = null,
     bookSchemaVersion: String? = null,
+    bookHierarchyLabel: String? = null,
     drafts: List<DraftRecord>,
     packages: List<InteractivePackageRecord>,
     lessonQuestions: List<QuestionItem>,
     allLessonQuestionIds: Set<String> = emptySet(),
+    learningObjectives: List<LearningObjectiveEntity> = emptyList(),
+    lessonConcepts: List<LessonConceptOption> = emptyList(),
     questionStats: Map<String, QuestionMasteryStats> = emptyMap(),
     isCompleted: Boolean,
     hasNextLesson: Boolean = false,
@@ -129,24 +155,47 @@ fun StudentStudyDialog(
     ) -> Unit = { _, _, _, _, _, _, _ -> },
     onDismiss: () -> Unit
 ) {
-    val studyDrafts = remember(drafts) {
+    val visibleDraftStatuses = remember(showAdminShortcuts) {
+        if (showAdminShortcuts) {
+            setOf(DraftStatus.PUBLISHED.id, DraftStatus.APPROVED.id)
+        } else {
+            setOf(DraftStatus.PUBLISHED.id)
+        }
+    }
+    val pedagogicalTaskOrder = remember {
+        mapOf(
+            TaskType.OBJECTIVES to 0,
+            TaskType.VOCABULARY to 1,
+            TaskType.EXPLANATION to 2,
+            TaskType.WORKED_EXAMPLES to 3,
+            TaskType.SUMMARY to 4,
+            TaskType.LESSON_REVIEW to 5,
+            TaskType.DIFFICULTY_ADAPTER to 6
+        )
+    }
+    val studyDrafts = remember(drafts, visibleDraftStatuses) {
         drafts.filter {
-            it.status == DraftStatus.APPROVED.id &&
-                it.task in setOf(
-                    TaskType.EXPLANATION,
-                    TaskType.SUMMARY,
-                    TaskType.OBJECTIVES,
-                    TaskType.VOCABULARY,
-                    TaskType.WORKED_EXAMPLES,
-                    TaskType.LESSON_REVIEW,
-                    TaskType.DIFFICULTY_ADAPTER
-                )
-        }.sortedByDescending { it.version }
+            it.status in visibleDraftStatuses &&
+                it.task in pedagogicalTaskOrder.keys
+        }.sortedWith(
+            compareBy<DraftRecord> { pedagogicalTaskOrder[it.task] ?: 99 }
+                .thenByDescending { it.version }
+        )
+    }
+    val visibleObjectives = remember(learningObjectives, showAdminShortcuts) {
+        if (showAdminShortcuts) learningObjectives else learningObjectives.filter { it.reviewStatus == "APPROVED" }
+    }
+    val visibleConcepts = remember(lessonConcepts, showAdminShortcuts) {
+        if (showAdminShortcuts) lessonConcepts else lessonConcepts.filter { it.reviewStatus == "APPROVED" }
     }
     val approvedDrafts = studyDrafts
-    val approvedInteractiveLessonDraft = remember(drafts) {
-        drafts.filter { it.status == DraftStatus.APPROVED.id && it.task == TaskType.INTERACTIVE_LESSON }
-            .maxByOrNull { it.version }
+    val approvedInteractiveLessonDraft = remember(drafts, visibleDraftStatuses) {
+        drafts.filter { it.status in visibleDraftStatuses && it.task == TaskType.INTERACTIVE_LESSON }
+            .sortedWith(
+                compareByDescending<DraftRecord> { it.status == DraftStatus.PUBLISHED.id }
+                    .thenByDescending { it.version }
+            )
+            .firstOrNull()
     }
     val interactiveLesson = remember(approvedInteractiveLessonDraft) {
         approvedInteractiveLessonDraft?.let { InteractiveLessonParser.parseStrictJson(it.content) }
@@ -221,8 +270,9 @@ fun StudentStudyDialog(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = EduWhite
                             )
+                            val hierarchyPrefix = bookHierarchyLabel?.takeIf { it.isNotBlank() } ?: lesson.bookTitle
                             Text(
-                                text = "${lesson.bookTitle} • ${lesson.unitTitle}" +
+                                text = "$hierarchyPrefix • ${lesson.unitTitle}" +
                                     (if (isCompleted) " • مكتمل ✓" else ""),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = EduWhite.copy(alpha = 0.92f)
@@ -245,7 +295,7 @@ fun StudentStudyDialog(
                         add(0 to Triple("صفحات الكتاب", Icons.Outlined.Image, null))
                     }
                     add(1 to Triple("الدرس التفاعلي", Icons.Rounded.Code, if (hasInteractive) "متاح" else null))
-                    add(2 to Triple("الشرح والملخص", Icons.Rounded.MenuBook, approvedDrafts.size.takeIf { it > 0 }?.toString()))
+                    add(2 to Triple("الشرح والملخص", Icons.AutoMirrored.Rounded.MenuBook, approvedDrafts.size.takeIf { it > 0 }?.toString()))
                     add(3 to Triple("الاختبار", Icons.Rounded.Quiz, lessonQuizQuestions.size.takeIf { it > 0 }?.toString()))
                 }
                 Surface(
@@ -466,6 +516,16 @@ fun StudentStudyDialog(
                             }
 
                             val interactiveBody: @Composable (Modifier) -> Unit = { bodyMod ->
+                                var focusCardMode by remember(lesson.lessonKey, approvedInteractiveLessonDraft?.id) {
+                                    mutableStateOf(true)
+                                }
+                                var activeCardIndex by remember(lesson.lessonKey, approvedInteractiveLessonDraft?.id) {
+                                    mutableIntStateOf(0)
+                                }
+                                val checkpointResults = remember(lesson.lessonKey, approvedInteractiveLessonDraft?.id) {
+                                    mutableStateMapOf<Int, Boolean>()
+                                }
+
                                 Column(modifier = bodyMod) {
                                     Column(
                                         modifier = Modifier
@@ -475,100 +535,305 @@ fun StudentStudyDialog(
                                             .padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
+                                        if (visibleObjectives.isNotEmpty() || visibleConcepts.isNotEmpty()) {
+                                            LessonStructureOverviewCard(
+                                                objectives = visibleObjectives,
+                                                concepts = visibleConcepts
+                                            )
+                                        }
                                         if (interactiveLesson != null) {
-                                            EduPanel(modifier = Modifier.fillMaxWidth()) {
-                                                Text(interactiveLesson.title, style = MaterialTheme.typography.titleLarge, color = EduInk, fontWeight = FontWeight.Bold)
-                                                if (interactiveLesson.objective.isNotBlank()) Text("هدف الدرس: ${interactiveLesson.objective}", style = MaterialTheme.typography.bodyMedium, color = EduGreenDark)
-                                                if (interactiveLesson.introduction.isNotBlank()) EduMarkdownReader(text = interactiveLesson.introduction, headerLabel = "تمهيد الدرس")
+                                            val totalDeckCards = 1 + interactiveLesson.sections.size + 1
+                                            val clampedCardIndex = activeCardIndex.coerceIn(0, totalDeckCards - 1)
+                                            if (clampedCardIndex != activeCardIndex) {
+                                                activeCardIndex = clampedCardIndex
                                             }
-                                            interactiveLesson.sections.forEachIndexed { index, section ->
-                                                EduPanel(modifier = Modifier.fillMaxWidth()) {
+                                            val totalCheckpoints = interactiveLesson.sections.count {
+                                                it.checkpointQuestion.isNotBlank() && it.checkpointOptions.isNotEmpty()
+                                            }
+                                            val solvedCheckpoints = checkpointResults.count { it.value }
+                                            val deckProgressTarget = if (focusCardMode) {
+                                                (clampedCardIndex + 1).toFloat() / totalDeckCards.coerceAtLeast(1)
+                                            } else if (totalCheckpoints > 0) {
+                                                solvedCheckpoints.toFloat() / totalCheckpoints
+                                            } else {
+                                                1f
+                                            }
+                                            val animatedDeckProgress by animateFloatAsState(
+                                                targetValue = deckProgressTarget.coerceIn(0f, 1f),
+                                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                                label = "interactive_deck_progress"
+                                            )
+
+                                            // Progress & Focused Mode Controls
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = EduWhite,
+                                                border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.25f)),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("study_interactive_progress_bar")
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
                                                     Row(
+                                                        modifier = Modifier.fillMaxWidth(),
                                                         verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Bolt,
+                                                                contentDescription = null,
+                                                                tint = EduPurple,
+                                                                modifier = Modifier.size(17.dp)
+                                                            )
+                                                            Text(
+                                                                text = if (focusCardMode) {
+                                                                    "البطاقة ${clampedCardIndex + 1} من $totalDeckCards"
+                                                                } else {
+                                                                    "استعراض كامل الدرس (${interactiveLesson.sections.size} محطات)"
+                                                                },
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                color = EduInk,
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                        }
+                                                        if (totalCheckpoints > 0) {
+                                                            Surface(
+                                                                shape = RoundedCornerShape(999.dp),
+                                                                color = if (solvedCheckpoints == totalCheckpoints) EduMint else EduLilac.copy(alpha = 0.65f)
+                                                            ) {
+                                                                Text(
+                                                                    text = "تحقق الفهم: $solvedCheckpoints/$totalCheckpoints",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = if (solvedCheckpoints == totalCheckpoints) EduGreenDark else EduPurple,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+
+                                                    LinearProgressIndicator(
+                                                        progress = { animatedDeckProgress },
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(6.dp)
+                                                            .clip(RoundedCornerShape(999.dp)),
+                                                        color = if (solvedCheckpoints == totalCheckpoints && totalCheckpoints > 0) EduGreen else EduPurple,
+                                                        trackColor = EduBg
+                                                    )
+
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                     ) {
                                                         Surface(
-                                                            color = EduMint,
-                                                            shape = RoundedCornerShape(12.dp),
-                                                            modifier = Modifier.size(38.dp)
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            color = if (focusCardMode) EduPurple else EduBg,
+                                                            border = BorderStroke(1.dp, if (focusCardMode) EduPurple else EduLine),
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .minimumInteractiveComponentSize()
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .clickable { focusCardMode = true }
+                                                                .testTag("study_interactive_mode_stepper")
                                                         ) {
-                                                            androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                                                                Text((index + 1).toString(), color = EduGreenDark, fontWeight = FontWeight.Bold)
-                                                            }
+                                                            Text(
+                                                                text = "بطاقة مركّزة (خطوة بخطوة)",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = if (focusCardMode) EduWhite else EduInk,
+                                                                fontWeight = FontWeight.Bold,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                                            )
                                                         }
-                                                        Column(modifier = Modifier.weight(1f)) {
-                                                            Text(section.title, style = MaterialTheme.typography.titleMedium, color = EduInk, fontWeight = FontWeight.Bold)
-                                                            if (section.conceptTag.isNotBlank()) {
-                                                                Text(section.conceptTag, style = MaterialTheme.typography.labelMedium, color = EduPurple)
-                                                            }
+                                                        Surface(
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            color = if (!focusCardMode) EduPurple else EduBg,
+                                                            border = BorderStroke(1.dp, if (!focusCardMode) EduPurple else EduLine),
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .minimumInteractiveComponentSize()
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .clickable { focusCardMode = false }
+                                                                .testTag("study_interactive_mode_full")
+                                                        ) {
+                                                            Text(
+                                                                text = "عرض كامل الدرس",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = if (!focusCardMode) EduWhite else EduInk,
+                                                                fontWeight = FontWeight.Bold,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                                            )
                                                         }
                                                     }
-                                                    EduMarkdownReader(text = section.explanation, headerLabel = "الفكرة الأساسية")
-                                                    if (section.visualDescription.isNotBlank()) {
-                                                        Surface(
-                                                            color = EduBg,
-                                                            shape = RoundedCornerShape(14.dp),
+
+                                                    if (focusCardMode) {
+                                                        LazyRow(
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                             modifier = Modifier.fillMaxWidth()
                                                         ) {
-                                                            Column(modifier = Modifier.padding(12.dp)) {
-                                                                Text(
-                                                                    text = when (section.visualType) {
-                                                                        "diagram" -> "مخطط توضيحي"
-                                                                        "table" -> "مقارنة منظمة"
-                                                                        "process" -> "تسلسل الخطوات"
-                                                                        "comparison" -> "أوجه المقارنة"
-                                                                        "timeline" -> "تسلسل زمني"
-                                                                        "formula" -> "قاعدة أو صيغة"
-                                                                        else -> "توضيح"
-                                                                    },
-                                                                    style = MaterialTheme.typography.labelLarge,
-                                                                    color = EduGreenDark,
-                                                                    fontWeight = FontWeight.Bold
+                                                            item(key = "nav_intro") {
+                                                                InteractiveDeckStepChip(
+                                                                    label = "البداية",
+                                                                    selected = clampedCardIndex == 0,
+                                                                    solved = false,
+                                                                    onClick = { activeCardIndex = 0 },
+                                                                    testTag = "study_interactive_step_chip_0"
                                                                 )
-                                                                EduMarkdownReader(text = section.visualDescription)
+                                                            }
+                                                            itemsIndexed(interactiveLesson.sections) { secIdx, sec ->
+                                                                val cardIdx = secIdx + 1
+                                                                val isSolved = checkpointResults[secIdx] == true
+                                                                InteractiveDeckStepChip(
+                                                                    label = "${secIdx + 1}. ${sec.title}",
+                                                                    selected = clampedCardIndex == cardIdx,
+                                                                    solved = isSolved,
+                                                                    onClick = { activeCardIndex = cardIdx },
+                                                                    testTag = "study_interactive_step_chip_$cardIdx"
+                                                                )
+                                                            }
+                                                            item(key = "nav_summary") {
+                                                                val summaryIdx = totalDeckCards - 1
+                                                                InteractiveDeckStepChip(
+                                                                    label = "الخلاصة",
+                                                                    selected = clampedCardIndex == summaryIdx,
+                                                                    solved = false,
+                                                                    onClick = { activeCardIndex = summaryIdx },
+                                                                    testTag = "study_interactive_step_chip_$summaryIdx"
+                                                                )
                                                             }
                                                         }
                                                     }
-                                                    if (section.workedExample.isNotBlank()) {
-                                                        EduMarkdownReader(text = section.workedExample, headerLabel = "مثال محلول")
-                                                    }
                                                 }
-                                                if (section.checkpointQuestion.isNotBlank() && section.checkpointOptions.isNotEmpty()) {
-                                                    InteractiveLessonCheckpointCard(
+                                            }
+
+                                            // Card 0: Core Focus Hero Card
+                                            if (!focusCardMode || clampedCardIndex == 0) {
+                                                InteractiveLessonHeroFocusCard(
+                                                    title = interactiveLesson.title,
+                                                    objective = interactiveLesson.objective,
+                                                    introduction = interactiveLesson.introduction,
+                                                    keyPoints = interactiveLesson.keyPoints,
+                                                    sectionsCount = interactiveLesson.sections.size
+                                                )
+                                            }
+
+                                            // Interactive Station Cards
+                                            interactiveLesson.sections.forEachIndexed { index, section ->
+                                                val cardIdx = index + 1
+                                                if (!focusCardMode || clampedCardIndex == cardIdx) {
+                                                    InteractiveLessonStationCard(
+                                                        index = index,
+                                                        totalSections = interactiveLesson.sections.size,
                                                         section = section,
-                                                        onAnswered = { selected, correct, isCorrect ->
+                                                        solvedCorrectly = checkpointResults[index] == true,
+                                                        onCheckpointAnswered = { selected, correct, isCorrect ->
+                                                            if (isCorrect) {
+                                                                checkpointResults[index] = true
+                                                            } else {
+                                                                checkpointResults.putIfAbsent(index, false)
+                                                            }
                                                             onInteractiveQuestionAnswered(
-                                                                section.checkpointQuestion, section.conceptTag.ifBlank { lesson.title }, selected, correct, isCorrect,
-                                                                section.checkpointOptions, "interactive_lesson_checkpoint"
+                                                                section.checkpointQuestion,
+                                                                section.conceptTag.ifBlank { lesson.title },
+                                                                selected,
+                                                                correct,
+                                                                isCorrect,
+                                                                section.checkpointOptions,
+                                                                "interactive_lesson_checkpoint"
                                                             )
                                                         }
                                                     )
                                                 }
                                             }
-                                            if (interactiveLesson.keyPoints.isNotEmpty()) {
-                                                EduPanel(modifier = Modifier.fillMaxWidth()) {
-                                                    Text("أهم نقاط المذاكرة", style = MaterialTheme.typography.titleMedium, color = EduGreenDark, fontWeight = FontWeight.Bold)
-                                                    interactiveLesson.keyPoints.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium, color = EduInk) }
-                                                }
+
+                                            // Final Summary & Quiz Launch Card
+                                            if (!focusCardMode || clampedCardIndex == totalDeckCards - 1) {
+                                                InteractiveLessonWrapUpCard(
+                                                    keyPoints = interactiveLesson.keyPoints,
+                                                    summary = interactiveLesson.summary,
+                                                    linkedBookQuestions = linkedBookQuestions,
+                                                    onGoToQuiz = { activeTab = 3 }
+                                                )
                                             }
-                                            if (interactiveLesson.summary.isNotBlank()) EduMarkdownReader(text = interactiveLesson.summary, headerLabel = "ملخص الدرس")
-                                            if (linkedBookQuestions.isNotEmpty()) {
-                                                EduPanel(modifier = Modifier.fillMaxWidth()) {
-                                                    Text("أسئلة الكتاب المرتبطة بهذا الدرس", style = MaterialTheme.typography.titleMedium, color = EduInk, fontWeight = FontWeight.Bold)
-                                                    Text("هذه الأسئلة معروضة من بنك الأسئلة مباشرة؛ نصوصها الأصلية لم تُنسخ إلى محتوى الدرس.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
-                                                    linkedBookQuestions.forEachIndexed { index, question ->
-                                                        Text("${index + 1}. ${question.prompt}", style = MaterialTheme.typography.bodyMedium, color = EduInk)
-                                                        question.options.forEach { option -> Text("• $option", style = MaterialTheme.typography.bodySmall, color = EduMuted) }
-                                                        if (!question.sourcePages.isNullOrBlank()) Text("صفحة الكتاب: ${question.sourcePages}", style = MaterialTheme.typography.labelSmall, color = EduGreenDark)
+
+                                            if (focusCardMode) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    if (clampedCardIndex > 0) {
+                                                        OutlinedButton(
+                                                            onClick = { activeCardIndex = (clampedCardIndex - 1).coerceAtLeast(0) },
+                                                            shape = RoundedCornerShape(12.dp),
+                                                            border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.5f)),
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .minimumInteractiveComponentSize()
+                                                                .testTag("study_interactive_prev_card_button")
+                                                        ) {
+                                                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = EduPurple, modifier = Modifier.size(16.dp))
+                                                            Spacer(modifier = Modifier.width(5.dp))
+                                                            Text("البطاقة السابقة", color = EduPurple, fontWeight = FontWeight.Bold)
+                                                        }
                                                     }
-                                                    OutlinedButton(onClick = { activeTab = 3 }, modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()) {
-                                                        Text("حل أسئلة الكتاب في اختبار الدرس")
+                                                    if (clampedCardIndex < totalDeckCards - 1) {
+                                                        Button(
+                                                            onClick = { activeCardIndex = (clampedCardIndex + 1).coerceAtMost(totalDeckCards - 1) },
+                                                            shape = RoundedCornerShape(12.dp),
+                                                            colors = ButtonDefaults.buttonColors(containerColor = EduPurple, contentColor = EduWhite),
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .minimumInteractiveComponentSize()
+                                                                .testTag("study_interactive_next_card_button")
+                                                        ) {
+                                                            Text(
+                                                                text = if (clampedCardIndex == 0) "ابدأ المحطة الأولى"
+                                                                else if (clampedCardIndex == totalDeckCards - 2) "إلى خلاصة الدرس"
+                                                                else "المحطة التالية",
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                            Spacer(modifier = Modifier.width(5.dp))
+                                                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        }
+                                                    } else {
+                                                        Button(
+                                                            onClick = { activeTab = 3 },
+                                                            shape = RoundedCornerShape(12.dp),
+                                                            colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .minimumInteractiveComponentSize()
+                                                                .testTag("study_interactive_start_quiz_cta")
+                                                        ) {
+                                                            Icon(Icons.Rounded.Quiz, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                            Spacer(modifier = Modifier.width(5.dp))
+                                                            Text("ابدأ اختبار الاجتياز", fontWeight = FontWeight.Bold)
+                                                        }
                                                     }
                                                 }
                                             }
                                         } else {
                                             EduPanel(modifier = Modifier.fillMaxWidth()) {
-                                                Text("لم يتم اعتماد درس تفاعلي كامل لهذا الدرس بعد. ملف المصدر النصي لا يظهر للطالب؛ يرجى مراجعة المعلم لتجهيز الدرس.", style = MaterialTheme.typography.bodyMedium, color = EduMuted)
+                                                Text(
+                                                    text = if (showAdminShortcuts) {
+                                                        "لا يوجد درس تفاعلي منشور أو معتمد لهذا الدرس بعد. يمكنك نشره من Studio."
+                                                    } else {
+                                                        "الدرس التفاعلي لهذا الدرس غير منشور بعد. تصفح الشرح والملخص أو راجع معلمك."
+                                                    },
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = EduMuted
+                                                )
                                             }
                                         }
                                     }
@@ -639,15 +904,25 @@ fun StudentStudyDialog(
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            if (visibleObjectives.isNotEmpty() || visibleConcepts.isNotEmpty()) {
+                                LessonStructureOverviewCard(
+                                    objectives = visibleObjectives,
+                                    concepts = visibleConcepts
+                                )
+                            }
                             if (approvedDrafts.isEmpty()) {
                                 EduPanel(modifier = Modifier.fillMaxWidth()) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = EduMuted)
+                                        Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = EduMuted)
                                         Text(
-                                            text = "لا توجد مسودات أو شروحات منشورة لهذا الدرس بعد.",
+                                            text = if (showAdminShortcuts) {
+                                                "لا توجد شروحات أو ملخصات منشورة أو معتمدة لهذا الدرس بعد."
+                                            } else {
+                                                "لا توجد شروحات أو ملخصات منشورة لهذا الدرس بعد."
+                                            },
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = EduMuted
                                         )
@@ -655,7 +930,11 @@ fun StudentStudyDialog(
                                 }
                             } else {
                                 approvedDrafts.forEach { d ->
-                                    val statusBadge = if (d.status == DraftStatus.APPROVED.id) "معتمد ✓" else "مسودة"
+                                    val statusBadge = when (d.status) {
+                                        DraftStatus.PUBLISHED.id -> "منشور ✓"
+                                        DraftStatus.APPROVED.id -> "معتمد ✓"
+                                        else -> "مسودة"
+                                    }
                                     EduMarkdownReader(
                                         text = d.content,
                                         headerLabel = "${d.task.labelAr} • v${d.version} • $statusBadge"
@@ -940,15 +1219,12 @@ private fun StudentLessonQuizTab(
         if (submitted) {
             val graded = QuestionBankEngine.gradeQuiz(questions, answers, passPercent = lessonQuizPassPercent)
             val attemptIsFullyFinalized = approvedAttempt != null && pendingReviewCount == 0 && currentSessionResult == null
-            val approvedCorrect = if (attemptIsFullyFinalized) {
-                approvedAttempt?.count { it.awardedPoints >= it.maxPoints }
-            } else null
-            val approvedPercent = if (attemptIsFullyFinalized) {
-                approvedAttempt?.let { group ->
-                    val maximum = group.sumOf { it.maxPoints }
-                    if (maximum > 0.0) QuestionGradingEngine.scorePercent(group.sumOf { it.awardedPoints }, maximum) else 0
-                }
-            } else null
+            val finalizedAttempt = if (attemptIsFullyFinalized) approvedAttempt else null
+            val approvedCorrect = finalizedAttempt?.count { it.awardedPoints >= it.maxPoints }
+            val approvedPercent = finalizedAttempt?.let { group ->
+                val maximum = group.sumOf { it.maxPoints }
+                if (maximum > 0.0) QuestionGradingEngine.scorePercent(group.sumOf { it.awardedPoints }, maximum) else 0
+            }
             val persistedMaxPoints = activePersistedGroup?.sumOf { it.maxPoints } ?: 0.0
             val persistedAwardedPoints = activePersistedGroup?.sumOf { it.awardedPoints ?: 0.0 } ?: 0.0
             val persistedCorrect = activePersistedGroup?.count { (it.awardedPoints ?: 0.0) >= it.maxPoints && it.maxPoints > 0.0 }
@@ -965,12 +1241,12 @@ private fun StudentLessonQuizTab(
                 ?: graded.correctCount
             val displayTotal = when {
                 currentSessionResult != null -> currentSessionResult.totalQuestions
-                attemptIsFullyFinalized -> approvedAttempt?.size ?: graded.totalQuestions
+                finalizedAttempt != null -> finalizedAttempt.size
                 activePersistedGroup != null -> activePersistedGroup.size
                 else -> graded.totalQuestions
             }
-            val finalizedAfterTeacherReview = attemptIsFullyFinalized &&
-                approvedAttempt?.any { it.gradingMode != ResponseGradingMode.AUTOMATIC } == true
+            val finalizedAfterTeacherReview = finalizedAttempt != null &&
+                finalizedAttempt.any { it.gradingMode != ResponseGradingMode.AUTOMATIC }
             val displayXp = when {
                 currentSessionResult != null -> currentSessionResult.earnedXp
                 finalizedAfterTeacherReview -> EduMiniRepository.POINTS_LESSON_COMPLETED + (approvedCorrect ?: 0) * 5
@@ -1047,11 +1323,19 @@ private fun StudentLessonQuizTab(
                     )
                 }
                 if (pendingReviewCount > 0) {
-                    Text(
-                        "هناك $pendingReviewCount إجابة بانتظار تصحيح المعلم. لن يعتمد النجاح أو إتقان المفهوم قبل التصحيح.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EduOrange
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = EduSecurityBg,
+                        border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "هناك $pendingReviewCount إجابة بانتظار تصحيح المعلم. لن يعتمد النجاح أو إتقان المفهوم قبل التصحيح.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduSecurityText,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
                 } else if (finalizedAfterTeacherReview) {
                     Text(
                         "تم اعتماد التصحيح. راجع لوحة التقدم للاطلاع على مستوى إتقان المفاهيم المحدث.",
@@ -1263,19 +1547,466 @@ internal fun initialStudentStudyTab(hasPdf: Boolean): Int =
     if (hasPdf) 0 else 1
 
 @Composable
+private fun InteractiveDeckStepChip(
+    label: String,
+    selected: Boolean,
+    solved: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = when {
+            selected -> EduPurple
+            solved -> EduMint
+            else -> EduBg
+        },
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = when {
+                selected -> EduPurple
+                solved -> EduGreen
+                else -> EduLine
+            }
+        ),
+        modifier = Modifier
+            .widthIn(max = 180.dp)
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (solved) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = "تم الفهم",
+                    tint = if (selected) EduWhite else EduGreenDark,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = when {
+                    selected -> EduWhite
+                    solved -> EduGreenDark
+                    else -> EduInk
+                },
+                fontWeight = if (selected || solved) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun InteractiveLessonHeroFocusCard(
+    title: String,
+    objective: String,
+    introduction: String,
+    keyPoints: List<String>,
+    sectionsCount: Int
+) {
+    EduPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("study_interactive_hero_card"),
+        containerColor = EduWhite,
+        borderColor = EduGreen.copy(alpha = 0.5f),
+        accentColor = EduGreen
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = EduMint
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Rounded.Star, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(14.dp))
+                    Text(
+                        text = "المعلومة المركزية • $sectionsCount محطات",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EduGreenDark,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = EduInk,
+            fontWeight = FontWeight.ExtraBold
+        )
+        if (objective.isNotBlank()) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = EduMint.copy(alpha = 0.4f),
+                border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.3f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Flag, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "هدفك من الدرس: $objective",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = EduGreenDark,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+        if (keyPoints.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = EduYellow.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("study_interactive_core_highlights")
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = EduOrange, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = "ركّز على أهم النقاط أولاً",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EduInk,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    keyPoints.take(4).forEach { point ->
+                        Text(
+                            text = "✦ $point",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduInk,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+        if (introduction.isNotBlank()) {
+            EduMarkdownReader(text = introduction, headerLabel = "تمهيد سريع")
+        }
+    }
+}
+
+@Composable
+private fun InteractiveLessonStationCard(
+    index: Int,
+    totalSections: Int,
+    section: InteractiveLessonSection,
+    solvedCorrectly: Boolean,
+    onCheckpointAnswered: (selected: String, correct: String, isCorrect: Boolean) -> Unit
+) {
+    var showWorkedSolution by remember(section.id, section.title) { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("study_interactive_section_$index"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        EduPanel(
+            modifier = Modifier.fillMaxWidth(),
+            borderColor = if (solvedCorrectly) EduGreen.copy(alpha = 0.55f) else EduPurple.copy(alpha = 0.4f),
+            accentColor = if (solvedCorrectly) EduGreen else EduPurple
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (solvedCorrectly) EduGreen else EduPurple,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "${index + 1}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = EduWhite,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                    Text(
+                        text = section.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = EduInk,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = "${index + 1}/$totalSections",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EduMuted,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            if (section.conceptTag.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = EduLilac.copy(alpha = 0.65f)
+                ) {
+                    Text(
+                        text = "المفهوم الأساسي: ${section.conceptTag}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EduPurple,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            // Highlighted Focused Explanation
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = EduMint.copy(alpha = 0.25f),
+                border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.28f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(4.dp)) {
+                    EduMarkdownReader(text = section.explanation, headerLabel = "الشرح المركّز")
+                }
+            }
+
+            if (section.visualDescription.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = EduLilac.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.3f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(4.dp)) {
+                        EduMarkdownReader(
+                            text = section.visualDescription,
+                            headerLabel = if (section.visualType.isBlank()) "تصوّر بصري مساند" else "تصوّر بصري • ${section.visualType}"
+                        )
+                    }
+                }
+            }
+
+            if (section.workedExample.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = EduBg,
+                    border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .minimumInteractiveComponentSize()
+                                .clickable { showWorkedSolution = !showWorkedSolution }
+                                .testTag("study_worked_example_toggle_$index"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Visibility, contentDescription = null, tint = EduOrange, modifier = Modifier.size(17.dp))
+                                Text(
+                                    text = if (showWorkedSolution) "إخفاء خطوات المثال المحلول" else "مثال تطبيقي — جرّب التفكير ثم اضغط لعرض الحل",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = EduInk,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Icon(
+                                imageVector = if (showWorkedSolution) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (showWorkedSolution) "طي المثال" else "عرض المثال",
+                                tint = EduOrange
+                            )
+                        }
+                        AnimatedVisibility(visible = showWorkedSolution) {
+                            EduMarkdownReader(text = section.workedExample, headerLabel = "خطوات الحل النموذجي")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (section.checkpointQuestion.isNotBlank() && section.checkpointOptions.isNotEmpty()) {
+            InteractiveLessonCheckpointCard(
+                section = section,
+                sectionIndex = index,
+                onAnswered = onCheckpointAnswered
+            )
+        }
+    }
+}
+
+@Composable
+private fun InteractiveLessonWrapUpCard(
+    keyPoints: List<String>,
+    summary: String,
+    linkedBookQuestions: List<QuestionItem>,
+    onGoToQuiz: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("study_interactive_summary_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (keyPoints.isNotEmpty()) {
+            EduPanel(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = EduMint.copy(alpha = 0.35f),
+                borderColor = EduGreen.copy(alpha = 0.5f),
+                accentColor = EduGreen
+            ) {
+                Text(
+                    text = "خلاصة أهم معلومات الدرس",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = EduGreenDark,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                keyPoints.forEachIndexed { idx, point ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = EduWhite,
+                        border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "${idx + 1}. $point",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = EduInk,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (summary.isNotBlank()) {
+            EduMarkdownReader(text = summary, headerLabel = "ملخص الدرس الشامل")
+        }
+        if (linkedBookQuestions.isNotEmpty()) {
+            EduPanel(modifier = Modifier.fillMaxWidth()) {
+                Text("أسئلة الكتاب المرتبطة بهذا الدرس (${linkedBookQuestions.size})", style = MaterialTheme.typography.titleMedium, color = EduInk, fontWeight = FontWeight.Bold)
+                Text("هذه الأسئلة معروضة من بنك الأسئلة مباشرة؛ نصوصها الأصلية لم تُنسخ إلى محتوى الدرس.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                linkedBookQuestions.forEachIndexed { index, question ->
+                    Text("${index + 1}. ${question.prompt}", style = MaterialTheme.typography.bodyMedium, color = EduInk)
+                    question.options.forEach { option -> Text("• $option", style = MaterialTheme.typography.bodySmall, color = EduMuted) }
+                    if (!question.sourcePages.isNullOrBlank()) Text("صفحة الكتاب: ${question.sourcePages}", style = MaterialTheme.typography.labelSmall, color = EduGreenDark)
+                }
+                OutlinedButton(onClick = onGoToQuiz, modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()) {
+                    Text("حل أسئلة الكتاب في اختبار الدرس")
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun InteractiveLessonCheckpointCard(
     section: InteractiveLessonSection,
+    sectionIndex: Int = 0,
     onAnswered: (selected: String, correct: String, isCorrect: Boolean) -> Unit
 ) {
     var selected by remember(section.title, section.checkpointQuestion) { mutableStateOf("") }
     var checked by remember(section.title, section.checkpointQuestion) { mutableStateOf(false) }
-    EduPanel(modifier = Modifier.fillMaxWidth()) {
-        Text("تحقق من فهمك", style = MaterialTheme.typography.titleSmall, color = EduPurple, fontWeight = FontWeight.Bold)
-        Text(section.checkpointQuestion, style = MaterialTheme.typography.bodyMedium, color = EduInk)
-        section.checkpointOptions.forEach { option ->
-            Row(modifier = Modifier.fillMaxWidth().clickable(enabled = !checked) { selected = option }, verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = selected == option, onClick = { if (!checked) selected = option }, enabled = !checked)
-                Text(option, style = MaterialTheme.typography.bodySmall, color = EduInk)
+    val isCorrectAnswer = checked && selected == section.checkpointAnswer
+    EduPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("study_checkpoint_card_$sectionIndex"),
+        containerColor = if (isCorrectAnswer) EduMint.copy(alpha = 0.35f) else EduWhite,
+        borderColor = when {
+            isCorrectAnswer -> EduGreen
+            checked -> EduOrange
+            else -> EduPurple.copy(alpha = 0.45f)
+        },
+        accentColor = if (isCorrectAnswer) EduGreen else EduPurple
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = EduPurple, modifier = Modifier.size(17.dp))
+            Text("تحدي فهم سريع", style = MaterialTheme.typography.titleSmall, color = EduPurple, fontWeight = FontWeight.ExtraBold)
+        }
+        Text(section.checkpointQuestion, style = MaterialTheme.typography.bodyMedium, color = EduInk, fontWeight = FontWeight.SemiBold)
+        section.checkpointOptions.forEachIndexed { optIdx, option ->
+            val pickedThis = selected == option
+            val cardColor = when {
+                checked && option == section.checkpointAnswer -> EduMint
+                checked && pickedThis && option != section.checkpointAnswer -> EduOrange.copy(alpha = 0.16f)
+                pickedThis -> EduLilac.copy(alpha = 0.65f)
+                else -> EduBg
+            }
+            val cardBorder = when {
+                checked && option == section.checkpointAnswer -> EduGreen
+                checked && pickedThis && option != section.checkpointAnswer -> EduOrange
+                pickedThis -> EduPurple
+                else -> EduLine
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = cardColor,
+                border = BorderStroke(if (pickedThis) 1.5.dp else 1.dp, cardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(enabled = !checked) { selected = option }
+                    .testTag("checkpoint_option_${sectionIndex}_$optIdx")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = pickedThis, onClick = { if (!checked) selected = option }, enabled = !checked)
+                    Text(option, style = MaterialTheme.typography.bodySmall, color = EduInk, fontWeight = if (pickedThis) FontWeight.Bold else FontWeight.Normal)
+                }
             }
         }
         Button(
@@ -1284,15 +2015,152 @@ private fun InteractiveLessonCheckpointCard(
                 onAnswered(selected, section.checkpointAnswer, selected == section.checkpointAnswer)
             },
             enabled = selected.isNotBlank() && !checked,
-            modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
-        ) { Text("تحقق من الإجابة") }
-        if (checked) {
-            Text(
-                if (selected == section.checkpointAnswer) "إجابة صحيحة، أحسنت!" else "الإجابة الصحيحة: ${section.checkpointAnswer}",
-                color = if (selected == section.checkpointAnswer) EduGreenDark else EduOrange,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Bold
-            )
+            colors = ButtonDefaults.buttonColors(containerColor = EduPurple, contentColor = EduWhite),
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("checkpoint_submit_$sectionIndex")
+        ) { Text("تحقق من الإجابة", fontWeight = FontWeight.Bold) }
+        AnimatedVisibility(visible = checked) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (isCorrectAnswer) EduMint else EduOrange.copy(alpha = 0.15f),
+                border = BorderStroke(1.dp, if (isCorrectAnswer) EduGreen else EduOrange),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (isCorrectAnswer) "إجابة دقيقة، أحسنت! تم تسجيل الفهم ✓" else "المعلومة الصحيحة: ${section.checkpointAnswer}",
+                    color = if (isCorrectAnswer) EduGreenDark else EduInk,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+            }
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LessonStructureOverviewCard(
+    objectives: List<LearningObjectiveEntity>,
+    concepts: List<LessonConceptOption>
+) {
+    if (objectives.isEmpty() && concepts.isEmpty()) return
+    EduPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("student_lesson_objectives_concepts_card"),
+        borderColor = EduGreen.copy(alpha = 0.45f),
+        containerColor = EduWhite
+    ) {
+        if (objectives.isNotEmpty()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Icons.Rounded.Flag, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(16.dp))
+                Text(
+                    text = "أهداف التعلم (${objectives.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = EduGreenDark,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            objectives.forEach { obj ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = EduMint.copy(alpha = 0.35f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "• ${obj.title}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduInk,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (obj.cognitiveLevel.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = EduWhite
+                                ) {
+                                    Text(
+                                        text = obj.cognitiveLevel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EduGreenDark,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (obj.performanceIndicator.isNotBlank()) {
+                            Text(
+                                text = "مؤشر الأداء: ${obj.performanceIndicator}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EduMuted
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (concepts.isNotEmpty()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = EduPurple, modifier = Modifier.size(16.dp))
+                Text(
+                    text = "المفاهيم الأساسية (${concepts.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = EduPurple,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                concepts.forEach { concept ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = EduLilac.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.28f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = concept.title,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = EduPurple,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (concept.description.isNotBlank()) {
+                                Text(
+                                    text = concept.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EduInk,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

@@ -138,7 +138,9 @@ fun SingleGradePickerDialog(
                                     inspection.grades.map { it.gradeKey }.toSet()
                                 }
                             },
-                            modifier = Modifier.testTag("toggle_select_all_grades")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("toggle_select_all_grades")
                         ) {
                             Text(
                                 text = if (allSelected) "إلغاء الكل" else "تحديد الكل",
@@ -284,7 +286,9 @@ fun SingleGradePickerDialog(
                             if (inspection.warnings.size > 3) {
                                 TextButton(
                                     onClick = { showAllWarnings = !showAllWarnings },
-                                    modifier = Modifier.align(Alignment.End)
+                                    modifier = Modifier
+                                        .align(Alignment.End)
+                                        .minimumInteractiveComponentSize()
                                 ) {
                                     Text(
                                         text = if (showAllWarnings) "إخفاء التفاصيل" else "عرض كل التنبيهات (${inspection.warnings.size})",
@@ -305,7 +309,9 @@ fun SingleGradePickerDialog(
                     val ordered = inspection.grades.map { it.gradeKey }.filter { it in selectedGrades }
                     onConfirmGrades(ordered)
                 },
-                modifier = Modifier.testTag("confirm_single_grade_button")
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("confirm_single_grade_button")
             ) {
                 val label = when (selectedGrades.size) {
                     0 -> "اختر صفاً للربط"
@@ -320,7 +326,10 @@ fun SingleGradePickerDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
                 Text("إلغاء", color = EduMuted)
             }
         }

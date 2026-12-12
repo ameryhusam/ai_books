@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import com.example.ui.components.QuestionGenerationOptions
-import com.example.data.workspace.BookMetadataMapper
 import com.example.ui.StudioGenerationMode
 import com.example.ui.StudioGenerationOperation
 import com.example.data.workspace.LessonSourcePageRangeResolver
@@ -38,7 +37,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import android.content.ClipData
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -54,9 +55,9 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Publish
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
@@ -70,11 +71,14 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -83,6 +87,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,21 +95,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
 import com.example.R
 import com.example.data.ai.BookIndexPromptRegistry
+import com.example.data.ai.LessonAuthoringOrchestrator
 import com.example.model.BookRef
 import com.example.model.CloudDraft
+import com.example.model.ConceptMasterySummary
 import com.example.model.DraftRecord
 import com.example.model.DraftStatus
 import com.example.model.InteractivePackageRecord
@@ -116,6 +124,10 @@ import com.example.ui.components.ContentReviewReportPreviewParser
 import com.example.data.repository.InteractiveLessonParser
 import com.example.data.workspace.RoomBookIndexProjection
 import com.example.data.repository.QuestionBankEngine
+import com.example.model.LessonConceptOption
+import com.example.model.MasteryStatus
+import com.example.model.QuestionConceptCoverageReport
+import com.example.model.QuestionConceptResolutionStatus
 import com.example.model.QuestionContentPayload
 import com.example.model.LessonRef
 import com.example.model.PromptTemplateRecord
@@ -147,6 +159,19 @@ import com.example.ui.theme.EduOrange
 import com.example.ui.theme.EduPurple
 import com.example.ui.theme.EduRed
 import com.example.ui.theme.EduWhite
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.FilterList
+import com.example.domain.curriculum.CurriculumDisplayFormatter
+import com.example.domain.curriculum.SubjectCatalogNormalizer
+import com.example.model.TaskCategory
+import com.example.ui.components.EduDropdownOption
+import com.example.ui.components.EduGroupedTaskSelector
+import com.example.ui.components.EduOrderedFilterDropdown
+import com.example.ui.components.EduSectionHeader
+import com.example.ui.components.StudioBulkSummaryBanner
+import com.example.ui.components.StudioLiveGenerationBanner
+import com.example.ui.components.icon
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.ui.theme.EduYellow
 
 @Suppress("UNUSED_PARAMETER")
@@ -172,6 +197,11 @@ fun StudioScreen(
     questionDifficulty: QuestionDifficulty,
     attachPdfPages: Boolean,
     sourceAttachmentMode: String = "workspace_images",
+    approvedLessonConcepts: List<LessonConceptOption> = emptyList(),
+    draftLessonConcepts: List<LessonConceptOption> = emptyList(),
+    allowExperimentalDraftConceptsForQuestions: Boolean = false,
+    onToggleExperimentalDraftConceptsForQuestions: () -> Unit = {},
+    questionConceptCoverage: QuestionConceptCoverageReport? = null,
     sourceText: String,
     extraInstructions: String,
     generatedResult: String,
@@ -183,10 +213,20 @@ fun StudioScreen(
     currentLessonTextContent: String? = null,
     onSaveCurrentAsLessonText: (Boolean) -> Unit = {},
     onUseStoredLessonTextAsSource: () -> Unit = {},
+    onDeleteStoredLessonText: () -> Unit = {},
     teacherNote: TeacherNoteRecord? = null,
+    onDeleteTeacherNote: () -> Unit = {},
+    onOpenQuestionBankAssessments: () -> Unit = {},
     promptTemplates: List<PromptTemplateRecord> = emptyList(),
     activePromptTemplateId: String = "",
     isBusy: Boolean,
+    generationStage: String? = null,
+    generationProgressPercent: Int? = null,
+    bulkGenerationSummary: String = "",
+    onClearBulkGenerationSummary: () -> Unit = {},
+    curriculumGrades: Map<String, String> = emptyMap(),
+    curriculumSubjects: Map<String, String> = emptyMap(),
+    curriculumComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     onBackToLibrary: () -> Unit,
     onSelectLesson: (LessonRef) -> Unit = {},
     onOpenPromptSourcesDialog: () -> Unit = {},
@@ -223,6 +263,13 @@ fun StudioScreen(
     onPreviewPackage: (InteractivePackageRecord, Boolean) -> Unit,
     onPublishPackage: (InteractivePackageRecord) -> Unit,
     onDeletePackage: (InteractivePackageRecord) -> Unit,
+    passQuizQuestionsCount: Int = 0,
+    eligibleUnlinkedPassQuizCount: Int = 0,
+    reviewedQuestionsCountForLesson: Int = 0,
+    weakLessonConcepts: List<ConceptMasterySummary> = emptyList(),
+    lessonQuizPassPercent: Int = 70,
+    onLinkPassQuizQuestions: () -> Unit = {},
+    onOpenPassQuizBank: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBackToLibrary)
@@ -254,7 +301,7 @@ fun StudioScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     StudioBackLink(onBackToLibrary = onBackToLibrary)
-                    if (selectedLesson != null && selectedLessonImagePaths.isNotEmpty()) {
+                    if (selectedLessonImagePaths.isNotEmpty()) {
                         LessonPageImageViewer(
                             workspaceRoot = selectedLesson.rootPath,
                             imageRelativePaths = selectedLessonImagePaths,
@@ -270,9 +317,17 @@ fun StudioScreen(
                             book = activeBook,
                             workspaceRootPath = effectiveWorkspaceRoot,
                             lessonsCount = bookLessonsCount,
-                            onPreviewFullBookPdf = activeBook?.sourcePdfPath?.let { pdf ->
-                                val subjectDisplay = activeBook.subjectName?.takeIf { it.isNotBlank() } ?: BookMetadataMapper.subjectDisplayName(activeBook.subjectKey) ?: "مادة دراسية"
-                                { onPreviewPdf(pdf, activeBook.title, "$subjectDisplay • الكتاب الكامل") }
+                            curriculumSubjects = curriculumSubjects,
+                            curriculumComponentsBySubject = curriculumComponentsBySubject,
+                            onPreviewFullBookPdf = activeBook.sourcePdfPath?.let { pdf ->
+                                {
+                                    val subjectDisplay = CurriculumDisplayFormatter.subjectDisplayName(
+                                        subjectKey = activeBook.subjectKey,
+                                        declaredName = activeBook.subjectName,
+                                        subjectNamesByKey = curriculumSubjects
+                                    )
+                                    onPreviewPdf(pdf, activeBook.title, "$subjectDisplay • الكتاب الكامل")
+                                }
                             }
                         )
                     }
@@ -301,6 +356,11 @@ fun StudioScreen(
                     questionDifficulty = questionDifficulty,
                     attachPdfPages = attachPdfPages,
                     sourceAttachmentMode = sourceAttachmentMode,
+                    approvedLessonConcepts = approvedLessonConcepts,
+                    draftLessonConcepts = draftLessonConcepts,
+                    allowExperimentalDraftConceptsForQuestions = allowExperimentalDraftConceptsForQuestions,
+                    onToggleExperimentalDraftConceptsForQuestions = onToggleExperimentalDraftConceptsForQuestions,
+                    questionConceptCoverage = questionConceptCoverage,
                     sourceText = sourceText,
                     extraInstructions = extraInstructions,
                     generatedResult = generatedResult,
@@ -312,10 +372,20 @@ fun StudioScreen(
                     currentLessonTextContent = currentLessonTextContent,
                     onSaveCurrentAsLessonText = onSaveCurrentAsLessonText,
                     onUseStoredLessonTextAsSource = onUseStoredLessonTextAsSource,
+                    onDeleteStoredLessonText = onDeleteStoredLessonText,
                     teacherNote = teacherNote,
+                    onDeleteTeacherNote = onDeleteTeacherNote,
+                    onOpenQuestionBankAssessments = onOpenQuestionBankAssessments,
                     promptTemplates = promptTemplates,
                     activePromptTemplateId = activePromptTemplateId,
                     isBusy = isBusy,
+                    generationStage = generationStage,
+                    generationProgressPercent = generationProgressPercent,
+                    bulkGenerationSummary = bulkGenerationSummary,
+                    onClearBulkGenerationSummary = onClearBulkGenerationSummary,
+                    curriculumGrades = curriculumGrades,
+                    curriculumSubjects = curriculumSubjects,
+                    curriculumComponentsBySubject = curriculumComponentsBySubject,
                     onBackToLibrary = onBackToLibrary,
                     onOpenLessonSwitcher = { showLessonSwitcher = true },
                     onOpenPromptSourcesDialog = onOpenPromptSourcesDialog,
@@ -352,6 +422,13 @@ fun StudioScreen(
                     onPreviewPackage = onPreviewPackage,
                     onPublishPackage = onPublishPackage,
                     onDeletePackage = onDeletePackage,
+                    passQuizQuestionsCount = passQuizQuestionsCount,
+                    eligibleUnlinkedPassQuizCount = eligibleUnlinkedPassQuizCount,
+                    reviewedQuestionsCountForLesson = reviewedQuestionsCountForLesson,
+                    weakLessonConcepts = weakLessonConcepts,
+                    lessonQuizPassPercent = lessonQuizPassPercent,
+                    onLinkPassQuizQuestions = onLinkPassQuizQuestions,
+                    onOpenPassQuizBank = onOpenPassQuizBank,
                     modifier = Modifier.weight(0.60f)
                 )
             }
@@ -384,6 +461,11 @@ fun StudioScreen(
                     questionDifficulty = questionDifficulty,
                     attachPdfPages = attachPdfPages,
                     sourceAttachmentMode = sourceAttachmentMode,
+                    approvedLessonConcepts = approvedLessonConcepts,
+                    draftLessonConcepts = draftLessonConcepts,
+                    allowExperimentalDraftConceptsForQuestions = allowExperimentalDraftConceptsForQuestions,
+                    onToggleExperimentalDraftConceptsForQuestions = onToggleExperimentalDraftConceptsForQuestions,
+                    questionConceptCoverage = questionConceptCoverage,
                     sourceText = sourceText,
                     extraInstructions = extraInstructions,
                     generatedResult = generatedResult,
@@ -395,10 +477,20 @@ fun StudioScreen(
                     currentLessonTextContent = currentLessonTextContent,
                     onSaveCurrentAsLessonText = onSaveCurrentAsLessonText,
                     onUseStoredLessonTextAsSource = onUseStoredLessonTextAsSource,
+                    onDeleteStoredLessonText = onDeleteStoredLessonText,
                     teacherNote = teacherNote,
+                    onDeleteTeacherNote = onDeleteTeacherNote,
+                    onOpenQuestionBankAssessments = onOpenQuestionBankAssessments,
                     promptTemplates = promptTemplates,
                     activePromptTemplateId = activePromptTemplateId,
                     isBusy = isBusy,
+                    generationStage = generationStage,
+                    generationProgressPercent = generationProgressPercent,
+                    bulkGenerationSummary = bulkGenerationSummary,
+                    onClearBulkGenerationSummary = onClearBulkGenerationSummary,
+                    curriculumGrades = curriculumGrades,
+                    curriculumSubjects = curriculumSubjects,
+                    curriculumComponentsBySubject = curriculumComponentsBySubject,
                     onBackToLibrary = onBackToLibrary,
                     onOpenLessonSwitcher = { showLessonSwitcher = true },
                     onOpenPromptSourcesDialog = onOpenPromptSourcesDialog,
@@ -435,6 +527,13 @@ fun StudioScreen(
                     onPreviewPackage = onPreviewPackage,
                     onPublishPackage = onPublishPackage,
                     onDeletePackage = onDeletePackage,
+                    passQuizQuestionsCount = passQuizQuestionsCount,
+                    eligibleUnlinkedPassQuizCount = eligibleUnlinkedPassQuizCount,
+                    reviewedQuestionsCountForLesson = reviewedQuestionsCountForLesson,
+                    weakLessonConcepts = weakLessonConcepts,
+                    lessonQuizPassPercent = lessonQuizPassPercent,
+                    onLinkPassQuizQuestions = onLinkPassQuizQuestions,
+                    onOpenPassQuizBank = onOpenPassQuizBank,
                     modifier = Modifier.widthIn(max = 1000.dp)
                 )
             }
@@ -482,6 +581,11 @@ private fun StudioWorkbench(
     questionDifficulty: QuestionDifficulty,
     attachPdfPages: Boolean,
     sourceAttachmentMode: String = "workspace_images",
+    approvedLessonConcepts: List<LessonConceptOption> = emptyList(),
+    draftLessonConcepts: List<LessonConceptOption> = emptyList(),
+    allowExperimentalDraftConceptsForQuestions: Boolean = false,
+    onToggleExperimentalDraftConceptsForQuestions: () -> Unit = {},
+    questionConceptCoverage: QuestionConceptCoverageReport? = null,
     sourceText: String,
     extraInstructions: String,
     generatedResult: String,
@@ -493,10 +597,20 @@ private fun StudioWorkbench(
     currentLessonTextContent: String?,
     onSaveCurrentAsLessonText: (Boolean) -> Unit,
     onUseStoredLessonTextAsSource: () -> Unit,
+    onDeleteStoredLessonText: () -> Unit,
     teacherNote: TeacherNoteRecord?,
+    onDeleteTeacherNote: () -> Unit,
+    onOpenQuestionBankAssessments: () -> Unit,
     promptTemplates: List<PromptTemplateRecord>,
     activePromptTemplateId: String,
     isBusy: Boolean,
+    generationStage: String?,
+    generationProgressPercent: Int?,
+    bulkGenerationSummary: String,
+    onClearBulkGenerationSummary: () -> Unit,
+    curriculumGrades: Map<String, String>,
+    curriculumSubjects: Map<String, String>,
+    curriculumComponentsBySubject: Map<String, Map<String, String>>,
     onBackToLibrary: () -> Unit,
     onOpenLessonSwitcher: () -> Unit,
     onOpenPromptSourcesDialog: () -> Unit,
@@ -533,23 +647,20 @@ private fun StudioWorkbench(
     onPreviewPackage: (InteractivePackageRecord, Boolean) -> Unit,
     onPublishPackage: (InteractivePackageRecord) -> Unit,
     onDeletePackage: (InteractivePackageRecord) -> Unit,
+    passQuizQuestionsCount: Int = 0,
+    eligibleUnlinkedPassQuizCount: Int = 0,
+    reviewedQuestionsCountForLesson: Int = 0,
+    weakLessonConcepts: List<ConceptMasterySummary> = emptyList(),
+    lessonQuizPassPercent: Int = 70,
+    onLinkPassQuizQuestions: () -> Unit = {},
+    onOpenPassQuizBank: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val clipboardScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var workbenchTab by remember { mutableIntStateOf(0) } // 0: Compose, 1: Output & Drafts, 2: Source & Packages
     val studioTask = if (studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS) TaskType.QUESTIONS else task
-    val taskGroups = listOf(
-        "learning_map" to ("خريطة التعلم" to setOf(TaskType.LESSON_TEXT, TaskType.OBJECTIVES, TaskType.CONCEPTS, TaskType.SOURCE_QUESTIONS)),
-        "lesson_content" to ("محتوى الدرس" to setOf(TaskType.EXPLANATION, TaskType.SUMMARY, TaskType.VOCABULARY, TaskType.WORKED_EXAMPLES, TaskType.LESSON_REVIEW, TaskType.DIFFICULTY_ADAPTER)),
-        "question_bank" to ("بنك الأسئلة" to setOf(TaskType.QUESTIONS)),
-        "activities_assessment" to ("الأنشطة والتقييم" to setOf(TaskType.INTERACTIVE_LESSON, TaskType.EDUCATIONAL_ACTIVITIES, TaskType.ASSESSMENT, TaskType.REMEDIATION)),
-        "review_analysis" to ("المراجعة والتحليل" to setOf(TaskType.CONTENT_REVIEW, TaskType.LEARNER_REPORT))
-    )
-    var selectedTaskGroup by remember(studioTask) {
-        mutableStateOf(taskGroups.first { studioTask in it.second.second }.first)
-    }
-    val visibleTasks = taskGroups.first { it.first == selectedTaskGroup }.second.second
     var formattedEditMode by remember(studioTask) { mutableStateOf(false) }
     val context = LocalContext.current
     var pendingLessonExport by remember { mutableStateOf<String?>(null) }
@@ -597,7 +708,12 @@ private fun StudioWorkbench(
             }
         }
     }
-    val canEditFormattedContent = studioTask !in setOf(TaskType.EDUCATIONAL_ACTIVITIES, TaskType.LESSON_TEXT, TaskType.SOURCE_QUESTIONS)
+    val canEditFormattedContent = studioTask !in setOf(
+        TaskType.EDUCATIONAL_ACTIVITIES,
+        TaskType.LESSON_TEXT,
+        TaskType.SOURCE_QUESTIONS,
+        TaskType.CONTENT_REVIEW
+    )
     var lastResultSeen by remember(selectedLesson) { mutableStateOf(generatedResult) }
 
     // Switch seamlessly to Output tab when a new result arrives from generation
@@ -636,8 +752,8 @@ private fun StudioWorkbench(
 
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("studio_screen_scroll"),
-        contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 10.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 8.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (showBackLink) {
             item(key = "back_link") {
@@ -652,11 +768,19 @@ private fun StudioWorkbench(
                 workspaceRootPath = workspaceRootPath,
                 hasWorkspaceLessons = hasWorkspaceLessons,
                 draftsCount = taskDrafts.size,
+                curriculumGrades = curriculumGrades,
+                curriculumSubjects = curriculumSubjects,
                 onOpenLessonSwitcher = onOpenLessonSwitcher,
                 onPreviewLessonPdf = activeBook?.sourcePdfPath?.let { pdf ->
-                    val subjectDisplay = activeBook.subjectName?.takeIf { it.isNotBlank() } ?: BookMetadataMapper.subjectDisplayName(activeBook.subjectKey) ?: "مادة دراسية"
-                    val previewTitle = selectedLesson?.title ?: activeBook.title
-                    { onPreviewPdf(pdf, previewTitle, "$subjectDisplay • ${activeBook.title}") }
+                    {
+                        val subjectDisplay = CurriculumDisplayFormatter.subjectDisplayName(
+                            subjectKey = activeBook.subjectKey,
+                            declaredName = activeBook.subjectName,
+                            subjectNamesByKey = curriculumSubjects
+                        )
+                        val previewTitle = selectedLesson?.title ?: activeBook.title
+                        onPreviewPdf(pdf, previewTitle, "$subjectDisplay • ${activeBook.title}")
+                    }
                 },
                 onOpenStudentStudy = onOpenStudentStudy
             )
@@ -699,7 +823,10 @@ private fun StudioWorkbench(
             }
         }
 
-        if (selectedLesson != null && studioGenerationMode == StudioGenerationMode.SINGLE_LESSON) {
+        if (selectedLesson != null &&
+            (studioGenerationMode == StudioGenerationMode.SINGLE_LESSON ||
+                studioGenerationMode == StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT)
+        ) {
             item(key = "studio_readiness_strip") {
                 StudioLessonReadinessStrip(
                     selectedLesson = selectedLesson,
@@ -707,7 +834,40 @@ private fun StudioWorkbench(
                     lessonDrafts = lessonDrafts,
                     lessonPackages = lessonPackages,
                     hasStoredLessonText = !currentLessonTextContent.isNullOrBlank(),
-                    onSelectTask = onSelectTask
+                    passQuizQuestionsCount = passQuizQuestionsCount,
+                    eligibleUnlinkedPassQuizCount = eligibleUnlinkedPassQuizCount,
+                    weakConceptsCount = weakLessonConcepts.size,
+                    onLinkPassQuizQuestions = if (eligibleUnlinkedPassQuizCount > 0) onLinkPassQuizQuestions else null,
+                    onOpenPassQuizInBank = onOpenPassQuizBank,
+                    onSelectTask = { clickedTask ->
+                        onSelectTask(clickedTask)
+                        if (studioGenerationMode == StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT) {
+                            onStudioGenerationModeChange(StudioGenerationMode.SINGLE_LESSON)
+                        }
+                        if (workbenchTab == 1 && lessonDrafts.none { it.task == clickedTask }) {
+                            workbenchTab = 0
+                        }
+                    }
+                )
+            }
+        }
+
+        if (isBusy) {
+            item(key = "studio_live_generation_banner") {
+                StudioLiveGenerationBanner(
+                    isBusy = isBusy,
+                    generationStage = generationStage,
+                    generationProgressPercent = generationProgressPercent,
+                    onCancelGeneration = onCancelGeneration
+                )
+            }
+        }
+
+        if (bulkGenerationSummary.isNotBlank()) {
+            item(key = "studio_bulk_summary_banner") {
+                StudioBulkSummaryBanner(
+                    summary = bulkGenerationSummary,
+                    onDismiss = onClearBulkGenerationSummary
                 )
             }
         }
@@ -773,7 +933,10 @@ private fun StudioWorkbench(
                             operation = studioGenerationOperation,
                             books = workspaceBooks,
                             lessons = workspaceLessons,
+                            selectedLesson = selectedLesson,
                             selectedBookKey = selectedBookKey.ifBlank { selectedLesson?.bookKey.orEmpty() },
+                            curriculumSubjects = curriculumSubjects,
+                            curriculumComponentsBySubject = curriculumComponentsBySubject,
                             onModeChange = onStudioGenerationModeChange,
                             onOperationChange = onStudioGenerationOperationChange,
                             onSelectBook = onSelectBulkBook
@@ -811,80 +974,13 @@ private fun StudioWorkbench(
                                 }
                             }
 
-                            Text(
-                                text = "مرحلة التأليف",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = EduMuted,
-                                fontWeight = FontWeight.Bold
+                            EduGroupedTaskSelector(
+                                selectedTask = task,
+                                onSelectTask = { item ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectTask(item)
+                                }
                             )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                items(taskGroups, key = { it.first }) { (groupId, groupInfo) ->
-                                    EduPill(
-                                        text = groupInfo.first,
-                                        active = selectedTaskGroup == groupId,
-                                        onClick = { selectedTaskGroup = groupId },
-                                        testTag = "studio_task_group_$groupId"
-                                    )
-                                }
-                            }
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                contentPadding = PaddingValues(vertical = 2.dp)
-                            ) {
-                                items(TaskType.entries.filter { it in visibleTasks }, key = { it.id }) { item ->
-                                    val bp = BookIndexPromptRegistry.blueprintFor(item)
-                                    val active = task == item
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (active) EduMint else EduFieldBg,
-                                        border = BorderStroke(if (active) 1.5.dp else 1.dp, if (active) EduGreen else EduLine),
-                                        modifier = Modifier
-                                            .width(156.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .minimumInteractiveComponentSize()
-                                            .clickable {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onSelectTask(item)
-                                            }
-                                            .testTag("task_pill_${item.id}")
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = item.labelAr,
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    color = if (active) EduGreenDark else EduInk,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                if (active) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Check,
-                                                        contentDescription = null,
-                                                        tint = EduGreenDark,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                            Text(
-                                                text = bp.subtitleAr,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = EduMuted,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
 
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -909,6 +1005,8 @@ private fun StudioWorkbench(
                                     )
                                 }
                             }
+
+                            StudioTaskTrackDifferentiationCard(task = studioTask)
 
                             if (studioTask == TaskType.QUESTIONS || studioTask == TaskType.EDUCATIONAL_ACTIVITIES) {
                                 Text(
@@ -948,9 +1046,52 @@ private fun StudioWorkbench(
                                     onQuestionTypesChange = onQuestionTypesChange,
                                     onQuestionLanguageChange = onQuestionLanguageChange,
                                     onQuestionDifficultyChange = onQuestionDifficultyChange,
+                                    showCountSelector = false,
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                                StudioQuestionConceptGroundingCard(
+                                    approvedConcepts = approvedLessonConcepts,
+                                    draftConcepts = draftLessonConcepts,
+                                    allowExperimentalDrafts = allowExperimentalDraftConceptsForQuestions,
+                                    onToggleExperimentalDrafts = onToggleExperimentalDraftConceptsForQuestions,
+                                    onGoToConcepts = { onSelectTask(TaskType.CONCEPTS) }
+                                )
                             }
+                        }
+
+                        if (selectedLesson != null) {
+                            StudioSequentialPrerequisitesBanner(
+                                activeTask = studioTask,
+                                hasStoredLessonText = !currentLessonTextContent.isNullOrBlank(),
+                                lessonDrafts = lessonDrafts,
+                                approvedConceptsCount = approvedLessonConcepts.size,
+                                onSelectTask = { missingTask ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectTask(missingTask)
+                                }
+                            )
+                        }
+
+                        if (selectedLesson != null &&
+                            studioTask in setOf(
+                                TaskType.QUESTIONS,
+                                TaskType.SOURCE_QUESTIONS,
+                                TaskType.ASSESSMENT,
+                                TaskType.REMEDIATION,
+                                TaskType.DIFFICULTY_ADAPTER
+                            )
+                        ) {
+                            StudioPassQuizAndAdaptivePanel(
+                                activeTask = studioTask,
+                                passQuizQuestionsCount = passQuizQuestionsCount,
+                                eligibleUnlinkedPassQuizCount = eligibleUnlinkedPassQuizCount,
+                                reviewedQuestionsCountForLesson = reviewedQuestionsCountForLesson,
+                                lessonQuizPassPercent = lessonQuizPassPercent,
+                                weakLessonConcepts = weakLessonConcepts,
+                                onLinkPassQuizQuestions = onLinkPassQuizQuestions,
+                                onOpenPassQuizBank = onOpenPassQuizBank,
+                                onJumpToTask = onSelectTask
+                            )
                         }
 
                         // Source & Readiness Panel
@@ -1081,6 +1222,15 @@ private fun StudioWorkbench(
                                     .testTag("source_input")
                             )
 
+                            if (selectedLesson != null) {
+                                StudioLessonTextIntakeBar(
+                                    hasSourceText = sourceText.isNotBlank(),
+                                    storedLessonText = currentLessonTextContent,
+                                    onSaveSourceAsLessonText = { onSaveCurrentAsLessonText(false) },
+                                    onLoadStoredLessonText = onUseStoredLessonTextAsSource
+                                )
+                            }
+
                             if (promptTemplates.isNotEmpty()) {
                                 Text(
                                     text = "قوالب التوجيه ومسرّعات الكتابة",
@@ -1210,6 +1360,7 @@ private fun StudioWorkbench(
                                     onQuestionTypesChange = onQuestionTypesChange,
                                     onQuestionLanguageChange = onQuestionLanguageChange,
                                     onQuestionDifficultyChange = onQuestionDifficultyChange,
+                                    showCountSelector = false,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 StudioGenerateActionButtons(
@@ -1223,27 +1374,41 @@ private fun StudioWorkbench(
                                     onCancelGeneration = onCancelGeneration
                                 )
                             }
+                        } else if (studioGenerationMode == StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT) {
+                            StudioSingleLessonFullContentPanel(
+                                selectedLesson = selectedLesson,
+                                lessonDrafts = lessonDrafts,
+                                currentLessonTextContent = currentLessonTextContent,
+                                lessonPackages = lessonPackages,
+                                questionCount = questionCount,
+                                operation = studioGenerationOperation,
+                                isBusy = isBusy,
+                                onQuestionCountChange = onQuestionCountChange,
+                                onOpenStage = { stageTask ->
+                                    onSelectTask(stageTask)
+                                    onStudioGenerationModeChange(StudioGenerationMode.SINGLE_LESSON)
+                                },
+                                onGenerate = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onGenerate()
+                                },
+                                onCancelGeneration = onCancelGeneration
+                            )
                         } else {
                             EduPanel(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("studio_full_lesson_panel")
+                                    .testTag("studio_bulk_full_panel")
                             ) {
                                 Text(
-                                    text = "استكمال محتويات درس واحد",
+                                    text = "مسار تجهيز كامل محتوى المادة",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = EduInk
                                 )
                                 Text(
-                                    text = "ينفّذ مراحل إعداد الدرس المحدد بالترتيب، ويعتمد على نصه أو صفحاته المصدرية، ويحفظ كل مرحلة ناجحة كمسودة قابلة للاستئناف والمراجعة:",
+                                    text = "يشغّل خط الإنتاج الآلي لجميع دروس المادة المحددة اعتماداً على PDF/النص المحفوظ لكل درس، ويحفظ جميع المخرجات كمسودات للمراجعة:",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = EduMuted
-                                )
-                                Text(
-                                    text = "الدرس المحدد: " + (selectedLesson?.title ?: "لم يتم اختيار درس"),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = EduGreenDark,
-                                    modifier = Modifier.testTag("studio_full_lesson_selected_title")
                                 )
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1346,7 +1511,11 @@ private fun StudioWorkbench(
                                     }
                                     OutlinedButton(
                                         onClick = {
-                                            clipboardManager.setText(AnnotatedString(generatedResult))
+                                            clipboardScope.launch {
+                                                clipboard.setClipEntry(
+                                                    ClipEntry(ClipData.newPlainText("studio_output", generatedResult))
+                                                )
+                                            }
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             onShowFeedback("تم نسخ الناتج إلى الحافظة")
                                         },
@@ -1544,6 +1713,10 @@ private fun StudioWorkbench(
                                     }
                                 }
 
+                                if (studioTask == TaskType.QUESTIONS && questionConceptCoverage != null) {
+                                    StudioQuestionConceptCoverageCard(coverage = questionConceptCoverage)
+                                }
+
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1565,7 +1738,11 @@ private fun StudioWorkbench(
                                     }
                                     OutlinedButton(
                                         onClick = {
-                                            clipboardManager.setText(AnnotatedString(generatedResult))
+                                            clipboardScope.launch {
+                                                clipboard.setClipEntry(
+                                                    ClipEntry(ClipData.newPlainText("studio_output", generatedResult))
+                                                )
+                                            }
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             onShowFeedback("تم نسخ المحتوى إلى الحافظة")
                                         },
@@ -1590,6 +1767,20 @@ private fun StudioWorkbench(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("اعتماد آخر مسودة محفوظة", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
                                     }
+                                    }
+                                    if (studioTask == TaskType.ASSESSMENT) {
+                                        OutlinedButton(
+                                            onClick = onOpenQuestionBankAssessments,
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, EduBlue),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("studio_open_qb_assessments_button")
+                                        ) {
+                                            Icon(Icons.Outlined.Quiz, contentDescription = null, tint = EduBlue, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("إدارة التقييمات في البنك", color = EduBlue, style = MaterialTheme.typography.labelMedium)
+                                        }
                                     }
                                 }
 
@@ -1651,14 +1842,80 @@ private fun StudioWorkbench(
                             }
                         }
 
-                        if (taskDrafts.isNotEmpty()) {
+                        if (lessonDrafts.isNotEmpty()) {
+                            var draftFilterMode by rememberSaveable(studioTask.id) { mutableStateOf("ACTIVE_TASK") }
+                            val draftFilterOptions = remember(lessonDrafts, studioTask) {
+                                buildList {
+                                    add(
+                                        EduDropdownOption(
+                                            value = "ACTIVE_TASK",
+                                            label = "مسودات المهمة الحالية (${studioTask.labelAr})",
+                                            count = lessonDrafts.count { it.task == studioTask },
+                                            testTag = "studio_draft_filter_ACTIVE"
+                                        )
+                                    )
+                                    add(
+                                        EduDropdownOption(
+                                            value = "ALL",
+                                            label = "جميع مسودات الدرس مجمّعة حسب المرحلة",
+                                            count = lessonDrafts.size,
+                                            testTag = "studio_draft_filter_ALL"
+                                        )
+                                    )
+                                    TaskCategory.entries.sortedBy { it.sortOrder }.forEach { cat ->
+                                        val count = lessonDrafts.count { it.task.category == cat }
+                                        if (count > 0) {
+                                            add(
+                                                EduDropdownOption(
+                                                    value = cat.id,
+                                                    label = cat.labelAr,
+                                                    count = count,
+                                                    subtitle = cat.subtitleAr,
+                                                    testTag = "studio_draft_filter_${cat.id}"
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val displayedDrafts = remember(lessonDrafts, draftFilterMode, studioTask) {
+                                when (draftFilterMode) {
+                                    "ACTIVE_TASK" -> lessonDrafts.filter { it.task == studioTask }
+                                    "ALL" -> lessonDrafts
+                                    else -> lessonDrafts.filter { it.task.category.id == draftFilterMode }
+                                }
+                            }
+                            val groupedDrafts = remember(displayedDrafts) {
+                                displayedDrafts
+                                    .groupBy { it.task.category }
+                                    .entries
+                                    .sortedBy { it.key.sortOrder }
+                            }
                             Text(
                                 text = stringResource(R.string.studio_saved_drafts_heading),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = EduInk,
                                 modifier = Modifier.padding(top = 4.dp)
                             )
-                            taskDrafts.forEach { draft ->
+                            EduOrderedFilterDropdown(
+                                label = "تصفية المسودات حسب المهمة والمرحلة",
+                                options = draftFilterOptions,
+                                selectedValue = draftFilterMode,
+                                onSelect = { draftFilterMode = it },
+                                icon = Icons.Rounded.FilterList,
+                                activeHighlight = draftFilterMode != "ACTIVE_TASK",
+                                testTag = "studio_draft_task_filter_dropdown"
+                            )
+                            groupedDrafts.forEach { (category, categoryDrafts) ->
+                                EduSectionHeader(
+                                    title = category.labelAr,
+                                    subtitle = category.subtitleAr,
+                                    icon = category.icon(),
+                                    trailing = {
+                                        com.example.ui.components.EduStatusBadge(label = "${categoryDrafts.size}")
+                                    }
+                                )
+                                categoryDrafts.forEach { draft ->
                                 val statusEnum = DraftStatus.fromId(draft.status)
                                 val isFinalized = statusEnum == DraftStatus.APPROVED || statusEnum == DraftStatus.PUBLISHED
                                 val canApproveDraft = draft.task != TaskType.CONTENT_REVIEW && !isFinalized
@@ -1740,6 +1997,7 @@ private fun StudioWorkbench(
                                         }
                                     }
                                 }
+                            }
                             }
                         }
 
@@ -1910,18 +2168,42 @@ private fun StudioWorkbench(
                                         .fillMaxWidth()
                                         .testTag("teacher_note_input")
                                 )
-                                OutlinedButton(
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSaveTeacherNote(noteDraft, isBookmarked)
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, EduGreen),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("save_teacher_note_button")
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text("حفظ الملاحظة والإشارة", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
+                                    OutlinedButton(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSaveTeacherNote(noteDraft, isBookmarked)
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, EduGreen),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("save_teacher_note_button")
+                                    ) {
+                                        Text("حفظ الملاحظة والإشارة", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    if (teacherNote != null && (teacherNote.noteText.isNotBlank() || teacherNote.bookmarked)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                noteDraft = ""
+                                                isBookmarked = false
+                                                onDeleteTeacherNote()
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, EduRed.copy(alpha = 0.55f)),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("delete_teacher_note_button")
+                                        ) {
+                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = EduRed, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("حذف", color = EduRed, style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1936,42 +2218,73 @@ private fun StudioWorkbench(
                                     maxLines = 4,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                OutlinedButton(
-                                    onClick = onUseStoredLessonTextAsSource,
-                                    modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text("استخدام النص المحفوظ كمصدر")
+                                    OutlinedButton(
+                                        onClick = onUseStoredLessonTextAsSource,
+                                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                                    ) {
+                                        Text("استخدام النص المحفوظ كمصدر")
+                                    }
+                                    OutlinedButton(
+                                        onClick = onDeleteStoredLessonText,
+                                        border = BorderStroke(1.dp, EduRed.copy(alpha = 0.55f)),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("delete_stored_lesson_text_button")
+                                    ) {
+                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = EduRed, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("حذف النص", color = EduRed)
+                                    }
                                 }
                             }
                         }
-                        if (
-                            generatedResult.isNotBlank() &&
-                            studioTask in setOf(
-                                TaskType.EXPLANATION,
-                                TaskType.SUMMARY,
-                                TaskType.OBJECTIVES,
-                                TaskType.VOCABULARY,
-                                TaskType.WORKED_EXAMPLES,
-                                TaskType.LESSON_REVIEW,
-                                TaskType.DIFFICULTY_ADAPTER,
-                                TaskType.LESSON_TEXT
-                            )
-                        ) {
-                            EduPanel(modifier = Modifier.fillMaxWidth()) {
-                                Text("إدارة نص الدرس", style = MaterialTheme.typography.titleMedium, color = EduInk)
+                        val outputSupportsLessonText = studioTask in setOf(
+                            TaskType.EXPLANATION,
+                            TaskType.SUMMARY,
+                            TaskType.OBJECTIVES,
+                            TaskType.VOCABULARY,
+                            TaskType.WORKED_EXAMPLES,
+                            TaskType.LESSON_REVIEW,
+                            TaskType.DIFFICULTY_ADAPTER,
+                            TaskType.LESSON_TEXT
+                        )
+                        val canSaveOutputAsLessonText = generatedResult.isNotBlank() && outputSupportsLessonText
+                        val canSaveSourceAsLessonText = sourceText.isNotBlank()
+                        if (selectedLesson != null && (canSaveOutputAsLessonText || canSaveSourceAsLessonText)) {
+                            EduPanel(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("studio_lesson_text_management_panel")
+                            ) {
+                                Text("إدارة نص الدرس المرجعي", style = MaterialTheme.typography.titleMedium, color = EduInk)
                                 Text(
-                                    "احفظ النص الناتج أو نص المصدر بعد مراجعته. لن يتم اعتماده تلقائياً بمجرد التوليد.",
+                                    "ثبّت نص الدرس المرجعي في قاعدة البيانات (lesson_texts) من النص المدخل أو من الناتج المراجع؛ يُستخدم هذا المرجع لاحقاً لتوليد الشرح التفاعلي والعلاج وبنك الأسئلة.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = EduMuted
                                 )
-                                Button(
-                                    onClick = { onSaveCurrentAsLessonText(true) },
-                                    modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
-                                ) { Text("حفظ الناتج كنص للدرس") }
-                                OutlinedButton(
-                                    onClick = { onSaveCurrentAsLessonText(false) },
-                                    modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
-                                ) { Text("حفظ نص المصدر كنص للدرس") }
+                                if (canSaveOutputAsLessonText) {
+                                    Button(
+                                        onClick = { onSaveCurrentAsLessonText(true) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("studio_save_output_lesson_text_button")
+                                    ) { Text("حفظ الناتج كنص للدرس") }
+                                }
+                                if (canSaveSourceAsLessonText) {
+                                    OutlinedButton(
+                                        onClick = { onSaveCurrentAsLessonText(false) },
+                                        border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.65f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("studio_save_source_lesson_text_button")
+                                    ) { Text("حفظ نص المصدر كنص للدرس", color = EduGreenDark, fontWeight = FontWeight.Bold) }
+                                }
                             }
                         }
 
@@ -2068,6 +2381,8 @@ private fun StudioModernHeroCard(
     workspaceRootPath: String?,
     hasWorkspaceLessons: Boolean,
     draftsCount: Int,
+    curriculumGrades: Map<String, String> = emptyMap(),
+    curriculumSubjects: Map<String, String> = emptyMap(),
     onOpenLessonSwitcher: () -> Unit,
     onPreviewLessonPdf: (() -> Unit)?,
     onOpenStudentStudy: () -> Unit
@@ -2083,9 +2398,8 @@ private fun StudioModernHeroCard(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            Color(0xFF0A3A2E),
                             EduGreenDark,
-                            Color(0xFF16614D)
+                            EduGreen
                         )
                     )
                 )
@@ -2135,8 +2449,17 @@ private fun StudioModernHeroCard(
                         if (selectedLesson != null) {
                             val pageLabel = selectedLesson.pageRange?.takeIf { it.isNotBlank() }
                                 ?: selectedLesson.printedPageRange?.takeIf { it.isNotBlank() }
+                            val localizedGrade = CurriculumDisplayFormatter.gradeDisplayName(
+                                gradeKey = selectedLesson.grade,
+                                gradeNamesByKey = curriculumGrades
+                            )
+                            val localizedSubject = CurriculumDisplayFormatter.subjectDisplayName(
+                                subjectKey = selectedLesson.subjectKey,
+                                declaredName = activeBook?.subjectName,
+                                subjectNamesByKey = curriculumSubjects
+                            )
                             Text(
-                                text = "${selectedLesson.grade} • ${selectedLesson.bookTitle} • ${selectedLesson.unitTitle}" +
+                                text = "$localizedGrade • $localizedSubject • ${selectedLesson.bookTitle} • ${selectedLesson.unitTitle}" +
                                     (pageLabel?.let { " • ص $it" } ?: "") +
                                     " • $draftsCount مسودة",
                                 style = MaterialTheme.typography.bodySmall,
@@ -2239,11 +2562,16 @@ private fun StudioBookQuickReferenceCard(
     book: BookRef?,
     workspaceRootPath: String?,
     lessonsCount: Int,
+    curriculumSubjects: Map<String, String> = emptyMap(),
+    curriculumComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     onPreviewFullBookPdf: (() -> Unit)?
 ) {
     if (book == null) return
-    val subjectDisplay = book.subjectName?.takeIf { it.isNotBlank() } ?: BookMetadataMapper.subjectDisplayName(book.subjectKey) ?: "مادة دراسية"
-    val componentSuffix = book.componentKey?.let { BookMetadataMapper.componentDisplayName(it) }?.let { " • $it" }.orEmpty()
+    val hierarchySubtitle = CurriculumDisplayFormatter.bookHierarchySubtitle(
+        book = book,
+        subjectNamesByKey = curriculumSubjects,
+        componentsBySubject = curriculumComponentsBySubject
+    )
     EduPanel(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2262,7 +2590,9 @@ private fun StudioBookQuickReferenceCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(book.title, style = MaterialTheme.typography.titleSmall, color = EduInk)
                 Text(
-                    text = "$subjectDisplay$componentSuffix • $lessonsCount درس",
+                    text = listOf(hierarchySubtitle.takeIf { it.isNotBlank() }, "$lessonsCount درس")
+                        .filterNotNull()
+                        .joinToString(" • "),
                     style = MaterialTheme.typography.bodySmall,
                     color = EduMuted
                 )
@@ -2451,8 +2781,13 @@ private fun StudioGenerateActionButtons(
                     StudioGenerationOperation.UPDATE -> "تحديث محتوى الدرس"
                     StudioGenerationOperation.REVIEW -> "مراجعة محتوى الدرس"
                 }
+                StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT -> when (operation) {
+                    StudioGenerationOperation.GENERATE -> "بدء دورة التأليف المتكاملة للدرس (15)"
+                    StudioGenerationOperation.UPDATE -> "تحديث دورة التأليف الكاملة للدرس"
+                    StudioGenerationOperation.REVIEW -> "مراجعة مخرجات الدرس الكاملة"
+                }
                 StudioGenerationMode.BULK_QUESTIONS -> "بدء توليد بنك الأسئلة للمادة"
-                StudioGenerationMode.FULL_LESSON_CONTENT -> "بدء توليد كامل محتوى المادة"
+                StudioGenerationMode.BULK_FULL_CONTENT -> "بدء توليد كامل محتوى المادة"
             }
         },
         onClick = onGenerate,
@@ -2495,16 +2830,27 @@ private fun StudioGenerationControlPanel(
     operation: StudioGenerationOperation,
     books: List<BookRef>,
     lessons: List<LessonRef>,
+    selectedLesson: LessonRef?,
     selectedBookKey: String,
+    curriculumSubjects: Map<String, String> = emptyMap(),
+    curriculumComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     onModeChange: (StudioGenerationMode) -> Unit,
     onOperationChange: (StudioGenerationOperation) -> Unit,
     onSelectBook: (String) -> Unit
 ) {
     val selectedBook = books.firstOrNull { it.bookKey == selectedBookKey }
-    val subjectBooks = books.distinctBy { it.subjectKey + "|" + it.componentKey.orEmpty() }
+    val subjectBooks = remember(books) {
+        books.distinctBy {
+            SubjectCatalogNormalizer.canonicalSubjectId(it) + "|" + it.componentKey.orEmpty().trim().uppercase()
+        }
+    }
     val lessonCount = selectedBook?.let { selected ->
-        lessons.count { it.subjectKey == selected.subjectKey && it.componentKey == selected.componentKey }
+        lessons.count {
+            if (selected.subjectKey.isBlank()) it.bookKey == selected.bookKey
+            else it.subjectKey == selected.subjectKey && it.componentKey == selected.componentKey
+        }.takeIf { it > 0 } ?: lessons.count { it.bookKey == selected.bookKey }
     } ?: 0
+    val isBulkMode = mode == StudioGenerationMode.BULK_QUESTIONS || mode == StudioGenerationMode.BULK_FULL_CONTENT
 
     EduPanel(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -2513,7 +2859,7 @@ private fun StudioGenerationControlPanel(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text("نطاق التوليد والعملية", style = MaterialTheme.typography.titleSmall, color = EduInk)
-            if (mode != StudioGenerationMode.SINGLE_LESSON && selectedBook != null) {
+            if (isBulkMode && selectedBook != null) {
                 Surface(shape = RoundedCornerShape(8.dp), color = EduMint) {
                     Text(
                         text = "$lessonCount درس",
@@ -2523,12 +2869,25 @@ private fun StudioGenerationControlPanel(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
+            } else if (mode == StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT && selectedLesson != null) {
+                Surface(shape = RoundedCornerShape(8.dp), color = EduMint) {
+                    Text(
+                        text = selectedLesson.title,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EduGreenDark,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             EduPill(
                 text = "درس واحد",
@@ -2537,55 +2896,74 @@ private fun StudioGenerationControlPanel(
                 testTag = "studio_mode_single_lesson"
             )
             EduPill(
+                text = "درس متكامل (15)",
+                active = mode == StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT,
+                onClick = { onModeChange(StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT) },
+                testTag = "studio_mode_single_lesson_full_content"
+            )
+            EduPill(
                 text = "بنك أسئلة المادة",
                 active = mode == StudioGenerationMode.BULK_QUESTIONS,
                 onClick = { onModeChange(StudioGenerationMode.BULK_QUESTIONS) },
                 testTag = "studio_mode_bulk_questions"
             )
             EduPill(
-                text = "كامل محتويات الدرس",
-                active = mode == StudioGenerationMode.FULL_LESSON_CONTENT,
-                onClick = { onModeChange(StudioGenerationMode.FULL_LESSON_CONTENT) },
-                testTag = "studio_mode_full_lesson_content"
+                text = "كامل المادة",
+                active = mode == StudioGenerationMode.BULK_FULL_CONTENT,
+                onClick = { onModeChange(StudioGenerationMode.BULK_FULL_CONTENT) },
+                testTag = "studio_mode_bulk_full_content"
             )
         }
 
-        if (mode == StudioGenerationMode.BULK_QUESTIONS) {
-            Text("الكتاب / المادة المستهدفة", style = MaterialTheme.typography.labelMedium, color = EduInk)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                items(subjectBooks, key = { it.subjectKey + "|" + it.componentKey.orEmpty() }) { book ->
-                    val active = selectedBook?.subjectKey == book.subjectKey &&
-                        selectedBook.componentKey == book.componentKey
-                    val baseLabel = book.subjectName?.takeIf { it.isNotBlank() } ?: book.title
-                    val hasSameSubjectSiblings = subjectBooks.count { it.subjectKey == book.subjectKey } > 1
-                    val pillLabel = if (hasSameSubjectSiblings) {
-                        val componentLabel = book.componentKey?.let { BookMetadataMapper.componentDisplayName(it) }
-                        if (componentLabel != null && !baseLabel.contains(componentLabel, ignoreCase = true)) {
-                            "$baseLabel • $componentLabel"
-                        } else {
-                            book.title
-                        }
+        if (isBulkMode && subjectBooks.isNotEmpty()) {
+            val bookDropdownOptions = remember(subjectBooks, curriculumSubjects, curriculumComponentsBySubject) {
+                subjectBooks.map { book ->
+                    val canonical = SubjectCatalogNormalizer.canonicalSubjectId(book, curriculumSubjects)
+                    val baseLabel = CurriculumDisplayFormatter.subjectDisplayName(
+                        subjectKey = book.subjectKey,
+                        declaredName = book.subjectName,
+                        subjectNamesByKey = curriculumSubjects
+                    )
+                    val hasSameSubjectSiblings = subjectBooks.count {
+                        SubjectCatalogNormalizer.canonicalSubjectId(it, curriculumSubjects) == canonical
+                    } > 1
+                    val localizedComp = CurriculumDisplayFormatter.componentDisplayName(
+                        subjectKey = book.subjectKey,
+                        componentKey = book.componentKey,
+                        componentsBySubject = curriculumComponentsBySubject
+                    )
+                    val localizedPart = CurriculumDisplayFormatter.shortPartLabel(book.partKey, book.sourceLayout)
+                    val label = if (hasSameSubjectSiblings) {
+                        listOfNotNull(
+                            baseLabel,
+                            localizedComp?.takeIf { !baseLabel.contains(it, ignoreCase = true) },
+                            localizedPart
+                        ).joinToString(" • ").ifBlank { book.title }
                     } else {
                         baseLabel
                     }
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (active) EduMint else EduFieldBg,
-                        border = BorderStroke(1.dp, if (active) EduGreen else EduLine),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .minimumInteractiveComponentSize()
-                            .clickable { onSelectBook(book.bookKey) }
-                    ) {
-                        Text(
-                            text = pillLabel,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (active) EduGreenDark else EduInk
-                        )
-                    }
+                    EduDropdownOption(
+                        value = book.bookKey,
+                        label = label,
+                        subtitle = book.title.takeIf { it != label }
+                    )
                 }
             }
+            val selectedDropdownBookKey = remember(selectedBook, subjectBooks) {
+                val activeCanonical = selectedBook?.let { SubjectCatalogNormalizer.canonicalSubjectId(it) }
+                subjectBooks.firstOrNull {
+                    SubjectCatalogNormalizer.canonicalSubjectId(it) == activeCanonical &&
+                        it.componentKey == selectedBook?.componentKey
+                }?.bookKey ?: subjectBooks.first().bookKey
+            }
+            EduOrderedFilterDropdown(
+                label = "الكتاب / المادة المستهدفة",
+                options = bookDropdownOptions,
+                selectedValue = selectedDropdownBookKey,
+                onSelect = onSelectBook,
+                icon = Icons.AutoMirrored.Rounded.MenuBook,
+                testTag = "studio_bulk_book_dropdown"
+            )
         }
 
         Row(
@@ -2707,7 +3085,7 @@ private fun StudioLessonSwitcherDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = EduWhite)
+                        Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = EduWhite)
                         Text(
                             text = "اختيار الكتاب والدرس في الاستوديو",
                             style = MaterialTheme.typography.titleMedium,
@@ -2730,18 +3108,14 @@ private fun StudioLessonSwitcherDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (books.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            books.forEach { b ->
-                                EduPill(
-                                    text = b.title,
-                                    active = activeBookKey == b.bookKey,
-                                    onClick = { activeBookKey = b.bookKey }
-                                )
-                            }
-                        }
+                        EduOrderedFilterDropdown(
+                            label = "الكتاب",
+                            options = listOf(EduDropdownOption("", "كل الكتب")) +
+                                books.map { b -> EduDropdownOption(b.bookKey, b.title) },
+                            selectedValue = activeBookKey,
+                            onSelect = { activeBookKey = it },
+                            testTag = "studio_switcher_book_dropdown"
+                        )
                     }
                     OutlinedTextField(
                         value = query,
@@ -2953,3 +3327,930 @@ private fun resolveLessonImagePaths(
         )
     }.getOrDefault(emptyList())
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StudioQuestionConceptGroundingCard(
+    approvedConcepts: List<LessonConceptOption>,
+    draftConcepts: List<LessonConceptOption>,
+    allowExperimentalDrafts: Boolean,
+    onToggleExperimentalDrafts: () -> Unit,
+    onGoToConcepts: () -> Unit
+) {
+    val hasApproved = approvedConcepts.isNotEmpty()
+    val borderColor = when {
+        hasApproved -> EduGreen.copy(alpha = 0.55f)
+        draftConcepts.isNotEmpty() -> EduOrange.copy(alpha = 0.7f)
+        else -> EduOrange
+    }
+    val bgColor = when {
+        hasApproved -> EduMint.copy(alpha = 0.45f)
+        else -> EduYellow.copy(alpha = 0.14f)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .testTag("studio_question_concept_grounding_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "أساس المفاهيم للأسئلة",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = EduInk,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (hasApproved) EduGreen else EduOrange
+                ) {
+                    Text(
+                        text = if (hasApproved) "${approvedConcepts.size} مفهوم معتمد" else "دون مفاهيم معتمدة",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EduWhite,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            if (hasApproved) {
+                Text(
+                    text = "سيتم حقن المفاهيم المعتمدة في الموجّه لربط كل سؤال بمفهومه الصحيح والتحقق من التغطية.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduInk
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    approvedConcepts.take(8).forEach { concept ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = EduWhite,
+                            border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                text = "${concept.conceptKey} • ${concept.title}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EduGreenDark,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    if (approvedConcepts.size > 8) {
+                        Text(
+                            text = "+${approvedConcepts.size - 8} أخرى",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduMuted,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = if (draftConcepts.isNotEmpty()) {
+                        "توجد ${draftConcepts.size} مسودات مفاهيم غير معتمدة. يُفضّل اعتماد المفاهيم أولاً لضمان تغطية دقيقة وربط موثوق."
+                    } else {
+                        "لا توجد مفاهيم معتمدة لهذا الدرس بعد. يُنصح بتوليد واعتماد المفاهيم أولاً، ويمكنك متابعة التوليد دونها إذا رغبت."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduInk
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onGoToConcepts,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, EduGreen),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("studio_go_to_concepts_button")
+                    ) {
+                        Text(
+                            text = "الانتقال إلى المفاهيم",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = EduGreenDark,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            if (draftConcepts.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "تضمين مسودات المفاهيم تجريبياً (${draftConcepts.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = EduInk
+                        )
+                        Text(
+                            text = "تُوسم كمسودات تجريبية ولا تُعتمد تلقائياً كروابط رسمية.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduMuted
+                        )
+                    }
+                    Switch(
+                        checked = allowExperimentalDrafts,
+                        onCheckedChange = { onToggleExperimentalDrafts() },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = EduWhite,
+                            checkedTrackColor = EduGreen
+                        ),
+                        modifier = Modifier.testTag("studio_experimental_draft_concepts_toggle")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StudioSingleLessonFullContentPanel(
+    selectedLesson: LessonRef?,
+    lessonDrafts: List<DraftRecord>,
+    currentLessonTextContent: String?,
+    lessonPackages: List<InteractivePackageRecord>,
+    questionCount: Int,
+    operation: StudioGenerationOperation,
+    isBusy: Boolean,
+    onQuestionCountChange: (Int) -> Unit,
+    onOpenStage: (TaskType) -> Unit,
+    onGenerate: () -> Unit,
+    onCancelGeneration: () -> Unit
+) {
+    val stages = remember { LessonAuthoringOrchestrator.fullLessonPlan() }
+    val approvedStatuses = remember { setOf(DraftStatus.APPROVED.id, DraftStatus.PUBLISHED.id) }
+    val completedCount = remember(stages, lessonDrafts, currentLessonTextContent, lessonPackages) {
+        stages.count { stage ->
+            when (stage) {
+                TaskType.LESSON_TEXT -> !currentLessonTextContent.isNullOrBlank() ||
+                    lessonDrafts.any { it.task == stage && it.status in approvedStatuses }
+                TaskType.INTERACTIVE_LESSON -> lessonPackages.any { it.publishedForStudents } ||
+                    lessonDrafts.any { it.task == stage && it.status in approvedStatuses }
+                else -> lessonDrafts.any { it.task == stage && it.status in approvedStatuses }
+            }
+        }
+    }
+    val progressFraction = if (stages.isEmpty()) 0f else completedCount.toFloat() / stages.size.toFloat()
+
+    EduPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("studio_single_lesson_full_panel")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "مسار التأليف المتكامل للدرس (15 مرحلة)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = EduInk
+                )
+                Text(
+                    text = "ينسّق استخراج النص، الأهداف، المفاهيم، الشرح، الأسئلة، والأنشطة التفاعلية بالترتيب المعتمد ويحفظ كل مرحلة للمراجعة.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduMuted
+                )
+            }
+            Surface(shape = RoundedCornerShape(8.dp), color = EduMint) {
+                Text(
+                    text = "$completedCount / ${stages.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EduGreenDark,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+
+        LinearProgressIndicator(
+            progress = { progressFraction },
+            color = EduGreen,
+            trackColor = EduMint,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(4.dp))
+        )
+
+        if (selectedLesson == null) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = EduYellow.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, EduOrange),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "اختر درساً من المكتبة أو من زر تبديل الدرس أعلى الشاشة قبل بدء دورة التأليف المتكاملة.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduInk,
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            stages.forEachIndexed { index, stage ->
+                val stageDrafts = lessonDrafts.filter { it.task == stage }
+                val isApproved = when (stage) {
+                    TaskType.LESSON_TEXT -> !currentLessonTextContent.isNullOrBlank() ||
+                        stageDrafts.any { it.status in approvedStatuses }
+                    TaskType.INTERACTIVE_LESSON -> lessonPackages.any { it.publishedForStudents } ||
+                        stageDrafts.any { it.status in approvedStatuses }
+                    else -> stageDrafts.any { it.status in approvedStatuses }
+                }
+                val hasDraft = stageDrafts.isNotEmpty()
+                val stageBg = when {
+                    isApproved -> EduMint
+                    hasDraft -> EduYellow.copy(alpha = 0.18f)
+                    else -> EduFieldBg
+                }
+                val stageBorder = when {
+                    isApproved -> EduGreen
+                    hasDraft -> EduOrange
+                    else -> EduLine
+                }
+                val stageInk = when {
+                    isApproved -> EduGreenDark
+                    hasDraft -> EduInk
+                    else -> EduMuted
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = stageBg,
+                    border = BorderStroke(1.dp, stageBorder),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .minimumInteractiveComponentSize()
+                        .clickable { onOpenStage(stage) }
+                        .testTag("full_lesson_stage_${stage.id}")
+                ) {
+                    Text(
+                        text = "${index + 1}. ${stage.labelAr}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = stageInk,
+                        fontWeight = if (isApproved || hasDraft) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = "عدد الأسئلة لمرحلة بنك الأسئلة: $questionCount أسئلة",
+            style = MaterialTheme.typography.labelMedium,
+            color = EduInk
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            listOf(3, 5, 10, 15, 20).forEach { count ->
+                EduPill(
+                    text = "$count أسئلة",
+                    active = questionCount == count,
+                    onClick = { onQuestionCountChange(count) },
+                    testTag = "question_count_$count"
+                )
+            }
+        }
+
+        StudioGenerateActionButtons(
+            mode = StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT,
+            operation = operation,
+            isBusy = isBusy,
+            onGenerate = onGenerate,
+            onCancelGeneration = onCancelGeneration
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StudioQuestionConceptCoverageCard(
+    coverage: QuestionConceptCoverageReport
+) {
+    val hasIssues = coverage.unresolvedLinksCount > 0 ||
+        coverage.unspecifiedConceptCount > 0 ||
+        coverage.uncoveredApprovedConcepts.isNotEmpty() ||
+        coverage.heavyConcepts.isNotEmpty()
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (hasIssues) EduYellow.copy(alpha = 0.14f) else EduMint.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, if (hasIssues) EduOrange else EduGreen),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("studio_question_concept_coverage_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "تشخيص تغطية المفاهيم",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = EduInk,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (hasIssues) EduOrange else EduGreen
+                ) {
+                    Text(
+                        text = "${coverage.linkedQuestionsCount}/${coverage.totalQuestions} مرتبط",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EduWhite,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            if (coverage.usedExperimentalDraftConcepts) {
+                Text(
+                    text = "تم توليد هذه المسودة بالاستناد إلى مفاهيم تجريبية غير معتمدة.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduOrange,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            if (coverage.unresolvedLinksCount > 0 || coverage.unspecifiedConceptCount > 0) {
+                Text(
+                    text = "روابط غير مطابقة: ${coverage.unresolvedLinksCount} • دون مفهوم محدد: ${coverage.unspecifiedConceptCount} (تُحفظ الأسئلة دون حذف).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduInk
+                )
+            }
+
+            if (coverage.uncoveredApprovedConcepts.isNotEmpty()) {
+                Text(
+                    text = "مفاهيم معتمدة غير مغطاة (${coverage.uncoveredApprovedConcepts.size}): ${coverage.uncoveredApprovedConcepts.joinToString("، ") { it.title }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduInk
+                )
+            }
+
+            if (coverage.heavyConcepts.isNotEmpty()) {
+                Text(
+                    text = "تركّز مرتفع على: ${coverage.heavyConcepts.joinToString("، ") { "${it.first.title} (${it.second})" }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduInk
+                )
+            }
+
+            if (coverage.diagnostics.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    coverage.diagnostics.take(6).forEach { diag ->
+                        val chipColor = when (diag.status) {
+                            QuestionConceptResolutionStatus.LINKED -> EduMint
+                            QuestionConceptResolutionStatus.UNRESOLVED -> EduRed.copy(alpha = 0.14f)
+                            QuestionConceptResolutionStatus.UNSPECIFIED -> EduFieldBg
+                        }
+                        val chipInk = when (diag.status) {
+                            QuestionConceptResolutionStatus.LINKED -> EduGreenDark
+                            QuestionConceptResolutionStatus.UNRESOLVED -> EduRed
+                            QuestionConceptResolutionStatus.UNSPECIFIED -> EduMuted
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = chipColor,
+                            border = BorderStroke(1.dp, chipInk.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                text = "س${diag.questionIndex}: ${diag.resolvedConceptTitle ?: diag.rawConceptTag.ifBlank { "غير محدد" }}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = chipInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StudioSequentialPrerequisitesBanner(
+    activeTask: TaskType,
+    hasStoredLessonText: Boolean,
+    lessonDrafts: List<DraftRecord>,
+    approvedConceptsCount: Int,
+    onSelectTask: (TaskType) -> Unit
+) {
+    val approvedStatuses = remember { setOf(DraftStatus.APPROVED.id, DraftStatus.PUBLISHED.id) }
+    val rawDeps = remember(activeTask) {
+        buildList {
+            if (activeTask != TaskType.LESSON_TEXT) add(TaskType.LESSON_TEXT)
+            addAll(LessonAuthoringOrchestrator.dependencies(activeTask))
+        }.distinct()
+    }
+    if (rawDeps.isEmpty()) return
+
+    val pendingDeps = remember(rawDeps, hasStoredLessonText, lessonDrafts, approvedConceptsCount) {
+        rawDeps.mapNotNull { dep ->
+            val matching = lessonDrafts.filter { it.task == dep }
+            val isApproved = when (dep) {
+                TaskType.LESSON_TEXT -> hasStoredLessonText || matching.any { it.status in approvedStatuses }
+                TaskType.CONCEPTS -> approvedConceptsCount > 0 || matching.any { it.status in approvedStatuses }
+                else -> matching.any { it.status in approvedStatuses }
+            }
+            if (isApproved) null
+            else dep to matching.isNotEmpty()
+        }
+    }
+    if (pendingDeps.isEmpty()) return
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = EduYellow.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("studio_sequential_prerequisites_banner")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "التسلسل التربوي الموصى به قبل «${activeTask.labelAr}»",
+                style = MaterialTheme.typography.titleSmall,
+                color = EduInk,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "لضمان اتساق الأهداف والمفاهيم مع الأسئلة والأنشطة، استكمل أو اعتمد المراحل السابقة بالضغط عليها:",
+                style = MaterialTheme.typography.bodySmall,
+                color = EduMuted
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                pendingDeps.forEach { (depTask, hasDraft) ->
+                    val statusHint = if (hasDraft) "مسودة بحاجة لاعتماد" else "غير مولّد"
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = EduWhite,
+                        border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .minimumInteractiveComponentSize()
+                            .clickable { onSelectTask(depTask) }
+                            .testTag("studio_prereq_chip_${depTask.id}")
+                    ) {
+                        Text(
+                            text = "${depTask.labelAr} • $statusHint ←",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduInk,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StudioPassQuizAndAdaptivePanel(
+    activeTask: TaskType,
+    passQuizQuestionsCount: Int,
+    eligibleUnlinkedPassQuizCount: Int,
+    reviewedQuestionsCountForLesson: Int,
+    lessonQuizPassPercent: Int,
+    weakLessonConcepts: List<ConceptMasterySummary>,
+    onLinkPassQuizQuestions: () -> Unit,
+    onOpenPassQuizBank: () -> Unit,
+    onJumpToTask: (TaskType) -> Unit
+) {
+    val needsLinkingAttention = passQuizQuestionsCount == 0
+    val isAdaptiveFocused = activeTask == TaskType.REMEDIATION ||
+        activeTask == TaskType.DIFFICULTY_ADAPTER ||
+        activeTask == TaskType.ASSESSMENT
+
+    EduPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("studio_pass_quiz_adaptive_panel")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "بوابة اجتياز الدرس والتكيّف التعليمي",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = EduInk,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "تُحتسب أسئلة الاجتياز المربوطة عند إكمال الطالب للدرس لفتح المرحلة التالية ($lessonQuizPassPercent%+).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduMuted
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (needsLinkingAttention) EduOrange.copy(alpha = 0.16f) else EduMint,
+                border = BorderStroke(1.dp, if (needsLinkingAttention) EduOrange else EduGreen)
+            ) {
+                Text(
+                    text = if (needsLinkingAttention) "غير مربوطة 🔒" else "$passQuizQuestionsCount مربوط ✓",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (needsLinkingAttention) EduInk else EduGreenDark,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+
+        Text(
+            text = "أسئلة معتمدة في الدرس: $reviewedQuestionsCountForLesson • أسئلة مربوطة لاختبار الاجتياز: $passQuizQuestionsCount",
+            style = MaterialTheme.typography.bodySmall,
+            color = EduInk
+        )
+
+        if (needsLinkingAttention) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = EduOrange.copy(alpha = 0.10f),
+                border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (eligibleUnlinkedPassQuizCount > 0) {
+                        "توجد $eligibleUnlinkedPassQuizCount أسئلة مراجَعة ومؤهلة (اختيار من متعدد / صح وخطأ) جاهزة للربط باختبار اجتياز هذا الدرس."
+                    } else {
+                        "لا توجد أسئلة معتمدة ومربوطة للاجتياز حتى الآن؛ ولّد أسئلة أو اعتمدها في بنك الأسئلة واربطها لاجتياز الدرس."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduInk,
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (eligibleUnlinkedPassQuizCount > 0) {
+                Button(
+                    onClick = onLinkPassQuizQuestions,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("studio_link_pass_quiz_button")
+                ) {
+                    Text(
+                        text = "ربط أسئلة الاجتياز ($eligibleUnlinkedPassQuizCount)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            OutlinedButton(
+                onClick = onOpenPassQuizBank,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("studio_open_pass_quiz_bank_button")
+            ) {
+                Text(
+                    text = "بنك أسئلة الاجتياز",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = EduPurple,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        if (weakLessonConcepts.isNotEmpty() || isAdaptiveFocused) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (weakLessonConcepts.isNotEmpty()) EduLilac.copy(alpha = 0.45f) else EduFieldBg,
+                border = BorderStroke(1.dp, if (weakLessonConcepts.isNotEmpty()) EduPurple.copy(alpha = 0.35f) else EduLine),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("studio_adaptive_weak_concepts_box")
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (weakLessonConcepts.isNotEmpty()) {
+                            "إشارات التكيّف المجهّلة الهوية (${weakLessonConcepts.size} مفهوم يحتاج تعزيزاً)"
+                        } else {
+                            "إشارات التكيّف: لم تُسجّل مفاهيم ضعيفة في هذا الدرس بعد"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EduInk,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (weakLessonConcepts.isNotEmpty()) {
+                        Text(
+                            text = "تُحقن نسب الدقة المجهّلة الهوية أدناه تلقائياً في موجهات التقوية وتكييف الصعوبة والتقييم دون أي بيانات شخصية للطلبة.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduMuted
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            weakLessonConcepts.take(6).forEach { concept ->
+                                val toneColor = if (concept.status == MasteryStatus.NEEDS_REINFORCEMENT) EduRed else EduOrange
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = toneColor.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, toneColor.copy(alpha = 0.45f))
+                                ) {
+                                    Text(
+                                        text = "${concept.conceptTag} • ${concept.accuracyPercent}% (${concept.attemptsCount} محاولة)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EduInk,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (activeTask != TaskType.REMEDIATION && activeTask != TaskType.DIFFICULTY_ADAPTER) {
+                            OutlinedButton(
+                                onClick = { onJumpToTask(TaskType.REMEDIATION) },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("studio_jump_remediation_button")
+                            ) {
+                                Text(
+                                    text = "توليد خطة علاج وتقوية للمفاهيم الضعيفة",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EduPurple,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioTaskTrackDifferentiationCard(task: TaskType) {
+    data class TrackSpec(
+        val badge: String,
+        val title: String,
+        val role: String,
+        val destinationAndBoundary: String,
+        val containerColor: Color,
+        val borderColor: Color,
+        val accentColor: Color
+    )
+
+    val spec = when (task) {
+        TaskType.LESSON_TEXT -> TrackSpec(
+            badge = "المسار المرجعي",
+            title = "إدخال وتثبيت نص الدرس الأساسي",
+            role = "استخراج أو تنسيق نص الدرس الكامل من الصفحات أو المحرر ليكون المصدر الموثوق.",
+            destinationAndBoundary = "يُحفظ في جدول lesson_texts عند الحفظ أو الاعتماد — لا ينشئ أسئلة اختبار أو خطط علاج.",
+            containerColor = EduMint.copy(alpha = 0.38f),
+            borderColor = EduGreen.copy(alpha = 0.45f),
+            accentColor = EduGreenDark
+        )
+        TaskType.REMEDIATION, TaskType.DIFFICULTY_ADAPTER -> TrackSpec(
+            badge = "المسار العلاجي التكيفي",
+            title = "المحتوى العلاجي ومعالجة المفاهيم الضعيفة",
+            role = "تفسير بديل متدرج وتفكيك الأخطاء الشائعة للمفاهيم الضعيفة (بإشارات مجهّلة الهوية دون أسماء طلبة).",
+            destinationAndBoundary = "يُحفظ كمسودة علاج/مواءمة مستقلة — لا يضيف أسئلة إلى بنك الأسئلة الرسمي ولا يبدّل نص الدرس المرجعي.",
+            containerColor = EduOrange.copy(alpha = 0.11f),
+            borderColor = EduOrange.copy(alpha = 0.55f),
+            accentColor = EduOrange
+        )
+        TaskType.INTERACTIVE_LESSON, TaskType.EDUCATIONAL_ACTIVITIES -> TrackSpec(
+            badge = "المسار التفاعلي للطالب",
+            title = "المحتوى التفاعلي والبطاقات والأنشطة",
+            role = "بطاقات تعلّم مركّزة، أمثلة محلولة، وسائل بصرية، نقاط تحقق، وأنشطة HTML/JS تفاعلية ممتعة.",
+            destinationAndBoundary = "يُعرض في نافذة دراسة الطالب بعد النشر — يشير لمعرفات أسئلة الكتاب فقط ولا يكرّر بنك الأسئلة أو تقارير العلاج.",
+            containerColor = EduLilac.copy(alpha = 0.50f),
+            borderColor = EduPurple.copy(alpha = 0.45f),
+            accentColor = EduPurple
+        )
+        TaskType.QUESTIONS, TaskType.SOURCE_QUESTIONS, TaskType.ASSESSMENT -> TrackSpec(
+            badge = "مسار بنك الأسئلة والاجتياز",
+            title = "بنك الأسئلة وبوابة اجتياز المرحلة",
+            role = "استخراج أسئلة الكتاب أو توليد أسئلة تقويمية مضبوطة المخطط والمفاهيم لفتح المراحل وتكوين الاختبارات.",
+            destinationAndBoundary = "يُحفظ في جدول questions وبوابة الاجتياز (بعد المراجعة) — منفصل تماماً عن شرح البطاقات التفاعلية والعلاج.",
+            containerColor = EduBlue.copy(alpha = 0.09f),
+            borderColor = EduBlue.copy(alpha = 0.45f),
+            accentColor = EduBlue
+        )
+        TaskType.EXPLANATION, TaskType.SUMMARY, TaskType.VOCABULARY,
+        TaskType.WORKED_EXAMPLES, TaskType.LESSON_REVIEW -> TrackSpec(
+            badge = "مسار الشرح التعلّمي",
+            title = "شروح وملخصات ودعم التعلم",
+            role = "توليد شروح وملخصات ومفردات وأمثلة محلولة من نص الدرس وصفحاته لدعم تبويب الشرح.",
+            destinationAndBoundary = "يُحفظ كمسودة درس قابلة للنشر — منفصل عن بنك الأسئلة الرسمي وخطط التقوية العلاجية.",
+            containerColor = EduFieldBg,
+            borderColor = EduLine,
+            accentColor = EduPurple
+        )
+        TaskType.OBJECTIVES, TaskType.CONCEPTS, TaskType.CONTENT_REVIEW, TaskType.LEARNER_REPORT -> TrackSpec(
+            badge = "مسار الخريطة والتدقيق",
+            title = "التخطيط التربوي وضبط الجودة",
+            role = "بناء الأهداف وخريطة المفاهيم أو تدقيق جودة المحتوى وتلخيص حالة المتعلم وفق الأدلة.",
+            destinationAndBoundary = "للمراجعة وبناء الخريطة التربوية — لا يولّد محتوى درس عشوائي ولا يدرج في بنك الأسئلة مباشرة.",
+            containerColor = EduFieldBg,
+            borderColor = EduLine,
+            accentColor = EduInk
+        )
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = spec.containerColor,
+        border = BorderStroke(1.dp, spec.borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("studio_task_role_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = spec.accentColor
+                ) {
+                    Text(
+                        text = spec.badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EduWhite,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+                Text(
+                    text = spec.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = EduInk,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Text(
+                text = "الدور: ${spec.role}",
+                style = MaterialTheme.typography.bodySmall,
+                color = EduInk
+            )
+            Text(
+                text = "النطاق والحفظ: ${spec.destinationAndBoundary}",
+                style = MaterialTheme.typography.bodySmall,
+                color = EduMuted
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StudioLessonTextIntakeBar(
+    hasSourceText: Boolean,
+    storedLessonText: String?,
+    onSaveSourceAsLessonText: () -> Unit,
+    onLoadStoredLessonText: () -> Unit
+) {
+    val savedTrimmed = storedLessonText?.trim().orEmpty()
+    val hasSavedText = savedTrimmed.isNotEmpty()
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (hasSavedText) EduMint.copy(alpha = 0.28f) else EduFieldBg,
+        border = BorderStroke(1.dp, if (hasSavedText) EduGreen.copy(alpha = 0.45f) else EduLine),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("studio_lesson_text_intake_bar")
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (hasSavedText) {
+                        "مرجع نص الدرس محفوظ (${savedTrimmed.length} حرف) ✓"
+                    } else {
+                        "لم يُحفظ نص مرجعي للدرس بعد"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (hasSavedText) EduGreenDark else EduInk,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (hasSourceText) {
+                    OutlinedButton(
+                        onClick = onSaveSourceAsLessonText,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("studio_quick_save_lesson_text_button")
+                    ) {
+                        Text(
+                            text = "حفظ نص المصدر كمرجع للدرس",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduGreenDark,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                if (hasSavedText) {
+                    OutlinedButton(
+                        onClick = onLoadStoredLessonText,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, EduBlue.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("studio_quick_load_lesson_text_button")
+                    ) {
+                        Text(
+                            text = "استيراد المرجع المحفوظ للمحرر",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduBlue,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+

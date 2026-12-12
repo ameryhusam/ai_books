@@ -5,16 +5,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.model.QuestionDifficulty
@@ -32,7 +37,8 @@ fun QuestionGenerationOptions(
     onQuestionTypesChange: (List<String>) -> Unit,
     onQuestionLanguageChange: (String) -> Unit,
     onQuestionDifficultyChange: (QuestionDifficulty) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showCountSelector: Boolean = true
 ) {
     var countExpanded by remember { mutableStateOf(false) }
     var typesExpanded by remember { mutableStateOf(false) }
@@ -52,30 +58,40 @@ fun QuestionGenerationOptions(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(modifier = Modifier.weight(0.85f)) {
-                OutlinedButton(
-                    onClick = { countExpanded = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("العدد: $questionCount")
-                }
-                DropdownMenu(expanded = countExpanded, onDismissRequest = { countExpanded = false }) {
-                    listOf(3, 5, 10, 15, 20, 30).filter { it >= selectedTypes.size }.forEach { count ->
-                        DropdownMenuItem(
-                            text = { Text("$count سؤال") },
-                            onClick = {
-                                onQuestionCountChange(count)
-                                countExpanded = false
-                            }
-                        )
+            if (showCountSelector) {
+                Box(modifier = Modifier.weight(0.85f)) {
+                    OutlinedButton(
+                        onClick = { countExpanded = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                    ) {
+                        Text("العدد: $questionCount")
+                    }
+                    DropdownMenu(expanded = countExpanded, onDismissRequest = { countExpanded = false }) {
+                        listOf(3, 5, 10, 15, 20, 30).filter { it >= selectedTypes.size }.forEach { count ->
+                            DropdownMenuItem(
+                                text = { Text("$count سؤال") },
+                                trailingIcon = if (questionCount == count) {
+                                    { Icon(Icons.Rounded.Check, contentDescription = null) }
+                                } else null,
+                                onClick = {
+                                    onQuestionCountChange(count)
+                                    countExpanded = false
+                                },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            )
+                        }
                     }
                 }
             }
 
-            Box(modifier = Modifier.weight(1.15f)) {
+            Box(modifier = Modifier.weight(if (showCountSelector) 1.15f else 1f)) {
                 OutlinedButton(
                     onClick = { typesExpanded = true },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
                 ) {
                     Text("الأنواع: ${selectedTypes.size}/${QuestionType.entries.size}")
                 }
@@ -85,7 +101,10 @@ fun QuestionGenerationOptions(
                         DropdownMenuItem(
                             enabled = checked || selectedQuestionTypeIds.size < questionCount,
                             text = {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     Checkbox(checked = checked, onCheckedChange = null)
                                     Text(type.labelAr)
                                 }
@@ -98,7 +117,8 @@ fun QuestionGenerationOptions(
                                 }
                                 // At least one type must remain selected.
                                 if (next.isNotEmpty()) onQuestionTypesChange(next)
-                            }
+                            },
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         )
                     }
                 }
@@ -112,7 +132,9 @@ fun QuestionGenerationOptions(
             Box(modifier = Modifier.weight(1f)) {
                 OutlinedButton(
                     onClick = { languageExpanded = true },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
                 ) {
                     Text("اللغة: ${selectedLanguage.label}")
                 }
@@ -120,10 +142,14 @@ fun QuestionGenerationOptions(
                     languages.forEach { language ->
                         DropdownMenuItem(
                             text = { Text(language.label) },
+                            trailingIcon = if (questionLanguage == language.id) {
+                                { Icon(Icons.Rounded.Check, contentDescription = null) }
+                            } else null,
                             onClick = {
                                 onQuestionLanguageChange(language.id)
                                 languageExpanded = false
-                            }
+                            },
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         )
                     }
                 }
@@ -132,7 +158,9 @@ fun QuestionGenerationOptions(
             Box(modifier = Modifier.weight(1f)) {
                 OutlinedButton(
                     onClick = { difficultyExpanded = true },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
                 ) {
                     Text("الصعوبة: ${questionDifficulty.labelAr}")
                 }
@@ -140,10 +168,14 @@ fun QuestionGenerationOptions(
                     QuestionDifficulty.entries.forEach { difficulty ->
                         DropdownMenuItem(
                             text = { Text(difficulty.labelAr) },
+                            trailingIcon = if (questionDifficulty == difficulty) {
+                                { Icon(Icons.Rounded.Check, contentDescription = null) }
+                            } else null,
                             onClick = {
                                 onQuestionDifficultyChange(difficulty)
                                 difficultyExpanded = false
-                            }
+                            },
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         )
                     }
                 }

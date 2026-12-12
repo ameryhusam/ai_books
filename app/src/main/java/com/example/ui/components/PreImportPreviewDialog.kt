@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -29,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -183,7 +186,14 @@ fun PreImportPreviewDialog(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = EduInk
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .minimumInteractiveComponentSize()
+                                    .clickable(enabled = !isBusy) { acceptReviewRisk = !acceptReviewRisk },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Checkbox(
                                     checked = acceptReviewRisk,
                                     onCheckedChange = { acceptReviewRisk = it },
@@ -231,7 +241,9 @@ fun PreImportPreviewDialog(
                 enabled = !isBusy && selectedGrades.isNotEmpty() &&
                     (!preview.requiresReviewConfirmation || acceptReviewRisk),
                 onClick = { onConfirmImport(selectedGrades.toList(), acceptReviewRisk) },
-                modifier = Modifier.testTag("confirm_preimport_button")
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("confirm_preimport_button")
             ) {
                 Text(
                     text = "استيراد المحدد (${selectedGrades.size})",
@@ -241,7 +253,10 @@ fun PreImportPreviewDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
                 Text("إلغاء", color = EduMuted)
             }
         }

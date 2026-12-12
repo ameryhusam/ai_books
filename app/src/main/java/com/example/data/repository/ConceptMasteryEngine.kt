@@ -103,7 +103,9 @@ object ConceptMasteryEngine {
                 correctCount = correct,
                 wrongCount = wrong,
                 accuracyPercent = accuracy,
-                status = status
+                status = status,
+                bookKey = rep.bookKey,
+                unitKey = rep.unitKey
             )
         }.sortedWith(
             compareBy<ConceptMasterySummary> {
@@ -209,7 +211,9 @@ object ConceptMasteryEngine {
                 correctCount = correct,
                 wrongCount = wrong,
                 accuracyPercent = accuracy,
-                status = status
+                status = status,
+                bookKey = representative?.bookKey,
+                unitKey = representative?.unitKey
             )
         }
         return (legacySummaries + canonicalSummaries).sortedWith(

@@ -21,6 +21,13 @@ data class PdfPreviewPayload(
     val subtitle: String? = null
 )
 
+data class CurriculumComponentOption(
+    val key: String,
+    val displayName: String,
+    val isEnabled: Boolean,
+    val isBuiltIn: Boolean
+)
+
 data class ProviderFormState(
     val editingProviderId: String? = null,
     val provider: ProviderType = ProviderType.GEMINI,
@@ -85,6 +92,7 @@ data class BookIndexReviewUiState(
 
 enum class StudioGenerationMode(val labelAr: String) {
     SINGLE_LESSON("محتوى درس واحد"),
+    SINGLE_LESSON_FULL_CONTENT("درس متكامل (15 مرحلة)"),
     BULK_QUESTIONS("بنك أسئلة لجميع الدروس"),
     FULL_LESSON_CONTENT("كامل محتويات الدرس")
 }
@@ -112,6 +120,7 @@ data class MainUiState(
     val curriculumGrades: Map<String, String> = emptyMap(),
     val curriculumSubjects: Map<String, String> = emptyMap(),
     val curriculumComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
+    val curriculumAllComponentsBySubject: Map<String, List<CurriculumComponentOption>> = emptyMap(),
     val activeWorkspaceDiskBytes: Long = 0L,
     val selectedBookKey: String = "",
     val selectedLesson: LessonRef? = null,
@@ -127,6 +136,8 @@ data class MainUiState(
     val questionDifficulty: QuestionDifficulty = QuestionDifficulty.MEDIUM,
     val attachPdfPages: Boolean = true,
     val lessonSourceAttachmentMode: String = "workspace_images",
+    val allowExperimentalDraftConceptsForQuestions: Boolean = false,
+    val questionConceptCoverage: QuestionConceptCoverageReport? = null,
     val sourceText: String = "",
     val extraInstructions: String = "",
     val generatedResult: String = "",

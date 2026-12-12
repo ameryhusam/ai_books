@@ -21,8 +21,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.Button
@@ -265,7 +265,7 @@ fun GoogleSignInButton(
             )
         } else {
             Icon(
-                imageVector = Icons.Rounded.Login,
+                imageVector = Icons.AutoMirrored.Rounded.Login,
                 contentDescription = null,
                 modifier = Modifier.size(20.dp)
             )

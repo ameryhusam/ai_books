@@ -144,15 +144,10 @@ object ParentProgressAnalyzer {
         }.distinct()
 
         val learnerPoints = dashboardSummary.learnerPoints
-        val perLevel = dashboardSummary.pointsPerLevel.coerceAtLeast(1)
-        val level = learnerPoints / perLevel + 1
-        val levelTitle = when (level) {
-            1 -> "مستكشف المعرفة"
-            2 -> "باني المسار"
-            3 -> "مُصمّم الدروس"
-            4 -> "خبير التعلّم الذكي"
-            else -> "رائد الإبداع التعليمي"
-        }
+        val levelStats = LearningProgressCalculator.resolveLevelStats(
+            totalPoints = learnerPoints,
+            pointsPerLevel = dashboardSummary.pointsPerLevel
+        )
 
         return ParentProgressSummary(
             learner = learner,
@@ -163,8 +158,8 @@ object ParentProgressAnalyzer {
             completedLessons = dashboardSummary.completedLessons,
             totalLessons = dashboardSummary.totalLessons,
             learnerPoints = learnerPoints,
-            level = level,
-            levelTitle = levelTitle,
+            level = levelStats.level,
+            levelTitle = levelStats.levelTitle,
             currentStreakDays = dashboardSummary.currentStreakDays,
             longestStreakDays = dashboardSummary.longestStreakDays,
             unlockedBadgesCount = dashboardSummary.badges.count { it.unlocked && it.category.name != "CREATION" },

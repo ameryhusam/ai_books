@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.rounded.Add
@@ -32,7 +33,6 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.School
@@ -77,6 +77,8 @@ import com.example.model.ParentProfile
 import com.example.model.UserRole
 import com.example.model.WorkspaceSummary
 import com.example.ui.components.BookContentProgressCard
+import com.example.ui.components.EduDropdownOption
+import com.example.ui.components.EduOrderedFilterDropdown
 import com.example.ui.components.EduPanel
 import com.example.ui.components.EduPill
 import com.example.ui.components.EduYellowButton
@@ -128,6 +130,7 @@ fun AdminDashboardScreen(
     onAddParent: (displayName: String) -> Unit = {},
     onDeleteParent: (parentUserId: String) -> Unit = {},
     onToggleParentStudentLink: (parentUserId: String, studentUserId: String) -> Unit = { _, _ -> },
+    gradeNamesByKey: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     var classQuery by remember { mutableStateOf("") }
@@ -185,7 +188,8 @@ fun AdminDashboardScreen(
         LazyColumn(
             modifier = Modifier
                 .widthIn(max = 1040.dp)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .testTag("admin_dashboard_list"),
             contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -473,38 +477,60 @@ fun AdminDashboardScreen(
             }
 
             item(key = "student_filter_chips") {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    EduPill(
-                        text = "الكل (${availableLearners.size})",
-                        active = studentFilter == StudentRosterFilter.ALL,
-                        onClick = { studentFilter = StudentRosterFilter.ALL },
-                        testTag = "admin_filter_students_all"
+                val rosterFilterValue = when (studentFilter) {
+                    StudentRosterFilter.ALL -> "ALL"
+                    StudentRosterFilter.UNASSIGNED -> "UNASSIGNED"
+                    StudentRosterFilter.BY_CLASS -> "CLASS:$filterGradeKey"
+                }
+                val rosterOptions = buildList {
+                    add(
+                        EduDropdownOption(
+                            value = "ALL",
+                            label = "جميع الطلاب",
+                            count = availableLearners.size,
+                            testTag = "admin_filter_students_all"
+                        )
                     )
-                    EduPill(
-                        text = "غير معيّنين (${unassignedLearners.size})",
-                        active = studentFilter == StudentRosterFilter.UNASSIGNED,
-                        onClick = { studentFilter = StudentRosterFilter.UNASSIGNED },
-                        testTag = "admin_filter_students_unassigned"
+                    add(
+                        EduDropdownOption(
+                            value = "UNASSIGNED",
+                            label = "الطلاب غير المعيّنين",
+                            count = unassignedLearners.size,
+                            testTag = "admin_filter_students_unassigned"
+                        )
                     )
                     availableGrades.forEach { grade ->
                         val count = availableLearners.count {
                             it.enrolledGradeKey.equals(grade, ignoreCase = true)
                         }
-                        EduPill(
-                            text = "$grade ($count)",
-                            active = studentFilter == StudentRosterFilter.BY_CLASS &&
-                                filterGradeKey.equals(grade, ignoreCase = true),
-                            onClick = {
-                                studentFilter = StudentRosterFilter.BY_CLASS
-                                filterGradeKey = grade
-                            },
-                            testTag = "admin_filter_students_$grade"
+                        val gradeLabel = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(grade, gradeNamesByKey)
+                        add(
+                            EduDropdownOption(
+                                value = "CLASS:$grade",
+                                label = "طلاب $gradeLabel",
+                                count = count,
+                                testTag = "admin_filter_students_$grade"
+                            )
                         )
                     }
                 }
+                EduOrderedFilterDropdown(
+                    label = "تصفية قائمة الطلاب",
+                    options = rosterOptions,
+                    selectedValue = rosterFilterValue,
+                    onSelect = { selected ->
+                        when {
+                            selected == "ALL" -> studentFilter = StudentRosterFilter.ALL
+                            selected == "UNASSIGNED" -> studentFilter = StudentRosterFilter.UNASSIGNED
+                            selected.startsWith("CLASS:") -> {
+                                studentFilter = StudentRosterFilter.BY_CLASS
+                                filterGradeKey = selected.removePrefix("CLASS:")
+                            }
+                        }
+                    },
+                    activeHighlight = studentFilter != StudentRosterFilter.ALL,
+                    testTag = "admin_student_roster_filter_dropdown"
+                )
             }
 
             if (filteredStudents.isEmpty()) {
@@ -513,7 +539,10 @@ fun AdminDashboardScreen(
                         Text(
                             text = when (studentFilter) {
                                 StudentRosterFilter.UNASSIGNED -> "جميع الطلاب معيّنون لصفوفهم الدراسية."
-                                StudentRosterFilter.BY_CLASS -> "لا يوجد طلاب مسجّلون في الصف $filterGradeKey بعد."
+                                StudentRosterFilter.BY_CLASS -> {
+                                    val gradeLabel = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(filterGradeKey, gradeNamesByKey)
+                                    "لا يوجد طلاب مسجّلون في $gradeLabel بعد."
+                                }
                                 StudentRosterFilter.ALL -> "لا يوجد طلاب مضافون بعد."
                             },
                             style = MaterialTheme.typography.bodySmall,
@@ -530,6 +559,7 @@ fun AdminDashboardScreen(
                         isActive = student.userId == activeLearner.userId,
                         availableGrades = availableGrades,
                         availableGradeSet = availableGradeSet,
+                        gradeNamesByKey = gradeNamesByKey,
                         onAssignGrade = { grade -> onUpdateLearnerGrade(student.userId, grade) },
                         onDelete = { onDeleteLearner(student.userId) }
                     )
@@ -587,6 +617,7 @@ fun AdminDashboardScreen(
                 ParentAccountCard(
                     parent = parent,
                     linkedStudents = linkedStudents,
+                    gradeNamesByKey = gradeNamesByKey,
                     onManageLinks = { linkingParentTarget = parent },
                     onDeleteParent = { onDeleteParent(parent.userId) }
                 )
@@ -608,6 +639,7 @@ fun AdminDashboardScreen(
     if (showAddStudentDialog) {
         AddStudentToClassDialog(
             availableGrades = availableGrades,
+            gradeNamesByKey = gradeNamesByKey,
             onConfirm = { name, gradeKey ->
                 onAddLearner(name, gradeKey)
                 showAddStudentDialog = false
@@ -620,6 +652,7 @@ fun AdminDashboardScreen(
         AssignStudentsToClassroomDialog(
             classroom = targetClass,
             students = availableLearners,
+            gradeNamesByKey = gradeNamesByKey,
             onToggleStudent = { student, shouldAssign ->
                 onUpdateLearnerGrade(
                     student.userId,
@@ -646,6 +679,7 @@ fun AdminDashboardScreen(
             parent = freshParent,
             students = availableLearners,
             linkedStudentIds = parentLinksByParentId[freshParent.userId].orEmpty().toSet(),
+            gradeNamesByKey = gradeNamesByKey,
             onToggleLink = { studentId ->
                 onToggleParentStudentLink(freshParent.userId, studentId)
             },
@@ -654,11 +688,16 @@ fun AdminDashboardScreen(
     }
 
     pendingDeleteClass?.let { targetClass ->
+        val targetGradeLabel = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(
+            targetClass.gradeKey,
+            gradeNamesByKey,
+            targetClass.title
+        )
         AlertDialog(
             onDismissRequest = { pendingDeleteClass = null },
             containerColor = EduWhite,
             title = {
-                Text("حذف الصف ${targetClass.gradeKey}؟", style = MaterialTheme.typography.titleMedium, color = EduInk)
+                Text("حذف $targetGradeLabel؟", style = MaterialTheme.typography.titleMedium, color = EduInk)
             },
             text = {
                 Text(
@@ -712,13 +751,19 @@ private fun AdminHeroCard(
                 modifier = Modifier
                     .matchParentSize()
                     .background(
-                        Brush.horizontalGradient(
+                        Brush.linearGradient(
                             colors = listOf(
-                                EduPurple.copy(alpha = 0.72f),
+                                com.example.ui.theme.EduSlateDark.copy(alpha = 0.94f),
+                                EduPurple.copy(alpha = 0.78f),
                                 EduGreenDark.copy(alpha = 0.90f)
                             )
                         )
                     )
+            )
+            com.example.ui.components.EduTechnicalHeroBackdrop(
+                modifier = Modifier.matchParentSize(),
+                gridColor = EduWhite.copy(alpha = 0.055f),
+                arcColor = com.example.ui.theme.EduTealGlow.copy(alpha = 0.16f)
             )
             Column(
                 modifier = Modifier
@@ -796,6 +841,8 @@ private fun AdminStatCard(
 ) {
     EduPanel(
         modifier = modifier,
+        accentColor = accent,
+        borderColor = accent.copy(alpha = 0.30f),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 14.dp)
     ) {
         Text(
@@ -963,7 +1010,7 @@ private fun ClassroomCard(
                     .testTag("admin_open_class_library_${classroom.gradeKey}")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.LibraryBooks,
+                    imageVector = Icons.AutoMirrored.Rounded.LibraryBooks,
                     contentDescription = null,
                     tint = EduGreenDark,
                     modifier = Modifier.size(16.dp)
@@ -994,6 +1041,7 @@ private fun StudentAssignmentCard(
     isActive: Boolean,
     availableGrades: List<String>,
     availableGradeSet: Set<String>,
+    gradeNamesByKey: Map<String, String> = emptyMap(),
     onAssignGrade: (String?) -> Unit,
     onDelete: () -> Unit
 ) {
@@ -1074,8 +1122,14 @@ private fun StudentAssignmentCard(
                         Text(
                             text = when {
                                 currentGrade == null -> "غير معيّن لصف دراسي"
-                                isMissingClass -> "الصف $currentGrade غير مضاف حالياً"
-                                else -> "الصف المسجّل: $currentGrade"
+                                isMissingClass -> {
+                                    val label = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(currentGrade, gradeNamesByKey)
+                                    "$label غير مضاف حالياً"
+                                }
+                                else -> {
+                                    val label = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(currentGrade, gradeNamesByKey)
+                                    "الصف المسجّل: $label"
+                                }
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (currentGrade == null || isMissingClass) EduOrange else EduGreenDark
@@ -1102,20 +1156,34 @@ private fun StudentAssignmentCard(
 
         val gradeChoices = (availableGrades + listOfNotNull(currentGrade)).distinct().sorted()
         if (gradeChoices.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            val gradeOptions = buildList {
+                add(
+                    EduDropdownOption(
+                        value = "",
+                        label = "غير معيّن لصف",
+                        testTag = "admin_dashboard_assign_${student.userId}_none"
+                    )
+                )
                 gradeChoices.forEach { grade ->
-                    val assigned = currentGrade.equals(grade, ignoreCase = true)
-                    EduPill(
-                        text = "الصف $grade",
-                        active = assigned,
-                        onClick = { onAssignGrade(if (assigned) null else grade) },
-                        testTag = "admin_dashboard_assign_${student.userId}_$grade"
+                    add(
+                        EduDropdownOption(
+                            value = grade,
+                            label = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(grade, gradeNamesByKey),
+                            testTag = "admin_dashboard_assign_${student.userId}_$grade"
+                        )
                     )
                 }
             }
+            EduOrderedFilterDropdown(
+                label = "تعيين الصف الدراسي",
+                options = gradeOptions,
+                selectedValue = currentGrade.orEmpty(),
+                onSelect = { selected ->
+                    onAssignGrade(selected.ifBlank { null })
+                },
+                activeHighlight = currentGrade != null && !isMissingClass,
+                testTag = "admin_dashboard_assign_dropdown_${student.userId}"
+            )
         } else {
             Text(
                 text = "أضف صفّاً دراسياً أولاً لتعيين الطالب إليه.",
@@ -1230,6 +1298,7 @@ private fun AddClassroomDialog(
 @Composable
 private fun AddStudentToClassDialog(
     availableGrades: List<String>,
+    gradeNamesByKey: Map<String, String> = emptyMap(),
     onConfirm: (displayName: String, enrolledGradeKey: String?) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1268,7 +1337,7 @@ private fun AddStudentToClassDialog(
                     ) {
                         availableGrades.forEach { grade ->
                             EduPill(
-                                text = grade,
+                                text = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(grade, gradeNamesByKey),
                                 active = selectedGrade.equals(grade, ignoreCase = true),
                                 onClick = {
                                     selectedGrade = if (selectedGrade.equals(grade, ignoreCase = true)) "" else grade
@@ -1304,15 +1373,21 @@ private fun AddStudentToClassDialog(
 private fun AssignStudentsToClassroomDialog(
     classroom: WorkspaceSummary,
     students: List<LearnerProfile>,
+    gradeNamesByKey: Map<String, String> = emptyMap(),
     onToggleStudent: (student: LearnerProfile, assignToClass: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val classroomGradeLabel = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(
+        classroom.gradeKey,
+        gradeNamesByKey,
+        classroom.title
+    )
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = EduWhite,
         title = {
             Text(
-                text = "تعيين طلاب للصف ${classroom.gradeKey}",
+                text = "تعيين طلاب لـ$classroomGradeLabel",
                 style = MaterialTheme.typography.titleMedium,
                 color = EduInk
             )
@@ -1355,8 +1430,9 @@ private fun AssignStudentsToClassroomDialog(
                                         it.isNotBlank() && !it.equals(classroom.gradeKey, ignoreCase = true)
                                     }
                                     if (otherGrade != null) {
+                                        val otherGradeLabel = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(otherGrade, gradeNamesByKey)
                                         Text(
-                                            text = "مسجّل حالياً في $otherGrade (سيتم نقله)",
+                                            text = "مسجّل حالياً في $otherGradeLabel (سيتم نقله)",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = EduOrange
                                         )
@@ -1391,6 +1467,7 @@ private fun AssignStudentsToClassroomDialog(
 private fun ParentAccountCard(
     parent: ParentProfile,
     linkedStudents: List<LearnerProfile>,
+    gradeNamesByKey: Map<String, String> = emptyMap(),
     onManageLinks: () -> Unit,
     onDeleteParent: () -> Unit
 ) {
@@ -1471,7 +1548,9 @@ private fun ParentAccountCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 linkedStudents.forEach { student ->
-                    val gradeTag = student.enrolledGradeKey?.takeIf { it.isNotBlank() } ?: "عام"
+                    val gradeTag = student.enrolledGradeKey?.takeIf { it.isNotBlank() }?.let { raw ->
+                        com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(raw, gradeNamesByKey)
+                    } ?: "عام"
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = EduMint.copy(alpha = 0.4f)
@@ -1546,6 +1625,7 @@ private fun LinkStudentsToParentDialog(
     parent: ParentProfile,
     students: List<LearnerProfile>,
     linkedStudentIds: Set<String>,
+    gradeNamesByKey: Map<String, String> = emptyMap(),
     onToggleLink: (studentUserId: String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1593,8 +1673,11 @@ private fun LinkStudentsToParentDialog(
                                         color = EduInk,
                                         fontWeight = if (isLinked) FontWeight.Bold else FontWeight.Normal
                                     )
+                                    val studentGradeLabel = student.enrolledGradeKey?.takeIf { it.isNotBlank() }?.let { raw ->
+                                        com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(raw, gradeNamesByKey)
+                                    } ?: "غير مسجّل في صف"
                                     Text(
-                                        text = student.enrolledGradeKey?.let { "الصف $it" } ?: "غير مسجّل في صف",
+                                        text = studentGradeLabel,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = EduMuted
                                     )

@@ -464,7 +464,7 @@ fun AiModelEditorDialog(
                         AiModelDefinition.STATUS_DEPRECATED
                     ).forEach { status ->
                         EduPill(
-                            text = status,
+                            text = AiSettingsUiMapper.lifecycleLabel(status),
                             active = lifecycleStatus == status,
                             onClick = { lifecycleStatus = status },
                             testTag = "editor_status_$status"
@@ -616,13 +616,18 @@ fun AiModelDeleteConfirmDialog(
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError
                 ),
-                modifier = Modifier.testTag("confirm_delete_model_button")
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("confirm_delete_model_button")
             ) {
                 Text("حذف")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
                 Text("إلغاء")
             }
         }

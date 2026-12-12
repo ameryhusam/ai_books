@@ -22,7 +22,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -157,7 +157,7 @@ fun BookContentProgressCard(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             AuthoringMetricChip(
-                icon = Icons.Rounded.MenuBook,
+                icon = Icons.AutoMirrored.Rounded.MenuBook,
                 label = "شروح معتمدة: $approvedExplanations/$totalLessons",
                 tint = EduGreenDark,
                 container = EduMint

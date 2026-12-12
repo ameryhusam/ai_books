@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,7 +11,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,7 +32,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +52,7 @@ fun EduPanel(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surface,
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    accentColor: Color? = null,
     contentPadding: PaddingValues = PaddingValues(EduSpacing.md),
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -55,11 +63,117 @@ fun EduPanel(
         border = BorderStroke(1.dp, borderColor),
         tonalElevation = 0.dp
     ) {
-        Column(
-            modifier = Modifier.padding(contentPadding),
-            verticalArrangement = Arrangement.spacedBy(EduSpacing.xs),
-            content = content
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (accentColor != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    accentColor,
+                                    accentColor.copy(alpha = 0.25f)
+                                )
+                            )
+                        )
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(contentPadding),
+                verticalArrangement = Arrangement.spacedBy(EduSpacing.xs),
+                content = content
+            )
+        }
+    }
+}
+
+/**
+ * Lightweight technical grid and orbital arc overlay driven strictly by Canvas DrawScope.size
+ * so hero surfaces render cleanly across narrow phones, foldables, and tablets.
+ */
+@Composable
+fun EduTechnicalHeroBackdrop(
+    modifier: Modifier = Modifier,
+    gridColor: Color = Color.White.copy(alpha = 0.06f),
+    arcColor: Color = Color.White.copy(alpha = 0.11f)
+) {
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val step = 28.dp.toPx()
+        if (step > 0f) {
+            var x = step
+            while (x < size.width) {
+                drawLine(
+                    color = gridColor,
+                    start = Offset(x, 0f),
+                    end = Offset(x, size.height),
+                    strokeWidth = 1f
+                )
+                x += step
+            }
+            var y = step
+            while (y < size.height) {
+                drawLine(
+                    color = gridColor,
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 1f
+                )
+                y += step
+            }
+        }
+        val minSide = size.minDimension
+        val center = Offset(size.width * 0.88f, size.height * 0.18f)
+        drawCircle(
+            color = arcColor,
+            radius = minSide * 0.42f,
+            center = center,
+            style = Stroke(width = 1.2.dp.toPx())
         )
+        drawCircle(
+            color = arcColor.copy(alpha = arcColor.alpha * 0.6f),
+            radius = minSide * 0.66f,
+            center = center,
+            style = Stroke(width = 1.dp.toPx())
+        )
+    }
+}
+
+@Composable
+fun EduTelemetryChip(
+    label: String,
+    value: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = Color.White.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                color = accentColor,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.86f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

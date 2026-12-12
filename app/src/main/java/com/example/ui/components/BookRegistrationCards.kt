@@ -40,22 +40,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import android.content.ClipData
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.example.data.workspace.BookFileNameSuggestion
 import com.example.data.workspace.BookIndexIntakeDraft
 import com.example.data.workspace.BookMetadataMapper
@@ -528,7 +531,8 @@ fun BookConversionOutcomeCard(
     onDismissOutcome: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     var showDetails by remember(outcome.technicalDetails) { mutableStateOf(false) }
     var copiedFeedback by remember(outcome.technicalDetails) { mutableStateOf(false) }
 
@@ -626,7 +630,11 @@ fun BookConversionOutcomeCard(
 
                 OutlinedButton(
                     onClick = {
-                        clipboard.setText(AnnotatedString(outcome.technicalDetails))
+                        scope.launch {
+                            clipboard.setClipEntry(
+                                ClipEntry(ClipData.newPlainText("error_details", outcome.technicalDetails))
+                            )
+                        }
                         copiedFeedback = true
                     },
                     shape = RoundedCornerShape(10.dp),
@@ -660,7 +668,9 @@ fun BookConversionOutcomeCard(
             if (outcome.technicalDetails.isNotBlank()) {
                 TextButton(
                     onClick = { showDetails = !showDetails },
-                    modifier = Modifier.testTag("book_conversion_toggle_details_button")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("book_conversion_toggle_details_button")
                 ) {
                     Text(
                         text = if (showDetails) "إخفاء التفاصيل التقنية" else "عرض التفاصيل التقنية",

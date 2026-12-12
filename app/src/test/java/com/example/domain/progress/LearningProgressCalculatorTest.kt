@@ -67,6 +67,24 @@ class LearningProgressCalculatorTest {
         assertEquals(3, snapshot.books.single().totalLessons)
     }
 
+    @Test
+    fun resolveLevelStatsComputesLevelProgressBoundsAndTitlesConsistently() {
+        val level1 = LearningProgressCalculator.resolveLevelStats(totalPoints = -20)
+        assertEquals(1, level1.level)
+        assertEquals(0, level1.pointsIntoLevel)
+        assertEquals("مستكشف المعرفة", level1.levelTitle)
+
+        val level2 = LearningProgressCalculator.resolveLevelStats(totalPoints = 185)
+        assertEquals(2, level2.level)
+        assertEquals(35, level2.pointsIntoLevel)
+        assertEquals("باني المسار", level2.levelTitle)
+
+        val level5 = LearningProgressCalculator.resolveLevelStats(totalPoints = 700, pointsPerLevel = 150)
+        assertEquals(5, level5.level)
+        assertEquals(100, level5.pointsIntoLevel)
+        assertEquals("رائد الإبداع التعليمي", level5.levelTitle)
+    }
+
     private fun book(bookKey: String, lessonsCount: Int) = BookRef(
         bookKey = bookKey,
         title = bookKey,

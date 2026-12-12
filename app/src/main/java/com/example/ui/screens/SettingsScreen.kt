@@ -95,6 +95,13 @@ import com.example.ui.theme.EduGreenDark
 import com.example.ui.theme.EduHeroSub
 import com.example.ui.theme.EduSecurityBg
 import com.example.ui.theme.EduSecurityText
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.FilterList
+import com.example.model.TaskCategory
+import com.example.ui.components.EduDropdownOption
+import com.example.ui.components.EduOrderedFilterDropdown
+import com.example.ui.components.EduSectionHeader
+import com.example.ui.components.icon
 import com.example.ui.theme.EduWhite
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -257,7 +264,9 @@ private fun SettingsHubContent(
     var isAddApiKeyExpanded by rememberSaveable { mutableStateOf(false) }
 
     var newTplTitle by remember { mutableStateOf("") }
+    var newTplCategory by remember { mutableStateOf(TaskType.EXPLANATION.category) }
     var newTplTask by remember { mutableStateOf(TaskType.EXPLANATION) }
+    var templateCategoryFilter by rememberSaveable { mutableStateOf("ALL") }
     var newTplInstructions by remember { mutableStateOf("") }
     var newTplSchema by remember { mutableStateOf("") }
     var newTplMapping by remember { mutableStateOf("") }
@@ -766,23 +775,64 @@ private fun SettingsHubContent(
                         exit = fadeOut() + shrinkVertically()
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            val groupedTasks = remember { TaskType.groupedByCategory() }
+                            val formCategoryOptions = remember(groupedTasks) {
+                                TaskCategory.entries.sortedBy { it.sortOrder }.map { cat ->
+                                    EduDropdownOption(
+                                        value = cat,
+                                        label = cat.labelAr,
+                                        count = groupedTasks[cat]?.size ?: 0,
+                                        subtitle = cat.subtitleAr
+                                    )
+                                }
+                            }
+                            val formTaskOptions = remember(newTplCategory, groupedTasks) {
+                                groupedTasks[newTplCategory].orEmpty().map { t ->
+                                    EduDropdownOption(
+                                        value = t,
+                                        label = t.labelAr,
+                                        subtitle = t.id
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                TaskType.entries.forEach { t ->
-                                    EduPill(
-                                        text = t.labelAr,
-                                        active = newTplTask == t,
-                                        onClick = {
-                                            newTplTask = t
-                                            if (t == TaskType.QUESTIONS) {
+                                EduOrderedFilterDropdown(
+                                    label = "المرحلة / التصنيف",
+                                    options = formCategoryOptions,
+                                    selectedValue = newTplCategory,
+                                    onSelect = { cat ->
+                                        newTplCategory = cat
+                                        val firstTask = groupedTasks[cat]?.firstOrNull()
+                                        if (firstTask != null && newTplTask.category != cat) {
+                                            newTplTask = firstTask
+                                            if (firstTask == TaskType.QUESTIONS) {
                                                 newTplSchema = ""
                                                 newTplMapping = ""
                                             }
                                         }
-                                    )
-                                }
+                                    },
+                                    icon = Icons.Rounded.Category,
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "template_task_category_dropdown"
+                                )
+                                EduOrderedFilterDropdown(
+                                    label = "المهمة المستهدفة",
+                                    options = formTaskOptions,
+                                    selectedValue = newTplTask,
+                                    onSelect = { t ->
+                                        newTplTask = t
+                                        if (t == TaskType.QUESTIONS) {
+                                            newTplSchema = ""
+                                            newTplMapping = ""
+                                        }
+                                    },
+                                    icon = Icons.Rounded.Description,
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "template_task_dropdown"
+                                )
                             }
                             OutlinedTextField(
                                 value = newTplTitle,
@@ -873,34 +923,87 @@ private fun SettingsHubContent(
                                 }) { Text("إلغاء التعديل") }
                             }
 
-                            promptTemplates.forEach { tpl ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("${tpl.title} • ${tpl.task.labelAr}", style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
-                                        Text(tpl.instructions, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2)
-                                        if (tpl.responseSchemaJson.isNotBlank()) {
-                                            Text("مخطط محفوظ • ${tpl.responseFormat}", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                            val tplFilterOptions = remember(promptTemplates) {
+                                buildList {
+                                    add(
+                                        EduDropdownOption(
+                                            value = "ALL",
+                                            label = "كل قوالب الأوامر",
+                                            count = promptTemplates.size
+                                        )
+                                    )
+                                    TaskCategory.entries.sortedBy { it.sortOrder }.forEach { cat ->
+                                        val count = promptTemplates.count { it.task.category == cat }
+                                        if (count > 0) {
+                                            add(
+                                                EduDropdownOption(
+                                                    value = cat.id,
+                                                    label = cat.labelAr,
+                                                    count = count,
+                                                    subtitle = cat.subtitleAr
+                                                )
+                                            )
                                         }
                                     }
-                                    TextButton(onClick = {
-                                        editingTemplateId = tpl.id
-                                        newTplTitle = tpl.title
-                                        newTplTask = tpl.task
-                                        newTplInstructions = tpl.instructions
-                                        newTplSchema = if (tpl.task == TaskType.QUESTIONS) "" else tpl.responseSchemaJson
-                                        newTplMapping = if (tpl.task == TaskType.QUESTIONS) "" else tpl.responseMappingJson
-                                    }) { Text("تعديل") }
-                                    TextButton(onClick = { onUseTemplateInStudio(tpl) }) { Text("تطبيق") }
-                                    if (!tpl.isBuiltIn) {
-                                        IconButton(
-                                            onClick = { onDeletePromptTemplate(tpl.id) },
-                                            modifier = Modifier.minimumInteractiveComponentSize()
-                                        ) {
-                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف القالب", tint = colors.error)
+                                }
+                            }
+                            if (promptTemplates.isNotEmpty()) {
+                                EduOrderedFilterDropdown(
+                                    label = "تصفية القوالب حسب المرحلة",
+                                    options = tplFilterOptions,
+                                    selectedValue = templateCategoryFilter,
+                                    onSelect = { templateCategoryFilter = it },
+                                    icon = Icons.Rounded.FilterList,
+                                    activeHighlight = templateCategoryFilter != "ALL",
+                                    testTag = "settings_template_filter_dropdown"
+                                )
+                            }
+                            val groupedTemplates = remember(promptTemplates, templateCategoryFilter) {
+                                promptTemplates
+                                    .filter { templateCategoryFilter == "ALL" || it.task.category.id == templateCategoryFilter }
+                                    .groupBy { it.task.category }
+                                    .entries
+                                    .sortedBy { it.key.sortOrder }
+                            }
+                            groupedTemplates.forEach { (category, templatesInCat) ->
+                                EduSectionHeader(
+                                    title = category.labelAr,
+                                    subtitle = category.subtitleAr,
+                                    icon = category.icon(),
+                                    trailing = {
+                                        com.example.ui.components.EduStatusBadge(label = "${templatesInCat.size}")
+                                    }
+                                )
+                                templatesInCat.forEach { tpl ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("${tpl.title} • ${tpl.task.labelAr}", style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+                                            Text(tpl.instructions, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2)
+                                            if (tpl.responseSchemaJson.isNotBlank()) {
+                                                Text("مخطط محفوظ • ${tpl.responseFormat}", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                                            }
+                                        }
+                                        TextButton(onClick = {
+                                            editingTemplateId = tpl.id
+                                            newTplTitle = tpl.title
+                                            newTplCategory = tpl.task.category
+                                            newTplTask = tpl.task
+                                            newTplInstructions = tpl.instructions
+                                            newTplSchema = if (tpl.task == TaskType.QUESTIONS) "" else tpl.responseSchemaJson
+                                            newTplMapping = if (tpl.task == TaskType.QUESTIONS) "" else tpl.responseMappingJson
+                                        }) { Text("تعديل") }
+                                        TextButton(onClick = { onUseTemplateInStudio(tpl) }) { Text("تطبيق") }
+                                        if (!tpl.isBuiltIn) {
+                                            IconButton(
+                                                onClick = { onDeletePromptTemplate(tpl.id) },
+                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                            ) {
+                                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف القالب", tint = colors.error)
+                                            }
                                         }
                                     }
                                 }

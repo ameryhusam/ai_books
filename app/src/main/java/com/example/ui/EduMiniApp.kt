@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -35,11 +36,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.ui.theme.EduBreakpoints
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.outlined.Settings
@@ -49,7 +51,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FamilyRestroom
-import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.School
@@ -120,9 +121,14 @@ import com.example.data.security.ProviderStorage
 import com.example.data.workspace.DirectWorkspaceBinder
 import com.example.data.workspace.PdfBookSplitter
 import com.example.data.workspace.WorkspaceImporter
+import com.example.domain.curriculum.CurriculumDisplayFormatter
+import com.example.domain.quiz.LessonQuizSourcePolicy
 import com.example.model.AppPage
 import com.example.model.AuthRoleCheckState
+import com.example.model.DraftStatus
+import com.example.model.MasteryStatus
 import com.example.model.QuestionSourceType
+import com.example.model.TaskType
 import com.example.model.UserRole
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.authStateFlow
@@ -150,6 +156,7 @@ import com.example.ui.screens.RoleEntryScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StudioScreen
 import com.example.ui.theme.EduBg
+import com.example.ui.theme.EduFieldBg
 import com.example.ui.theme.EduGreen
 import com.example.ui.theme.EduGreenDark
 import com.example.ui.theme.EduInk
@@ -317,60 +324,114 @@ fun EduMiniApp(
                             AlertDialog(
                                 onDismissRequest = {},
                                 containerColor = EduWhite,
+                                shape = RoundedCornerShape(22.dp),
                                 title = {
-                                    Text(
-                                        text = operation.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = EduInk
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = EduGreen,
+                                            strokeWidth = 2.5.dp,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = operation.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = EduInk,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 },
                                 text = {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        operation.phaseLabel?.takeIf { it.isNotBlank() }?.let { phase ->
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = EduFieldBg,
+                                        border = BorderStroke(1.dp, EduLine),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                operation.phaseLabel?.takeIf { it.isNotBlank() }?.let { phase ->
+                                                    Surface(
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = EduMint,
+                                                        border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.4f))
+                                                    ) {
+                                                        Text(
+                                                            text = phase,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = EduGreenDark,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                        )
+                                                    }
+                                                }
+                                                operation.percent?.let { pct ->
+                                                    Surface(
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = EduLilac
+                                                    ) {
+                                                        Text(
+                                                            text = "$pct%",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = EduPurple,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
                                             Text(
-                                                text = phase,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = EduGreenDark,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                        Text(
-                                            text = operation.stage,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = EduInk
-                                        )
-                                        val percent = operation.percent
-                                        if (percent == null) {
-                                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                        } else {
-                                            LinearProgressIndicator(
-                                                progress = { (percent / 100f).coerceIn(0f, 1f) },
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                        }
-                                        val completed = operation.completedCount
-                                        val total = operation.totalCount
-                                        val remaining = operation.remainingCount
-                                        if (completed != null && total != null && total > 0) {
-                                            Text(
-                                                text = "الصفحات المكتملة: $completed من $total • المتبقي: ${remaining ?: 0}" +
-                                                    (percent?.let { " ($it%)" } ?: ""),
-                                                style = MaterialTheme.typography.labelSmall,
+                                                text = operation.stage,
+                                                style = MaterialTheme.typography.bodyMedium,
                                                 color = EduInk
                                             )
-                                        } else if (percent != null) {
-                                            Text(
-                                                text = "$percent%",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = EduMuted
-                                            )
-                                        }
-                                        operation.verificationStatus?.takeIf { it.isNotBlank() }?.let { verification ->
-                                            Text(
-                                                text = verification,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = EduMuted
-                                            )
+                                            val percent = operation.percent
+                                            if (percent == null) {
+                                                LinearProgressIndicator(
+                                                    color = EduGreen,
+                                                    trackColor = EduLine,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(6.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                )
+                                            } else {
+                                                LinearProgressIndicator(
+                                                    progress = { (percent / 100f).coerceIn(0f, 1f) },
+                                                    color = EduGreen,
+                                                    trackColor = EduLine,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(6.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                )
+                                            }
+                                            val completed = operation.completedCount
+                                            val total = operation.totalCount
+                                            val remaining = operation.remainingCount
+                                            if (completed != null && total != null && total > 0) {
+                                                Text(
+                                                    text = "الصفحات المكتملة: $completed من $total • المتبقي: ${remaining ?: 0}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = EduInk
+                                                )
+                                            }
+                                            operation.verificationStatus?.takeIf { it.isNotBlank() }?.let { verification ->
+                                                Text(
+                                                    text = verification,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = EduMuted
+                                                )
+                                            }
                                         }
                                     }
                                 },
@@ -378,7 +439,9 @@ fun EduMiniApp(
                                     if (operation.canCancel) {
                                         TextButton(
                                             onClick = viewModel::cancelBookRegistration,
-                                            modifier = Modifier.testTag("workspace_operation_cancel_button")
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("workspace_operation_cancel_button")
                                         ) {
                                             Text("إيقاف التحويل", color = EduRed, fontWeight = FontWeight.Bold)
                                         }
@@ -414,6 +477,10 @@ private fun AuthenticatedEduMiniContent(
     val learnerQuestionFeedback by viewModel.learnerQuestionFeedback.collectAsStateWithLifecycle()
     val learnerQuestionResponses by viewModel.learnerQuestionResponses.collectAsStateWithLifecycle()
     val workspaceConcepts by viewModel.workspaceConcepts.collectAsStateWithLifecycle()
+    val workspaceLearningObjectives by viewModel.workspaceLearningObjectives.collectAsStateWithLifecycle()
+    val workspaceQuestionConceptMappings by viewModel.workspaceQuestionConceptMappings.collectAsStateWithLifecycle()
+    val approvedLessonConcepts by viewModel.selectedLessonApprovedConcepts.collectAsStateWithLifecycle()
+    val draftLessonConcepts by viewModel.selectedLessonDraftConcepts.collectAsStateWithLifecycle()
     val workspaceTeacherNotes by viewModel.workspaceTeacherNotes.collectAsStateWithLifecycle()
     val currentTeacherNote by viewModel.currentTeacherNote.collectAsStateWithLifecycle()
     val currentLessonText by viewModel.currentLessonText.collectAsStateWithLifecycle()
@@ -545,6 +612,7 @@ private fun AuthenticatedEduMiniContent(
                 onSelectParent = viewModel::selectParentProfile,
                 onSelectRole = viewModel::selectRole,
                 onBindDirectFolder = { folderPickerLauncher.launch(null) },
+                gradeNamesByKey = state.curriculumGrades,
                 modifier = Modifier.navigationBarsPadding()
             )
         } else {
@@ -575,7 +643,12 @@ private fun AuthenticatedEduMiniContent(
                                 val gradeTag = state.workspace?.gradeKey
                                     ?: state.activeLearner.enrolledGradeKey
                                 if (!gradeTag.isNullOrBlank()) {
-                                    "${state.activeLearner.displayName} • $gradeTag"
+                                    val localizedGrade = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(
+                                        gradeKey = gradeTag,
+                                        gradeNamesByKey = state.curriculumGrades,
+                                        fallbackTitle = state.workspace?.title
+                                    )
+                                    "${state.activeLearner.displayName} • $localizedGrade"
                                 } else {
                                     state.activeLearner.displayName
                                 }
@@ -621,60 +694,87 @@ private fun AuthenticatedEduMiniContent(
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         val generationProgressPercent = state.generationProgressPercent
                         AnimatedVisibility(visible = state.isBusy) {
-                            if (generationProgressPercent != null) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 7.dp),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = EduWhite,
+                                border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                if (generationProgressPercent != null) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = state.generationStage ?: "جارٍ تجهيز المحتوى",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = EduInk,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = EduMint
+                                            ) {
+                                                Text(
+                                                    text = if (state.generationStage?.startsWith("إرسال") == true) "انتظار الاستجابة" else "${generationProgressPercent}%",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = EduGreenDark,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        if (state.generationStage?.startsWith("إرسال") == true) {
+                                            LinearProgressIndicator(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(6.dp)
+                                                    .clip(RoundedCornerShape(8.dp)),
+                                                color = EduGreen,
+                                                trackColor = EduBg
+                                            )
+                                        } else {
+                                            LinearProgressIndicator(
+                                                progress = { (generationProgressPercent / 100f).coerceIn(0f, 1f) },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(6.dp)
+                                                    .clip(RoundedCornerShape(8.dp)),
+                                                color = EduGreen,
+                                                trackColor = EduBg
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = EduGreen,
+                                            strokeWidth = 2.5.dp,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                         Text(
-                                            text = state.generationStage ?: "جارٍ تجهيز المحتوى",
+                                            text = stringResource(R.string.busy_working),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = EduMuted
-                                        )
-                                        Text(
-                                            text = if (state.generationStage?.startsWith("إرسال") == true) "انتظار الاستجابة" else "${generationProgressPercent}%",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = EduGreenDark
+                                            color = EduInk,
+                                            fontWeight = FontWeight.Medium
                                         )
                                     }
-                                    if (state.generationStage?.startsWith("إرسال") == true) {
-                                        LinearProgressIndicator(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            color = EduGreen
-                                        )
-                                    } else {
-                                        LinearProgressIndicator(
-                                            progress = { (generationProgressPercent / 100f).coerceIn(0f, 1f) },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            color = EduGreen
-                                        )
-                                    }
-                                }
-                            } else {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    CircularProgressIndicator(
-                                        color = EduGreen,
-                                        strokeWidth = 2.5.dp,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.busy_working),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = EduMuted
-                                    )
                                 }
                             }
                         }
@@ -692,6 +792,15 @@ private fun AuthenticatedEduMiniContent(
                                     activeLearner = state.activeLearner,
                                     availableLearners = state.availableLearners,
                                     availableGrades = state.availableBoundGrades,
+                                    gradeNamesByKey = state.curriculumGrades,
+                                    subjectNamesByKey = state.curriculumSubjects,
+                                    componentsBySubject = state.curriculumComponentsBySubject,
+                                    learningObjectives = workspaceLearningObjectives,
+                                    assessments = workspaceAssessments,
+                                    assessmentAttempts = workspaceAttempts,
+                                    workspaceQuestions = workspaceQuestions,
+                                    questionStats = questionStats,
+                                    onRecordAssessmentAttempt = viewModel::recordAssessmentAttempt,
                                     selectedBookFilterKey = dashboardState.selectedBookKey,
                                     bookmarkedLessons = bookmarkedLessons,
                                     bookCoversByKey = bookCoversByKey,
@@ -729,7 +838,15 @@ private fun AuthenticatedEduMiniContent(
                                     totalPoints = dashboardSummary.learnerPoints,
                                     onLaunchReinforcement = viewModel::launchConceptReinforcement,
                                     activeLearner = state.activeLearner,
-                                    learningProgressReport = learningProgressReport
+                                    learningProgressReport = learningProgressReport,
+                                    workspace = state.workspace,
+                                    subjectNamesByKey = state.curriculumSubjects,
+                                    componentsBySubject = state.curriculumComponentsBySubject,
+                                    curriculumConcepts = workspaceConcepts,
+                                    questionConceptMappings = workspaceQuestionConceptMappings,
+                                    assessments = workspaceAssessments,
+                                    assessmentAttempts = workspaceAttempts,
+                                    onRecordAssessmentAttempt = viewModel::recordAssessmentAttempt
                                 )
 
                                 AppPage.PARENT_DASHBOARD -> ParentDashboardScreen(
@@ -737,7 +854,8 @@ private fun AuthenticatedEduMiniContent(
                                     availableLearners = state.authorizedLearnersForActiveParent,
                                     onSelectLearner = viewModel::selectLearnerProfile,
                                     activeParentName = state.activeParent.displayName,
-                                    isExplicitlyLinked = state.isActiveParentExplicitlyLinked
+                                    isExplicitlyLinked = state.isActiveParentExplicitlyLinked,
+                                    gradeNamesByKey = state.curriculumGrades
                                 )
 
                                 AppPage.ADMIN_DASHBOARD -> AdminDashboardScreen(
@@ -771,7 +889,8 @@ private fun AuthenticatedEduMiniContent(
                                     parentLinksByParentId = state.parentLinksByParentId,
                                     onAddParent = viewModel::addParentAccount,
                                     onDeleteParent = viewModel::deleteParentAccount,
-                                    onToggleParentStudentLink = viewModel::toggleParentStudentLink
+                                    onToggleParentStudentLink = viewModel::toggleParentStudentLink,
+                                    gradeNamesByKey = state.curriculumGrades
                                 )
 
                                 AppPage.LIBRARY -> LibraryScreen(
@@ -832,10 +951,49 @@ private fun AuthenticatedEduMiniContent(
                                     curriculumGrades = state.curriculumGrades,
                                     curriculumSubjects = state.curriculumSubjects,
                                     curriculumComponentsBySubject = state.curriculumComponentsBySubject,
-                                    onRegisterCurriculumComponent = viewModel::registerCurriculumComponent
+                                    curriculumAllComponentsBySubject = state.curriculumAllComponentsBySubject,
+                                    onRegisterCurriculumComponent = viewModel::registerCurriculumComponent,
+                                    onRenameCurriculumComponent = viewModel::renameCurriculumComponent,
+                                    onToggleCurriculumComponentEnabled = viewModel::setCurriculumComponentEnabled,
+                                    onEditBookIndex = viewModel::openRegisteredBookIndexEditor
                                 )
 
-                                AppPage.STUDIO -> StudioScreen(
+                                AppPage.STUDIO -> {
+                                    val studioLessonQuestions = remember(workspaceQuestions, state.selectedLesson) {
+                                        val lesson = state.selectedLesson ?: return@remember emptyList()
+                                        workspaceQuestions.filter { question ->
+                                            question.bookKey == lesson.bookKey &&
+                                                question.unitKey == lesson.unitKey &&
+                                                question.lessonKey == lesson.lessonKey &&
+                                                !question.id.startsWith("q-int-")
+                                        }
+                                    }
+                                    val reviewedQuestionsCountForLesson = remember(studioLessonQuestions) {
+                                        studioLessonQuestions.count { it.reviewed }
+                                    }
+                                    val passQuizQuestionsCount = remember(studioLessonQuestions, state.selectedLesson) {
+                                        LessonQuizSourcePolicy.filterSelectedLessonPassQuizQuestions(
+                                            lessonQuestions = studioLessonQuestions,
+                                            targetLesson = state.selectedLesson
+                                        ).size
+                                    }
+                                    val eligibleUnlinkedPassQuizCount = remember(studioLessonQuestions, state.selectedLesson) {
+                                        studioLessonQuestions.count { question ->
+                                            !question.includedInLessonPassQuiz &&
+                                                LessonQuizSourcePolicy.isEligibleForLessonPassQuiz(question, state.selectedLesson)
+                                        }
+                                    }
+                                    val weakLessonConcepts = remember(conceptSummaries, state.selectedLesson) {
+                                        val lesson = state.selectedLesson ?: return@remember emptyList()
+                                        conceptSummaries.filter { concept ->
+                                            concept.lessonKey == lesson.lessonKey &&
+                                                (concept.bookKey.isNullOrBlank() || concept.bookKey == lesson.bookKey) &&
+                                                (concept.unitKey.isNullOrBlank() || concept.unitKey == lesson.unitKey) &&
+                                            (concept.status == MasteryStatus.NEEDS_REINFORCEMENT ||
+                                                (concept.attemptsCount > 0 && concept.accuracyPercent < 75))
+                                        }.sortedBy { it.accuracyPercent }
+                                    }
+                                    StudioScreen(
                                     selectedLesson = state.selectedLesson,
                                     allowedBookQuestionIds = workspaceQuestions.asSequence()
                                         .filter { question ->
@@ -865,6 +1023,11 @@ private fun AuthenticatedEduMiniContent(
                                     questionDifficulty = state.questionDifficulty,
                                     attachPdfPages = state.attachPdfPages,
                                     sourceAttachmentMode = state.lessonSourceAttachmentMode,
+                                    approvedLessonConcepts = approvedLessonConcepts,
+                                    draftLessonConcepts = draftLessonConcepts,
+                                    allowExperimentalDraftConceptsForQuestions = state.allowExperimentalDraftConceptsForQuestions,
+                                    onToggleExperimentalDraftConceptsForQuestions = viewModel::toggleExperimentalDraftConceptsForQuestions,
+                                    questionConceptCoverage = state.questionConceptCoverage,
                                     sourceText = state.sourceText,
                                     extraInstructions = state.extraInstructions,
                                     generatedResult = state.generatedResult,
@@ -876,10 +1039,20 @@ private fun AuthenticatedEduMiniContent(
                                     currentLessonTextContent = currentLessonText?.content,
                                     onSaveCurrentAsLessonText = viewModel::saveCurrentContentAsLessonText,
                                     onUseStoredLessonTextAsSource = viewModel::useStoredLessonTextAsSource,
+                                    onDeleteStoredLessonText = viewModel::deleteStoredLessonText,
                                     teacherNote = currentTeacherNote,
+                                    onDeleteTeacherNote = viewModel::deleteTeacherNote,
+                                    onOpenQuestionBankAssessments = { viewModel.navigateTo(AppPage.QUIZ_BANK) },
                                     promptTemplates = promptTemplates,
                                     activePromptTemplateId = state.activePromptTemplateId,
                                     isBusy = state.isBusy,
+                                    generationStage = state.generationStage,
+                                    generationProgressPercent = state.generationProgressPercent,
+                                    bulkGenerationSummary = state.bulkGenerationSummary,
+                                    onClearBulkGenerationSummary = viewModel::clearBulkGenerationSummary,
+                                    curriculumGrades = state.curriculumGrades,
+                                    curriculumSubjects = state.curriculumSubjects,
+                                    curriculumComponentsBySubject = state.curriculumComponentsBySubject,
                                     onBackToLibrary = { viewModel.navigateTo(AppPage.LIBRARY) },
                                     onSelectLesson = viewModel::selectLessonInStudio,
                                     onOpenPromptSourcesDialog = viewModel::openPromptSourcesDialog,
@@ -929,8 +1102,21 @@ private fun AuthenticatedEduMiniContent(
                                     },
                                     onPreviewPackage = viewModel::openPackagePreview,
                                     onPublishPackage = viewModel::approveAndPublishPackage,
-                                    onDeletePackage = viewModel::deletePackage
+                                    onDeletePackage = viewModel::deletePackage,
+                                    passQuizQuestionsCount = passQuizQuestionsCount,
+                                    eligibleUnlinkedPassQuizCount = eligibleUnlinkedPassQuizCount,
+                                    reviewedQuestionsCountForLesson = reviewedQuestionsCountForLesson,
+                                    weakLessonConcepts = weakLessonConcepts,
+                                    lessonQuizPassPercent = state.lessonQuizPassPercent,
+                                    onLinkPassQuizQuestions = {
+                                        state.selectedLesson?.let(viewModel::includeAllEligiblePassQuestionsForLesson)
+                                    },
+                                    onOpenPassQuizBank = {
+                                        state.selectedLesson?.let(viewModel::openLessonPassQuizInBank)
+                                            ?: viewModel.navigateTo(AppPage.QUIZ_BANK)
+                                    }
                                 )
+                                }
 
                                 AppPage.QUIZ_BANK -> QuestionBankScreen(
                                     questions = workspaceQuestions,
@@ -948,10 +1134,12 @@ private fun AuthenticatedEduMiniContent(
                                     onUpdateQuestion = viewModel::updateQuestion,
                                     onToggleReviewed = viewModel::toggleQuestionReviewed,
                                     onSetLessonPassQuizMembership = viewModel::setQuestionIncludedInLessonPassQuiz,
+                                    onIncludeAllEligiblePassQuiz = viewModel::includeAllEligiblePassQuestionsForLesson,
                                     onDeleteQuestion = viewModel::deleteQuestion,
                                     onQuizCompleted = viewModel::recordQuizCompleted,
                                     onRecordQuestionAttempts = viewModel::recordStandaloneQuestionAttempts,
                                     onCreateAssessment = viewModel::createAssessment,
+                                    onUpdateAssessment = viewModel::updateAssessment,
                                     onDeleteAssessment = viewModel::deleteAssessment,
                                     onRecordAssessmentAttempt = viewModel::recordAssessmentAttempt,
                                     pendingResponses = workspacePendingQuestionResponses,
@@ -959,12 +1147,20 @@ private fun AuthenticatedEduMiniContent(
                                         state.authenticatedUserRole == UserRole.ADMIN
                                     } else state.userRole == UserRole.ADMIN,
                                     concepts = workspaceConcepts,
+                                    learningObjectives = workspaceLearningObjectives,
+                                    questionConceptMappings = workspaceQuestionConceptMappings,
                                     canManageConcepts = if (state.isCloudAuthenticated) {
                                         state.authenticatedUserRole == UserRole.ADMIN
                                     } else state.userRole == UserRole.ADMIN,
                                     onCreateConceptDraft = viewModel::createConceptDraft,
+                                    onUpdateConcept = viewModel::updateConcept,
                                     onApproveConcept = viewModel::approveConcept,
+                                    onDeleteConcept = viewModel::deleteConcept,
+                                    onCreateLearningObjective = viewModel::createLearningObjective,
+                                    onUpdateLearningObjective = viewModel::updateLearningObjective,
+                                    onDeleteLearningObjective = viewModel::deleteLearningObjective,
                                     onMapQuestionToConcept = viewModel::mapQuestionToConcept,
+                                    onSyncConceptQuestions = viewModel::syncConceptQuestionMappings,
                                     onFinalizeResponseGrade = viewModel::finalizeQuestionResponseGrade,
                                     onRequestAiResponseGrade = viewModel::requestAiQuestionGrade,
                                     onRejectAiResponseGrade = viewModel::rejectAiQuestionGrade,
@@ -1137,23 +1333,43 @@ private fun AuthenticatedEduMiniContent(
                     }
                     ?.isCompleted == true
             }
-            val allLessons = state.workspace?.lessons.orEmpty()
-            val currentIdx = remember(allLessons, studyLesson) {
-                allLessons.indexOfFirst {
+            val bookLessons = remember(state.workspace?.lessons, studyLesson.bookKey) {
+                state.workspace?.lessons.orEmpty().filter { it.bookKey == studyLesson.bookKey }
+            }
+            val currentIdx = remember(bookLessons, studyLesson) {
+                bookLessons.indexOfFirst {
+                    it.unitKey == studyLesson.unitKey &&
+                        it.lessonKey == studyLesson.lessonKey
+                }
+            }
+            val hasNextLesson = currentIdx >= 0 && currentIdx + 1 < bookLessons.size
+            val studyBookHierarchy = remember(studyBook, state.curriculumSubjects, state.curriculumComponentsBySubject) {
+                studyBook?.let {
+                    com.example.domain.curriculum.CurriculumDisplayFormatter.bookHierarchySubtitle(
+                        book = it,
+                        subjectNamesByKey = state.curriculumSubjects,
+                        componentsBySubject = state.curriculumComponentsBySubject
+                    )
+                }
+            }
+            val studyObjectives = remember(workspaceLearningObjectives, studyLesson) {
+                workspaceLearningObjectives.filter {
                     it.bookKey == studyLesson.bookKey &&
                         it.unitKey == studyLesson.unitKey &&
                         it.lessonKey == studyLesson.lessonKey
                 }
             }
-            val hasNextLesson = currentIdx >= 0 && currentIdx + 1 < allLessons.size
             StudentStudyDialog(
                 lesson = studyLesson,
                 bookRelativePath = studyBook?.relativePath,
                 bookSchemaVersion = studyBook?.schemaVersion,
+                bookHierarchyLabel = studyBookHierarchy,
                 drafts = lessonDrafts,
                 packages = lessonPackages,
                 lessonQuestions = lessonQuestions,
                 allLessonQuestionIds = allLessonQuestionIds,
+                learningObjectives = studyObjectives,
+                lessonConcepts = approvedLessonConcepts,
                 questionStats = questionStats,
                 isCompleted = isCompleted,
                 hasNextLesson = hasNextLesson,
@@ -1252,7 +1468,14 @@ private fun AuthenticatedEduMiniContent(
                 progress = bookProg,
                 workspaceRootPath = state.workspace?.rootPath,
                 onOpenBookPdf = book.sourcePdfPath?.let { pdf ->
-                    { viewModel.openPdfPreview(pdf, book.title, "${book.subjectKey} • الكتاب الكامل") }
+                    {
+                        val subjectLabel = CurriculumDisplayFormatter.subjectDisplayName(
+                            subjectKey = book.subjectKey,
+                            declaredName = book.subjectName,
+                            subjectNamesByKey = state.curriculumSubjects
+                        )
+                        viewModel.openPdfPreview(pdf, book.title, "$subjectLabel • الكتاب الكامل")
+                    }
                 },
                 onSelectBook = { viewModel.selectBook(book.bookKey) },
                 onDismiss = viewModel::dismissBookCoverPreview
@@ -1274,10 +1497,34 @@ private fun AuthenticatedEduMiniContent(
         }
 
         if (state.globalSearchOpen) {
+            val isLearnerSearch = if (state.isCloudAuthenticated) {
+                state.authenticatedUserRole == UserRole.LEARNER
+            } else {
+                state.userRole == UserRole.LEARNER
+            }
+            val searchableDrafts = remember(workspaceDrafts, isLearnerSearch) {
+                if (!isLearnerSearch) {
+                    workspaceDrafts
+                } else {
+                    workspaceDrafts.filter {
+                        it.status == DraftStatus.PUBLISHED.id &&
+                            it.task != TaskType.CONTENT_REVIEW &&
+                            it.task != TaskType.LESSON_TEXT
+                    }
+                }
+            }
+            val searchableQuestions = remember(workspaceQuestions, isLearnerSearch) {
+                if (!isLearnerSearch) {
+                    workspaceQuestions
+                } else {
+                    workspaceQuestions.filter { it.reviewed && !it.id.startsWith("q-int-") }
+                }
+            }
             GlobalSearchDialog(
                 lessons = state.workspace?.lessons.orEmpty(),
-                drafts = workspaceDrafts,
-                questions = workspaceQuestions,
+                drafts = searchableDrafts,
+                questions = searchableQuestions,
+                isLearner = isLearnerSearch,
                 onSelectLesson = viewModel::handleSearchSelectLesson,
                 onSelectDraft = viewModel::handleSearchSelectDraft,
                 onSelectQuestion = viewModel::handleSearchSelectQuestion,
@@ -1622,7 +1869,20 @@ private fun EduTopBar(
                 }
             }
         }
-        HorizontalDivider(color = EduLine.copy(alpha = 0.7f), thickness = 1.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(
+                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                        colors = listOf(
+                            EduGreen.copy(alpha = 0.55f),
+                            EduPurple.copy(alpha = 0.35f),
+                            EduLine
+                        )
+                    )
+                )
+        )
     }
 }
 
@@ -1721,9 +1981,9 @@ internal fun EduBottomNavigationBar(
                     icon = {
                         Icon(
                             imageVector = if (currentPage == AppPage.LIBRARY) {
-                                Icons.Rounded.LibraryBooks
+                                Icons.AutoMirrored.Rounded.LibraryBooks
                             } else {
-                                Icons.Outlined.LibraryBooks
+                                Icons.AutoMirrored.Outlined.LibraryBooks
                             },
                             contentDescription = stringResource(R.string.nav_library)
                         )
@@ -1888,9 +2148,9 @@ internal fun EduNavigationRail(
                 icon = {
                     Icon(
                         imageVector = if (currentPage == AppPage.LIBRARY) {
-                            Icons.Rounded.LibraryBooks
+                            Icons.AutoMirrored.Rounded.LibraryBooks
                         } else {
-                            Icons.Outlined.LibraryBooks
+                            Icons.AutoMirrored.Outlined.LibraryBooks
                         },
                         contentDescription = stringResource(R.string.nav_library)
                     )

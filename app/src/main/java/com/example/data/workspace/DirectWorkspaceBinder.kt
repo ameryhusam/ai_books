@@ -252,7 +252,7 @@ class DirectWorkspaceBinder(
                 subjectKey = slot.subjectKey,
                 declaredSubjectName = declaredSubjectName
             ).orEmpty()
-            val componentSuffix = CurriculumDisplayMapper.componentDisplayName(slot.componentKey)
+            val componentSuffix = BookMetadataMapper.componentDisplayName(slot.componentKey)
             val fallbackTitle = if (componentSuffix != null && !subjectName.contains(componentSuffix)) {
                 "$subjectName • $componentSuffix"
             } else {
@@ -519,7 +519,7 @@ class DirectWorkspaceBinder(
             } || relLower.contains("/${gradeKey.lowercase()}/") || relLower.startsWith("${gradeKey.lowercase()}/")
         }.coerceAtLeast(lessons.size)
 
-        val gradeBadge = CurriculumDisplayMapper.gradeBadgeLabel(gradeKey)
+        val gradeBadge = BookMetadataMapper.gradeBadgeLabel(gradeKey)
         val workspace = ImportedWorkspace(
             workspaceId = workspaceId,
             gradeKey = gradeKey,
@@ -631,7 +631,7 @@ class DirectWorkspaceBinder(
                 manifestObj?.str("subjectName"),
                 indexObj.str("subjectName")
             )
-            val fallbackSubjectName = CurriculumDisplayMapper.subjectDisplayName(
+            val fallbackSubjectName = BookMetadataMapper.subjectDisplayWithComponent(
                 subjectKey = slot.subjectKey,
                 componentKey = slot.componentKey,
                 declaredSubjectName = declaredSubjectName
@@ -714,7 +714,7 @@ class DirectWorkspaceBinder(
                     booksCount = gradeSlots.size,
                     lessonsCount = lessonSum,
                     bookTitles = titles,
-                    gradeDisplayName = CurriculumDisplayMapper.gradeDisplayName(grade)
+                    gradeDisplayName = BookMetadataMapper.gradeDisplayName(grade).orEmpty()
                 )
             }
 
@@ -1197,7 +1197,7 @@ class DirectWorkspaceBinder(
     }
 
     private fun subjectDisplayName(subjectKey: String, componentKey: String?): String =
-        CurriculumDisplayMapper.subjectDisplayName(subjectKey, componentKey)
+        BookMetadataMapper.subjectDisplayWithComponent(subjectKey, componentKey)
 
     private fun sha256(value: String): String =
         MessageDigest.getInstance("SHA-256")

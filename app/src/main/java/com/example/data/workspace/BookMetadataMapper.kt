@@ -119,9 +119,26 @@ object BookMetadataMapper {
         return declaredGradeName?.trim()?.takeIf { it.isNotEmpty() } ?: grades[normalized]
     }
 
+    fun gradeBadgeLabel(gradeKey: String?, declaredGradeName: String? = null): String {
+        val normalized = normalizeGradeKey(gradeKey) ?: return ""
+        val label = gradeDisplayName(normalized, declaredGradeName) ?: return normalized
+        return "$normalized • $label"
+    }
+
     fun subjectDisplayName(subjectKey: String?, declaredSubjectName: String? = null): String? {
         val normalized = normalizeSubjectKey(subjectKey) ?: return null
         return declaredSubjectName?.trim()?.takeIf { it.isNotEmpty() } ?: subjects[normalized]
+    }
+
+    fun subjectDisplayWithComponent(
+        subjectKey: String?,
+        componentKey: String? = null,
+        declaredSubjectName: String? = null,
+        declaredComponentName: String? = null
+    ): String {
+        val subject = subjectDisplayName(subjectKey, declaredSubjectName).orEmpty()
+        val component = componentDisplayName(componentKey, declaredComponentName)
+        return if (component != null && subject.isNotBlank()) "$subject • $component" else subject.ifBlank { component.orEmpty() }
     }
 
     fun componentDisplayName(componentKey: String?, declaredComponentName: String? = null): String? {

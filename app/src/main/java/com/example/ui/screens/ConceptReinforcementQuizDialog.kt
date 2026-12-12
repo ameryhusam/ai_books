@@ -43,6 +43,9 @@ import com.example.ui.theme.EduGreenDark
 import com.example.ui.theme.EduInk
 import com.example.ui.theme.EduMint
 import com.example.ui.theme.EduMuted
+import com.example.ui.theme.EduOrange
+import com.example.ui.theme.EduSecurityBg
+import com.example.ui.theme.EduSecurityText
 import com.example.ui.theme.EduWhite
 import com.example.ui.theme.EduYellow
 
@@ -100,11 +103,19 @@ fun ConceptReinforcementQuizDialog(
                     )
                     val pendingReviewCount = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
                     if (pendingReviewCount > 0) {
-                        Text(
-                            "هناك $pendingReviewCount إجابة تحليلية بانتظار مراجعة المعلم. النتيجة الحالية مبدئية.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EduYellow
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = EduSecurityBg,
+                            border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "هناك $pendingReviewCount إجابة تحليلية بانتظار مراجعة المعلم. النتيجة الحالية مبدئية.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduSecurityText,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            )
+                        }
                     }
                     Surface(
                         shape = RoundedCornerShape(12.dp),

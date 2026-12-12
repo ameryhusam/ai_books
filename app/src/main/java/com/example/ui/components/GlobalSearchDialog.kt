@@ -16,7 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -62,15 +62,16 @@ fun GlobalSearchDialog(
     lessons: List<LessonRef>,
     drafts: List<DraftRecord>,
     questions: List<QuestionItem>,
+    isLearner: Boolean = false,
     onSelectLesson: (LessonRef) -> Unit,
     onSelectDraft: (DraftRecord, LessonRef?) -> Unit,
     onSelectQuestion: (QuestionItem) -> Unit,
     onDismiss: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
-    var categoryIndex by remember { mutableIntStateOf(0) } // 0: all, 1: lessons, 2: drafts, 3: questions
+    var categoryIndex by remember { mutableIntStateOf(0) } // 0: all, 1: lessons, 2: drafts/materials, 3: questions
 
-    val hits = remember(query, categoryIndex, lessons, drafts, questions) {
+    val hits = remember(query, categoryIndex, lessons, drafts, questions, isLearner) {
         val q = query.trim()
         val out = mutableListOf<GlobalSearchHit>()
         if (categoryIndex == 0 || categoryIndex == 1) {
@@ -98,8 +99,9 @@ fun GlobalSearchDialog(
             questions.filter { qi ->
                 q.isEmpty() ||
                     qi.prompt.contains(q, ignoreCase = true) ||
-                    qi.correctAnswer.contains(q, ignoreCase = true) ||
-                    qi.lessonTitle.contains(q, ignoreCase = true)
+                    (!isLearner && qi.correctAnswer.contains(q, ignoreCase = true)) ||
+                    qi.lessonTitle.contains(q, ignoreCase = true) ||
+                    qi.conceptTag.contains(q, ignoreCase = true)
             }.take(20).forEach { out.add(GlobalSearchHit.QuestionHit(it)) }
         }
         out
@@ -110,7 +112,7 @@ fun GlobalSearchDialog(
         containerColor = EduWhite,
         title = {
             Text(
-                text = "البحث الشامل في مساحة العمل",
+                text = if (isLearner) "البحث في دروسك وموادك" else "البحث الشامل في مساحة العمل",
                 style = MaterialTheme.typography.titleMedium,
                 color = EduInk
             )
@@ -121,7 +123,11 @@ fun GlobalSearchDialog(
                     value = query,
                     onValueChange = { query = it },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = EduMuted) },
-                    placeholder = { Text("ابحث في الدروس والمسودات والأسئلة...") },
+                    placeholder = {
+                        Text(
+                            if (isLearner) "ابحث في الدروس والشروحات المنشورة والأسئلة..." else "ابحث في الدروس والمسودات والأسئلة..."
+                        )
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -138,7 +144,8 @@ fun GlobalSearchDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("الكل", "الدروس", "المسودات", "الأسئلة").forEachIndexed { idx, label ->
+                    val materialsLabel = if (isLearner) "المواد المنشورة" else "المسودات"
+                    listOf("الكل", "الدروس", materialsLabel, "الأسئلة").forEachIndexed { idx, label ->
                         EduPill(
                             text = label,
                             active = categoryIndex == idx,
@@ -164,7 +171,7 @@ fun GlobalSearchDialog(
                     } else {
                         items(items = hits, key = { it.id }) { hit ->
                             val icon = when (hit) {
-                                is GlobalSearchHit.LessonHit -> Icons.Outlined.MenuBook
+                                is GlobalSearchHit.LessonHit -> Icons.AutoMirrored.Outlined.MenuBook
                                 is GlobalSearchHit.DraftHit -> Icons.Outlined.Description
                                 is GlobalSearchHit.QuestionHit -> Icons.Outlined.Quiz
                             }
@@ -220,7 +227,10 @@ fun GlobalSearchDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
                 Text("إغلاق", color = EduGreenDark, fontWeight = FontWeight.Bold)
             }
         }

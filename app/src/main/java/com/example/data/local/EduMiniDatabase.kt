@@ -1073,6 +1073,9 @@ interface EduMiniDao {
     @Query("SELECT COUNT(*) FROM questions WHERE draft_id = :draftId")
     suspend fun countQuestionsForDraft(draftId: String): Int
 
+    @Query("SELECT * FROM questions WHERE draft_id = :draftId ORDER BY created_at ASC")
+    suspend fun getQuestionsForDraft(draftId: String): List<QuestionEntity>
+
     @Query("UPDATE questions SET reviewed = 1 WHERE draft_id = :draftId")
     suspend fun approveQuestionsForDraft(draftId: String): Int
 
@@ -1227,8 +1230,77 @@ interface EduMiniDao {
     @Query("SELECT * FROM learning_objectives WHERE workspace_id = :workspaceId ORDER BY book_key, unit_key, lesson_key, objective_key")
     fun observeLearningObjectivesForWorkspace(workspaceId: String): Flow<List<LearningObjectiveEntity>>
 
+    @Query("SELECT * FROM learning_objectives WHERE id = :objectiveId LIMIT 1")
+    suspend fun getLearningObjective(objectiveId: String): LearningObjectiveEntity?
+
+    @Query("""
+        UPDATE learning_objectives
+        SET title = :title,
+            description = :description,
+            performance_indicator = :performanceIndicator,
+            cognitive_level = :cognitiveLevel,
+            source_evidence = :sourceEvidence,
+            priority = :priority
+        WHERE id = :objectiveId
+    """)
+    suspend fun updateLearningObjective(
+        objectiveId: String,
+        title: String,
+        description: String,
+        performanceIndicator: String,
+        cognitiveLevel: String,
+        sourceEvidence: String,
+        priority: String
+    ): Int
+
+    @Query("DELETE FROM objective_concepts WHERE objective_id = :objectiveId")
+    suspend fun deleteObjectiveConceptMappingsByObjective(objectiveId: String)
+
+    @Query("DELETE FROM learning_objectives WHERE id = :objectiveId")
+    suspend fun deleteLearningObjectiveById(objectiveId: String)
+
+    @Transaction
+    suspend fun deleteLearningObjectiveGraph(objectiveId: String) {
+        deleteObjectiveConceptMappingsByObjective(objectiveId)
+        deleteLearningObjectiveById(objectiveId)
+    }
+
     @Query("SELECT * FROM objective_concepts WHERE workspace_id = :workspaceId ORDER BY objective_id, concept_id")
     fun observeObjectiveConceptMappingsForWorkspace(workspaceId: String): Flow<List<ObjectiveConceptEntity>>
+
+    @Query("""
+        SELECT DISTINCT c.* FROM concepts c
+        INNER JOIN objective_concepts oc ON oc.concept_id = c.id AND oc.workspace_id = c.workspace_id
+        INNER JOIN learning_objectives lo ON lo.id = oc.objective_id AND lo.workspace_id = oc.workspace_id
+        WHERE c.workspace_id = :workspaceId
+          AND lo.book_key = :bookKey
+          AND lo.unit_key = :unitKey
+          AND lo.lesson_key = :lessonKey
+        ORDER BY c.title COLLATE NOCASE
+    """)
+    suspend fun getConceptsForLesson(
+        workspaceId: String,
+        bookKey: String,
+        unitKey: String,
+        lessonKey: String
+    ): List<ConceptEntity>
+
+    @Query("""
+        SELECT DISTINCT c.* FROM concepts c
+        INNER JOIN objective_concepts oc ON oc.concept_id = c.id AND oc.workspace_id = c.workspace_id
+        INNER JOIN learning_objectives lo ON lo.id = oc.objective_id AND lo.workspace_id = oc.workspace_id
+        WHERE c.workspace_id = :workspaceId
+          AND lo.book_key = :bookKey
+          AND lo.unit_key = :unitKey
+          AND lo.lesson_key = :lessonKey
+        ORDER BY c.title COLLATE NOCASE
+    """)
+    fun observeConceptsForLesson(
+        workspaceId: String,
+        bookKey: String,
+        unitKey: String,
+        lessonKey: String
+    ): Flow<List<ConceptEntity>>
 
     @Query("""
         SELECT oc.* FROM objective_concepts oc
@@ -1249,11 +1321,36 @@ interface EduMiniDao {
     @Query("UPDATE concepts SET title = :title, description = :description, source_evidence = :sourceEvidence WHERE id = :conceptId AND review_status = 'DRAFT'")
     suspend fun updateConceptDraft(conceptId: String, title: String, description: String, sourceEvidence: String): Int
 
+    @Query("UPDATE concepts SET title = :title, description = :description, source_evidence = :sourceEvidence WHERE id = :conceptId")
+    suspend fun updateConceptDetails(conceptId: String, title: String, description: String, sourceEvidence: String): Int
+
+    @Query("DELETE FROM question_concepts WHERE concept_id = :conceptId")
+    suspend fun deleteQuestionConceptMappingsByConcept(conceptId: String)
+
+    @Query("DELETE FROM objective_concepts WHERE concept_id = :conceptId")
+    suspend fun deleteObjectiveConceptMappingsByConcept(conceptId: String)
+
+    @Query("DELETE FROM concepts WHERE id = :conceptId")
+    suspend fun deleteConceptById(conceptId: String)
+
+    @Transaction
+    suspend fun deleteConceptGraph(conceptId: String) {
+        deleteQuestionConceptMappingsByConcept(conceptId)
+        deleteObjectiveConceptMappingsByConcept(conceptId)
+        deleteConceptById(conceptId)
+    }
+
     @Query("UPDATE concepts SET review_status = 'APPROVED', approved_at = :approvedAt, approved_by = :approvedBy WHERE id = :conceptId AND review_status = 'DRAFT'")
     suspend fun approveConcept(conceptId: String, approvedAt: String, approvedBy: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertQuestionConceptMappings(mappings: List<QuestionConceptEntity>)
+
+    @Transaction
+    suspend fun replaceMappingsForConcept(conceptId: String, mappings: List<QuestionConceptEntity>) {
+        deleteQuestionConceptMappingsByConcept(conceptId)
+        if (mappings.isNotEmpty()) insertQuestionConceptMappings(mappings)
+    }
 
     @Query("""
         SELECT qc.concept_id FROM question_concepts qc
@@ -1344,6 +1441,28 @@ interface EduMiniDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAssessment(assessment: AssessmentEntity)
 
+    @Query("""
+        UPDATE assessments
+        SET title = :title,
+            kind = :kind,
+            question_ids_json = :questionIdsJson,
+            time_limit_minutes = :timeLimitMinutes,
+            pass_score_percent = :passScorePercent,
+            proctored = :proctored,
+            ai_questions_only = :aiQuestionsOnly
+        WHERE id = :assessmentId
+    """)
+    suspend fun updateAssessment(
+        assessmentId: String,
+        title: String,
+        kind: String,
+        questionIdsJson: String,
+        timeLimitMinutes: Int,
+        passScorePercent: Int,
+        proctored: Boolean,
+        aiQuestionsOnly: Boolean
+    ): Int
+
     @Query("DELETE FROM assessments WHERE id = :assessmentId")
     suspend fun deleteAssessmentById(assessmentId: String)
 
@@ -1378,6 +1497,20 @@ interface EduMiniDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTeacherNote(note: TeacherNoteEntity)
+
+    @Query("""
+        DELETE FROM teacher_notes
+        WHERE workspace_id = :workspaceId
+          AND book_key = :bookKey
+          AND unit_key = :unitKey
+          AND lesson_key = :lessonKey
+    """)
+    suspend fun deleteTeacherNote(
+        workspaceId: String,
+        bookKey: String,
+        unitKey: String,
+        lessonKey: String
+    )
 
     @Query("SELECT * FROM prompt_templates ORDER BY created_at DESC")
     fun observePromptTemplates(): Flow<List<PromptTemplateEntity>>
@@ -1840,8 +1973,8 @@ abstract class EduMiniDatabase : RoomDatabase() {
                     "edu-mini-local.db"
                 )
                     .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30)
-                    .fallbackToDestructiveMigration()
-                    .fallbackToDestructiveMigrationOnDowngrade()
+                    .fallbackToDestructiveMigration(true)
+                    .fallbackToDestructiveMigrationOnDowngrade(true)
                     .addCallback(CurriculumCatalogSeedCallback())
                     .build()
                     .also { instance = it }

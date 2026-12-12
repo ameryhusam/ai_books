@@ -184,10 +184,11 @@ object QuestionBankEngine {
             payloads.forEachIndexed { index, question ->
                 append("### السؤال ").append(index + 1).append("\n\n")
                 append(question.prompt).append("\n\n")
-                if (question.conceptTag.isNotBlank()) append("**المفهوم:** ").append(question.conceptTag).append("\n\n")
-                if (question.conceptKeys.isNotEmpty()) {
-                    append("**مفاتيح المفاهيم المقترحة للمراجعة:** ")
-                    append(question.conceptKeys.joinToString("، "))
+                if (question.conceptTag.isNotBlank()) {
+                    append("**المفهوم:** ").append(question.conceptTag)
+                    if (question.conceptId.isNotBlank()) {
+                        append(" (`").append(question.conceptId).append("`)")
+                    }
                     append("\n\n")
                 }
                 if (question.options.isNotEmpty()) {
@@ -317,7 +318,7 @@ object QuestionBankEngine {
                 options = options,
                 correctAnswer = payload.correctAnswer.trim(),
                 conceptTag = payload.conceptTag.trim(),
-                conceptKeys = payload.conceptKeys.map { LearningMapParser.normalizeKey(it) }.filter { it.isNotBlank() }.distinct(),
+                conceptId = payload.conceptId.trim(),
                 rationale = payload.rationale.trim(),
                 sourcePages = payload.sourcePages.trim()
             )
@@ -344,8 +345,8 @@ object QuestionBankEngine {
                 reviewed = false,
                 createdAt = createdAt,
                 conceptTag = payload.conceptTag.ifBlank { lesson.title },
-                conceptKeys = payload.conceptKeys,
-                sourceType = QuestionSourceType.AI_GENERATED
+                sourceType = QuestionSourceType.AI_GENERATED,
+                linkedConceptId = payload.conceptId
             )
         }
         val expectedDistribution = QuestionResponseContract.expectedDistribution(expectedCount, selectedTypeIds)
@@ -464,6 +465,7 @@ object QuestionBankEngine {
 
             val conceptTag = firstStr(obj, "conceptTag", "concept", "topic", "skill")
                 .ifBlank { lesson.title }
+            val conceptId = firstStr(obj, "conceptId")
 
             QuestionItem(
                 id = parsedId,
@@ -490,7 +492,8 @@ object QuestionBankEngine {
                 responseSchemaJson = firstStr(obj, "responseSchemaJson"),
                 sourceIndexSha256 = firstStr(obj, "sourceIndexSha256"),
                 sourceType = sourceType,
-                includedInLessonPassQuiz = includedInLessonPassQuiz
+                includedInLessonPassQuiz = includedInLessonPassQuiz,
+                linkedConceptId = conceptId
             )
         }
     }

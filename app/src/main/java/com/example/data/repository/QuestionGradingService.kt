@@ -139,6 +139,32 @@ class QuestionGradingService(
         }
     }
 
+    suspend fun updateConcept(
+        conceptId: String,
+        title: String,
+        description: String,
+        sourceEvidence: String
+    ) {
+        require(conceptId.isNotBlank() && title.isNotBlank()) { "يجب إدخال عنوان المفهوم." }
+        require(sourceEvidence.isNotBlank()) { "يجب إرفاق دليل من نص الدرس للمفهوم." }
+        dao.getConcept(conceptId) ?: error("المفهوم غير موجود.")
+        check(
+            dao.updateConceptDetails(
+                conceptId = conceptId,
+                title = title.trim(),
+                description = description.trim(),
+                sourceEvidence = sourceEvidence.trim()
+            ) == 1
+        ) {
+            "تعذر تحديث بيانات المفهوم."
+        }
+    }
+
+    suspend fun deleteConcept(conceptId: String) {
+        if (conceptId.isBlank()) return
+        dao.deleteConceptGraph(conceptId)
+    }
+
     suspend fun mapQuestionToApprovedConcepts(workspaceId: String, questionId: String, conceptIds: List<String>, teacherId: String) {
         require(workspaceId.isNotBlank() && questionId.isNotBlank() && teacherId.isNotBlank() && conceptIds.isNotEmpty())
         val question = dao.getQuestionById(questionId) ?: error("السؤال غير موجود.")
@@ -152,6 +178,39 @@ class QuestionGradingService(
         }
         val now = Instant.now().toString()
         dao.insertQuestionConceptMappings(ids.map { id -> QuestionConceptEntity(workspaceId, questionId, id, now, teacherId) })
+    }
+
+    suspend fun syncApprovedConceptQuestionMappings(
+        workspaceId: String,
+        conceptId: String,
+        questionIds: List<String>,
+        teacherId: String
+    ) {
+        require(workspaceId.isNotBlank() && conceptId.isNotBlank() && teacherId.isNotBlank())
+        val concept = dao.getConcept(conceptId) ?: error("المفهوم غير موجود.")
+        require(concept.workspaceId == workspaceId && concept.reviewStatus == "APPROVED") {
+            "لا يمكن ربط الأسئلة إلا بمفهوم معتمد من مساحة العمل نفسها."
+        }
+        val uniqueQuestionIds = questionIds.distinct()
+        uniqueQuestionIds.forEach { qId ->
+            val question = dao.getQuestionById(qId) ?: error("أحد الأسئلة المحددة غير موجود.")
+            require(question.workspaceId == workspaceId && question.reviewed) {
+                "لا يمكن ربط المفهوم إلا بأسئلة معتمدة من مساحة العمل الحالية."
+            }
+        }
+        val now = Instant.now().toString()
+        dao.replaceMappingsForConcept(
+            conceptId = conceptId,
+            mappings = uniqueQuestionIds.map { qId ->
+                QuestionConceptEntity(
+                    workspaceId = workspaceId,
+                    questionId = qId,
+                    conceptId = conceptId,
+                    approvedAt = now,
+                    approvedBy = teacherId
+                )
+            }
+        )
     }
 
     suspend fun recordResponses(

@@ -271,6 +271,18 @@ fun QuestionAnswerInputArea(
             val rightPool = remember(question.id) { pairs.map { it.second }.reversed() }
             var selectedLeft by remember(question.id) { mutableIntStateOf(0) }
             val chosen = remember(question.id) { mutableStateMapOf<String, String>() }
+            LaunchedEffect(question.id, currentAnswer) {
+                val parsed = currentAnswer.split(";")
+                    .mapNotNull { entry ->
+                        val parts = entry.split("=", limit = 2).map { it.trim() }
+                        if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                            parts[0] to parts[1]
+                        } else null
+                    }
+                    .toMap()
+                chosen.clear()
+                chosen.putAll(parsed)
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("اختر العبارة ثم اختر ما يناسبها:", style = MaterialTheme.typography.labelMedium, color = EduMuted)

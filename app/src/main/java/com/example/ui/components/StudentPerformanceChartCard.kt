@@ -92,6 +92,7 @@ fun StudentPerformanceChartCard(
     activeLearner: LearnerProfile,
     availableLearners: List<LearnerProfile>,
     availableGrades: List<String> = emptyList(),
+    gradeNamesByKey: Map<String, String> = emptyMap(),
     onSelectLearner: (String) -> Unit,
     onAddLearner: (String, String?) -> Unit,
     onSelectConceptForReinforcement: (String?) -> Unit,
@@ -222,7 +223,9 @@ fun StudentPerformanceChartCard(
                             tint = if (isSelected) EduWhite else EduMuted,
                             modifier = Modifier.size(14.dp)
                         )
-                        val gradeSuffix = profile.enrolledGradeKey?.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                        val gradeSuffix = profile.enrolledGradeKey?.takeIf { it.isNotBlank() }?.let { key ->
+                            " • ${com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(key, gradeNamesByKey)}"
+                        }.orEmpty()
                         Text(
                             text = "${profile.displayName}$gradeSuffix",
                             style = MaterialTheme.typography.labelMedium,
@@ -351,7 +354,7 @@ fun StudentPerformanceChartCard(
                         ) {
                             availableGrades.forEach { grade ->
                                 EduPill(
-                                    text = grade,
+                                    text = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(grade, gradeNamesByKey),
                                     active = newLearnerGrade.equals(grade, ignoreCase = true),
                                     onClick = { newLearnerGrade = grade },
                                     testTag = "add_learner_grade_$grade"
@@ -381,7 +384,10 @@ fun StudentPerformanceChartCard(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddLearnerDialog = false }) {
+                TextButton(
+                    onClick = { showAddLearnerDialog = false },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
                     Text("إلغاء", color = EduMuted)
                 }
             }
@@ -658,6 +664,7 @@ private fun ConceptBarRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
+            .minimumInteractiveComponentSize()
             .clickable(onClick = onClick)
             .testTag("concept_chart_bar_${concept.conceptTag}")
     ) {

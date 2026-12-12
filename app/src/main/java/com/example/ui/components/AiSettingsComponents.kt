@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -695,6 +696,12 @@ fun ApiKeyManagementHeaderAndForm(
 ) {
     val colors = MaterialTheme.colorScheme
     var showFormApiKey by remember { mutableStateOf(false) }
+    var validationAttempted by remember(isAddFormExpanded, form.editingProviderId, form.provider) { mutableStateOf(false) }
+    val trimmedApiKey = form.apiKey.trim()
+    val trimmedBaseUrl = form.baseUrl.trim()
+    val isApiKeyValid = trimmedApiKey.isNotEmpty()
+    val isBaseUrlValid = form.provider != ProviderType.OPENAI_COMPATIBLE ||
+        ((trimmedBaseUrl.startsWith("https://") || trimmedBaseUrl.startsWith("http://")) && trimmedBaseUrl.length >= 10)
     val formVisible = isAddFormExpanded || form.editingProviderId != null
 
     AiSettingsCard(modifier = modifier.fillMaxWidth()) {
@@ -829,17 +836,52 @@ fun ApiKeyManagementHeaderAndForm(
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.onSurface
                         )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             ProviderType.entries.forEach { type ->
-                                EduPill(
-                                    text = type.displayName,
-                                    active = form.provider == type,
+                                val selected = form.provider == type
+                                Surface(
+                                    selected = selected,
                                     onClick = { onSelectProviderType(type) },
-                                    testTag = "provider_type_${type.id}"
-                                )
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) colors.primaryContainer else colors.surface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) colors.primary else colors.outlineVariant
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("provider_type_${type.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = colors.onPrimaryContainer,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                        }
+                                        Text(
+                                            text = type.displayName,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -859,6 +901,10 @@ fun ApiKeyManagementHeaderAndForm(
                             value = form.baseUrl,
                             onValueChange = onBaseUrlChange,
                             singleLine = true,
+                            isError = validationAttempted && !isBaseUrlValid,
+                            supportingText = if (validationAttempted && !isBaseUrlValid) {
+                                { Text("أدخل رابطاً صالحاً يبدأ بـ http:// أو https://") }
+                            } else null,
                             shape = RoundedCornerShape(12.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = colors.surface,
@@ -881,6 +927,10 @@ fun ApiKeyManagementHeaderAndForm(
                         value = form.apiKey,
                         onValueChange = onApiKeyChange,
                         singleLine = true,
+                        isError = validationAttempted && !isApiKeyValid,
+                        supportingText = if (validationAttempted && !isApiKeyValid) {
+                            { Text("مفتاح API مطلوب ولا يمكن تركه فارغاً.") }
+                        } else null,
                         visualTransformation = if (showFormApiKey) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
                             IconButton(
@@ -948,6 +998,7 @@ fun ApiKeyManagementHeaderAndForm(
                         if (form.editingProviderId != null) {
                             OutlinedButton(
                                 onClick = {
+                                    validationAttempted = false
                                     onSetAddFormExpanded(false)
                                     onCancelEditProvider()
                                 },
@@ -962,8 +1013,13 @@ fun ApiKeyManagementHeaderAndForm(
                     EduYellowButton(
                         text = if (form.editingProviderId != null) "حفظ المفتاح" else stringResource(R.string.settings_add_api_cta),
                         onClick = {
-                            onAddOrUpdateProvider()
-                            onSetAddFormExpanded(false)
+                            if (isApiKeyValid && isBaseUrlValid) {
+                                validationAttempted = false
+                                onAddOrUpdateProvider()
+                                onSetAddFormExpanded(false)
+                            } else {
+                                validationAttempted = true
+                            }
                         },
                         icon = Icons.Rounded.Add,
                         testTag = "add_provider_button"

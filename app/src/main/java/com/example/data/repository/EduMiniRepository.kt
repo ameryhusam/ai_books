@@ -75,6 +75,7 @@ import com.example.model.InteractivePackageReport
 import com.example.model.LearningLessonNode
 import com.example.model.LearningNodeStatus
 import com.example.model.LearningUnitPath
+import com.example.model.LessonConceptOption
 import com.example.model.LessonQuizCompletionResult
 import com.example.model.LessonRef
 import com.example.model.LessonTextRecord
@@ -290,10 +291,47 @@ class EduMiniRepository(
         }
     }
 
+    suspend fun loadAllCurriculumComponentsBySubject(
+        subjectKeys: Set<String>
+    ): Map<String, List<com.example.ui.CurriculumComponentOption>> {
+        val catalog = curriculumCatalogDao ?: return emptyMap()
+        return subjectKeys.associate { rawKey ->
+            val key = rawKey.trim().uppercase(java.util.Locale.ROOT)
+            key to catalog.getAllComponentsForSubject(key).map { entry ->
+                com.example.ui.CurriculumComponentOption(
+                    key = entry.catalogKey,
+                    displayName = entry.displayName,
+                    isEnabled = entry.isEnabled,
+                    isBuiltIn = entry.isBuiltIn
+                )
+            }
+        }
+    }
+
     suspend fun registerCurriculumComponent(subjectKey: String, componentKey: String, displayName: String) {
         val catalog = curriculumCatalogDao
             ?: throw IllegalStateException("كتالوج الأقسام غير متاح في مستودع البيانات.")
         catalog.registerCustomComponent(subjectKey, componentKey, displayName)
+    }
+
+    suspend fun renameCurriculumComponent(componentKey: String, newDisplayName: String) {
+        val catalog = curriculumCatalogDao
+            ?: throw IllegalStateException("كتالوج الأقسام غير متاح في مستودع البيانات.")
+        val normalizedKey = componentKey.trim().uppercase(java.util.Locale.ROOT)
+        val trimmedName = newDisplayName.trim()
+        require(trimmedName.isNotBlank()) { "اسم القسم لا يمكن أن يكون فارغاً." }
+        val existing = catalog.getEntry("COMPONENT", normalizedKey)
+            ?: throw IllegalArgumentException("القسم غير مسجل في كتالوج Room.")
+        catalog.updateDisplayName("COMPONENT", existing.catalogKey, trimmedName)
+    }
+
+    suspend fun setCurriculumComponentEnabled(componentKey: String, enabled: Boolean) {
+        val catalog = curriculumCatalogDao
+            ?: throw IllegalStateException("كتالوج الأقسام غير متاح في مستودع البيانات.")
+        val normalizedKey = componentKey.trim().uppercase(java.util.Locale.ROOT)
+        val existing = catalog.getEntry("COMPONENT", normalizedKey)
+            ?: throw IllegalArgumentException("القسم غير مسجل في كتالوج Room.")
+        catalog.setEnabled("COMPONENT", existing.catalogKey, enabled)
     }
 
     suspend fun getWorkspaceSnapshot(workspaceId: String? = null): ImportedWorkspace? =
@@ -2804,26 +2842,23 @@ class EduMiniRepository(
         // Question JSON is derived from the canonical question-content contract, not a second editable template schema.
         val responseSchema = when (task) {
             TaskType.QUESTIONS -> QuestionResponseContract.schemaFor(questionTypeIds, difficultyHint)
+            TaskType.OBJECTIVES, TaskType.CONCEPTS,
             TaskType.SOURCE_QUESTIONS, TaskType.EDUCATIONAL_ACTIVITIES, TaskType.INTERACTIVE_LESSON,
             TaskType.CONTENT_REVIEW -> BookIndexPromptRegistry.blueprintFor(task).schemaSnippet
             else -> activeTemplate?.responseSchemaJson.orEmpty()
         }
-        // These contracts protect verbatim source questions, stable question references,
+        // These contracts protect verbatim source questions, stable learning maps,
         // and the activity package parser. User response mappings must not rewrite their payloads.
         val contractLockedTasks = setOf(
+            TaskType.OBJECTIVES,
+            TaskType.CONCEPTS,
             TaskType.SOURCE_QUESTIONS,
             TaskType.EDUCATIONAL_ACTIVITIES,
             TaskType.INTERACTIVE_LESSON,
             TaskType.CONTENT_REVIEW
         )
         val responseMapping = if (task == TaskType.QUESTIONS || task in contractLockedTasks) "" else activeTemplate?.responseMappingJson.orEmpty()
-        val responseFormat = if (task in setOf(
-                TaskType.QUESTIONS,
-                TaskType.SOURCE_QUESTIONS,
-                TaskType.EDUCATIONAL_ACTIVITIES,
-                TaskType.INTERACTIVE_LESSON,
-                TaskType.CONTENT_REVIEW
-            )) {
+        val responseFormat = if (task == TaskType.QUESTIONS || task in contractLockedTasks) {
             "json"
         } else {
             activeTemplate?.responseFormat ?: if (responseSchema.isNotBlank()) "json" else "text"
@@ -3378,6 +3413,9 @@ class EduMiniRepository(
         }
         val expectedBatch = QuestionResponseContract.expectedBatchFromPrompt(draft.promptUsed)
         val alreadyStoredForDraft = dao.countQuestionsForDraft(draft.id)
+        val parsedDraftQuestions = runCatching {
+            QuestionBankEngine.parseQuestionsFromText(draft.content, draft.workspaceId, lessonRef)
+        }.getOrDefault(emptyList())
         val savedQuestions = if (alreadyStoredForDraft > 0) {
             emptyList()
         } else {
@@ -3398,55 +3436,41 @@ class EduMiniRepository(
         if (alreadyStoredForDraft == 0 && savedQuestions.isEmpty()) {
             throw IllegalArgumentException("لم يتم استخراج أسئلة صالحة من المسودة؛ لم يتم اعتمادها أو تغيير حالتها.")
         }
-        val conceptMappings = if (expectedBatch != null) {
-            val generatedQuestions = QuestionBankEngine.parseGeneratedQuestions(
-                rawText = draft.content,
-                workspaceId = draft.workspaceId,
-                lesson = lessonRef,
-                expectedCount = expectedBatch.count,
-                selectedTypeIds = expectedBatch.typeIds,
-                expectedDifficultyId = expectedBatch.difficultyId
-            )
-            val approvedConcepts = dao.getApprovedConceptsForLesson(
-                draft.workspaceId, lessonRef.bookKey, lessonRef.unitKey, lessonRef.lessonKey
-            )
-            val conceptsByKey = approvedConcepts.associateBy { it.conceptKey }
-            if (conceptsByKey.isNotEmpty()) {
-                require(generatedQuestions.all { it.conceptKeys.isNotEmpty() }) {
-                    "يجب ربط كل سؤال بمفهوم معتمد واحد على الأقل قبل اعتماد دفعة الأسئلة."
-                }
+        val approvedCount = dao.approveQuestionsForDraft(draft.id)
+        dao.updateDraftStatus(draftId, DraftStatus.APPROVED.id)
+        val approvedLessonConcepts = getLessonConceptsSnapshot(
+            workspaceId = draft.workspaceId,
+            lesson = lessonRef,
+            approvedOnly = true
+        )
+        if (approvedLessonConcepts.isNotEmpty()) {
+            val draftQuestions = dao.getQuestionsForDraft(draft.id)
+            val parsedConceptIdByFingerprint = parsedDraftQuestions
+                .filter { it.linkedConceptId.isNotBlank() }
+                .associate { it.fingerprint to it.linkedConceptId }
+            val now = Instant.now().toString()
+            val conceptMappings = draftQuestions.mapIndexedNotNull { index, entity ->
+                val rawConceptId = parsedConceptIdByFingerprint[entity.fingerprint]
+                    ?: parsedDraftQuestions.getOrNull(index)?.takeIf {
+                        it.prompt.trim() == entity.prompt.trim()
+                    }?.linkedConceptId.orEmpty()
+                val resolved = ConceptQuestionGroundingEngine.resolveApprovedConcept(
+                    rawConceptId = rawConceptId,
+                    rawConceptTag = entity.conceptTag,
+                    approvedConcepts = approvedLessonConcepts
+                ) ?: return@mapIndexedNotNull null
+                QuestionConceptEntity(
+                    workspaceId = draft.workspaceId,
+                    questionId = entity.id,
+                    conceptId = resolved.id,
+                    approvedAt = now,
+                    approvedBy = approvedBy.ifBlank { "teacher" }
+                )
             }
-            val storedByFingerprint = dao.observeQuestionsForWorkspace(draft.workspaceId).first()
-                .filter { it.draftId == draft.id }
-                .associateBy { it.fingerprint.ifBlank { QuestionBankEngine.computeFingerprint(it.prompt) } }
-            val mappingTimestamp = Instant.now().toString()
-            generatedQuestions.flatMap { generated ->
-                val question = storedByFingerprint[generated.fingerprint]
-                    ?: throw IllegalStateException("تعذر مطابقة السؤال المولّد مع سجل بنك الأسئلة الخاص بالمسودة.")
-                val keys = generated.conceptKeys.map { LearningMapParser.normalizeKey(it) }.distinct()
-                val unknownKeys = keys.filter { it !in conceptsByKey }
-                require(unknownKeys.isEmpty()) {
-                    "تحتوي الأسئلة على مفاتيح مفاهيم غير معتمدة أو لا تخص هذا الدرس: ${unknownKeys.joinToString()}."
-                }
-                keys.map { key ->
-                    val concept = conceptsByKey[key]
-                        ?: throw IllegalArgumentException("المفهوم غير متاح لهذا الدرس: $key")
-                    QuestionConceptEntity(
-                        workspaceId = draft.workspaceId,
-                        questionId = question.id,
-                        conceptId = concept.id,
-                        approvedAt = mappingTimestamp,
-                        approvedBy = approvedBy
-                    )
-                }
+            if (conceptMappings.isNotEmpty()) {
+                dao.insertQuestionConceptMappings(conceptMappings.distinctBy { it.questionId to it.conceptId })
             }
-        } else {
-            emptyList()
         }
-        if (conceptMappings.isNotEmpty()) {
-            require(approvedBy.isNotBlank()) { "يجب تحديد المعلم الذي يعتمد روابط مفاهيم الأسئلة." }
-        }
-        val approvedCount = dao.approveQuestionDraftWithConceptMappings(draft.id, conceptMappings)
         return maxOf(approvedCount, savedQuestions.size)
     }
 
@@ -3996,25 +4020,34 @@ class EduMiniRepository(
     fun observeConceptsForWorkspace(workspaceId: String): Flow<List<com.example.data.local.ConceptEntity>> =
         if (workspaceId.isBlank()) flowOf(emptyList()) else dao.observeConcepts(workspaceId)
 
-    /**
-     * Returns only teacher-approved concepts linked to approved objectives in this exact lesson.
-     * Draft artifacts are deliberately excluded from the official question-generation context.
-     */
-    suspend fun getApprovedConceptPromptContext(workspaceId: String, lesson: LessonRef): String {
-        val canonicalWorkspaceId = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
-        if (canonicalWorkspaceId.isBlank()) return ""
-        val concepts = dao.getApprovedConceptsForLesson(
-            canonicalWorkspaceId, lesson.bookKey, lesson.unitKey, lesson.lessonKey
+    fun observeConceptsForLesson(workspaceId: String, lesson: LessonRef): Flow<List<LessonConceptOption>> {
+        val canonicalWs = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
+        if (canonicalWs.isBlank()) return flowOf(emptyList())
+        return dao.observeConceptsForLesson(
+            workspaceId = canonicalWs,
+            bookKey = lesson.bookKey,
+            unitKey = lesson.unitKey,
+            lessonKey = lesson.lessonKey
+        ).map { list ->
+            list.map { with(ConceptQuestionGroundingEngine) { it.toOption() } }
+        }
+    }
+
+    suspend fun getLessonConceptsSnapshot(
+        workspaceId: String,
+        lesson: LessonRef,
+        approvedOnly: Boolean = false
+    ): List<LessonConceptOption> {
+        val canonicalWs = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
+        if (canonicalWs.isBlank()) return emptyList()
+        return dao.getConceptsForLesson(
+            workspaceId = canonicalWs,
+            bookKey = lesson.bookKey,
+            unitKey = lesson.unitKey,
+            lessonKey = lesson.lessonKey
         )
-        if (concepts.isEmpty()) return ""
-        return buildString {
-            concepts.forEach { concept ->
-                append("- conceptKey: ").append(concept.conceptKey).append("\n")
-                append("  title: ").append(concept.title).append("\n")
-                append("  description: ").append(concept.description).append("\n")
-                append("  sourceEvidence: ").append(concept.sourceEvidence).append("\n")
-            }
-        }.trim()
+            .filter { !approvedOnly || it.reviewStatus == "APPROVED" }
+            .map { with(ConceptQuestionGroundingEngine) { it.toOption() } }
     }
 
     fun observeConceptEvidence(workspaceId: String, userId: String): Flow<CanonicalConceptMasteryEvidence> =
@@ -4047,9 +4080,107 @@ class EduMiniRepository(
     suspend fun approveConcept(conceptId: String, teacherId: String) =
         questionGradingService.approveConcept(conceptId, teacherId)
 
+    suspend fun updateConcept(
+        conceptId: String,
+        title: String,
+        description: String,
+        sourceEvidence: String
+    ) = questionGradingService.updateConcept(conceptId, title, description, sourceEvidence)
+
+    suspend fun deleteConcept(conceptId: String) =
+        questionGradingService.deleteConcept(conceptId)
+
+    fun observeLearningObjectivesForWorkspace(workspaceId: String): Flow<List<com.example.data.local.LearningObjectiveEntity>> =
+        if (workspaceId.isBlank()) flowOf(emptyList()) else dao.observeLearningObjectivesForWorkspace(workspaceId)
+
+    suspend fun createLearningObjective(
+        workspaceId: String,
+        lesson: LessonRef,
+        objectiveKey: String,
+        title: String,
+        description: String,
+        performanceIndicator: String,
+        cognitiveLevel: String,
+        sourceEvidence: String,
+        priority: String,
+        createdBy: String
+    ): String {
+        val canonicalWs = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
+        require(canonicalWs.isNotBlank() && title.isNotBlank()) { "بيانات الهدف التعليمي غير مكتملة." }
+        val normalizedKey = LearningMapParser.normalizeKey(objectiveKey.ifBlank { title })
+        val id = "objective-" + UUID.nameUUIDFromBytes(
+            "$canonicalWs|${lesson.bookKey}|${lesson.unitKey}|${lesson.lessonKey}|$normalizedKey".toByteArray()
+        ).toString()
+        require(dao.getLearningObjective(id) == null) { "يوجد هدف تعليمي بنفس المفتاح لهذا الدرس بالفعل." }
+        val now = Instant.now().toString()
+        val safeActor = createdBy.ifBlank { "teacher_local" }
+        dao.upsertLearningObjective(
+            LearningObjectiveEntity(
+                id = id,
+                workspaceId = canonicalWs,
+                bookKey = lesson.bookKey,
+                unitKey = lesson.unitKey,
+                lessonKey = lesson.lessonKey,
+                objectiveKey = normalizedKey,
+                title = title.trim(),
+                description = description.trim(),
+                performanceIndicator = performanceIndicator.trim(),
+                cognitiveLevel = cognitiveLevel.trim().ifBlank { "فهم وتطبيق" },
+                sourceEvidence = sourceEvidence.trim().ifBlank { lesson.title },
+                priority = priority.trim().uppercase().ifBlank { "MEDIUM" },
+                reviewStatus = "APPROVED",
+                createdAt = now,
+                approvedAt = now,
+                approvedBy = safeActor
+            )
+        )
+        return id
+    }
+
+    suspend fun updateLearningObjective(
+        objectiveId: String,
+        title: String,
+        description: String,
+        performanceIndicator: String,
+        cognitiveLevel: String,
+        sourceEvidence: String,
+        priority: String
+    ) {
+        require(objectiveId.isNotBlank() && title.isNotBlank()) { "يجب إدخال عنوان الهدف التعليمي." }
+        dao.getLearningObjective(objectiveId) ?: error("الهدف التعليمي غير موجود.")
+        check(
+            dao.updateLearningObjective(
+                objectiveId = objectiveId,
+                title = title.trim(),
+                description = description.trim(),
+                performanceIndicator = performanceIndicator.trim(),
+                cognitiveLevel = cognitiveLevel.trim().ifBlank { "فهم وتطبيق" },
+                sourceEvidence = sourceEvidence.trim(),
+                priority = priority.trim().uppercase().ifBlank { "MEDIUM" }
+            ) == 1
+        ) {
+            "تعذر تحديث الهدف التعليمي."
+        }
+    }
+
+    suspend fun deleteLearningObjective(objectiveId: String) {
+        if (objectiveId.isBlank()) return
+        dao.deleteLearningObjectiveGraph(objectiveId)
+    }
+
+    fun observeQuestionConceptMappingsForWorkspace(workspaceId: String): Flow<List<QuestionConceptEntity>> =
+        if (workspaceId.isBlank()) flowOf(emptyList()) else dao.observeQuestionConceptMappingsForWorkspace(workspaceId)
+
     suspend fun mapQuestionToApprovedConcepts(
         workspaceId: String, questionId: String, conceptIds: List<String>, teacherId: String
     ) = questionGradingService.mapQuestionToApprovedConcepts(workspaceId, questionId, conceptIds, teacherId)
+
+    suspend fun syncApprovedConceptQuestionMappings(
+        workspaceId: String,
+        conceptId: String,
+        questionIds: List<String>,
+        teacherId: String
+    ) = questionGradingService.syncApprovedConceptQuestionMappings(workspaceId, conceptId, questionIds, teacherId)
 
     suspend fun recordLessonQuizAttempt(
         workspaceId: String,
@@ -4245,6 +4376,7 @@ class EduMiniRepository(
             val completionPoints = if (isCompleted) POINTS_LESSON_COMPLETED else 0
             val lessonPoints = draftPoints + pkgPoints + completionPoints
 
+            val passQuizQuestions = LessonQuizSourcePolicy.filterSelectedLessonPassQuizQuestions(lQuestions, lesson)
             LearningLessonNode(
                 lesson = lesson,
                 status = status,
@@ -4258,7 +4390,8 @@ class EduMiniRepository(
                 questionsCount = lQuestions.size,
                 quizAttemptedCount = lessonAttemptCount,
                 quizPassed = isCompleted,
-                hasGeneratedMaterials = publishedDraftsCount > 0 || publishedPkgsCount > 0 || lQuestions.isNotEmpty()
+                hasGeneratedMaterials = publishedDraftsCount > 0 || publishedPkgsCount > 0 || lQuestions.isNotEmpty(),
+                passQuizQuestionsCount = passQuizQuestions.size
             )
         }
 
@@ -4292,14 +4425,24 @@ class EduMiniRepository(
             )
         }
 
+        val bookByKey = workspace.books.associateBy { it.bookKey }
+        val unitMetaByKey = workspace.units.associateBy { it.bookKey to it.unitKey }
+        val bookOrderByKey = workspace.books.mapIndexed { index, book -> book.bookKey to index }.toMap()
+
         val unitPaths = nodes
             .groupBy { Triple(it.lesson.bookKey, it.lesson.unitKey, it.lesson.unitTitle) }
             .map { (key, uNodes) ->
-                val uCompleted = uNodes.count { it.isCompleted }
-                val uTotal = uNodes.size
-                val uInProgress = uNodes.count { !it.isCompleted && it.quizAttemptedCount > 0 }
-                val uQuestions = uNodes.sumOf { it.questionsCount }
-                val uGenerated = uNodes.sumOf {
+                val sortedNodes = uNodes.sortedWith(
+                    compareBy<LearningLessonNode> { it.lesson.sortOrder }.thenBy { it.lesson.lessonKey }
+                )
+                val unitMeta = unitMetaByKey[key.first to key.second]
+                val book = bookByKey[key.first]
+                val firstLesson = sortedNodes.firstOrNull()?.lesson
+                val uCompleted = sortedNodes.count { it.isCompleted }
+                val uTotal = sortedNodes.size
+                val uInProgress = sortedNodes.count { !it.isCompleted && it.quizAttemptedCount > 0 }
+                val uQuestions = sortedNodes.sumOf { it.questionsCount }
+                val uGenerated = sortedNodes.sumOf {
                     it.approvedDraftsCount + it.publishedPackagesCount + it.questionsCount
                 }
                 val uStatus = when {
@@ -4309,18 +4452,28 @@ class EduMiniRepository(
                 }
                 LearningUnitPath(
                     unitKey = "${key.first}_${key.second}",
-                    unitTitle = key.third,
-                    bookTitle = uNodes.firstOrNull()?.lesson?.bookTitle.orEmpty(),
+                    unitTitle = unitMeta?.title?.takeIf { it.isNotBlank() } ?: key.third,
+                    bookTitle = book?.title ?: firstLesson?.bookTitle.orEmpty(),
                     completedCount = uCompleted,
                     totalCount = uTotal,
                     completionPercent = if (uTotal == 0) 0 else ((uCompleted * 100f) / uTotal).toInt(),
-                    nodes = uNodes,
+                    nodes = sortedNodes,
                     status = uStatus,
                     questionsCount = uQuestions,
                     generatedContentCount = uGenerated,
-                    inProgressCount = uInProgress
+                    inProgressCount = uInProgress,
+                    bookKey = key.first,
+                    subjectKey = book?.subjectKey ?: firstLesson?.subjectKey.orEmpty(),
+                    componentKey = book?.componentKey ?: firstLesson?.componentKey,
+                    partKey = unitMeta?.partKey ?: firstLesson?.partKey ?: book?.partKey,
+                    sortOrder = unitMeta?.sortOrder ?: Int.MAX_VALUE
                 )
             }
+            .sortedWith(
+                compareBy<LearningUnitPath> { bookOrderByKey[it.bookKey] ?: Int.MAX_VALUE }
+                    .thenBy { it.sortOrder }
+                    .thenBy { it.unitKey }
+            )
 
         val activityDates = MilestoneBadgeEngine.collectActivityDates(
             studyDayStrings = studyDayStrings,
@@ -4367,18 +4520,41 @@ class EduMiniRepository(
         val assessmentXpSum = assessmentAttempts.sumOf { it.earnedXp.coerceAtLeast(0) }
         val badgeBonusSum = badges.filter { it.unlocked }.sumOf { it.pointsBonus }
         val totalPoints = lessonPointsSum + badgeBonusSum + assessmentXpSum
-        val pointsPerLevel = 150
-        val level = (totalPoints / pointsPerLevel) + 1
-        val pointsIntoLevel = totalPoints % pointsPerLevel
-        val levelTitle = when (level) {
-            1 -> "مستكشف المعرفة"
-            2 -> "باني المسار"
-            3 -> "مُصمّم الدروس"
-            4 -> "خبير التعلّم الذكي"
-            else -> "رائد الإبداع التعليمي"
-        }
+        val levelStats = com.example.domain.progress.LearningProgressCalculator.resolveLevelStats(totalPoints)
+        val level = levelStats.level
+        val pointsPerLevel = levelStats.pointsPerLevel
+        val pointsIntoLevel = levelStats.pointsIntoLevel
+        val levelTitle = levelStats.levelTitle
 
-        val nextRecommended = nodes.firstOrNull { !it.isCompleted }?.lesson ?: nodes.firstOrNull()?.lesson
+        val weakConceptKeys = weakConcepts.map { it.conceptTag.trim().lowercase() }.toSet()
+        val weakCompoundLessonKeys = weakConcepts.mapNotNull { c ->
+            val lKey = c.lessonKey?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val bKey = c.bookKey?.takeIf { it.isNotBlank() }
+            val uKey = c.unitKey?.takeIf { it.isNotBlank() }
+            Triple(bKey, uKey, lKey)
+        }.toSet()
+        val completedSequenceKeys = nodes.filter { it.isCompleted }
+            .map { LessonSequenceGate.key(it.lesson) }
+            .toSet()
+        val unlockedIncompleteNodes = nodes.filter { node ->
+            if (node.isCompleted) return@filter false
+            val bookLessons = nodesByBook[node.lesson.bookKey].orEmpty().map { it.lesson }
+            LessonSequenceGate.isUnlocked(node.lesson, bookLessons, completedSequenceKeys)
+        }
+        val nextRecommended = unlockedIncompleteNodes.firstOrNull { node ->
+            val exactTriple = Triple(node.lesson.bookKey, node.lesson.unitKey, node.lesson.lessonKey)
+            val unitFallbackTriple = Triple(node.lesson.bookKey, null, node.lesson.lessonKey)
+            val legacyLessonOnlyTriple = Triple(null, null, node.lesson.lessonKey)
+            node.quizAttemptedCount > 0 ||
+                exactTriple in weakCompoundLessonKeys ||
+                unitFallbackTriple in weakCompoundLessonKeys ||
+                legacyLessonOnlyTriple in weakCompoundLessonKeys ||
+                node.lesson.title.trim().lowercase() in weakConceptKeys
+        }?.lesson
+            ?: unlockedIncompleteNodes.firstOrNull { it.hasGeneratedMaterials }?.lesson
+            ?: unlockedIncompleteNodes.firstOrNull()?.lesson
+            ?: nodes.firstOrNull { !it.isCompleted }?.lesson
+            ?: nodes.firstOrNull()?.lesson
 
         return DashboardSummary(
             hasWorkspace = true,
@@ -4546,6 +4722,35 @@ class EduMiniRepository(
             require(reason == null) { reason.orEmpty() }
         }
         dao.updateQuestionLessonPassQuizMembership(questionId, included)
+    }
+
+    suspend fun includeEligibleLessonQuestionsInPassQuiz(
+        workspaceId: String,
+        lesson: LessonRef,
+        maxToAdd: Int = 5
+    ): Int {
+        val canonicalWs = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
+        val allQuestions = dao.observeQuestionsForWorkspace(canonicalWs).first().map { it.toModel() }
+        val lessonQuestions = allQuestions.filter {
+            it.bookKey == lesson.bookKey &&
+                it.unitKey == lesson.unitKey &&
+                it.lessonKey == lesson.lessonKey
+        }
+        val eligibleUnlinked = lessonQuestions
+            .filter { !it.includedInLessonPassQuiz && LessonQuizSourcePolicy.isEligibleForLessonPassQuiz(it, lesson) }
+            .sortedBy { q ->
+                when (q.sourceType) {
+                    QuestionSourceType.BOOK_EXTRACTED -> 0
+                    QuestionSourceType.MANUAL -> 1
+                    QuestionSourceType.AI_GENERATED, QuestionSourceType.AI_REFORMULATED -> 2
+                    QuestionSourceType.INTERACTIVE_CHECKPOINT, QuestionSourceType.LEGACY_UNKNOWN -> 3
+                }
+            }
+            .take(maxToAdd.coerceAtLeast(1))
+        eligibleUnlinked.forEach { q ->
+            dao.updateQuestionLessonPassQuizMembership(q.id, true)
+        }
+        return eligibleUnlinked.size
     }
 
     suspend fun deleteQuestion(questionId: String) {
@@ -5312,6 +5517,36 @@ class EduMiniRepository(
         return record
     }
 
+    suspend fun updateAssessment(
+        assessmentId: String,
+        title: String,
+        kind: AssessmentKind,
+        questionIds: List<String>,
+        timeLimitMinutes: Int,
+        passScorePercent: Int,
+        proctored: Boolean,
+        aiQuestionsOnly: Boolean
+    ) {
+        val cleanIds = questionIds.distinct()
+        require(assessmentId.isNotBlank() && title.isNotBlank() && cleanIds.isNotEmpty()) {
+            "بيانات التقييم غير مكتملة."
+        }
+        check(
+            dao.updateAssessment(
+                assessmentId = assessmentId,
+                title = title.trim(),
+                kind = kind.id,
+                questionIdsJson = json.encodeToString(cleanIds),
+                timeLimitMinutes = timeLimitMinutes.coerceIn(0, 180),
+                passScorePercent = passScorePercent.coerceIn(10, 100),
+                proctored = proctored,
+                aiQuestionsOnly = aiQuestionsOnly
+            ) == 1
+        ) {
+            "التقييم غير موجود أو تعذر تحديثه."
+        }
+    }
+
     suspend fun deleteAssessment(assessmentId: String) {
         dao.deleteAssessmentById(assessmentId)
     }
@@ -5552,6 +5787,12 @@ class EduMiniRepository(
                 updatedAt = Instant.now().toString()
             )
         )
+    }
+
+    suspend fun deleteTeacherNote(workspaceId: String, lesson: LessonRef) {
+        val canonicalWs = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
+        if (canonicalWs.isBlank()) return
+        dao.deleteTeacherNote(canonicalWs, lesson.bookKey, lesson.unitKey, lesson.lessonKey)
     }
 
     fun observePromptTemplates(): Flow<List<PromptTemplateRecord>> {
@@ -6228,7 +6469,8 @@ class EduMiniRepository(
                 task = TaskType.OBJECTIVES,
                 instructions = BookIndexPromptRegistry.blueprintFor(TaskType.OBJECTIVES).quickInstructions,
                 isBuiltIn = true,
-                responseSchemaJson = BookIndexPromptRegistry.blueprintFor(TaskType.OBJECTIVES).schemaSnippet
+                responseSchemaJson = BookIndexPromptRegistry.blueprintFor(TaskType.OBJECTIVES).schemaSnippet,
+                responseFormat = "json"
             ),
             PromptTemplateRecord(
                 id = "builtin_vocab_cards",
@@ -6271,8 +6513,15 @@ class EduMiniRepository(
                 responseSchemaJson = "",
                 responseFormat = "json"
             ),
-            PromptTemplateRecord("builtin_concepts", "استخراج المفاهيم", TaskType.CONCEPTS,
-                BookIndexPromptRegistry.blueprintFor(TaskType.CONCEPTS).quickInstructions, true),
+            PromptTemplateRecord(
+                id = "builtin_concepts",
+                title = "استخراج المفاهيم",
+                task = TaskType.CONCEPTS,
+                instructions = BookIndexPromptRegistry.blueprintFor(TaskType.CONCEPTS).quickInstructions,
+                isBuiltIn = true,
+                responseSchemaJson = BookIndexPromptRegistry.blueprintFor(TaskType.CONCEPTS).schemaSnippet,
+                responseFormat = "json"
+            ),
             PromptTemplateRecord("builtin_source_questions", "أسئلة الكتاب الأصلية", TaskType.SOURCE_QUESTIONS,
                 BookIndexPromptRegistry.blueprintFor(TaskType.SOURCE_QUESTIONS).quickInstructions, true),
             PromptTemplateRecord("builtin_interactive_lesson", "درس تفاعلي شارح", TaskType.INTERACTIVE_LESSON,

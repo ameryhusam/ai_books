@@ -604,7 +604,7 @@ class AiGenerationService(
         val onReserveProvider = request.onReserveProvider
         val onProviderStateChanged = request.onProviderStateChanged
         val onAttemptFinished = request.onAttemptFinished
-        val prompt = request.prompt
+        val prompt = PromptPrivacySanitizer.sanitize(request.prompt)
 
         require(prompt.isNotBlank()) { "يجب تجهيز البرومبت قبل تنفيذ طلب AI." }
         require(requestedModelId.isNotBlank()) { "يجب اختيار نموذج من كتالوج مدير النظام." }

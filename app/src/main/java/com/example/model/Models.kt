@@ -5,30 +5,78 @@ import kotlinx.serialization.SerialInfo
 import kotlinx.serialization.json.Json
 
 @Serializable
-enum class TaskType(val id: String, val labelAr: String) {
-    EXPLANATION("explanation", "شرح الدرس"),
-    SUMMARY("summary", "ملخص الدرس"),
-    OBJECTIVES("objectives", "أهداف التعلم"),
-    VOCABULARY("vocabulary", "باني المفردات"),
-    WORKED_EXAMPLES("worked_examples", "أمثلة محلولة"),
-    LESSON_REVIEW("lesson_review", "مراجعة الدرس"),
-    DIFFICULTY_ADAPTER("difficulty_adapter", "تكييف الصعوبة"),
-    QUESTIONS("questions", "بنك الأسئلة"),
-    LESSON_TEXT("lesson_text", "استخراج نص الدرس"),
-    CONCEPTS("concepts", "استخراج المفاهيم"),
-    SOURCE_QUESTIONS("source_questions", "أسئلة الكتاب الأصلية"),
-    INTERACTIVE_LESSON("interactive_lesson", "درس تفاعلي شارح"),
-    EDUCATIONAL_ACTIVITIES("educational_activities", "الأنشطة التعليمية"),
-    ASSESSMENT("assessment", "بناء التقييم"),
-    REMEDIATION("remediation", "محتوى التقوية"),
-    CONTENT_REVIEW("content_review", "مراجعة صحة المحتوى"),
-    LEARNER_REPORT("learner_report", "تقرير المتعلم");
+enum class TaskCategory(
+    val id: String,
+    val labelAr: String,
+    val subtitleAr: String,
+    val sortOrder: Int
+) {
+    SOURCE_STRUCTURE(
+        id = "source_structure",
+        labelAr = "١. المصدر والهيكلة",
+        subtitleAr = "استخراج نص الدرس وأسئلة الكتاب الأصلية",
+        sortOrder = 1
+    ),
+    OBJECTIVES_CONCEPTS(
+        id = "objectives_concepts",
+        labelAr = "٢. الأهداف والمفاهيم",
+        subtitleAr = "أهداف التعلم وخريطة المفاهيم المرجعية",
+        sortOrder = 2
+    ),
+    EXPLANATION_LEARNING(
+        id = "explanation_learning",
+        labelAr = "٣. الشرح والتعلّم التفاعلي",
+        subtitleAr = "الشرح والملخص والمفردات والأمثلة والدروس والأنشطة التفاعلية",
+        sortOrder = 3
+    ),
+    PRACTICE_ASSESSMENT(
+        id = "practice_assessment",
+        labelAr = "٤. التدريب والتقييم",
+        subtitleAr = "بنك الأسئلة وبناء التقييم ومراجعة الدرس للطالب",
+        sortOrder = 4
+    ),
+    REMEDIATION_QA(
+        id = "remediation_qa",
+        labelAr = "٥. التقوية والتدقيق والتقارير",
+        subtitleAr = "مواءمة الصعوبة والتقوية وتدقيق الجودة وتقارير المتعلم",
+        sortOrder = 5
+    )
+}
+
+@Serializable
+enum class TaskType(
+    val id: String,
+    val labelAr: String,
+    val category: TaskCategory
+) {
+    EXPLANATION("explanation", "شرح الدرس", TaskCategory.EXPLANATION_LEARNING),
+    SUMMARY("summary", "ملخص الدرس", TaskCategory.EXPLANATION_LEARNING),
+    OBJECTIVES("objectives", "أهداف التعلم", TaskCategory.OBJECTIVES_CONCEPTS),
+    VOCABULARY("vocabulary", "باني المفردات", TaskCategory.EXPLANATION_LEARNING),
+    WORKED_EXAMPLES("worked_examples", "أمثلة محلولة", TaskCategory.EXPLANATION_LEARNING),
+    LESSON_REVIEW("lesson_review", "مراجعة الدرس (للطالب)", TaskCategory.PRACTICE_ASSESSMENT),
+    DIFFICULTY_ADAPTER("difficulty_adapter", "تكييف الصعوبة", TaskCategory.REMEDIATION_QA),
+    QUESTIONS("questions", "بنك الأسئلة", TaskCategory.PRACTICE_ASSESSMENT),
+    LESSON_TEXT("lesson_text", "استخراج نص الدرس", TaskCategory.SOURCE_STRUCTURE),
+    CONCEPTS("concepts", "استخراج المفاهيم", TaskCategory.OBJECTIVES_CONCEPTS),
+    SOURCE_QUESTIONS("source_questions", "أسئلة الكتاب الأصلية", TaskCategory.SOURCE_STRUCTURE),
+    INTERACTIVE_LESSON("interactive_lesson", "درس تفاعلي شارح", TaskCategory.EXPLANATION_LEARNING),
+    EDUCATIONAL_ACTIVITIES("educational_activities", "الأنشطة التعليمية", TaskCategory.EXPLANATION_LEARNING),
+    ASSESSMENT("assessment", "بناء التقييم", TaskCategory.PRACTICE_ASSESSMENT),
+    REMEDIATION("remediation", "محتوى التقوية", TaskCategory.REMEDIATION_QA),
+    CONTENT_REVIEW("content_review", "تدقيق صحة المحتوى", TaskCategory.REMEDIATION_QA),
+    LEARNER_REPORT("learner_report", "تقرير المتعلم", TaskCategory.REMEDIATION_QA);
 
     companion object {
         fun fromId(id: String): TaskType = when (id.trim()) {
             "interactive" -> EDUCATIONAL_ACTIVITIES // Legacy persisted task alias.
             else -> entries.firstOrNull { it.id == id.trim() } ?: EXPLANATION
         }
+
+        fun groupedByCategory(): Map<TaskCategory, List<TaskType>> =
+            TaskCategory.entries
+                .sortedBy { it.sortOrder }
+                .associateWith { cat -> entries.filter { it.category == cat } }
     }
 }
 
@@ -216,7 +264,9 @@ data class ConceptMasterySummary(
     val correctCount: Int,
     val wrongCount: Int,
     val accuracyPercent: Int,
-    val status: MasteryStatus
+    val status: MasteryStatus,
+    val bookKey: String? = null,
+    val unitKey: String? = null
 )
 
 data class LessonQuizCompletionResult(
@@ -648,7 +698,8 @@ data class LearningLessonNode(
         approvedDraftsCount > 0 ||
         packagesCount > 0 ||
         publishedPackagesCount > 0 ||
-        questionsCount > 0
+        questionsCount > 0,
+    val passQuizQuestionsCount: Int = 0
 )
 
 data class LearningUnitPath(
@@ -666,7 +717,12 @@ data class LearningUnitPath(
     },
     val questionsCount: Int = 0,
     val generatedContentCount: Int = 0,
-    val inProgressCount: Int = 0
+    val inProgressCount: Int = 0,
+    val bookKey: String = "",
+    val subjectKey: String = "",
+    val componentKey: String? = null,
+    val partKey: String? = null,
+    val sortOrder: Int = Int.MAX_VALUE
 )
 
 data class BookProgressSummary(
@@ -884,9 +940,9 @@ data class QuestionContentPayload(
     @QuestionRequiredField val correctAnswer: String,
     @QuestionRequiredField val difficulty: String,
     val conceptTag: String = "",
+    val conceptId: String = "",
     val rationale: String = "",
-    val sourcePages: String = "",
-    val conceptKeys: List<String> = emptyList()
+    val sourcePages: String = ""
 )
 
 @Serializable
@@ -941,8 +997,46 @@ data class QuestionItem(
     val sourceIndexSha256: String = "",
     val sourceType: QuestionSourceType = QuestionSourceType.LEGACY_UNKNOWN,
     val includedInLessonPassQuiz: Boolean = false,
-    /** Stable approved concept keys suggested by AI; persisted as canonical links only on teacher approval. */
-    val conceptKeys: List<String> = emptyList()
+    val linkedConceptId: String = ""
+)
+
+data class LessonConceptOption(
+    val id: String,
+    val conceptKey: String,
+    val title: String,
+    val description: String = "",
+    val reviewStatus: String = "APPROVED"
+)
+
+enum class QuestionConceptResolutionStatus {
+    LINKED,
+    UNRESOLVED,
+    UNSPECIFIED
+}
+
+data class QuestionConceptLinkDiagnostic(
+    val questionIndex: Int,
+    val promptPreview: String,
+    val rawConceptId: String,
+    val rawConceptTag: String,
+    val resolvedConceptId: String?,
+    val resolvedConceptTitle: String?,
+    val status: QuestionConceptResolutionStatus,
+    val note: String = ""
+)
+
+data class QuestionConceptCoverageReport(
+    val totalQuestions: Int = 0,
+    val linkedQuestionsCount: Int = 0,
+    val unresolvedLinksCount: Int = 0,
+    val unspecifiedConceptCount: Int = 0,
+    val approvedConceptCount: Int = 0,
+    val coveredApprovedConcepts: List<LessonConceptOption> = emptyList(),
+    val uncoveredApprovedConcepts: List<LessonConceptOption> = emptyList(),
+    val countsByApprovedConceptId: Map<String, Int> = emptyMap(),
+    val heavyConcepts: List<Pair<LessonConceptOption, Int>> = emptyList(),
+    val diagnostics: List<QuestionConceptLinkDiagnostic> = emptyList(),
+    val usedExperimentalDraftConcepts: Boolean = false
 )
 
 enum class AssessmentKind(val id: String, val labelAr: String) {

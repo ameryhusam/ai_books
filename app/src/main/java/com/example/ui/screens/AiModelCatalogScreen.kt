@@ -346,7 +346,9 @@ fun AiModelCatalogScreen(
                                                 onSetDefaultAiModel(activeProvider, candidate.modelId)
                                             }
                                         },
-                                        modifier = Modifier.testTag("default_model_option_${candidate.modelId}")
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("default_model_option_${candidate.modelId}")
                                     )
                                 }
                             }

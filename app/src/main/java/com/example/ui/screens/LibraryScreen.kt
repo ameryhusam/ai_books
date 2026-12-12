@@ -76,7 +76,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.workspace.LessonSourcePageRangeResolver
-import com.example.data.workspace.BookMetadataMapper
 import com.example.data.workspace.UriIO
 import com.example.model.BookContentProgressSummary
 import com.example.model.BookRef
@@ -152,6 +151,10 @@ fun LibraryScreen(
     curriculumSubjects: Map<String, String> = emptyMap(),
     curriculumComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     onRegisterCurriculumComponent: (String, String, String) -> Unit = { _, _, _ -> },
+    curriculumAllComponentsBySubject: Map<String, List<com.example.ui.CurriculumComponentOption>> = emptyMap(),
+    onRenameCurriculumComponent: (String, String) -> Unit = { _, _ -> },
+    onToggleCurriculumComponentEnabled: (String, Boolean) -> Unit = { _, _ -> },
+    onEditBookIndex: (BookRef) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var confirmDeleteWorkspace by remember { mutableStateOf(false) }
@@ -238,7 +241,9 @@ fun LibraryScreen(
                             imageReadyLessonsCount = imageReadyLessonsCount,
                             overallReadinessPercent = overallReadinessPercent,
                             readyBooksCount = readyBooksCount,
-                            gradeLabel = workspace?.let { curriculumGrades[it.gradeKey.uppercase()] ?: BookMetadataMapper.gradeDisplayName(it.gradeKey) ?: it.title }
+                            gradeKey = workspace?.gradeKey,
+                            curriculumGrades = curriculumGrades,
+                            workspaceTitle = workspace?.title
                         )
                     }
                     if (workspace != null && books.isNotEmpty()) {
@@ -247,6 +252,11 @@ fun LibraryScreen(
                                 reviewNeededBooks = reviewNeededBooks,
                                 priorityIncompleteBook = priorityIncompleteBook,
                                 onSelectBook = onSelectBook,
+                                onEditBookIndex = if (isAdmin) onEditBookIndex else null,
+                                onOpenBookArchive = if (isAdmin) { book ->
+                                    onSelectBook(book.bookKey)
+                                    archiveBook = book
+                                } else null,
                                 onOpenBookInStudio = onOpenBookInStudio
                             )
                         }
@@ -264,7 +274,12 @@ fun LibraryScreen(
                             onOpenBookInStudio = onOpenBookInStudio,
                             onDeleteBook = onDeleteBook,
                             onOpenStudentStudy = onOpenStudentStudy,
-                            onPreviewPdf = onPreviewPdf
+                            onPreviewPdf = onPreviewPdf,
+                            curriculumGrades = curriculumGrades,
+                            curriculumSubjects = curriculumSubjects,
+                            curriculumComponentsBySubject = curriculumComponentsBySubject,
+                            onEditBookIndex = if (isAdmin && archiveRootIsLocal) onEditBookIndex else null,
+                            onOpenBookArchive = if (isAdmin && archiveRootIsLocal) { book -> archiveBook = book } else null
                         )
                     }
                 }
@@ -306,7 +321,10 @@ fun LibraryScreen(
                                 grades = curriculumGrades,
                                 subjects = curriculumSubjects,
                                 componentsBySubject = curriculumComponentsBySubject,
-                                onRegisterComponent = onRegisterCurriculumComponent
+                                onRegisterComponent = onRegisterCurriculumComponent,
+                                allComponentsBySubject = curriculumAllComponentsBySubject,
+                                onRenameComponent = onRenameCurriculumComponent,
+                                onToggleComponentEnabled = onToggleCurriculumComponentEnabled
                             )
                         }
                     }
@@ -352,17 +370,6 @@ fun LibraryScreen(
                     )
                 }
 
-                if (isAdmin) {
-                    item(key = "subject_components_management") {
-                        SubjectComponentsManagementCard(
-                            grades = curriculumGrades,
-                            subjects = curriculumSubjects,
-                            componentsBySubject = curriculumComponentsBySubject,
-                            onRegisterComponent = onRegisterCurriculumComponent
-                        )
-                    }
-                }
-
                 item(key = "pdf_textbook_picker") {
                     LocalPdfTextbookPickerCard(
                         userRole = UserRole.ADMIN,
@@ -384,7 +391,9 @@ fun LibraryScreen(
                         imageReadyLessonsCount = imageReadyLessonsCount,
                         overallReadinessPercent = overallReadinessPercent,
                         readyBooksCount = readyBooksCount,
-                        gradeLabel = workspace?.let { curriculumGrades[it.gradeKey.uppercase()] ?: BookMetadataMapper.gradeDisplayName(it.gradeKey) ?: it.title }
+                        gradeKey = workspace?.gradeKey,
+                        curriculumGrades = curriculumGrades,
+                        workspaceTitle = workspace?.title
                     )
                 }
 
@@ -394,6 +403,11 @@ fun LibraryScreen(
                             reviewNeededBooks = reviewNeededBooks,
                             priorityIncompleteBook = priorityIncompleteBook,
                             onSelectBook = onSelectBook,
+                            onEditBookIndex = if (isAdmin) onEditBookIndex else null,
+                            onOpenBookArchive = if (isAdmin) { book ->
+                                onSelectBook(book.bookKey)
+                                archiveBook = book
+                            } else null,
                             onOpenBookInStudio = onOpenBookInStudio
                         )
                     }
@@ -412,7 +426,12 @@ fun LibraryScreen(
                         onOpenBookInStudio = onOpenBookInStudio,
                         onDeleteBook = onDeleteBook,
                         onOpenStudentStudy = onOpenStudentStudy,
-                        onPreviewPdf = onPreviewPdf
+                        onPreviewPdf = onPreviewPdf,
+                        curriculumGrades = curriculumGrades,
+                        curriculumSubjects = curriculumSubjects,
+                        curriculumComponentsBySubject = curriculumComponentsBySubject,
+                        onEditBookIndex = if (isAdmin && archiveRootIsLocal) onEditBookIndex else null,
+                        onOpenBookArchive = if (isAdmin && archiveRootIsLocal) { book -> archiveBook = book } else null
                     )
                 }
 
@@ -424,6 +443,20 @@ fun LibraryScreen(
                             archiveRootIsLocal = archiveRootIsLocal,
                             onOpenArchive = { archiveBook = selectedArchiveBook },
                             onDiscoverBookIndex = { onDiscoverBookIndex(selectedArchiveBook) }
+                        )
+                    }
+                }
+
+                if (isAdmin) {
+                    item(key = "subject_components_management") {
+                        SubjectComponentsManagementCard(
+                            grades = curriculumGrades,
+                            subjects = curriculumSubjects,
+                            componentsBySubject = curriculumComponentsBySubject,
+                            onRegisterComponent = onRegisterCurriculumComponent,
+                            allComponentsBySubject = curriculumAllComponentsBySubject,
+                            onRenameComponent = onRenameCurriculumComponent,
+                            onToggleComponentEnabled = onToggleCurriculumComponentEnabled
                         )
                     }
                 }
@@ -492,8 +525,8 @@ fun LibraryScreen(
                         endPage <= book.totalPdfPages
                     Button(
                         onClick = {
-                            if (validRange) {
-                                onSaveTocPageRange(book, startPage!!, endPage!!)
+                            if (startPage != null && endPage != null && validRange) {
+                                onSaveTocPageRange(book, startPage, endPage)
                                 archiveBook = null
                             }
                         },
@@ -546,7 +579,7 @@ fun LibraryScreen(
 private fun LibraryCommandHeader(
     workspace: ImportedWorkspace?,
     workspaces: List<WorkspaceSummary>,
-    curriculumGrades: Map<String, String>,
+    curriculumGrades: Map<String, String> = emptyMap(),
     onBindDirectFolder: () -> Unit,
     onSelectWorkspace: (String) -> Unit,
     onOpenGlobalSearch: () -> Unit
@@ -605,13 +638,14 @@ private fun LibraryCommandHeader(
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = workspace?.let { active ->
-                                val gradeLabel = curriculumGrades[active.gradeKey.uppercase()]
-                                    ?: BookMetadataMapper.gradeDisplayName(active.gradeKey)
-                                    ?: active.title
-                                "الصف المحدد: $gradeLabel • ${active.books.size} كتاب"
-                            }
-                                ?: "اربط مجلد صف أو استورد كتاب PDF لتجهيز الفهارس والدروس",
+                            text = workspace?.let {
+                                val localizedGrade = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(
+                                    gradeKey = it.gradeKey,
+                                    gradeNamesByKey = curriculumGrades,
+                                    fallbackTitle = it.title
+                                )
+                                "الصف المعروض: ${it.title} ($localizedGrade) • ${it.books.size} كتاب"
+                            } ?: "اربط مجلد صف أو استورد كتاب PDF لتجهيز الفهارس والدروس",
                             style = MaterialTheme.typography.bodySmall,
                             color = EduHeroSub,
                             maxLines = 2,
@@ -635,13 +669,6 @@ private fun LibraryCommandHeader(
                 }
 
                 if (workspaces.isNotEmpty()) {
-                    Text(
-                        text = "اختر الصف الدراسي",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = EduHeroSub,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.testTag("library_grade_selector_label")
-                    )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -661,9 +688,7 @@ private fun LibraryCommandHeader(
                                     .testTag("ws_pill_${ws.workspaceId}")
                             ) {
                                 Text(
-                                    text = curriculumGrades[ws.gradeKey.uppercase()]
-                                        ?: BookMetadataMapper.gradeDisplayName(ws.gradeKey)
-                                        ?: ws.title,
+                                    text = ws.title,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
                                     color = if (active) EduGreenDark else EduWhite,
@@ -719,6 +744,8 @@ private fun LibraryPriorityActionCard(
     reviewNeededBooks: List<BookRef>,
     priorityIncompleteBook: BookContentProgressSummary?,
     onSelectBook: (String) -> Unit,
+    onEditBookIndex: ((BookRef) -> Unit)? = null,
+    onOpenBookArchive: ((BookRef) -> Unit)? = null,
     onOpenBookInStudio: (String, StudioGenerationMode) -> Unit
 ) {
     val firstReviewBook = reviewNeededBooks.firstOrNull()
@@ -755,19 +782,48 @@ private fun LibraryPriorityActionCard(
                         )
                     }
                 }
-                OutlinedButton(
-                    onClick = { onSelectBook(firstReviewBook.bookKey) },
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, EduOrange),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("library_priority_review_button")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "الانتقال إلى «${firstReviewBook.title}»",
-                        color = EduInk,
-                        fontWeight = FontWeight.Bold
-                    )
+                    OutlinedButton(
+                        onClick = { onSelectBook(firstReviewBook.bookKey) },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, EduOrange),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("library_priority_review_button")
+                    ) {
+                        Text(
+                            text = "الانتقال إلى «${firstReviewBook.title}»",
+                            color = EduInk,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    val hasSource = !firstReviewBook.sourceSha256.isNullOrBlank() && firstReviewBook.totalPdfPages >= 2
+                    if (hasSource && firstReviewBook.lessonsCount > 0 && onEditBookIndex != null) {
+                        Button(
+                            onClick = { onEditBookIndex(firstReviewBook) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("library_priority_edit_index_button")
+                        ) {
+                            Text("مراجعة واعتماد الفهرس", fontWeight = FontWeight.Bold)
+                        }
+                    } else if (hasSource && firstReviewBook.lessonsCount == 0 && onOpenBookArchive != null) {
+                        Button(
+                            onClick = { onOpenBookArchive(firstReviewBook) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("library_priority_archive_button")
+                        ) {
+                            Text("تحديد الفهرس من الأرشيف", fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }
@@ -814,7 +870,7 @@ private fun LibraryPriorityActionCard(
                         onClick = {
                             onOpenBookInStudio(
                                 priorityIncompleteBook.book.bookKey,
-                                StudioGenerationMode.FULL_LESSON_CONTENT
+                                StudioGenerationMode.BULK_FULL_CONTENT
                             )
                         },
                         shape = RoundedCornerShape(10.dp),
@@ -1198,7 +1254,7 @@ private fun WorkspaceMaintenanceDrawer(
                             Text("حذف الصف", color = EduRed, style = MaterialTheme.typography.labelMedium)
                         }
                     }
-                    if (workspace != null && selectedBookKey.isNotBlank()) {
+                    if (selectedBookKey.isNotBlank()) {
                         OutlinedButton(
                             onClick = onPickImagesFolder,
                             enabled = !isBusy,
@@ -1233,7 +1289,9 @@ private fun LibraryKpisRow(
     imageReadyLessonsCount: Int,
     overallReadinessPercent: Int,
     readyBooksCount: Int,
-    gradeLabel: String?
+    gradeKey: String?,
+    curriculumGrades: Map<String, String> = emptyMap(),
+    workspaceTitle: String? = null
 ) {
     Row(
         modifier = Modifier
@@ -1249,7 +1307,11 @@ private fun LibraryKpisRow(
             } else if (booksCount > 0) {
                 "$booksCount معتمد"
             } else {
-                gradeLabel ?: "لا توجد كتب بعد"
+                com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(
+                    gradeKey = gradeKey,
+                    gradeNamesByKey = curriculumGrades,
+                    fallbackTitle = workspaceTitle
+                )
             },
             modifier = Modifier
                 .weight(1f)

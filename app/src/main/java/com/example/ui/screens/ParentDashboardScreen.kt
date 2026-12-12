@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FamilyRestroom
@@ -31,7 +32,6 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
@@ -90,6 +90,7 @@ fun ParentDashboardScreen(
     onSelectLearner: (String) -> Unit,
     activeParentName: String? = null,
     isExplicitlyLinked: Boolean = false,
+    gradeNamesByKey: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -110,7 +111,8 @@ fun ParentDashboardScreen(
                     summary = summary,
                     activeParentName = activeParentName,
                     isExplicitlyLinked = isExplicitlyLinked,
-                    hasAuthorizedStudents = availableLearners.isNotEmpty()
+                    hasAuthorizedStudents = availableLearners.isNotEmpty(),
+                    gradeNamesByKey = gradeNamesByKey
                 )
             }
 
@@ -129,7 +131,9 @@ fun ParentDashboardScreen(
                         ) {
                             availableLearners.forEach { child ->
                                 val selected = child.userId == summary.learner.userId
-                                val gradeText = child.enrolledGradeKey?.takeIf { it.isNotBlank() } ?: "عام"
+                                val gradeText = child.enrolledGradeKey?.takeIf { it.isNotBlank() }?.let { key ->
+                                    com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(key, gradeNamesByKey)
+                                } ?: "عام"
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
                                     color = if (selected) EduGreen else EduFieldBg,
@@ -338,7 +342,8 @@ private fun ParentHeroCard(
     summary: ParentProgressSummary,
     activeParentName: String? = null,
     isExplicitlyLinked: Boolean = false,
-    hasAuthorizedStudents: Boolean = true
+    hasAuthorizedStudents: Boolean = true,
+    gradeNamesByKey: Map<String, String> = emptyMap()
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -351,12 +356,18 @@ private fun ParentHeroCard(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
+                            com.example.ui.theme.EduSlateDark,
                             EduPurple.copy(alpha = 0.86f),
                             EduGreenDark.copy(alpha = 0.92f)
                         )
                     )
                 )
         ) {
+            com.example.ui.components.EduTechnicalHeroBackdrop(
+                modifier = Modifier.matchParentSize(),
+                gridColor = EduWhite.copy(alpha = 0.055f),
+                arcColor = com.example.ui.theme.EduTealGlow.copy(alpha = 0.16f)
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -404,9 +415,22 @@ private fun ParentHeroCard(
                             !hasAuthorizedStudents -> "بانتظار ربط حساب الطالب من إدارة المدرسة"
                             summary.hasWorkspace -> {
                                 val linkedPrefix = if (isExplicitlyLinked) "مرتبط رسمياً • " else ""
-                                "$linkedPrefix${summary.gradeKey} • ${summary.workspaceTitle} • ${summary.completedLessons}/${summary.totalLessons} درس"
+                                val gradeDisplay = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(
+                                    summary.gradeKey,
+                                    gradeNamesByKey,
+                                    summary.workspaceTitle
+                                )
+                                val subtitleSuffix = if (summary.workspaceTitle.isNotBlank() && summary.workspaceTitle != gradeDisplay) {
+                                    " • ${summary.workspaceTitle}"
+                                } else ""
+                                "$linkedPrefix$gradeDisplay$subtitleSuffix • ${summary.completedLessons}/${summary.totalLessons} درس"
                             }
-                            else -> "الصف المسجّل: ${summary.learner.enrolledGradeKey ?: "غير محدد"}"
+                            else -> {
+                                val enrolledLabel = summary.learner.enrolledGradeKey?.takeIf { it.isNotBlank() }?.let { key ->
+                                    com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(key, gradeNamesByKey)
+                                } ?: "غير محدد"
+                                "الصف المسجّل: $enrolledLabel"
+                            }
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = EduHeroSub
@@ -430,7 +454,7 @@ private fun ParentKpiGrid(summary: ParentProgressSummary) {
                     title = "الإنجاز العام",
                     value = "${summary.overallCompletionPercent}%",
                     subtitle = "${summary.completedLessons}/${summary.totalLessons} درس",
-                    icon = Icons.Rounded.TrendingUp,
+                    icon = Icons.AutoMirrored.Rounded.TrendingUp,
                     accent = EduGreenDark,
                     modifier = Modifier.weight(1f)
                 )
@@ -469,7 +493,7 @@ private fun ParentKpiGrid(summary: ParentProgressSummary) {
                         title = "الإنجاز العام",
                         value = "${summary.overallCompletionPercent}%",
                         subtitle = "${summary.completedLessons}/${summary.totalLessons} درس",
-                        icon = Icons.Rounded.TrendingUp,
+                        icon = Icons.AutoMirrored.Rounded.TrendingUp,
                         accent = EduGreenDark,
                         modifier = Modifier.weight(1f)
                     )
@@ -519,6 +543,8 @@ private fun ParentStatTile(
 ) {
     EduPanel(
         modifier = modifier,
+        accentColor = accent,
+        borderColor = accent.copy(alpha = 0.30f),
         contentPadding = PaddingValues(12.dp)
     ) {
         Row(
@@ -596,6 +622,7 @@ private fun ParentProctoringCard(proctoring: ParentProctoringSummary) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ParentSubjectCard(
     subject: ParentSubjectSummary,
@@ -610,7 +637,8 @@ private fun ParentSubjectCard(
     EduPanel(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("parent_subject_card_${subject.book.bookKey}")
+            .testTag("parent_subject_card_${subject.book.bookKey}"),
+        accentColor = badgeColor
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -652,9 +680,10 @@ private fun ParentSubjectCard(
                 .height(7.dp)
                 .clip(RoundedCornerShape(4.dp))
         )
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             val accLabel = subject.quizAccuracyPercent?.let { "دقة الأسئلة: $it% (${subject.quizAttemptsCount} محاولة)" }
                 ?: "لا توجد محاولات اختبار بعد"

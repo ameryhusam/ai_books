@@ -48,9 +48,11 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Quiz
@@ -66,6 +68,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -73,6 +76,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import com.example.ui.components.EduDropdownOption
+import com.example.ui.components.EduOrderedFilterDropdown
 import com.example.ui.screens.LearningProgressReportCard
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,22 +91,31 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.LearningObjectiveEntity
 import com.example.data.repository.EduMiniRepository
 import com.example.data.repository.LessonSequenceGate
+import com.example.domain.curriculum.CurriculumDisplayFormatter
+import com.example.domain.curriculum.SubjectCatalogNormalizer
 import com.example.model.AchievementBadge
+import com.example.model.AssessmentAttemptRecord
+import com.example.model.AssessmentRecord
 import com.example.model.BadgeCategory
 import com.example.model.BookContentProgressSummary
 import com.example.model.BookProgressSummary
@@ -114,21 +128,27 @@ import com.example.model.LearningLessonNode
 import com.example.model.LearningNodeStatus
 import com.example.model.LearningUnitPath
 import com.example.model.LessonRef
+import com.example.model.QuestionItem
+import com.example.model.QuestionMasteryStats
 import com.example.model.StudentDashboardState
 import com.example.model.TaskType
 import com.example.model.UnitCompletionStatus
 import com.example.model.UserRole
+import com.example.ui.components.AssessmentLaunchGuardAndRunner
 import com.example.ui.components.BookContentProgressCard
 import com.example.ui.components.BookCoverImage
 import com.example.ui.components.EduPanel
 import com.example.ui.components.EduPill
 import com.example.ui.components.EduYellowButton
-import com.example.ui.components.LearningProgress
 import com.example.ui.components.LocalPdfTextbookPickerCard
+import com.example.ui.components.StudentBooksShowcaseSection
+import com.example.ui.components.StudentPathBookGroupHeader
 import com.example.ui.components.StudentPerformanceChartCard
+import com.example.ui.components.StudentPublishedAssessmentsCard
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduBlue
 import com.example.ui.theme.EduBreakpoints
+import com.example.ui.theme.EduFieldBg
 import com.example.ui.theme.EduGreen
 import com.example.ui.theme.EduGreenDark
 import com.example.ui.theme.EduHeroKicker
@@ -158,6 +178,28 @@ fun DashboardScreen(
     activeLearner: LearnerProfile = LearnerProfile.DEFAULT,
     availableLearners: List<LearnerProfile> = listOf(LearnerProfile.DEFAULT),
     availableGrades: List<String> = emptyList(),
+    gradeNamesByKey: Map<String, String> = emptyMap(),
+    subjectNamesByKey: Map<String, String> = emptyMap(),
+    componentsBySubject: Map<String, Map<String, String>> = emptyMap(),
+    learningObjectives: List<LearningObjectiveEntity> = emptyList(),
+    assessments: List<AssessmentRecord> = emptyList(),
+    assessmentAttempts: List<AssessmentAttemptRecord> = emptyList(),
+    workspaceQuestions: List<QuestionItem> = emptyList(),
+    questionStats: Map<String, QuestionMasteryStats> = emptyMap(),
+    onRecordAssessmentAttempt: (
+        assessment: AssessmentRecord,
+        examQuestions: List<QuestionItem>,
+        answers: Map<String, String>,
+        correctCount: Int,
+        totalCount: Int,
+        scorePercent: Int,
+        elapsedSeconds: Int,
+        earnedXp: Int,
+        proctored: Boolean,
+        focusLossCount: Int,
+        proctoringStatus: String,
+        proctoringNotes: String
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
     selectedBookFilterKey: String = "",
     bookmarkedLessons: List<LessonRef> = emptyList(),
     bookCoversByKey: Map<String, String?> = emptyMap(),
@@ -189,41 +231,73 @@ fun DashboardScreen(
 ) {
     var selectedBadge by remember { mutableStateOf<AchievementBadge?>(null) }
     var selectedCategory by remember { mutableStateOf<BadgeCategory?>(null) }
+    var selectedSubjectKey by remember { mutableStateOf("") }
+    var activeTimedAssessment by remember { mutableStateOf<AssessmentRecord?>(null) }
     val haptic = LocalHapticFeedback.current
     val isLearner = userRole == UserRole.LEARNER
+    val localizedGradeLabel = remember(activeLearner.enrolledGradeKey, summary.unitPaths, summary.bookProgress, gradeNamesByKey, summary.workspaceTitle) {
+        val rawGrade = activeLearner.enrolledGradeKey?.takeIf { it.isNotBlank() }
+            ?: summary.unitPaths.firstOrNull()?.nodes?.firstOrNull()?.lesson?.grade?.takeIf { it.isNotBlank() }
+            ?: summary.bookProgress.firstOrNull()?.book?.gradeName?.takeIf { it.isNotBlank() }
+        if (rawGrade.isNullOrBlank()) null else {
+            CurriculumDisplayFormatter.gradeDisplayName(rawGrade, gradeNamesByKey, summary.workspaceTitle)
+        }
+    }
+    val approvedObjectivesByLesson = remember(learningObjectives) {
+        learningObjectives
+            .filter { it.reviewStatus == "APPROVED" }
+            .groupBy { Triple(it.bookKey, it.unitKey, it.lessonKey) }
+            .mapValues { it.value.size }
+    }
+    val bookProgressByKey = remember(summary.bookProgress) {
+        summary.bookProgress.associateBy { it.book.bookKey }
+    }
+    val questionsById = remember(workspaceQuestions) {
+        workspaceQuestions.associateBy { it.id }
+    }
     val displaySummary = remember(summary, isLearner) {
         if (!isLearner) {
             summary
         } else {
             val learnerPoints = summary.learnerPoints
-            val level = learnerPoints / summary.pointsPerLevel.coerceAtLeast(1) + 1
+            val levelStats = com.example.domain.progress.LearningProgressCalculator.resolveLevelStats(
+                totalPoints = learnerPoints,
+                pointsPerLevel = summary.pointsPerLevel
+            )
             val learnerBadges = summary.badges.filter { it.category != BadgeCategory.CREATION }
-            val levelTitle = when (level) {
-                1 -> "مستكشف المعرفة"
-                2 -> "باني المسار"
-                3 -> "مُصمّم الدروس"
-                4 -> "خبير التعلّم الذكي"
-                else -> "رائد الإبداع التعليمي"
-            }
             summary.copy(
                 totalPoints = learnerPoints,
-                level = level,
-                levelTitle = levelTitle,
-                pointsIntoLevel = learnerPoints % summary.pointsPerLevel.coerceAtLeast(1),
+                level = levelStats.level,
+                levelTitle = levelStats.levelTitle,
+                pointsIntoLevel = levelStats.pointsIntoLevel,
                 badges = learnerBadges,
                 unlockedBadgesCount = learnerBadges.count { it.unlocked }
             )
         }
     }
-    val activeBookKey = dashboardState.selectedBookKey.ifBlank { selectedBookFilterKey }
-
-    val bookFilteredUnits = remember(summary.unitPaths, activeBookKey) {
-        if (activeBookKey.isBlank()) {
-            summary.unitPaths
+    val subjectBookKeys = remember(summary.bookProgress, selectedSubjectKey, subjectNamesByKey) {
+        if (selectedSubjectKey.isBlank()) {
+            emptySet()
         } else {
-            summary.unitPaths.filter { unitPath ->
-                unitPath.nodes.any { it.lesson.bookKey == activeBookKey }
+            summary.bookProgress
+                .filter { SubjectCatalogNormalizer.matchesSubject(it.book, selectedSubjectKey, subjectNamesByKey) }
+                .map { it.book.bookKey }
+                .toSet()
+        }
+    }
+    val activeBookKey = dashboardState.selectedBookKey.ifBlank { selectedBookFilterKey }
+        .takeIf { it.isNotBlank() && (selectedSubjectKey.isBlank() || it in subjectBookKeys) }
+        .orEmpty()
+
+    val bookFilteredUnits = remember(summary.unitPaths, activeBookKey, selectedSubjectKey, subjectBookKeys) {
+        when {
+            activeBookKey.isNotBlank() -> summary.unitPaths.filter { unitPath ->
+                unitPath.bookKey == activeBookKey || unitPath.nodes.any { it.lesson.bookKey == activeBookKey }
             }
+            selectedSubjectKey.isNotBlank() -> summary.unitPaths.filter { unitPath ->
+                unitPath.bookKey in subjectBookKeys || unitPath.nodes.any { it.lesson.bookKey in subjectBookKeys }
+            }
+            else -> summary.unitPaths
         }
     }
     val allBookNodes = remember(bookFilteredUnits) {
@@ -293,7 +367,8 @@ fun DashboardScreen(
         LazyColumn(
             modifier = Modifier
                 .widthIn(max = 1040.dp)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .testTag("dashboard_screen_scroll"),
             contentPadding = PaddingValues(
                 start = EduSpacing.md,
                 end = EduSpacing.md,
@@ -307,6 +382,7 @@ fun DashboardScreen(
                     summary = displaySummary,
                     isLearner = isLearner,
                     compact = isLearner,
+                    gradeLabel = localizedGradeLabel,
                     onOpenGlobalSearch = onOpenGlobalSearch
                 )
             }
@@ -328,6 +404,7 @@ fun DashboardScreen(
                         isLearner = isLearner,
                         activeLearner = activeLearner,
                         availableGradesCount = availableGrades.size,
+                        gradeNamesByKey = gradeNamesByKey,
                         showAdminLibraryButton = !isLearner,
                         isCloudAuthenticated = isCloudAuthenticated,
                         onSignOut = onSignOut,
@@ -371,12 +448,26 @@ fun DashboardScreen(
             } else {
                 summary.nextRecommendedLesson?.let { nextLesson ->
                     item(key = "next_step") {
+                        val nextNode = remember(summary.unitPaths, nextLesson) {
+                            summary.unitPaths.asSequence().flatMap { it.nodes.asSequence() }.firstOrNull {
+                                it.lesson.bookKey == nextLesson.bookKey &&
+                                    it.lesson.unitKey == nextLesson.unitKey &&
+                                    it.lesson.lessonKey == nextLesson.lessonKey
+                            }
+                        }
+                        val adaptiveCue = when {
+                            nextNode == null -> null
+                            nextNode.quizAttemptedCount > 0 && !nextNode.isCompleted -> "يحتاج إعادة اجتياز"
+                            nextNode.hasGeneratedMaterials -> "جاهز للمذاكرة"
+                            else -> null
+                        }
                         NextRecommendedStepCard(
                             lesson = nextLesson,
                             coverPath = bookCoversByKey[nextLesson.bookKey],
                             workspaceRootPath = workspaceRootPath,
                             showStudioAction = !isLearner,
                             compact = isLearner,
+                            adaptiveCue = adaptiveCue,
                             onOpenStudentStudy = { onOpenStudentStudy(nextLesson) },
                             onPreviewPdf = if (
                                 !isLearner &&
@@ -396,11 +487,23 @@ fun DashboardScreen(
                             bookProgress = summary.bookProgress,
                             bookCoversByKey = bookCoversByKey,
                             workspaceRootPath = workspaceRootPath,
+                            selectedSubjectKey = selectedSubjectKey,
                             selectedBookKey = activeBookKey,
+                            subjectNamesByKey = subjectNamesByKey,
+                            componentsBySubject = componentsBySubject,
+                            onSelectSubject = { subjectKey ->
+                                selectedSubjectKey = subjectKey
+                                if (activeBookKey.isNotBlank()) {
+                                    onSelectBookFilter("")
+                                }
+                            },
                             onSelectBook = { bookKey ->
                                 onSelectBookFilter(if (activeBookKey == bookKey) "" else bookKey)
                             },
-                            onClearBookFilter = { onSelectBookFilter("") }
+                            onClearFilters = {
+                                selectedSubjectKey = ""
+                                onSelectBookFilter("")
+                            }
                         )
                     }
                 } else if (isLearner && summary.bookProgress.isEmpty()) {
@@ -426,10 +529,11 @@ fun DashboardScreen(
                     }
                 }
 
-                if (!isLearner && summary.weakConcepts.isNotEmpty()) {
+                if (summary.weakConcepts.isNotEmpty()) {
                     item(key = "weak_concepts_panel") {
                         WeakConceptsReinforcementCard(
                             weakConcepts = summary.weakConcepts,
+                            showAdminGenerationActions = !isLearner,
                             onLaunchConceptReinforcement = onLaunchConceptReinforcement,
                             onGenerateConceptRemediation = onGenerateConceptRemediation
                         )
@@ -460,6 +564,7 @@ fun DashboardScreen(
                             activeLearner = activeLearner,
                             availableLearners = availableLearners,
                             availableGrades = availableGrades,
+                            gradeNamesByKey = gradeNamesByKey,
                             onSelectLearner = onSelectLearner,
                             onAddLearner = onAddLearner,
                             onSelectConceptForReinforcement = onLaunchConceptReinforcement
@@ -488,29 +593,37 @@ fun DashboardScreen(
                         }
                         if (summary.bookProgress.size > 1) {
                             item(key = "book_filter_strip") {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    EduPill(
-                                        text = "كل المواد (${summary.totalLessons})",
-                                        active = activeBookKey.isBlank(),
-                                        onClick = { onSelectBookFilter("") },
-                                        testTag = "dashboard_filter_all_books"
-                                    )
-                                    summary.bookProgress.forEach { bp ->
-                                        EduPill(
-                                            text = "${bp.book.title} (${bp.completedLessons}/${bp.totalLessons})",
-                                            active = activeBookKey == bp.book.bookKey,
-                                            onClick = {
-                                                onSelectBookFilter(
-                                                    if (activeBookKey == bp.book.bookKey) "" else bp.book.bookKey
-                                                )
-                                            },
-                                            testTag = "dashboard_filter_book_${bp.book.bookKey}"
+                                val bookFilterOptions = remember(summary.bookProgress, summary.totalLessons) {
+                                    buildList {
+                                        add(
+                                            EduDropdownOption(
+                                                value = "",
+                                                label = "كل الكتب والمواد",
+                                                count = summary.totalLessons,
+                                                testTag = "dashboard_filter_all_books"
+                                            )
                                         )
+                                        summary.bookProgress.forEach { bp ->
+                                            add(
+                                                EduDropdownOption(
+                                                    value = bp.book.bookKey,
+                                                    label = bp.book.title,
+                                                    count = bp.totalLessons,
+                                                    subtitle = "${bp.completedLessons}/${bp.totalLessons} مكتمل",
+                                                    testTag = "dashboard_filter_book_${bp.book.bookKey}"
+                                                )
+                                            )
+                                        }
                                     }
                                 }
+                                EduOrderedFilterDropdown(
+                                    label = "تصفية حسب الكتاب أو المادة",
+                                    options = bookFilterOptions,
+                                    selectedValue = activeBookKey,
+                                    onSelect = { onSelectBookFilter(it) },
+                                    activeHighlight = activeBookKey.isNotBlank(),
+                                    testTag = "dashboard_book_filter_dropdown"
+                                )
                             }
                         }
                     }
@@ -586,22 +699,24 @@ fun DashboardScreen(
                                     }
                                 )
                             }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                DashboardLessonFilter.entries.forEach { filter ->
-                                    val count = filterCounts[filter] ?: 0
-                                    EduPill(
-                                        text = "${filter.labelAr} ($count)",
-                                        active = dashboardState.lessonFilter == filter,
-                                        onClick = { onSelectLessonFilter(filter) },
+                            val lessonFilterOptions = remember(filterCounts) {
+                                DashboardLessonFilter.entries.map { filter ->
+                                    EduDropdownOption(
+                                        value = filter,
+                                        label = filter.labelAr,
+                                        count = filterCounts[filter] ?: 0,
                                         testTag = "dashboard_lesson_filter_${filter.name.lowercase()}"
                                     )
                                 }
                             }
+                            EduOrderedFilterDropdown(
+                                label = "تصفية دروس المسار",
+                                options = lessonFilterOptions,
+                                selectedValue = dashboardState.lessonFilter,
+                                onSelect = onSelectLessonFilter,
+                                activeHighlight = dashboardState.lessonFilter != DashboardLessonFilter.ALL,
+                                testTag = "dashboard_lesson_filter_dropdown"
+                            )
                         }
                     }
                 }
@@ -625,16 +740,47 @@ fun DashboardScreen(
                         }
                     }
                 } else {
+                    val distinctVisibleBookKeys = visibleUnitPaths
+                        .map { unit -> unit.bookKey.ifBlank { unit.nodes.firstOrNull()?.lesson?.bookKey.orEmpty() } }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                    var lastEmittedBookKey = ""
                     visibleUnitPaths.forEach { unitPath ->
+                        val unitBookKey = unitPath.bookKey.ifBlank {
+                            unitPath.nodes.firstOrNull()?.lesson?.bookKey.orEmpty()
+                        }
+                        if (isLearner && distinctVisibleBookKeys.size > 1 && unitBookKey.isNotBlank() && unitBookKey != lastEmittedBookKey) {
+                            lastEmittedBookKey = unitBookKey
+                            val bp = bookProgressByKey[unitBookKey]
+                            if (bp != null) {
+                                item(key = "book_group_header_$unitBookKey") {
+                                    StudentPathBookGroupHeader(
+                                        book = bp.book,
+                                        completedLessons = bp.completedLessons,
+                                        totalLessons = bp.totalLessons,
+                                        subjectNamesByKey = subjectNamesByKey,
+                                        componentsBySubject = componentsBySubject
+                                    )
+                                }
+                            }
+                        }
                         val isExpanded = unitPath.unitKey !in dashboardState.collapsedUnitKeys
                         item(key = "unit_header_${unitPath.unitKey}") {
                             val unitLesson = unitPath.nodes.firstOrNull()?.lesson
-                            val unitBookKey = unitLesson?.bookKey.orEmpty()
+                            val unitPartLabel = CurriculumDisplayFormatter.shortPartLabel(
+                                unitPath.partKey ?: bookProgressByKey[unitBookKey]?.book?.partKey,
+                                bookProgressByKey[unitBookKey]?.book?.sourceLayout
+                            )
+                            val unitObjectivesCount = unitPath.nodes.sumOf { n ->
+                                approvedObjectivesByLesson[Triple(n.lesson.bookKey, n.lesson.unitKey, n.lesson.lessonKey)] ?: 0
+                            }
                             UnitPathHeaderCard(
                                 unitPath = unitPath,
                                 coverPath = bookCoversByKey[unitBookKey],
-                                subjectKey = unitLesson?.subjectKey ?: unitBookKey,
+                                subjectKey = unitLesson?.subjectKey ?: unitPath.subjectKey.ifBlank { unitBookKey },
                                 workspaceRootPath = workspaceRootPath,
+                                partLabel = unitPartLabel,
+                                approvedObjectivesCount = unitObjectivesCount,
                                 isExpanded = isExpanded,
                                 onToggleExpand = { onToggleUnitExpanded(unitPath.unitKey) }
                             )
@@ -644,16 +790,30 @@ fun DashboardScreen(
                                 items = unitPath.nodes,
                                 key = { _, node -> "path_${node.lesson.bookKey}_${node.lesson.unitKey}_${node.lesson.lessonKey}" }
                             ) { idx, node ->
+                                val lessonObjCount = approvedObjectivesByLesson[
+                                    Triple(node.lesson.bookKey, node.lesson.unitKey, node.lesson.lessonKey)
+                                ] ?: 0
+                                val orderedForBook = orderedLessonsByBook[node.lesson.bookKey].orEmpty()
+                                val bookIndex = orderedForBook.indexOfFirst {
+                                    it.unitKey == node.lesson.unitKey && it.lessonKey == node.lesson.lessonKey
+                                }
+                                val previousLessonTitle = if (bookIndex > 0) {
+                                    orderedForBook[bookIndex - 1].title
+                                } else null
+                                val isNodeLocked = isLearner && !LessonSequenceGate.isUnlocked(
+                                    lesson = node.lesson,
+                                    orderedBookLessons = orderedForBook,
+                                    completedLessonKeys = completedLessonKeys
+                                )
                                 LearningPathNodeRow(
                                     stepNumber = idx + 1,
                                     isLast = idx == unitPath.nodes.lastIndex,
+                                    isZigzagLearnerMode = isLearner,
                                     isRightAligned = isLearner && idx % 2 == 1,
-                                    isLocked = isLearner && !LessonSequenceGate.isUnlocked(
-                                        lesson = node.lesson,
-                                        orderedBookLessons = orderedLessonsByBook[node.lesson.bookKey].orEmpty(),
-                                        completedLessonKeys = completedLessonKeys
-                                    ),
+                                    isLocked = isNodeLocked,
+                                    previousLessonTitle = previousLessonTitle,
                                     node = node,
+                                    approvedObjectivesCount = lessonObjCount,
                                     showApprovedOnly = isLearner,
                                     showStudioAction = !isLearner,
                                     lessonQuizPassPercent = lessonQuizPassPercent,
@@ -676,6 +836,17 @@ fun DashboardScreen(
                 }
 
                 if (isLearner) {
+                    if (assessments.isNotEmpty() && questionsById.isNotEmpty()) {
+                        item(key = "student_assessments_section") {
+                            StudentPublishedAssessmentsCard(
+                                assessments = assessments,
+                                attempts = assessmentAttempts,
+                                allQuestionsById = questionsById,
+                                onStartAssessment = { activeTimedAssessment = it }
+                            )
+                        }
+                    }
+
                     if (bookmarkedLessons.isNotEmpty()) {
                         item(key = "bookmarked_lessons_learner") {
                             BookmarkedLessonsStrip(
@@ -689,26 +860,6 @@ fun DashboardScreen(
 
                     item(key = "kpi_grid_learner") {
                         DashboardKpiGrid(summary = displaySummary, isLearner = true)
-                    }
-
-                    if (summary.bookProgress.isNotEmpty()) {
-                        item(key = "books_progress_heading_learner") {
-                            Text(
-                                text = stringResource(R.string.dashboard_books_progress_heading),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = EduInk,
-                                modifier = Modifier.padding(top = 4.dp)
-                            )
-                        }
-                        item(key = "learning_progress") {
-                            LearningProgress(
-                                bookProgress = summary.bookProgress,
-                                selectedBookKey = activeBookKey.ifBlank { null },
-                                onSelectBook = { bookKey ->
-                                    onSelectBookFilter(if (activeBookKey == bookKey) "" else bookKey)
-                                }
-                            )
-                        }
                     }
 
                     item(key = "study_streak_card_learner") {
@@ -746,14 +897,26 @@ fun DashboardScreen(
                 onDismiss = { selectedBadge = null }
             )
         }
+
+        activeTimedAssessment?.let { asm ->
+            AssessmentLaunchGuardAndRunner(
+                assessment = asm,
+                allQuestions = workspaceQuestions,
+                questionStats = questionStats,
+                onDismiss = { activeTimedAssessment = null },
+                onRecordAssessmentAttempt = onRecordAssessmentAttempt
+            )
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DashboardHeroCard(
     summary: DashboardSummary,
     isLearner: Boolean,
     compact: Boolean = false,
+    gradeLabel: String? = null,
     onOpenGlobalSearch: () -> Unit
 ) {
     val animatedCompletion by animateFloatAsState(
@@ -768,7 +931,9 @@ private fun DashboardHeroCard(
     )
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dashboard_hero_card"),
         shape = RoundedCornerShape(24.dp),
         color = EduGreen
     ) {
@@ -786,12 +951,17 @@ private fun DashboardHeroCard(
                     .background(
                         Brush.linearGradient(
                             colors = listOf(
-                                EduGreenDark.copy(alpha = 0.92f),
-                                EduGreen.copy(alpha = 0.82f),
-                                EduPurple.copy(alpha = 0.78f)
+                                com.example.ui.theme.EduSlateDark.copy(alpha = 0.94f),
+                                EduGreenDark.copy(alpha = 0.90f),
+                                EduPurple.copy(alpha = 0.80f)
                             )
                         )
                     )
+            )
+            com.example.ui.components.EduTechnicalHeroBackdrop(
+                modifier = Modifier.matchParentSize(),
+                gridColor = EduWhite.copy(alpha = 0.055f),
+                arcColor = com.example.ui.theme.EduTealGlow.copy(alpha = 0.16f)
             )
             Column(
                 modifier = Modifier
@@ -818,25 +988,57 @@ private fun DashboardHeroCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = EduWhite.copy(alpha = 0.18f)
+                            FlowRow(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = EduWhite.copy(alpha = 0.18f)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Star,
-                                        contentDescription = null,
-                                        tint = EduYellow,
-                                        modifier = Modifier.size(14.dp)
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(
+                                            horizontal = if (compact) 7.dp else 9.dp,
+                                            vertical = if (compact) 2.dp else 3.dp
+                                        ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Star,
+                                            contentDescription = null,
+                                            tint = EduYellow,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = if (compact) "المستوى ${summary.level}" else "المستوى ${summary.level} • ${summary.levelTitle}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EduWhite,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = EduWhite.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, EduWhite.copy(alpha = 0.2f))
+                                ) {
                                     Text(
-                                        text = "المستوى ${summary.level} • ${summary.levelTitle}",
+                                        text = when {
+                                            isLearner && !gradeLabel.isNullOrBlank() -> "مسار الطالب • $gradeLabel"
+                                            isLearner -> "مسار الطالب"
+                                            else -> "إشراف المعلم"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = EduWhite
+                                        color = EduHeroKicker,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(
+                                            horizontal = if (compact) 7.dp else 8.dp,
+                                            vertical = if (compact) 2.dp else 3.dp
+                                        )
                                     )
                                 }
                             }
@@ -1156,7 +1358,9 @@ private fun KpiCard(
 ) {
     EduPanel(
         modifier = modifier,
-        contentPadding = PaddingValues(13.dp)
+        contentPadding = PaddingValues(12.dp),
+        borderColor = accent.copy(alpha = 0.30f),
+        accentColor = accent
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1166,27 +1370,32 @@ private fun KpiCard(
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelMedium,
-                color = EduMuted
+                color = EduMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             Surface(
                 shape = CircleShape,
                 color = accent.copy(alpha = 0.14f),
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier.size(28.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = accent,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
         }
         Text(
             text = value,
-            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-            color = EduInk
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+            color = EduInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         Text(
             text = subtitle,
@@ -1206,6 +1415,7 @@ private fun NextRecommendedStepCard(
     workspaceRootPath: String?,
     showStudioAction: Boolean,
     compact: Boolean = false,
+    adaptiveCue: String? = null,
     onOpenStudentStudy: () -> Unit,
     onPreviewPdf: (() -> Unit)?,
     onOpenInStudio: () -> Unit
@@ -1214,7 +1424,8 @@ private fun NextRecommendedStepCard(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = if (compact) PaddingValues(10.dp) else PaddingValues(16.dp),
         containerColor = EduMint.copy(alpha = 0.55f),
-        borderColor = EduGreen.copy(alpha = 0.5f)
+        borderColor = EduGreen.copy(alpha = 0.5f),
+        accentColor = EduGreen
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1240,11 +1451,30 @@ private fun NextRecommendedStepCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 } else {
-                    Text(
-                        text = "خطوتك التالية في مسار التعلّم",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = EduGreenDark
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "خطوتك التالية في مسار التعلّم",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = EduGreenDark
+                        )
+                        if (!adaptiveCue.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = EduWhite,
+                                border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.4f))
+                            ) {
+                                Text(
+                                    text = adaptiveCue,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EduGreenDark,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
                     Text(
                         text = lesson.title,
                         style = MaterialTheme.typography.titleSmall,
@@ -1254,8 +1484,11 @@ private fun NextRecommendedStepCard(
                     )
                 }
                 Text(
-                    text = "${lesson.bookTitle} • ${lesson.unitTitle}" +
-                        (lesson.pageRange?.let { " • ص $it" } ?: ""),
+                    text = buildString {
+                        append("${lesson.bookTitle} • ${lesson.unitTitle}")
+                        lesson.pageRange?.let { append(" • ص $it") }
+                        if (compact && !adaptiveCue.isNullOrBlank()) append(" • $adaptiveCue")
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = EduMuted,
                     maxLines = 1,
@@ -1368,9 +1601,11 @@ private fun NextRecommendedStepCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WeakConceptsReinforcementCard(
     weakConcepts: List<ConceptMasterySummary>,
+    showAdminGenerationActions: Boolean = true,
     onLaunchConceptReinforcement: (String?) -> Unit,
     onGenerateConceptRemediation: (String?, TaskType) -> Unit
 ) {
@@ -1381,15 +1616,14 @@ private fun WeakConceptsReinforcementCard(
         containerColor = EduOrange.copy(alpha = 0.08f),
         borderColor = EduOrange.copy(alpha = 0.55f)
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
                     shape = CircleShape,
@@ -1429,41 +1663,78 @@ private fun WeakConceptsReinforcementCard(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             weakConcepts.take(4).forEach { item ->
+                val accuracyColor = when {
+                    item.accuracyPercent >= 70 -> EduGreenDark
+                    item.accuracyPercent >= 45 -> EduOrange
+                    else -> EduRed
+                }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = EduWhite,
                     border = BorderStroke(1.dp, EduLine),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
-                            contentDescription = null,
-                            tint = EduRed,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.conceptTag,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = EduInk,
-                                fontWeight = FontWeight.Bold
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = accuracyColor,
+                                modifier = Modifier.size(18.dp)
                             )
-                            Text(
-                                text = "${item.wrongCount} خطأ • ${item.correctCount} صحيح • دقة ${item.accuracyPercent}%",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = EduMuted
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.conceptTag,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = EduInk,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${item.wrongCount} خطأ • ${item.correctCount} صحيح",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EduMuted
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = accuracyColor.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = "${item.accuracyPercent}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accuracyColor,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
                         }
-                        Column(horizontalAlignment = Alignment.End) {
+
+                        LinearProgressIndicator(
+                            progress = { (item.accuracyPercent / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(999.dp)),
+                            color = accuracyColor,
+                            trackColor = EduBg
+                        )
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Button(
                                 onClick = { onLaunchConceptReinforcement(item.conceptTag) },
                                 shape = RoundedCornerShape(10.dp),
@@ -1471,6 +1742,7 @@ private fun WeakConceptsReinforcementCard(
                                     containerColor = EduPurple,
                                     contentColor = EduWhite
                                 ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .testTag("reinforce_concept_${item.conceptTag}")
@@ -1479,18 +1751,28 @@ private fun WeakConceptsReinforcementCard(
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Text("تدريب", style = MaterialTheme.typography.labelSmall)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                TextButton(
+                            if (showAdminGenerationActions) {
+                                OutlinedButton(
                                     onClick = { onGenerateConceptRemediation(item.conceptTag, TaskType.EXPLANATION) },
-                                    modifier = Modifier.testTag("generate_explanation_${item.conceptTag}")
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, EduLine),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("generate_explanation_${item.conceptTag}")
                                 ) {
-                                    Text("شرح تقوية", style = MaterialTheme.typography.labelSmall)
+                                    Text("شرح تقوية", style = MaterialTheme.typography.labelSmall, color = EduInk)
                                 }
-                                TextButton(
+                                OutlinedButton(
                                     onClick = { onGenerateConceptRemediation(item.conceptTag, TaskType.QUESTIONS) },
-                                    modifier = Modifier.testTag("generate_adaptive_questions_${item.conceptTag}")
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, EduLine),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("generate_adaptive_questions_${item.conceptTag}")
                                 ) {
-                                    Text("أسئلة تكيفية", style = MaterialTheme.typography.labelSmall)
+                                    Text("أسئلة تكيفية", style = MaterialTheme.typography.labelSmall, color = EduInk)
                                 }
                             }
                         }
@@ -1714,26 +1996,36 @@ private fun BadgesAndMilestonesSection(
             }
         }
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            EduPill(
-                text = "الكل (${badges.size})",
-                active = selectedCategory == null,
-                onClick = { onSelectCategory(null) },
-                testTag = "badge_filter_all"
-            )
-            BadgeCategory.entries.forEach { cat ->
-                val count = badges.count { it.category == cat }
-                EduPill(
-                    text = "${cat.labelAr} ($count)",
-                    active = selectedCategory == cat,
-                    onClick = { onSelectCategory(cat) },
-                    testTag = "badge_filter_${cat.name.lowercase()}"
+        val badgeCategoryOptions = remember(badges) {
+            buildList {
+                add(
+                    EduDropdownOption<BadgeCategory?>(
+                        value = null,
+                        label = "كل الأوسمة",
+                        count = badges.size,
+                        testTag = "badge_filter_all"
+                    )
                 )
+                BadgeCategory.entries.forEach { cat ->
+                    add(
+                        EduDropdownOption<BadgeCategory?>(
+                            value = cat,
+                            label = cat.labelAr,
+                            count = badges.count { it.category == cat },
+                            testTag = "badge_filter_${cat.name.lowercase()}"
+                        )
+                    )
+                }
             }
         }
+        EduOrderedFilterDropdown(
+            label = "تصنيف الأوسمة",
+            options = badgeCategoryOptions,
+            selectedValue = selectedCategory,
+            onSelect = onSelectCategory,
+            activeHighlight = selectedCategory != null,
+            testTag = "dashboard_badge_filter_dropdown"
+        )
 
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val columns = if (maxWidth >= 700.dp) 4 else 2
@@ -2082,6 +2374,8 @@ private fun UnitPathHeaderCard(
     coverPath: String?,
     subjectKey: String,
     workspaceRootPath: String?,
+    partLabel: String? = null,
+    approvedObjectivesCount: Int = 0,
     isExpanded: Boolean,
     onToggleExpand: () -> Unit
 ) {
@@ -2143,6 +2437,8 @@ private fun UnitPathHeaderCard(
                     Text(
                         text = buildString {
                             append(unitPath.bookTitle)
+                            if (!partLabel.isNullOrBlank()) append(" • $partLabel")
+                            if (approvedObjectivesCount > 0) append(" • $approvedObjectivesCount أهداف")
                             if (unitPath.questionsCount > 0) append(" • ${unitPath.questionsCount} سؤال")
                             if (unitPath.generatedContentCount > 0) append(" • ${unitPath.generatedContentCount} مورد")
                         },
@@ -2214,9 +2510,12 @@ private fun UnitPathHeaderCard(
 private fun LearningPathNodeRow(
     stepNumber: Int,
     isLast: Boolean,
+    isZigzagLearnerMode: Boolean = false,
     isRightAligned: Boolean = false,
     isLocked: Boolean = false,
+    previousLessonTitle: String? = null,
     node: LearningLessonNode,
+    approvedObjectivesCount: Int = 0,
     showApprovedOnly: Boolean,
     showStudioAction: Boolean,
     lessonQuizPassPercent: Int = EduMiniRepository.LESSON_QUIZ_PASS_PERCENT,
@@ -2234,72 +2533,352 @@ private fun LearningPathNodeRow(
         node.questionsCount == 0 &&
         node.quizAttemptedCount == 0
     ) LearningNodeStatus.NOT_STARTED else node.status
+    val isCurrentActiveStage = isZigzagLearnerMode && !isLocked && !node.isCompleted
     val (nodeColor, borderColor, bgColor) = when {
-        isLocked -> Triple(EduMuted, EduLine, EduBg)
-        displayStatus == LearningNodeStatus.COMPLETED -> Triple(EduGreen, EduGreen, EduMint.copy(alpha = 0.4f))
+        isLocked -> Triple(EduMuted, EduLine, EduFieldBg)
+        displayStatus == LearningNodeStatus.COMPLETED -> Triple(EduGreen, EduGreen, EduMint.copy(alpha = 0.42f))
+        isCurrentActiveStage -> Triple(EduPurple, EduPurple.copy(alpha = 0.72f), EduWhite)
         displayStatus == LearningNodeStatus.READY -> Triple(EduPurple, EduPurple.copy(alpha = 0.55f), EduWhite)
         displayStatus == LearningNodeStatus.IN_PROGRESS -> Triple(EduOrange, EduOrange.copy(alpha = 0.6f), EduWhite)
         else -> Triple(EduMuted, EduLine, EduWhite)
     }
 
-    Row(
+    if (isZigzagLearnerMode) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("zigzag_stage_node_${node.lesson.lessonKey}"),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!isRightAligned) {
+                    ZigzagStageMedallion(
+                        stepNumber = stepNumber,
+                        lessonKey = node.lesson.lessonKey,
+                        nodeColor = nodeColor,
+                        isCompleted = node.isCompleted,
+                        isLocked = isLocked,
+                        isCurrentActive = isCurrentActiveStage,
+                        onClick = onOpenStudentStudy
+                    )
+                    LearningPathNodeCard(
+                        modifier = Modifier.weight(1f),
+                        stepNumber = stepNumber,
+                        node = node,
+                        approvedObjectivesCount = approvedObjectivesCount,
+                        displayStatus = displayStatus,
+                        isLocked = isLocked,
+                        isCurrentActiveStage = isCurrentActiveStage,
+                        compactMode = true,
+                        previousLessonTitle = previousLessonTitle,
+                        borderColor = borderColor,
+                        bgColor = bgColor,
+                        visibleDraftsCount = visibleDraftsCount,
+                        visiblePackagesCount = visiblePackagesCount,
+                        showStudioAction = showStudioAction,
+                        lessonQuizPassPercent = lessonQuizPassPercent,
+                        onOpenStudentStudy = onOpenStudentStudy,
+                        onPreviewPdf = onPreviewPdf,
+                        onOpenInStudio = onOpenInStudio
+                    )
+                    Spacer(modifier = Modifier.width(18.dp))
+                } else {
+                    Spacer(modifier = Modifier.width(18.dp))
+                    LearningPathNodeCard(
+                        modifier = Modifier.weight(1f),
+                        stepNumber = stepNumber,
+                        node = node,
+                        approvedObjectivesCount = approvedObjectivesCount,
+                        displayStatus = displayStatus,
+                        isLocked = isLocked,
+                        isCurrentActiveStage = isCurrentActiveStage,
+                        compactMode = true,
+                        previousLessonTitle = previousLessonTitle,
+                        borderColor = borderColor,
+                        bgColor = bgColor,
+                        visibleDraftsCount = visibleDraftsCount,
+                        visiblePackagesCount = visiblePackagesCount,
+                        showStudioAction = showStudioAction,
+                        lessonQuizPassPercent = lessonQuizPassPercent,
+                        onOpenStudentStudy = onOpenStudentStudy,
+                        onPreviewPdf = onPreviewPdf,
+                        onOpenInStudio = onOpenInStudio
+                    )
+                    ZigzagStageMedallion(
+                        stepNumber = stepNumber,
+                        lessonKey = node.lesson.lessonKey,
+                        nodeColor = nodeColor,
+                        isCompleted = node.isCompleted,
+                        isLocked = isLocked,
+                        isCurrentActive = isCurrentActiveStage,
+                        onClick = onOpenStudentStudy
+                    )
+                }
+            }
+
+            if (!isLast) {
+                ZigzagStagePathConnector(
+                    fromRightSwing = isRightAligned,
+                    isCompletedSegment = node.isCompleted,
+                    isNextLocked = !node.isCompleted
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            if (isRightAligned) {
+                Spacer(modifier = Modifier.width(16.dp))
+                LearningPathNodeCard(
+                    modifier = Modifier.weight(1f),
+                    stepNumber = stepNumber,
+                    node = node,
+                    approvedObjectivesCount = approvedObjectivesCount,
+                    displayStatus = displayStatus,
+                    isLocked = isLocked,
+                    isCurrentActiveStage = false,
+                    previousLessonTitle = previousLessonTitle,
+                    borderColor = borderColor,
+                    bgColor = bgColor,
+                    visibleDraftsCount = visibleDraftsCount,
+                    visiblePackagesCount = visiblePackagesCount,
+                    showStudioAction = showStudioAction,
+                    lessonQuizPassPercent = lessonQuizPassPercent,
+                    onOpenStudentStudy = onOpenStudentStudy,
+                    onPreviewPdf = onPreviewPdf,
+                    onOpenInStudio = onOpenInStudio
+                )
+                LearningPathTimelineRail(
+                    stepNumber = stepNumber,
+                    isLast = isLast,
+                    nodeColor = nodeColor,
+                    isCompleted = node.isCompleted,
+                    isLocked = isLocked,
+                    modifier = Modifier.width(34.dp).fillMaxHeight()
+                )
+            } else {
+                LearningPathTimelineRail(
+                    stepNumber = stepNumber,
+                    isLast = isLast,
+                    nodeColor = nodeColor,
+                    isCompleted = node.isCompleted,
+                    isLocked = isLocked,
+                    modifier = Modifier.width(34.dp).fillMaxHeight()
+                )
+                LearningPathNodeCard(
+                    modifier = Modifier.weight(1f),
+                    stepNumber = stepNumber,
+                    node = node,
+                    approvedObjectivesCount = approvedObjectivesCount,
+                    displayStatus = displayStatus,
+                    isLocked = isLocked,
+                    isCurrentActiveStage = false,
+                    previousLessonTitle = previousLessonTitle,
+                    borderColor = borderColor,
+                    bgColor = bgColor,
+                    visibleDraftsCount = visibleDraftsCount,
+                    visiblePackagesCount = visiblePackagesCount,
+                    showStudioAction = showStudioAction,
+                    lessonQuizPassPercent = lessonQuizPassPercent,
+                    onOpenStudentStudy = onOpenStudentStudy,
+                    onPreviewPdf = onPreviewPdf,
+                    onOpenInStudio = onOpenInStudio
+                )
+                Spacer(modifier = Modifier.width(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZigzagStageMedallion(
+    stepNumber: Int,
+    lessonKey: String,
+    nodeColor: Color,
+    isCompleted: Boolean,
+    isLocked: Boolean,
+    isCurrentActive: Boolean,
+    onClick: () -> Unit
+) {
+    val ringColor = when {
+        isCompleted -> EduGreen
+        isCurrentActive -> EduPurple
+        else -> EduLine
+    }
+    Surface(
+        shape = CircleShape,
+        color = when {
+            isCompleted -> EduGreen
+            isCurrentActive -> EduPurple
+            else -> EduFieldBg
+        },
+        border = BorderStroke(if (isCurrentActive) 3.dp else 2.dp, ringColor),
+        shadowElevation = if (isCurrentActive) 5.dp else if (isCompleted) 2.dp else 0.dp,
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag(if (isLocked) "path_stage_lock_$lessonKey" else "path_stage_badge_$lessonKey")
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            when {
+                isCompleted -> Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "المرحلة $stepNumber مكتملة",
+                    tint = EduWhite,
+                    modifier = Modifier.size(20.dp)
+                )
+                isLocked -> Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = "المرحلة $stepNumber مقفلة",
+                    tint = EduMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+                else -> Text(
+                    text = stepNumber.toString(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (isCurrentActive) EduWhite else nodeColor
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZigzagStageSideLabel(
+    stepNumber: Int,
+    isCompleted: Boolean,
+    isLocked: Boolean,
+    isCurrentActive: Boolean
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = when {
+            isCompleted -> EduMint
+            isCurrentActive -> EduLilac
+            else -> EduFieldBg
+        },
+        border = BorderStroke(
+            1.dp,
+            when {
+                isCompleted -> EduGreen.copy(alpha = 0.45f)
+                isCurrentActive -> EduPurple.copy(alpha = 0.45f)
+                else -> EduLine
+            }
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (isLocked) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = EduMuted,
+                    modifier = Modifier.size(13.dp)
+                )
+            } else if (isCompleted) {
+                Icon(
+                    imageVector = Icons.Rounded.Star,
+                    contentDescription = null,
+                    tint = EduGreenDark,
+                    modifier = Modifier.size(13.dp)
+                )
+            } else if (isCurrentActive) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = EduPurple,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = when {
+                    isCompleted -> "المرحلة $stepNumber • مكتملة"
+                    isLocked -> "المرحلة $stepNumber • مقفلة"
+                    isCurrentActive -> "المرحلة $stepNumber • متاحة الآن"
+                    else -> "المرحلة $stepNumber"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = when {
+                    isCompleted -> EduGreenDark
+                    isCurrentActive -> EduPurple
+                    else -> EduMuted
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ZigzagStagePathConnector(
+    fromRightSwing: Boolean,
+    isCompletedSegment: Boolean,
+    isNextLocked: Boolean
+) {
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.Top
+            .height(28.dp)
     ) {
-        if (isRightAligned) {
-            Spacer(modifier = Modifier.width(16.dp))
-            LearningPathNodeCard(
-                modifier = Modifier.weight(1f),
-                node = node,
-                displayStatus = displayStatus,
-                isLocked = isLocked,
-                borderColor = borderColor,
-                bgColor = bgColor,
-                visibleDraftsCount = visibleDraftsCount,
-                visiblePackagesCount = visiblePackagesCount,
-                showStudioAction = showStudioAction,
-                lessonQuizPassPercent = lessonQuizPassPercent,
-                onOpenStudentStudy = onOpenStudentStudy,
-                onPreviewPdf = onPreviewPdf,
-                onOpenInStudio = onOpenInStudio
-            )
-            LearningPathTimelineRail(
-                stepNumber = stepNumber,
-                isLast = isLast,
-                nodeColor = nodeColor,
-                isCompleted = node.isCompleted,
-                isLocked = isLocked,
-                modifier = Modifier.width(34.dp).fillMaxHeight()
-            )
+        val xStart = if (isRtl) {
+            if (fromRightSwing) size.width * 0.12f else size.width * 0.88f
         } else {
-            LearningPathTimelineRail(
-                stepNumber = stepNumber,
-                isLast = isLast,
-                nodeColor = nodeColor,
-                isCompleted = node.isCompleted,
-                isLocked = isLocked,
-                modifier = Modifier.width(34.dp).fillMaxHeight()
-            )
-            LearningPathNodeCard(
-                modifier = Modifier.weight(1f),
-                node = node,
-                displayStatus = displayStatus,
-                isLocked = isLocked,
-                borderColor = borderColor,
-                bgColor = bgColor,
-                visibleDraftsCount = visibleDraftsCount,
-                visiblePackagesCount = visiblePackagesCount,
-                showStudioAction = showStudioAction,
-                lessonQuizPassPercent = lessonQuizPassPercent,
-                onOpenStudentStudy = onOpenStudentStudy,
-                onPreviewPdf = onPreviewPdf,
-                onOpenInStudio = onOpenInStudio
-            )
-            Spacer(modifier = Modifier.width(16.dp))
+            if (fromRightSwing) size.width * 0.88f else size.width * 0.12f
         }
+        val xEnd = if (isRtl) {
+            if (fromRightSwing) size.width * 0.88f else size.width * 0.12f
+        } else {
+            if (fromRightSwing) size.width * 0.12f else size.width * 0.88f
+        }
+        val curvePath = Path().apply {
+            moveTo(xStart, 0f)
+            cubicTo(
+                xStart,
+                size.height * 0.58f,
+                xEnd,
+                size.height * 0.42f,
+                xEnd,
+                size.height
+            )
+        }
+        val lineColor = when {
+            isCompletedSegment -> EduGreen
+            isNextLocked -> EduLine
+            else -> EduPurple.copy(alpha = 0.65f)
+        }
+        if (isCompletedSegment) {
+            drawPath(
+                path = curvePath,
+                color = EduMint,
+                style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+        drawPath(
+            path = curvePath,
+            color = lineColor,
+            style = Stroke(
+                width = if (isCompletedSegment) 4.dp.toPx() else 3.dp.toPx(),
+                cap = StrokeCap.Round,
+                pathEffect = if (isNextLocked) {
+                    PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                } else null
+            )
+        )
     }
 }
 
@@ -2367,9 +2946,14 @@ private fun LearningPathTimelineRail(
 @Composable
 private fun LearningPathNodeCard(
     modifier: Modifier,
+    stepNumber: Int = 1,
     node: LearningLessonNode,
+    approvedObjectivesCount: Int = 0,
     displayStatus: LearningNodeStatus,
     isLocked: Boolean,
+    isCurrentActiveStage: Boolean = false,
+    compactMode: Boolean = false,
+    previousLessonTitle: String? = null,
     borderColor: Color,
     bgColor: Color,
     visibleDraftsCount: Int,
@@ -2381,73 +2965,125 @@ private fun LearningPathNodeCard(
     onOpenInStudio: () -> Unit
 ) {
     EduPanel(
-        modifier = modifier.padding(bottom = 2.dp),
-        contentPadding = PaddingValues(11.dp),
+        modifier = modifier
+            .padding(bottom = 2.dp)
+            .let { base ->
+                if (isLocked) {
+                    base.clickable(onClick = onOpenStudentStudy)
+                } else base
+            },
+        contentPadding = if (compactMode) PaddingValues(horizontal = 11.dp, vertical = 9.dp) else PaddingValues(12.dp),
         containerColor = bgColor,
-        borderColor = borderColor
+        borderColor = borderColor,
+        accentColor = if (isCurrentActiveStage) EduPurple else if (node.isCompleted) EduGreen else null
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = node.lesson.title,
                     style = MaterialTheme.typography.titleSmall,
-                    color = EduInk
+                    fontWeight = FontWeight.Bold,
+                    color = if (isLocked) EduMuted else EduInk,
+                    maxLines = if (compactMode) 1 else 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 val details = buildString {
-                    append(if (isLocked) "مقفل حتى اجتياز الدروس السابقة" else displayStatus.labelAr)
+                    append(
+                        when {
+                            isLocked && !previousLessonTitle.isNullOrBlank() ->
+                                "🔒 مقفل — أكمل «$previousLessonTitle» (${lessonQuizPassPercent}%+) أولاً"
+                            isLocked -> "🔒 مقفل حتى اجتياز الدروس السابقة"
+                            isCurrentActiveStage -> "المرحلة $stepNumber • متاح للدراسة والاجتياز"
+                            else -> displayStatus.labelAr
+                        }
+                    )
                     node.lesson.pageRange?.let { append(" • ص $it") }
-                    if (node.questionsCount > 0) append(" • ${node.questionsCount} سؤال")
+                    if (node.passQuizQuestionsCount > 0) {
+                        append(" • اختبار الاجتياز: ${node.passQuizQuestionsCount} سؤال")
+                    } else if (node.questionsCount > 0) {
+                        append(" • ${node.questionsCount} سؤال")
+                    }
                 }
                 Text(
                     text = details,
                     style = MaterialTheme.typography.bodySmall,
-                    color = EduMuted
+                    color = EduMuted,
+                    maxLines = if (compactMode) 1 else 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = EduYellow.copy(alpha = 0.25f)
+                color = if (isLocked) EduLine.copy(alpha = 0.45f) else EduYellow.copy(alpha = 0.25f)
             ) {
-                Text(
-                    text = "${node.pointsEarned}/${node.maxPossiblePoints} XP",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = EduInk,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (isLocked) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "مقفل",
+                            tint = EduMuted,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                    Text(
+                        text = "${node.pointsEarned}/${node.maxPossiblePoints} XP",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isLocked) EduMuted else EduInk,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
 
-        if (node.hasGeneratedMaterials || node.quizAttemptedCount > 0) {
+        if (node.hasGeneratedMaterials || node.quizAttemptedCount > 0 || approvedObjectivesCount > 0 || node.passQuizQuestionsCount > 0) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                if (approvedObjectivesCount > 0) {
+                    LessonMetaChip(icon = Icons.Rounded.Flag, label = "أهداف ($approvedObjectivesCount)", tint = EduGreenDark)
+                }
                 if (visibleDraftsCount > 0) {
                     LessonMetaChip(icon = Icons.Rounded.Description, label = "ملخص/شرح ($visibleDraftsCount)", tint = EduBlue)
                 }
                 if (visiblePackagesCount > 0) {
                     LessonMetaChip(icon = Icons.Rounded.Code, label = "تفاعلي ($visiblePackagesCount)", tint = EduPurple)
                 }
-                if (node.questionsCount > 0) {
-                    LessonMetaChip(icon = Icons.Rounded.Quiz, label = "اختبار: ${node.questionsCount} سؤال", tint = EduGreenDark)
+                if (node.passQuizQuestionsCount > 0) {
+                    LessonMetaChip(
+                        icon = Icons.Rounded.Quiz,
+                        label = "أسئلة الاجتياز: ${node.passQuizQuestionsCount}",
+                        tint = EduGreenDark
+                    )
+                } else if (node.questionsCount > 0) {
+                    LessonMetaChip(
+                        icon = Icons.Rounded.WarningAmber,
+                        label = if (showStudioAction) "أسئلة (${node.questionsCount}) — لم تُربط للاجتياز" else "اختبار: ${node.questionsCount} سؤال",
+                        tint = if (showStudioAction) EduOrange else EduGreenDark
+                    )
                 }
             }
         }
 
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Button(
                 onClick = onOpenStudentStudy,
                 shape = RoundedCornerShape(10.dp),
                 enabled = !isLocked,
+                contentPadding = if (compactMode) PaddingValues(horizontal = 12.dp, vertical = 6.dp) else ButtonDefaults.ContentPadding,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = EduGreen,
+                    containerColor = if (isCurrentActiveStage) EduPurple else EduGreen,
                     contentColor = EduWhite,
                     disabledContainerColor = EduBg,
                     disabledContentColor = EduMuted
@@ -2457,16 +3093,18 @@ private fun LearningPathNodeCard(
                 Icon(
                     imageVector = if (isLocked) Icons.Outlined.Lock else Icons.Rounded.School,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
-                Spacer(modifier = Modifier.width(5.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = when {
-                        isLocked -> "أكمل الدروس السابقة"
+                        isLocked -> if (compactMode) "مقفل 🔒" else "مقفل — أكمل الدروس السابقة"
                         node.isCompleted -> "مراجعة الدرس"
-                        else -> "دراسة الدرس والاختبار"
+                        isCurrentActiveStage -> if (compactMode) "ابدأ المرحلة" else "ابدأ المرحلة والاجتياز"
+                        else -> if (compactMode) "دراسة واختبار" else "دراسة الدرس والاختبار"
                     },
-                    style = MaterialTheme.typography.labelMedium
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1
                 )
             }
             if (onPreviewPdf != null) {
@@ -2501,7 +3139,9 @@ private fun LearningPathNodeCard(
                     text = when {
                         node.isCompleted -> "مكتمل بالاختبار ✓"
                         node.quizAttemptedCount > 0 -> "أعد الاختبار (${lessonQuizPassPercent}%+)"
-                        else -> "يُكمل باجتياز الاختبار"
+                        isLocked -> "يُفتح باجتياز السابق"
+                        compactMode -> "اجتياز ${lessonQuizPassPercent}%+"
+                        else -> "يُكمل باجتياز الاختبار (${lessonQuizPassPercent}%+)"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = when {
@@ -2509,7 +3149,8 @@ private fun LearningPathNodeCard(
                         node.quizAttemptedCount > 0 -> EduInk
                         else -> EduMuted
                     },
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
                 )
             }
             if (showStudioAction) {
@@ -2564,6 +3205,7 @@ private fun DashboardEmptyOnboarding(
     isLearner: Boolean,
     activeLearner: LearnerProfile,
     availableGradesCount: Int,
+    gradeNamesByKey: Map<String, String> = emptyMap(),
     showAdminLibraryButton: Boolean,
     isCloudAuthenticated: Boolean,
     onSignOut: () -> Unit,
@@ -2574,9 +3216,12 @@ private fun DashboardEmptyOnboarding(
     EduPanel(modifier = Modifier.fillMaxWidth()) {
         if (isLearner) {
             val enrolledGrade = activeLearner.enrolledGradeKey?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+            val enrolledGradeLabel = enrolledGrade?.let {
+                CurriculumDisplayFormatter.gradeDisplayName(it, gradeNamesByKey)
+            }
             Text(
                 text = when {
-                    enrolledGrade != null -> "الصف المسجّل ($enrolledGrade) غير متاح بعد"
+                    enrolledGradeLabel != null -> "$enrolledGradeLabel غير متاح بعد"
                     availableGradesCount > 1 -> "لم يُحدَّد الصف الدراسي لهذا الطالب بعد"
                     else -> "لم يتم ربط الصف الدراسي بعد"
                 },
@@ -2585,8 +3230,8 @@ private fun DashboardEmptyOnboarding(
             )
             Text(
                 text = when {
-                    enrolledGrade != null ->
-                        "الطالب «${activeLearner.displayName}» مسجّل في الصف $enrolledGrade فقط. اطلب من مدير النظام ربط مجلد الصف $enrolledGrade من لوحة الإدارة."
+                    enrolledGradeLabel != null ->
+                        "الطالب «${activeLearner.displayName}» مسجّل في $enrolledGradeLabel فقط. اطلب من مدير النظام ربط مجلد $enrolledGradeLabel من لوحة الإدارة."
                     availableGradesCount > 1 ->
                         "توجد عدة صفوف دراسية في النظام، ولم يسجّل مدير النظام صفّاً للطالب «${activeLearner.displayName}» حتى الآن."
                     else ->
@@ -2650,165 +3295,5 @@ private fun DashboardEmptyOnboarding(
     }
 }
 
-@Composable
-private fun StudentBooksShowcaseSection(
-    bookProgress: List<BookProgressSummary>,
-    bookCoversByKey: Map<String, String?>,
-    workspaceRootPath: String?,
-    selectedBookKey: String,
-    onSelectBook: (String) -> Unit,
-    onClearBookFilter: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("student_books_showcase_section"),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                    contentDescription = null,
-                    tint = EduGreenDark,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = "كتبي الدراسية",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = EduInk,
-                    fontWeight = FontWeight.Bold
-                )
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = EduMint
-                ) {
-                    Text(
-                        text = "${bookProgress.size}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = EduGreenDark,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
-            }
-            if (selectedBookKey.isNotBlank()) {
-                TextButton(
-                    onClick = onClearBookFilter,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("student_books_clear_filter_button")
-                ) {
-                    Text(
-                        text = "عرض كل الكتب",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = EduGreenDark,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
 
-        LazyRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("student_books_carousel"),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 2.dp)
-        ) {
-            items(
-                items = bookProgress,
-                key = { "student_book_${it.book.bookKey}" }
-            ) { bp ->
-                val book = bp.book
-                val isSelected = selectedBookKey == book.bookKey
-                val coverPath = bookCoversByKey[book.bookKey] ?: book.coverPath
-                val partLabel = when {
-                    book.sourceLayout.equals("MERGED_PARTS_FILE", ignoreCase = true) ||
-                        book.partKey.equals("BOTH", ignoreCase = true) -> "الجزآن"
-                    !book.partKey.isNullOrBlank() -> book.partKey
-                    else -> null
-                }
-                val shape = RoundedCornerShape(16.dp)
-                Surface(
-                    shape = shape,
-                    color = if (isSelected) EduMint.copy(alpha = 0.55f) else EduWhite,
-                    border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) EduGreen else EduLine),
-                    modifier = Modifier
-                        .width(196.dp)
-                        .clip(shape)
-                        .minimumInteractiveComponentSize()
-                        .clickable { onSelectBook(book.bookKey) }
-                        .testTag("student_book_card_${book.bookKey}")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        BookCoverImage(
-                            coverPath = coverPath,
-                            bookTitle = book.title,
-                            subjectKey = book.subjectKey,
-                            workspaceRootPath = workspaceRootPath,
-                            cornerRadius = 10.dp,
-                            targetWidthPx = 240,
-                            modifier = Modifier.size(width = 40.dp, height = 52.dp)
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = book.title,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = EduInk,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = if (bp.completionPercent >= 100) EduGreen else EduInk.copy(alpha = 0.82f)
-                                ) {
-                                    Text(
-                                        text = "${bp.completionPercent}%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EduWhite,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = buildString {
-                                    append(book.subjectName ?: book.subjectKey)
-                                    if (!partLabel.isNullOrBlank()) append(" • $partLabel")
-                                    append(" • ${bp.completedLessons}/${bp.totalLessons} درس")
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isSelected) EduGreenDark else EduMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 

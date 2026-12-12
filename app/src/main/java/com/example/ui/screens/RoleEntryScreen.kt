@@ -24,11 +24,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.Button
@@ -52,6 +52,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.domain.curriculum.CurriculumDisplayFormatter
 import com.example.model.ImportedWorkspace
 import com.example.model.LearnerProfile
 import com.example.model.ParentProfile
@@ -90,6 +91,7 @@ fun RoleEntryScreen(
     onSelectRole: (UserRole) -> Unit,
     onBindDirectFolder: () -> Unit,
     onOpenGoogleAuth: (() -> Unit)? = null,
+    gradeNamesByKey: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     val distinctGrades = workspaces.map { it.gradeKey.uppercase() }.distinct().sorted()
@@ -190,9 +192,9 @@ fun RoleEntryScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = when {
-                                    distinctGrades.size > 1 -> "الصفوف المهيأة (${distinctGrades.size}): ${distinctGrades.joinToString(" • ")}"
-                                    workspace != null -> "الصف المرتبط: ${workspace.gradeKey} • ${workspace.title}"
-                                    workspaces.isNotEmpty() -> "الصف المرتبط: ${workspaces.first().gradeKey}"
+                                    distinctGrades.size > 1 -> "الصفوف المهيأة (${distinctGrades.size}): ${distinctGrades.joinToString(" • ") { com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(it, gradeNamesByKey) }}"
+                                    workspace != null -> "الصف المرتبط: ${com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(workspace.gradeKey, gradeNamesByKey, workspace.title)}"
+                                    workspaces.isNotEmpty() -> "الصف المرتبط: ${com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(workspaces.first().gradeKey, gradeNamesByKey, workspaces.first().title)}"
                                     else -> "لم يتم ربط مجلد الصف الدراسي بعد"
                                 },
                                 style = MaterialTheme.typography.titleSmall,
@@ -239,13 +241,16 @@ fun RoleEntryScreen(
 
             item(key = "role_learner_card") {
                 val enrolledGrade = activeLearner.enrolledGradeKey?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+                val enrolledGradeLabel = enrolledGrade?.let {
+                    com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(it, gradeNamesByKey)
+                }
                 val effectiveGradeNotice = when {
                     enrolledGrade != null && distinctGrades.any { it.equals(enrolledGrade, ignoreCase = true) } ->
-                        "الصف المسجّل للطالب «${activeLearner.displayName}»: $enrolledGrade (سيظهر له هذا الصف فقط)"
+                        "الصف المسجّل للطالب «${activeLearner.displayName}»: $enrolledGradeLabel (سيظهر له هذا الصف فقط)"
                     enrolledGrade != null ->
-                        "الطالب «${activeLearner.displayName}» مسجّل في الصف $enrolledGrade (لم يُربط مجلده بعد من حساب المدير)"
+                        "الطالب «${activeLearner.displayName}» مسجّل في $enrolledGradeLabel (لم يُربط مجلده بعد من حساب المدير)"
                     distinctGrades.size == 1 ->
-                        "الطالب «${activeLearner.displayName}» سيدخل إلى الصف المتاح: ${distinctGrades.first()}"
+                        "الطالب «${activeLearner.displayName}» سيدخل إلى الصف المتاح: ${com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(distinctGrades.first(), gradeNamesByKey)}"
                     distinctGrades.size > 1 ->
                         "توجد عدة صفوف مهيأة؛ لم يُعيَّن صف للطالب «${activeLearner.displayName}» بعد — اضبطه من حساب المدير."
                     else ->
@@ -254,8 +259,8 @@ fun RoleEntryScreen(
                 RoleChoiceCard(
                     title = "الدخول كمتعلّم",
                     badgeText = "مسار الطالب",
-                    description = "عرض المواد والوحدات ومسار الدروس المنجزة الخاصة بصف الطالب المسجّل فقط، مع PDF والتفاعلي واختبارات الإتقان.",
-                    ctaLabel = if (enrolledGrade != null) "دخول الطالب (${activeLearner.displayName} • $enrolledGrade)" else "دخول المتعلّم (${activeLearner.displayName})",
+                    description = "عرض المواد والوحدات ومسار الدروس المنجزة الخاصة بصف الطالب المسجّل فقط، مع التفاعلي واختبارات الإتقان.",
+                    ctaLabel = if (enrolledGradeLabel != null) "دخول الطالب (${activeLearner.displayName} • $enrolledGradeLabel)" else "دخول المتعلّم (${activeLearner.displayName})",
                     icon = Icons.Rounded.School,
                     accentColor = EduGreen,
                     containerTint = EduWhite,
@@ -277,7 +282,9 @@ fun RoleEntryScreen(
                                 ) {
                                     availableLearners.forEach { profile ->
                                         val selected = profile.userId == activeLearner.userId
-                                        val gradeLabel = profile.enrolledGradeKey?.takeIf { it.isNotBlank() } ?: "غير مسجّل"
+                                        val gradeLabel = profile.enrolledGradeKey?.takeIf { it.isNotBlank() }?.let { key ->
+                                            com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(key, gradeNamesByKey)
+                                        } ?: "غير مسجّل"
                                         Surface(
                                             shape = RoundedCornerShape(20.dp),
                                             color = if (selected) EduGreen else EduFieldBg,
@@ -340,9 +347,12 @@ fun RoleEntryScreen(
                 val previewChild = authorizedLearners.firstOrNull { it.userId == activeLearner.userId }
                     ?: authorizedLearners.firstOrNull()
                 val enrolledGrade = previewChild?.enrolledGradeKey?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+                val enrolledGradeLabel = enrolledGrade?.let {
+                    CurriculumDisplayFormatter.gradeDisplayName(it, gradeNamesByKey)
+                }
                 val parentTargetLabel = when {
-                    previewChild != null && enrolledGrade != null ->
-                        "دخول ${activeParent.displayName} (${previewChild.displayName} • $enrolledGrade)"
+                    previewChild != null && enrolledGradeLabel != null ->
+                        "دخول ${activeParent.displayName} (${previewChild.displayName} • $enrolledGradeLabel)"
                     previewChild != null ->
                         "دخول ${activeParent.displayName} (${previewChild.displayName})"
                     else -> "دخول ${activeParent.displayName}"
@@ -462,7 +472,7 @@ fun RoleEntryScreen(
                             .testTag("entry_google_sign_in_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Login,
+                            imageVector = Icons.AutoMirrored.Rounded.Login,
                             contentDescription = null,
                             tint = EduGreenDark,
                             modifier = Modifier.size(18.dp)

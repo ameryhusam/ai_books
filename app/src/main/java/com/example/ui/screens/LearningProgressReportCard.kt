@@ -53,7 +53,8 @@ fun LearningProgressReportCard(
     modifier: Modifier = Modifier
 ) {
     EduPanel(
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth(),
+        accentColor = EduGreenDark
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

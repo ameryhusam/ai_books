@@ -688,4 +688,105 @@ class EduMiniDatabaseFreshSchemaTest {
         }
     }
 
+    @Test
+    fun migration22To30PreservesLegacyDataAndMatchesSchema30() {
+        val dbName = "migration-22-30-chained-test.db"
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(dbName)
+        val schemaDir = listOf(
+            java.io.File("schemas/com.example.data.local.EduMiniDatabase"),
+            java.io.File("app/schemas/com.example.data.local.EduMiniDatabase")
+        ).first { it.isDirectory }
+        val schema22Db = Json.parseToJsonElement(
+            java.io.File(schemaDir, "22.json").readText(Charsets.UTF_8)
+        ).jsonObject["database"]!!.jsonObject
+        val schema30Db = Json.parseToJsonElement(
+            java.io.File(schemaDir, "30.json").readText(Charsets.UTF_8)
+        ).jsonObject["database"]!!.jsonObject
+        assertEquals(22, schema22Db["version"]!!.jsonPrimitive.content.toInt())
+        assertEquals(30, schema30Db["version"]!!.jsonPrimitive.content.toInt())
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(22) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        schema22Db["entities"]!!.jsonArray.forEach { entityEl ->
+                            val entityObj = entityEl.jsonObject
+                            val tableName = entityObj["tableName"]!!.jsonPrimitive.content
+                            val createSql = entityObj["createSql"]!!.jsonPrimitive.content
+                                .replace("\${TABLE_NAME}", tableName)
+                            db.execSQL(createSql)
+                            entityObj["indices"]?.jsonArray?.forEach { idxEl ->
+                                val idxSql = idxEl.jsonObject["createSql"]!!.jsonPrimitive.content
+                                    .replace("\${TABLE_NAME}", tableName)
+                                db.execSQL(idxSql)
+                            }
+                        }
+                        db.execSQL(
+                            """
+                            INSERT INTO workspaces (workspaceId, gradeKey, rootPath, title, filesCount, warningsJson, importedAt)
+                            VALUES ('ws-22', 'G06', '/tmp/ws22', 'مساحة سادس', 2, '[]', 2000)
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO books (workspaceId, bookKey, editionKey, title, subjectKey, componentKey, relativePath, lessonsCount, coverPath, sourcePdfPath, partKey, offset, approvalStatus, requiresReview, totalPdfPages, sourceFileName, sourceSha256, sourceReviewStatus)
+                            VALUES ('ws-22', 'MATH', '2026', 'الرياضيات', 'MATH', NULL, 'G06/2026/MATH/P01', 1, NULL, NULL, 'P01', 1, 'APPROVED', 0, 20, NULL, NULL, 'VERIFIED')
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO questions (id, workspace_id, grade_key, book_key, unit_key, lesson_key, lesson_title, type, prompt, options_json, correct_answer, rationale, difficulty, source_pages, fingerprint, reviewed, created_at, concept_tag, draft_id, template_id, prompt_used, response_schema_json, source_index_sha256)
+                            VALUES ('q-22', 'ws-22', 'G06', 'MATH', 'u1', 'l1', 'الدرس الأول', 'MCQ', 'ناتج ٣×٤؟', '["12","7"]', '12', 'ضرب أساسي', 'EASY', '5', 'fp-22', 1, '2026-10-01T00:00:00Z', 'الضرب', '', '', '', '', '')
+                            """.trimIndent()
+                        )
+                    }
+
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val db = helper.writableDatabase
+            listOf(
+                EduMiniDatabase.MIGRATION_22_23,
+                EduMiniDatabase.MIGRATION_23_24,
+                EduMiniDatabase.MIGRATION_24_25,
+                EduMiniDatabase.MIGRATION_25_26,
+                EduMiniDatabase.MIGRATION_26_27,
+                EduMiniDatabase.MIGRATION_27_28,
+                EduMiniDatabase.MIGRATION_28_29,
+                EduMiniDatabase.MIGRATION_29_30
+            ).forEach { migration ->
+                migration.migrate(db)
+            }
+
+            db.query("SELECT id, prompt, source_type, included_in_lesson_pass_quiz FROM questions WHERE id = 'q-22'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("q-22", cursor.getString(0))
+                assertEquals("ناتج ٣×٤؟", cursor.getString(1))
+                assertEquals("LEGACY_UNKNOWN", cursor.getString(2))
+                assertEquals(0, cursor.getInt(3))
+            }
+
+            schema30Db["entities"]!!.jsonArray.forEach { entityEl ->
+                val entityObj = entityEl.jsonObject
+                val tableName = entityObj["tableName"]!!.jsonPrimitive.content
+                val expectedColumns = entityObj["fields"]!!.jsonArray
+                    .map { it.jsonObject["columnName"]!!.jsonPrimitive.content }
+                    .toSet()
+                val actualColumns = buildSet {
+                    db.query("PRAGMA table_info($tableName)").use { cursor ->
+                        while (cursor.moveToNext()) add(cursor.getString(1))
+                    }
+                }
+                assertEquals("Column mismatch on table $tableName after 22->30 chained migration", expectedColumns, actualColumns)
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
 }

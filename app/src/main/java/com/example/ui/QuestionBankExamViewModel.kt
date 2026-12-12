@@ -40,11 +40,11 @@ class QuestionBankExamViewModel(
             val byId = questions.associateBy { it.id }
             val validation = LessonQuizSourcePolicy.validateAssessmentForLaunch(assessment, byId)
             if (!validation.isValid) {
-                _launchBlockedReason.value = validation.failureReasonAr ?: "تعذر بدء الامتحان لعدم استيفاء الشروط المعتمدة."
+                _launchBlockedReason.value = validation.failureReasonAr.ifBlank { "تعذر بدء الامتحان لعدم استيفاء الشروط المعتمدة." }
             } else {
                 val repoValidation = repository.validateAssessmentForLaunch(assessment)
                 if (!repoValidation.isValid) {
-                    _launchBlockedReason.value = repoValidation.failureReasonAr ?: "تعذر بدء الامتحان."
+                    _launchBlockedReason.value = repoValidation.failureReasonAr.ifBlank { "تعذر بدء الامتحان." }
                 } else {
                     onLaunchApproved(assessment)
                 }
