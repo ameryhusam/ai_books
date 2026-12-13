@@ -99,4 +99,18 @@ object CurriculumDisplayFormatter {
             part?.takeIf { it.isNotBlank() }
         ).distinct().joinToString(" • ")
     }
+
+    fun cognitiveLevelLabel(rawLevel: String?): String {
+        val clean = rawLevel?.trim().orEmpty()
+        if (clean.isBlank()) return "فهم وتطبيق"
+        return when (clean.lowercase()) {
+            "remember", "knowledge", "recall" -> "تذكّر"
+            "understand", "comprehension" -> "فهم"
+            "apply", "application" -> "تطبيق"
+            "analyze", "analyse", "analysis" -> "تحليل"
+            "evaluate", "evaluation" -> "تقويم"
+            "create", "synthesis" -> "إبداع"
+            else -> clean
+        }
+    }
 }

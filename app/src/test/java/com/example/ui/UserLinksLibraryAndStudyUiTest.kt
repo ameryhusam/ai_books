@@ -221,7 +221,7 @@ class UserLinksLibraryAndStudyUiTest {
                           "title": "الفكرة الرئيسية",
                           "conceptTag": "فهم",
                           "explanation": "نص الدرس التفاعلي التعليمي",
-                          "visualType": "text",
+                          "visualType": "none",
                           "visualDescription": "عرض الفكرة في فقرة واضحة.",
                           "workedExample": "مثال مبسط.",
                           "checkpoint": {
@@ -265,7 +265,7 @@ class UserLinksLibraryAndStudyUiTest {
 
             // Side-by-side / pinned book page viewer is displayed alongside interactive content
             composeRule.onNodeWithTag("interactive_side_page_viewer").assertIsDisplayed()
-            composeRule.onNodeWithText("1. الفكرة الرئيسية").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("✦ الفكرة الرئيسية").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("study_toggle_pdf_button")
                 .assertIsDisplayed()
                 .assertTextContains("إخفاء صفحات الكتاب")
@@ -410,17 +410,16 @@ class UserLinksLibraryAndStudyUiTest {
         }
 
         composeRule.onNodeWithTag("library_subject_filter_strip").performScrollTo().assertIsDisplayed()
-        // Books are intentionally hidden until a subject or the all-materials option is chosen.
-        composeRule.onAllNodesWithTag("library_subject_group_ARAB").assertCountEquals(0)
-        composeRule.onNodeWithTag("library_subject_filter_all").performScrollTo().performClick()
-        composeRule.waitForIdle()
+        // All-subjects view is active by default and displays both subject groups cleanly.
         composeRule.onNodeWithTag("library_subject_group_ARAB").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("library_subject_group_MATH").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("book_cover_${arabBook.bookKey}").performScrollTo().assertIsDisplayed()
-        // Units and lessons remain collapsed until the user opens a specific book.
-        composeRule.onAllNodesWithTag("tree_unit_node_${arabBook.bookKey}_U01").assertCountEquals(0)
-        composeRule.onNodeWithTag("tree_book_expand_${arabBook.bookKey}").performScrollTo().performClick()
+        // First book is auto-expanded; secondary books remain collapsed until expanded by the user.
         composeRule.onNodeWithTag("tree_unit_node_${arabBook.bookKey}_U01").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("tree_unit_node_${mathBook.bookKey}_U01").assertCountEquals(0)
+        composeRule.onNodeWithTag("tree_book_expand_${mathBook.bookKey}").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tree_unit_node_${mathBook.bookKey}_U01").performScrollTo().assertIsDisplayed()
 
         // Filter by MATH subject via ordered dropdown
         composeRule.onNodeWithTag("library_subject_dropdown").performScrollTo().performClick()

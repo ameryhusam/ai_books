@@ -1524,6 +1524,9 @@ interface EduMiniDao {
     @Query("UPDATE prompt_templates SET title = :title, task = :task, instructions = :instructions, response_schema_json = :responseSchemaJson, response_mapping_json = :responseMappingJson, response_format = :responseFormat, source_attachment_mode = :sourceAttachmentMode, version = version + 1 WHERE id = :templateId")
     suspend fun updatePromptTemplate(templateId: String, title: String, task: String, instructions: String, responseSchemaJson: String, responseMappingJson: String, responseFormat: String, sourceAttachmentMode: String)
 
+    @Query("UPDATE prompt_templates SET title = :title, task = :task, instructions = :instructions, response_schema_json = :responseSchemaJson, response_mapping_json = :responseMappingJson, response_format = :responseFormat, source_attachment_mode = :sourceAttachmentMode WHERE id = :templateId AND version <= 1")
+    suspend fun syncBuiltInPromptTemplate(templateId: String, title: String, task: String, instructions: String, responseSchemaJson: String, responseMappingJson: String, responseFormat: String, sourceAttachmentMode: String)
+
     @Query("DELETE FROM prompt_templates WHERE id = :templateId")
     suspend fun deletePromptTemplateById(templateId: String)
 

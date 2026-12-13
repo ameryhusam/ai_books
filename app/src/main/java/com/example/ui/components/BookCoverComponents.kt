@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import com.example.domain.curriculum.CurriculumDisplayFormatter
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -239,9 +240,16 @@ fun BookCoverPreviewDialog(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val subjectDisplay = book.subjectName?.takeIf { it.isNotBlank() } ?: book.subjectKey
+                    val subjectDisplay = CurriculumDisplayFormatter.subjectDisplayName(
+                        subjectKey = book.subjectKey,
+                        declaredName = book.subjectName
+                    )
+                    val componentDisplay = CurriculumDisplayFormatter.componentDisplayName(
+                        subjectKey = book.subjectKey,
+                        componentKey = book.componentKey
+                    )
                     val extraMeta = listOfNotNull(
-                        book.componentKey?.takeIf { it.isNotBlank() },
+                        componentDisplay,
                         book.editionKey?.takeIf { it.isNotBlank() }?.let { "طبعة $it" }
                     ).joinToString(" • ")
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -264,7 +272,7 @@ fun BookCoverPreviewDialog(
                         )
                         if (!book.coverPath.isNullOrBlank()) {
                             Text(
-                                text = "cover.png متاح",
+                                text = "غلاف الكتاب متاح",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = EduGreenDark
                             )

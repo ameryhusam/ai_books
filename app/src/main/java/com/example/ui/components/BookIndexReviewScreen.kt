@@ -1079,7 +1079,7 @@ private fun UnitsSectionHeader(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "راجع إسناد الجزء (P01 / P02) والترتيب وأرقام الصفحات المطبوعة أو PDF لكل درس",
+                text = "راجع إسناد الجزء الدراسي والترتيب وأرقام الصفحات المطبوعة أو المرجعية لكل درس",
                 style = MaterialTheme.typography.bodySmall,
                 color = EduMuted
             )

@@ -2743,6 +2743,7 @@ class EduMiniRepository(
         difficultyHint: String = "",
         template: PromptTemplateRecord? = null,
         catalogModels: List<com.example.data.ai.AiModelDefinition> = emptyList(),
+        knownPersonNames: Collection<String> = emptyList(),
         onProgress: (percent: Int, stage: String) -> Unit = { _, _ -> }
     ): GeneratedResult {
         require(selectedModelId.isNotBlank()) { "يجب اختيار نموذج من قائمة مدير النظام." }
@@ -2849,16 +2850,9 @@ class EduMiniRepository(
         }
         // These contracts protect verbatim source questions, stable learning maps,
         // and the activity package parser. User response mappings must not rewrite their payloads.
-        val contractLockedTasks = setOf(
-            TaskType.OBJECTIVES,
-            TaskType.CONCEPTS,
-            TaskType.SOURCE_QUESTIONS,
-            TaskType.EDUCATIONAL_ACTIVITIES,
-            TaskType.INTERACTIVE_LESSON,
-            TaskType.CONTENT_REVIEW
-        )
-        val responseMapping = if (task == TaskType.QUESTIONS || task in contractLockedTasks) "" else activeTemplate?.responseMappingJson.orEmpty()
-        val responseFormat = if (task == TaskType.QUESTIONS || task in contractLockedTasks) {
+        val isLocked = task.isContractLocked
+        val responseMapping = if (isLocked) "" else activeTemplate?.responseMappingJson.orEmpty()
+        val responseFormat = if (isLocked) {
             "json"
         } else {
             activeTemplate?.responseFormat ?: if (responseSchema.isNotBlank()) "json" else "text"
@@ -2935,7 +2929,8 @@ class EduMiniRepository(
                 questionStyleHint = questionStyleHint,
                 difficultyHint = difficultyHint,
                 responseSchemaJson = responseSchema,
-                responseFormat = responseFormat
+                responseFormat = responseFormat,
+                knownPersonNames = knownPersonNames
             )
         }
         val result = executeAiTask(
@@ -3445,27 +3440,45 @@ class EduMiniRepository(
         )
         if (approvedLessonConcepts.isNotEmpty()) {
             val draftQuestions = dao.getQuestionsForDraft(draft.id)
-            val parsedConceptIdByFingerprint = parsedDraftQuestions
-                .filter { it.linkedConceptId.isNotBlank() }
-                .associate { it.fingerprint to it.linkedConceptId }
+            val parsedByFingerprint = parsedDraftQuestions.associateBy { it.fingerprint }
             val now = Instant.now().toString()
-            val conceptMappings = draftQuestions.mapIndexedNotNull { index, entity ->
-                val rawConceptId = parsedConceptIdByFingerprint[entity.fingerprint]
+            val conceptMappings = draftQuestions.flatMapIndexed { index, entity ->
+                val matchedParsed = parsedByFingerprint[entity.fingerprint]
                     ?: parsedDraftQuestions.getOrNull(index)?.takeIf {
                         it.prompt.trim() == entity.prompt.trim()
-                    }?.linkedConceptId.orEmpty()
-                val resolved = ConceptQuestionGroundingEngine.resolveApprovedConcept(
-                    rawConceptId = rawConceptId,
-                    rawConceptTag = entity.conceptTag,
-                    approvedConcepts = approvedLessonConcepts
-                ) ?: return@mapIndexedNotNull null
-                QuestionConceptEntity(
-                    workspaceId = draft.workspaceId,
-                    questionId = entity.id,
-                    conceptId = resolved.id,
-                    approvedAt = now,
-                    approvedBy = approvedBy.ifBlank { "teacher" }
-                )
+                    }
+                val candidateKeys = buildList {
+                    matchedParsed?.linkedConceptId?.takeIf { it.isNotBlank() }?.let(::add)
+                    matchedParsed?.conceptKeys?.forEach { key ->
+                        if (key.isNotBlank()) add(key)
+                    }
+                }.distinct()
+                val resolvedConcepts = if (candidateKeys.isNotEmpty()) {
+                    candidateKeys.mapNotNull { keyOrId ->
+                        ConceptQuestionGroundingEngine.resolveApprovedConcept(
+                            rawConceptId = keyOrId,
+                            rawConceptTag = entity.conceptTag,
+                            approvedConcepts = approvedLessonConcepts
+                        )
+                    }.distinctBy { it.id }
+                } else {
+                    listOfNotNull(
+                        ConceptQuestionGroundingEngine.resolveApprovedConcept(
+                            rawConceptId = "",
+                            rawConceptTag = entity.conceptTag,
+                            approvedConcepts = approvedLessonConcepts
+                        )
+                    )
+                }
+                resolvedConcepts.map { resolved ->
+                    QuestionConceptEntity(
+                        workspaceId = draft.workspaceId,
+                        questionId = entity.id,
+                        conceptId = resolved.id,
+                        approvedAt = now,
+                        approvedBy = approvedBy.ifBlank { "teacher" }
+                    )
+                }
             }
             if (conceptMappings.isNotEmpty()) {
                 dao.insertQuestionConceptMappings(conceptMappings.distinctBy { it.questionId to it.conceptId })
@@ -4065,9 +4078,9 @@ class EduMiniRepository(
 
     suspend fun requestAiQuestionGrade(
         responseId: String, providers: List<ProviderConfig>, selectedProvider: ProviderType,
-        modelId: String, profileId: String
+        modelId: String, profileId: String, knownPersonNames: Collection<String> = emptyList()
     ): AiGradeSuggestion = questionGradingService.requestAiSuggestion(
-        responseId, providers, selectedProvider, modelId, profileId
+        responseId, providers, selectedProvider, modelId, profileId, knownPersonNames
     )
 
     suspend fun createConceptDraft(
@@ -5838,19 +5851,25 @@ class EduMiniRepository(
         val existingById = dao.observePromptTemplates().first().associateBy { it.id }
         DEFAULT_PROMPT_TEMPLATES.forEach { defaultTpl ->
             val current = existingById[defaultTpl.id] ?: return@forEach
-            if (current.version <= 1 &&
-                current.responseSchemaJson.isBlank() &&
-                defaultTpl.responseSchemaJson.isNotBlank()
+            if (current.version <= 1 && (
+                    current.title != defaultTpl.title ||
+                    current.task != defaultTpl.task.id ||
+                    current.instructions != defaultTpl.instructions ||
+                    current.responseSchemaJson != defaultTpl.responseSchemaJson ||
+                    current.responseMappingJson != defaultTpl.responseMappingJson ||
+                    current.responseFormat != defaultTpl.responseFormat ||
+                    current.sourceAttachmentMode != defaultTpl.sourceAttachmentMode
+                )
             ) {
-                dao.updatePromptTemplate(
+                dao.syncBuiltInPromptTemplate(
                     templateId = current.id,
-                    title = current.title,
-                    task = current.task,
-                    instructions = current.instructions,
+                    title = defaultTpl.title,
+                    task = defaultTpl.task.id,
+                    instructions = defaultTpl.instructions,
                     responseSchemaJson = defaultTpl.responseSchemaJson,
-                    responseMappingJson = current.responseMappingJson.ifBlank { defaultTpl.responseMappingJson },
+                    responseMappingJson = defaultTpl.responseMappingJson,
                     responseFormat = defaultTpl.responseFormat,
-                    sourceAttachmentMode = current.sourceAttachmentMode
+                    sourceAttachmentMode = defaultTpl.sourceAttachmentMode
                 )
             }
         }
@@ -6522,20 +6541,66 @@ class EduMiniRepository(
                 responseSchemaJson = BookIndexPromptRegistry.blueprintFor(TaskType.CONCEPTS).schemaSnippet,
                 responseFormat = "json"
             ),
-            PromptTemplateRecord("builtin_source_questions", "أسئلة الكتاب الأصلية", TaskType.SOURCE_QUESTIONS,
-                BookIndexPromptRegistry.blueprintFor(TaskType.SOURCE_QUESTIONS).quickInstructions, true),
-            PromptTemplateRecord("builtin_interactive_lesson", "درس تفاعلي شارح", TaskType.INTERACTIVE_LESSON,
-                BookIndexPromptRegistry.blueprintFor(TaskType.INTERACTIVE_LESSON).quickInstructions, true),
-            PromptTemplateRecord("builtin_educational_activities", "استخراج وابتكار الأنشطة", TaskType.EDUCATIONAL_ACTIVITIES,
-                BookIndexPromptRegistry.blueprintFor(TaskType.EDUCATIONAL_ACTIVITIES).quickInstructions, true),
-            PromptTemplateRecord("builtin_assessment", "بناء تقييم الدرس", TaskType.ASSESSMENT,
-                BookIndexPromptRegistry.blueprintFor(TaskType.ASSESSMENT).quickInstructions, true),
-            PromptTemplateRecord("builtin_remediation", "موارد التقوية", TaskType.REMEDIATION,
-                BookIndexPromptRegistry.blueprintFor(TaskType.REMEDIATION).quickInstructions, true),
-            PromptTemplateRecord("builtin_content_review", "مراجعة صحة المحتوى", TaskType.CONTENT_REVIEW,
-                BookIndexPromptRegistry.blueprintFor(TaskType.CONTENT_REVIEW).quickInstructions, true),
-            PromptTemplateRecord("builtin_learner_report", "تقرير المتعلم", TaskType.LEARNER_REPORT,
-                BookIndexPromptRegistry.blueprintFor(TaskType.LEARNER_REPORT).quickInstructions, true)
+            PromptTemplateRecord(
+                id = "builtin_source_questions",
+                title = "أسئلة الكتاب الأصلية",
+                task = TaskType.SOURCE_QUESTIONS,
+                instructions = BookIndexPromptRegistry.blueprintFor(TaskType.SOURCE_QUESTIONS).quickInstructions,
+                isBuiltIn = true,
+                responseSchemaJson = BookIndexPromptRegistry.blueprintFor(TaskType.SOURCE_QUESTIONS).schemaSnippet,
+                responseFormat = "json"
+            ),
+            PromptTemplateRecord(
+                id = "builtin_interactive_lesson",
+                title = "درس تفاعلي شارح",
+                task = TaskType.INTERACTIVE_LESSON,
+                instructions = BookIndexPromptRegistry.blueprintFor(TaskType.INTERACTIVE_LESSON).quickInstructions,
+                isBuiltIn = true,
+                responseSchemaJson = BookIndexPromptRegistry.blueprintFor(TaskType.INTERACTIVE_LESSON).schemaSnippet,
+                responseFormat = "json"
+            ),
+            PromptTemplateRecord(
+                id = "builtin_educational_activities",
+                title = "استخراج وابتكار الأنشطة",
+                task = TaskType.EDUCATIONAL_ACTIVITIES,
+                instructions = BookIndexPromptRegistry.blueprintFor(TaskType.EDUCATIONAL_ACTIVITIES).quickInstructions,
+                isBuiltIn = true,
+                responseSchemaJson = BookIndexPromptRegistry.blueprintFor(TaskType.EDUCATIONAL_ACTIVITIES).schemaSnippet,
+                responseFormat = "json"
+            ),
+            PromptTemplateRecord(
+                id = "builtin_assessment",
+                title = "بناء تقييم الدرس",
+                task = TaskType.ASSESSMENT,
+                instructions = BookIndexPromptRegistry.blueprintFor(TaskType.ASSESSMENT).quickInstructions,
+                isBuiltIn = true,
+                responseSchemaJson = BookIndexPromptRegistry.blueprintFor(TaskType.ASSESSMENT).schemaSnippet
+            ),
+            PromptTemplateRecord(
+                id = "builtin_remediation",
+                title = "موارد التقوية",
+                task = TaskType.REMEDIATION,
+                instructions = BookIndexPromptRegistry.blueprintFor(TaskType.REMEDIATION).quickInstructions,
+                isBuiltIn = true,
+                responseSchemaJson = BookIndexPromptRegistry.blueprintFor(TaskType.REMEDIATION).schemaSnippet
+            ),
+            PromptTemplateRecord(
+                id = "builtin_content_review",
+                title = "مراجعة صحة المحتوى",
+                task = TaskType.CONTENT_REVIEW,
+                instructions = BookIndexPromptRegistry.blueprintFor(TaskType.CONTENT_REVIEW).quickInstructions,
+                isBuiltIn = true,
+                responseSchemaJson = BookIndexPromptRegistry.blueprintFor(TaskType.CONTENT_REVIEW).schemaSnippet,
+                responseFormat = "json"
+            ),
+            PromptTemplateRecord(
+                id = "builtin_learner_report",
+                title = "تقرير المتعلم",
+                task = TaskType.LEARNER_REPORT,
+                instructions = BookIndexPromptRegistry.blueprintFor(TaskType.LEARNER_REPORT).quickInstructions,
+                isBuiltIn = true,
+                responseSchemaJson = BookIndexPromptRegistry.blueprintFor(TaskType.LEARNER_REPORT).schemaSnippet
+            )
         )
     }
 }

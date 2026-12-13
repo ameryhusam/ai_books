@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.domain.curriculum.CurriculumDisplayFormatter
 import com.example.R
 import com.example.data.workspace.BookIndexDraftEditor
 import com.example.data.workspace.BookIndexIntakeDraft
@@ -99,7 +100,7 @@ fun UnitReviewCard(
                         color = if (unit.partKey in setOf("P01", "P02")) EduMint else EduOrange.copy(alpha = 0.16f)
                     ) {
                         Text(
-                            text = unit.partKey ?: "؟",
+                            text = CurriculumDisplayFormatter.shortPartLabel(unit.partKey) ?: "غير محدد",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (unit.partKey in setOf("P01", "P02")) EduGreenDark else EduOrange,
                             fontWeight = FontWeight.ExtraBold,
@@ -107,14 +108,14 @@ fun UnitReviewCard(
                         )
                     }
                     Text(
-                        text = "وحدة ${unitIndex + 1}: ${unit.title.ifBlank { unit.unitKey }}",
+                        text = "وحدة ${unitIndex + 1}: ${unit.title.ifBlank { "وحدة بدون عنوان" }}",
                         style = MaterialTheme.typography.titleSmall,
                         color = EduInk,
                         fontWeight = FontWeight.Bold
                     )
                 }
                 Text(
-                    text = "${unit.unitKey} • ${unit.lessons.size} درس • ${if (unitAssigned) "مؤكد" else "يحتاج مراجعة"}",
+                    text = "${unit.lessons.size} درس • ${if (unitAssigned) "مؤكد" else "يحتاج مراجعة"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (unitAssigned) EduGreenDark else EduOrange
                 )

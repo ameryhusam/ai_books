@@ -11,6 +11,9 @@ import com.example.data.ai.BookIndexPromptRegistry
 import com.example.data.ai.LearningMapContextBuilder
 import com.example.data.ai.QuestionReviewContextBuilder
 import com.example.data.ai.LessonAuthoringOrchestrator
+import com.example.data.ai.PromptPrivacySanitizer
+import com.example.data.ai.RemediationEvidenceBuilder
+import com.example.data.ai.RemediationEvidenceSummary
 import com.example.data.repository.ContentReviewReportLinker
 import com.example.data.ai.AiModelCatalogDefaults
 import com.example.data.ai.AiExecutionException
@@ -598,6 +601,45 @@ class MainViewModel(
             initialValue = com.example.model.ParentProgressSummary()
         )
 
+    private fun knownPersonNamesForPrivacy(state: MainUiState = _uiState.value): List<String> =
+        (state.availableLearners.map { it.displayName } + state.availableParents.map { it.displayName })
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+    val remediationEvidenceSummary: StateFlow<RemediationEvidenceSummary> =
+        combine(
+            _uiState.map { state ->
+                Triple(state.selectedLesson, knownPersonNamesForPrivacy(state), state.includeAssessmentEvidenceForRemediation)
+            }.distinctUntilChanged(),
+            workspaceQuestions,
+            conceptMasterySummaries,
+            learningProgressReport,
+            combine(workspaceAssessments, workspaceAttempts, learnerQuestionResponses) { assessments, attempts, responses ->
+                Triple(assessments, attempts, responses)
+            }
+        ) { stateTriple, questions, concepts, report, evalTriple ->
+            val (lesson, personNames, _) = stateTriple
+            if (lesson == null) {
+                RemediationEvidenceSummary()
+            } else {
+                RemediationEvidenceBuilder.build(
+                    lesson = lesson,
+                    lessonQuestions = questions,
+                    conceptSummaries = concepts,
+                    learningReport = report,
+                    assessments = evalTriple.first,
+                    assessmentAttempts = evalTriple.second,
+                    questionResponses = evalTriple.third,
+                    knownPersonNames = personNames
+                )
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = RemediationEvidenceSummary()
+        )
+
     private val profileJson = Json { ignoreUnknownKeys = true }
 
     init {
@@ -834,7 +876,7 @@ class MainViewModel(
                     _uiState.update {
                         it.copy(
                             authRoleCheckState = AuthRoleCheckState.Error(
-                                error.localizedMessage ?: "تعذر التحقق من صلاحية الحساب في Firestore"
+                                error.localizedMessage ?: "تعذر التحقق من صلاحية الحساب السحابي"
                             )
                         )
                     }
@@ -3388,16 +3430,15 @@ class MainViewModel(
                 }
             }
 
-            // The current Firestore progress document is account-scoped, not local-learner-scoped.
-            // Sync only the legacy default profile when cloud auth is active until a per-learner cloud contract exists.
-            if (isCloudAuthenticated && activeUserId == LearnerProfile.DEFAULT_USER_ID) {
+            if (isCloudAuthenticated) {
                 firestoreSync.upsertLessonProgress(
                     userId = currentUserId,
                     workspaceId = wsId,
                     lesson = lesson,
                     completed = result.lessonMarkedCompleted,
                     xpEarned = result.earnedXp,
-                    scorePercent = result.scorePercent
+                    scorePercent = result.scorePercent,
+                    localLearnerId = activeUserId
                 )
             }
 
@@ -3488,8 +3529,8 @@ class MainViewModel(
             _uiState.update { it.copy(alert = AlertMessage("لا توجد مكتبة", "اربط كتاباً أولاً حتى يمكن بناء علاج تعليمي من محتوى الدرس.")) }
             return
         }
-        if (task != TaskType.EXPLANATION && task != TaskType.QUESTIONS) {
-            _uiState.update { it.copy(alert = AlertMessage("نوع غير مدعوم", "اختر شرح تقوية أو أسئلة تكيفية.")) }
+        if (task != TaskType.REMEDIATION && task != TaskType.EXPLANATION && task != TaskType.QUESTIONS) {
+            _uiState.update { it.copy(alert = AlertMessage("نوع غير مدعوم", "اختر محتوىً علاجياً أو شرح تقوية أو أسئلة تكيفية.")) }
             return
         }
 
@@ -3499,33 +3540,47 @@ class MainViewModel(
         val targetTag = conceptTag?.trim().orEmpty()
         val wrongAttempts = attempts.filterNot { it.isCorrect }
         val wrongCounts = wrongAttempts.groupingBy { it.questionId }.eachCount()
+        val matchingConceptSummary = if (targetTag.isNotBlank()) {
+            conceptMasterySummaries.value.firstOrNull {
+                it.conceptTag.trim().equals(targetTag, ignoreCase = true)
+            }
+        } else null
         val candidates = questions
             .filter { question ->
-                wrongCounts.containsKey(question.id) &&
-                    (targetTag.isBlank() ||
-                        ConceptMasteryEngine.effectiveConceptTag(question).equals(targetTag, ignoreCase = true))
+                val matchesTarget = targetTag.isBlank() ||
+                    ConceptMasteryEngine.effectiveConceptTag(question).equals(targetTag, ignoreCase = true)
+                wrongCounts.containsKey(question.id) && matchesTarget
             }
             .sortedByDescending { wrongCounts[it.id] ?: 0 }
             .take(5)
 
-        if (candidates.isEmpty()) {
+        val fallbackQuestionForConcept = if (candidates.isEmpty() && targetTag.isNotBlank()) {
+            questions.firstOrNull { q ->
+                ConceptMasteryEngine.effectiveConceptTag(q).equals(targetTag, ignoreCase = true)
+            }
+        } else null
+
+        val primaryQuestion = candidates.firstOrNull() ?: fallbackQuestionForConcept
+        val lesson = if (primaryQuestion != null) {
+            workspace.lessons.firstOrNull { candidateLesson ->
+                primaryQuestion.bookKey == candidateLesson.bookKey &&
+                    primaryQuestion.unitKey == candidateLesson.unitKey &&
+                    primaryQuestion.lessonKey == candidateLesson.lessonKey
+            }
+        } else if (matchingConceptSummary != null && !matchingConceptSummary.lessonKey.isNullOrBlank()) {
+            workspace.lessons.firstOrNull { candidateLesson ->
+                matchingConceptSummary.lessonKey == candidateLesson.lessonKey &&
+                    (matchingConceptSummary.bookKey.isNullOrBlank() || matchingConceptSummary.bookKey == candidateLesson.bookKey)
+            }
+        } else snapshot.selectedLesson
+
+        if (lesson == null) {
             _uiState.update {
                 it.copy(alert = AlertMessage(
                     "لا توجد أدلة كافية",
-                    "لم نعثر على إجابات خاطئة مسجلة لهذا المفهوم لدى المتعلم الحالي. نفّذ اختباراً تشخيصياً أولاً حتى لا نولّد علاجاً مبنياً على تخمين."
+                    "لم نعثر على إجابات خاطئة أو درس مرتبط بهذا المفهوم. نفّذ تقييماً أو حدد الدرس أولاً."
                 ))
             }
-            return
-        }
-
-        val primaryQuestion = candidates.first()
-        val lesson = workspace.lessons.firstOrNull { candidateLesson ->
-            primaryQuestion.bookKey == candidateLesson.bookKey &&
-                primaryQuestion.unitKey == candidateLesson.unitKey &&
-                primaryQuestion.lessonKey == candidateLesson.lessonKey
-        }
-        if (lesson == null) {
-            _uiState.update { it.copy(alert = AlertMessage("تعذر تحديد الدرس", "الأسئلة المرتبطة بالمفهوم لا تطابق درساً موجوداً في فهرس الكتاب.")) }
             return
         }
         val lessonQuestions = candidates.filter { question ->
@@ -3533,44 +3588,73 @@ class MainViewModel(
                 question.unitKey == lesson.unitKey &&
                 question.lessonKey == lesson.lessonKey
         }
+        val personNames = knownPersonNamesForPrivacy(snapshot)
+        val builtEvidence = RemediationEvidenceBuilder.build(
+            lesson = lesson,
+            lessonQuestions = questions,
+            conceptSummaries = conceptMasterySummaries.value,
+            learningReport = learningProgressReport.value,
+            assessments = workspaceAssessments.value,
+            assessmentAttempts = workspaceAttempts.value,
+            questionResponses = learnerQuestionResponses.value,
+            knownPersonNames = personNames,
+            targetConceptTag = targetTag.takeIf { it.isNotBlank() }
+        )
 
-        val evidence = buildString {
-            appendLine("المفهوم المستهدف: ${targetTag.ifBlank { ConceptMasteryEngine.effectiveConceptTag(lessonQuestions.first()) }}")
-            appendLine("هذه بيانات تشخيصية من بنك أسئلة الدرس، وليست مصدراً لتغيير المنهج:")
-            lessonQuestions.forEachIndexed { index, question ->
-                appendLine()
-                appendLine("السؤال ${index + 1}: ${question.prompt}")
-                if (question.options.isNotEmpty()) appendLine("الخيارات: ${question.options.joinToString(" | ")}")
-                appendLine("الإجابة المعتمدة: ${question.correctAnswer}")
-                appendLine("التفسير المعتمد: ${question.rationale}")
-                val learnerErrors = wrongAttempts
-                    .filter { it.questionId == question.id }
-                    .groupingBy { it.selectedAnswer }
-                    .eachCount()
-                    .entries
-                    .sortedByDescending { it.value }
-                    .take(3)
-                if (learnerErrors.isNotEmpty()) {
-                    appendLine("إجابات المتعلم الخاطئة المسجلة: " +
-                        learnerErrors.joinToString("؛ ") { "${it.key} (تكررت ${it.value} مرة)" })
-                }
+        if (!builtEvidence.hasEvidence && lessonQuestions.isEmpty()) {
+            _uiState.update {
+                it.copy(alert = AlertMessage(
+                    "لا توجد أدلة كافية",
+                    "لم نعثر على إجابات خاطئة أو نتائج تقييم لهذا المفهوم بعد."
+                ))
             }
+            return
         }
 
-        val conceptTitle = targetTag.ifBlank { ConceptMasteryEngine.effectiveConceptTag(lessonQuestions.first()) }
-        val taskInstructions = if (task == TaskType.EXPLANATION) {
-            """
-            أنشئ شرح تقوية علاجي باللغة العربية لهذا المفهوم، لا تعِد شرح الدرس كاملاً.
-            ابدأ بتحديد التصور الخاطئ المحتمل من الإجابات المسجلة مع التصريح بأنه احتمال لا حقيقة مؤكدة.
-            اربط التصحيح بالمعرفة السابقة، ثم اشرح الفكرة بخطوات قصيرة ومثال محلول، وقارن بين الإجابة الخاطئة والفهم الصحيح.
-            اختم بسؤال تحقق قصير ومهمة نقل إلى موقف جديد. استخدم لغة مناسبة للصف الدراسي، ولا تخترع حقائق خارج المصدر.
+        val diagnosticBlock = buildString {
+            val headingConcept = targetTag.ifBlank {
+                lessonQuestions.firstOrNull()?.let { ConceptMasteryEngine.effectiveConceptTag(it) }
+                    ?: builtEvidence.weakConceptTitles.firstOrNull().orEmpty()
+                    .ifBlank { lesson.title }
+            }
+            appendLine("المفهوم المستهدف: $headingConcept")
+            if (builtEvidence.promptSection.isNotBlank()) {
+                appendLine(builtEvidence.promptSection)
+            }
+            if (lessonQuestions.isNotEmpty()) {
+                appendLine("\nتفاصيل أسئلة التشخيص (دون أي بيانات شخصية):")
+                lessonQuestions.forEachIndexed { index, question ->
+                    appendLine("السؤال ${index + 1}: ${PromptPrivacySanitizer.sanitize(question.prompt, personNames)}")
+                    if (question.options.isNotEmpty()) {
+                        appendLine("الخيارات: ${question.options.joinToString(" | ")}")
+                    }
+                    appendLine("الإجابة المعتمدة: ${question.correctAnswer}")
+                    appendLine("التفسير المعتمد: ${question.rationale}")
+                }
+            }
+        }.trim()
+
+        val conceptTitle = targetTag.ifBlank {
+            lessonQuestions.firstOrNull()?.let { ConceptMasteryEngine.effectiveConceptTag(it) }
+                ?: builtEvidence.weakConceptTitles.firstOrNull().orEmpty()
+                .ifBlank { lesson.title }
+        }
+        val taskInstructions = when (task) {
+            TaskType.REMEDIATION -> """
+                أنشئ خطة تقوية ومحتوىً علاجياً باللغة العربية للمفهوم المستهدف بالاعتماد على أدلة التقييم المجهّلة ونص الدرس المعتمد.
+                وضّح سبب التعثر المحتمل كفرضية تعليمية دون ذكر أي طالب بعينه، ثم قدّم شرحاً بديلاً مبسّطاً، ومثالاً محلولاً خطوة بخطوة، وتدريباً متدرجاً، وسؤالَي تحقق مع معيار التحسن.
             """.trimIndent()
-        } else {
-            """
-            أنشئ 5 أسئلة تكيفية جديدة باللغة العربية لقياس وتصحيح المفهوم المستهدف.
-            ابدأ بسؤال تأسيسي، ثم ارفع الصعوبة تدريجياً، واستخدم مشتتات تمثل الأخطاء الظاهرة في البيانات.
-            لا تكرر الأسئلة الأصلية ولا تغيّر الأرقام فقط. أرفق الإجابة الصحيحة وتفسيراً تعليمياً لكل سؤال.
-            يجب أن تكون الأسئلة قابلة للإجابة من المصدر، واضحة، ولكل سؤال إجابة واحدة صحيحة ما لم يحدد نوعه خلاف ذلك.
+            TaskType.EXPLANATION -> """
+                أنشئ شرح تقوية علاجي باللغة العربية لهذا المفهوم، لا تعِد شرح الدرس كاملاً.
+                ابدأ بتحديد التصور الخاطئ المحتمل من مؤشرات التقييم المسجلة مع التصريح بأنه احتمال لا حقيقة مؤكدة.
+                اربط التصحيح بالمعرفة السابقة، ثم اشرح الفكرة بخطوات قصيرة ومثال محلول، وقارن بين الإجابة الخاطئة والفهم الصحيح.
+                اختم بسؤال تحقق قصير ومهمة نقل إلى موقف جديد. استخدم لغة مناسبة للصف الدراسي، ولا تخترع حقائق خارج المصدر.
+            """.trimIndent()
+            else -> """
+                أنشئ 5 أسئلة تكيفية جديدة باللغة العربية لقياس وتصحيح المفهوم المستهدف.
+                ابدأ بسؤال تأسيسي، ثم ارفع الصعوبة تدريجياً، واستخدم مشتتات تمثل الأخطاء الظاهرة في البيانات.
+                لا تكرر الأسئلة الأصلية ولا تغيّر الأرقام فقط. أرفق الإجابة الصحيحة وتفسيراً تعليمياً لكل سؤال.
+                يجب أن تكون الأسئلة قابلة للإجابة من المصدر، واضحة، ولكل سؤال إجابة واحدة صحيحة ما لم يحدد نوعه خلاف ذلك.
             """.trimIndent()
         }
 
@@ -3606,12 +3690,19 @@ class MainViewModel(
                 )
             }
             try {
+                val storedLessonText = runCatching { repository.readLessonSourceText(lesson) }.getOrNull().orEmpty().trim()
+                val effectiveSource = storedLessonText.ifBlank { diagnosticBlock }
+                val effectiveExtra = if (storedLessonText.isNotBlank()) {
+                    listOf(taskInstructions, diagnosticBlock).filter { it.isNotBlank() }.joinToString("\n\n")
+                } else {
+                    taskInstructions
+                }
                 val output = repository.generateContent(
                     workspaceId = workspace.workspaceId,
                     lesson = lesson,
                     task = task,
-                    source = evidence,
-                    extra = taskInstructions,
+                    source = effectiveSource,
+                    extra = effectiveExtra,
                     providers = snapshot.providers,
                     selectedProvider = snapshot.selectedProvider,
                     selectedModelId = selectedModel.modelId,
@@ -3621,6 +3712,7 @@ class MainViewModel(
                     questionStyleHint = if (task == TaskType.QUESTIONS) "أسئلة تشخيصية تكيفية ومشتتات قائمة على الخطأ" else "",
                     difficultyHint = if (task == TaskType.QUESTIONS) "متدرجة من التأسيسي إلى التطبيق" else "",
                     template = promptTemplates.value.firstOrNull { it.task == task },
+                    knownPersonNames = personNames,
                     onProgress = { percent, stage ->
                         _uiState.update { it.copy(generationProgressPercent = percent, generationStage = stage) }
                     }
@@ -3633,7 +3725,7 @@ class MainViewModel(
                     model = output.model,
                     text = output.text,
                     title = "علاج المفهوم: $conceptTitle",
-                    sourceText = evidence,
+                    sourceText = effectiveSource,
                     status = DraftStatus.DRAFT,
                     generation = output
                 )
@@ -3651,13 +3743,20 @@ class MainViewModel(
                     .getOrDefault(snapshot.providers)
                 _uiState.update { it.copy(providers = latestProviders, generationProgressPercent = 100, generationStage = "اكتمل التوليد والحفظ") }
 
+                val validationWarning = if (output.validationIssues.isNotEmpty()) {
+                    AlertMessage(
+                        title = "تم استلام المحتوى - يحتاج مراجعة",
+                        message = "تم حفظ المسودة، لكن توجد ملاحظات تحقق تحتاج مراجعة قبل الاعتماد:\n" +
+                            output.validationIssues.distinct().joinToString("\n") { "• $it" }
+                    )
+                } else null
                 _uiState.update {
                     it.copy(
                         page = AppPage.STUDIO,
                         selectedLesson = lesson,
                         task = task,
-                        sourceText = evidence,
-                        extraInstructions = taskInstructions,
+                        sourceText = effectiveSource,
+                        extraInstructions = effectiveExtra,
                         generatedResult = output.text,
                         generatedDisplayResult = when (task) {
                             TaskType.LESSON_TEXT -> repository.extractLessonTextFromOutput(output.text)
@@ -3675,10 +3774,11 @@ class MainViewModel(
                         activeDraftRequestFingerprint = output.requestFingerprint,
                         activeDraftContentHash = output.contentHash,
                         activeDraftSourcePdfHash = output.sourcePdfHash,
-                        toastMessage = if (task == TaskType.QUESTIONS) {
-                            "تم إنشاء مسودة أسئلة علاجية للمفهوم «$conceptTitle»؛ ستُضاف إلى البنك بعد الاعتماد."
-                        } else {
-                            "تم إنشاء شرح تقوية للمفهوم وحفظه كمسودة للمراجعة والاعتماد."
+                        alert = validationWarning,
+                        toastMessage = when (task) {
+                            TaskType.QUESTIONS -> "تم إنشاء مسودة أسئلة علاجية للمفهوم «$conceptTitle»؛ ستُضاف إلى البنك بعد الاعتماد."
+                            TaskType.REMEDIATION -> "تم إعداد خطة تقوية علاجية للمفهوم «$conceptTitle»؛ يمكنك مراجعتها ونشرها للطالب."
+                            else -> "تم إنشاء شرح تقوية للمفهوم وحفظه كمسودة للمراجعة والاعتماد."
                         }
                     )
                 }
@@ -4009,6 +4109,12 @@ class MainViewModel(
         }
     }
 
+    fun toggleIncludeAssessmentEvidenceForRemediation() {
+        _uiState.update {
+            it.copy(includeAssessmentEvidenceForRemediation = !it.includeAssessmentEvidenceForRemediation)
+        }
+    }
+
     fun updateSourceText(value: String) {
         _uiState.update { it.copy(sourceText = value) }
     }
@@ -4196,7 +4302,7 @@ class MainViewModel(
                 it.copy(
                     alert = AlertMessage(
                         "تعذر بناء الحزمة التفاعلية",
-                        "أدخل JSON تفاعلياً صالحاً أو محطات مرقمة قبل التصدير إلى حزمة HTML + JS + JSON."
+                        "أدخل محتوى تفاعلياً صالحاً أو محطات مرقمة قبل تجهيز حزمة الأنشطة للطالب."
                     )
                 )
             }
@@ -4221,7 +4327,7 @@ class MainViewModel(
                         it.copy(
                             previewingPackage = pkg,
                             studentPreviewMode = false,
-                            toastMessage = "تم بناء ونشر حزمة HTML + JS + JSON (v${pkg.version}) للطالب ✓"
+                            toastMessage = "تم بناء ونشر حزمة الأنشطة التفاعلية (النسخة ${pkg.version}) للطالب ✓"
                         )
                     }
                 }
@@ -4276,6 +4382,34 @@ class MainViewModel(
         }
     }
 
+    fun publishDraft(draftId: String) {
+        viewModelScope.launch {
+            runCatching {
+                val syncedCount = repository.publishDraft(draftId)
+                if (isCloudAuthenticated) {
+                    runCatching { firestoreSync.updateDraftStatus(currentUserId, draftId, DraftStatus.PUBLISHED) }
+                }
+                syncedCount
+            }.onSuccess { syncedCount ->
+                val message = if (syncedCount > 0) {
+                    "تم نشر المحتوى للطالب ومزامنة $syncedCount عنصراً بنجاح ✓"
+                } else {
+                    "تم نشر المحتوى وإتاحته في مسار الطالب بنجاح ✓"
+                }
+                _uiState.update { it.copy(toastMessage = message) }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        alert = AlertMessage(
+                            "تعذر نشر المحتوى للطالب",
+                            error.message ?: "تأكد من جاهزية المسودة ومراجعتها قبل النشر."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     fun deleteDraft(draftId: String) {
         viewModelScope.launch {
             runCatching {
@@ -4316,13 +4450,7 @@ class MainViewModel(
                 }
                 val activeLearner = _uiState.value.activeLearner
                 val activeLearnerId = activeLearner.userId
-                // Firestore progress remains account-scoped. Until its contract carries a local
-                // learner ID, only the legacy default learner can safely use this sync path.
-                val localProgress = if (activeLearnerId == LearnerProfile.DEFAULT_USER_ID) {
-                    repository.getWorkspaceProgressSnapshot(ws.workspaceId, activeLearnerId)
-                } else {
-                    emptyList()
-                }
+                val localProgress = repository.getWorkspaceProgressSnapshot(ws.workspaceId, activeLearnerId)
                 var progressSynced = 0
                 val lessonsByKey = ws.lessons.associateBy { "${it.bookKey}|${it.unitKey}|${it.lessonKey}" }
                 for (prog in localProgress) {
@@ -4345,7 +4473,8 @@ class MainViewModel(
                         lesson = matchedLesson,
                         completed = prog.completed,
                         xpEarned = if (prog.completed) EduMiniRepository.POINTS_LESSON_COMPLETED else 0,
-                        scorePercent = if (prog.completed) 100 else 0
+                        scorePercent = if (prog.completed) 100 else 0,
+                        localLearnerId = activeLearnerId
                     )
                     if (res.isSuccess) progressSynced++
                 }
@@ -4353,11 +4482,7 @@ class MainViewModel(
                     it.copy(
                         alert = AlertMessage(
                             "تمت المزامنة السحابية",
-                            if (activeLearnerId == LearnerProfile.DEFAULT_USER_ID) {
-                                "تمت مزامنة $draftsSynced مسودة و $progressSynced سجل تقدم للملف الافتراضي إلى Firebase Firestore."
-                            } else {
-                                "تمت مزامنة $draftsSynced مسودة. لم تتم مزامنة تقدم «${activeLearner.displayName}» لأن Firestore الحالي لا يفصل ملفات المتعلمين المحلية؛ بقي التقدم محفوظاً محلياً."
-                            }
+                            "تمت مزامنة $draftsSynced مسودة و $progressSynced سجل تقدم للملف «${activeLearner.displayName}» مع السحابة بنجاح."
                         )
                     )
                 }
@@ -4986,36 +5111,21 @@ class MainViewModel(
         if (targetTask !in setOf(TaskType.REMEDIATION, TaskType.DIFFICULTY_ADAPTER, TaskType.ASSESSMENT)) {
             return ""
         }
-        val weakConceptsForLesson = conceptMasterySummaries.value.filter { c ->
-            val matchesBookLesson = !c.bookKey.isNullOrBlank() &&
-                !c.lessonKey.isNullOrBlank() &&
-                c.bookKey == lesson.bookKey &&
-                (c.unitKey.isNullOrBlank() || c.unitKey == lesson.unitKey) &&
-                c.lessonKey == lesson.lessonKey
-            val matchesFallback = c.bookKey.isNullOrBlank() &&
-                !c.lessonKey.isNullOrBlank() &&
-                c.lessonKey == lesson.lessonKey
-            (matchesBookLesson || matchesFallback) &&
-                (c.status == MasteryStatus.NEEDS_REINFORCEMENT || (c.attemptsCount > 0 && c.accuracyPercent < 75))
+        val state = _uiState.value
+        if (targetTask == TaskType.REMEDIATION && !state.includeAssessmentEvidenceForRemediation) {
+            return ""
         }
-        val weakTagKeys = weakConceptsForLesson.map { it.conceptTag.trim().lowercase() }.toSet()
-        val recurringForLesson = learningProgressReport.value.recurringMistakes.filter { mistake ->
-            mistake.conceptTag.trim().lowercase() in weakTagKeys
-        }
-        if (weakConceptsForLesson.isEmpty() && recurringForLesson.isEmpty()) return ""
-        return buildString {
-            append("\n\nمؤشرات المسار التكيفي للدرس (مجهولة الهوية — بدون أي بيانات شخصية للطلاب):")
-            weakConceptsForLesson.take(6).forEach { concept ->
-                append("\n- مفهوم يحتاج تقوية: ").append(concept.conceptTag)
-                    .append(" • الدقة: ").append(concept.accuracyPercent).append("%")
-                    .append(" • أخطاء مسجلة: ").append(concept.wrongCount)
-            }
-            recurringForLesson.take(4).forEach { mistake ->
-                append("\n- نمط خطأ متكرر في «").append(mistake.conceptTag).append("»")
-                    .append(" (").append(mistake.occurrences).append(" مرات)")
-            }
-            append("\nوجّه الأنشطة والأسئلة والشروح المتدرجة لعلاج هذه المفاهيم تحديداً مع الحفاظ على الخصوصية.")
-        }
+        val built = RemediationEvidenceBuilder.build(
+            lesson = lesson,
+            lessonQuestions = workspaceQuestions.value,
+            conceptSummaries = conceptMasterySummaries.value,
+            learningReport = learningProgressReport.value,
+            assessments = workspaceAssessments.value,
+            assessmentAttempts = workspaceAttempts.value,
+            questionResponses = learnerQuestionResponses.value,
+            knownPersonNames = knownPersonNamesForPrivacy(state)
+        )
+        return if (built.promptSection.isBlank()) "" else "\n\n${built.promptSection}"
     }
 
     fun deleteQuestion(questionId: String) {
@@ -5428,7 +5538,12 @@ class MainViewModel(
         viewModelScope.launch {
             runCatching {
                 repository.requestAiQuestionGrade(
-                    responseId, snapshot.providers, snapshot.selectedProvider, modelId, profile.id
+                    responseId = responseId,
+                    providers = snapshot.providers,
+                    selectedProvider = snapshot.selectedProvider,
+                    modelId = modelId,
+                    profileId = profile.id,
+                    knownPersonNames = knownPersonNamesForPrivacy(snapshot)
                 )
             }.onSuccess { suggestion ->
                 _uiState.update {
@@ -5606,7 +5721,7 @@ class MainViewModel(
                     it.copy(
                         alert = AlertMessage(
                             "تم تصدير النسخة الاحتياطية",
-                            "تم حفظ $itemsCount عنصر (المسودات، الأسئلة، التقييمات، الملاحظات) في ملف JSON محلي آمن بدون مفاتيح API."
+                            "تم حفظ $itemsCount عنصر (المسودات، الأسئلة، التقييمات، الملاحظات) في ملف نسخة احتياطية محلي آمن دون مفاتيح API."
                         )
                     )
                 }
@@ -5706,6 +5821,11 @@ class MainViewModel(
                     val diskBytes = repository.computeWorkspaceDiskBytes(primary.rootPath)
                     val warningsCount = committed.sumOf { it.warnings.size }
                     val warningNote = if (warningsCount > 0) " (مع $warningsCount تنبيه)" else ""
+                    val activeGradeName = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(
+                        primary.gradeKey,
+                        _uiState.value.curriculumGrades,
+                        primary.title
+                    )
                     _uiState.update {
                         it.copy(
                             stagedPreview = null,
@@ -5716,7 +5836,7 @@ class MainViewModel(
                             selectedLesson = null,
                             alert = AlertMessage(
                                 "تم استيراد ${committed.size} صف",
-                                "نشط الآن: ${primary.gradeKey} • ${primary.books.size} كتاب • ${primary.lessons.size} درس$warningNote"
+                                "نشط الآن: $activeGradeName • ${primary.books.size} كتاب • ${primary.lessons.size} درس$warningNote"
                             )
                         )
                     }
@@ -6033,33 +6153,14 @@ class MainViewModel(
             StudioGenerationOperation.REVIEW -> snapshot.extraInstructions + "\n\nنوع المحتوى قيد المراجعة: " + snapshot.task.labelAr +
                 "\n\nالمحتوى الحالي المطلوب تدقيقه دون تعديله:\n" + snapshot.generatedResult
         }
-        val learnerEvidence = if (effectiveTask == TaskType.LEARNER_REPORT) buildString {
-            val progress = learningProgressReport.value
-            append("\n\nبيانات أداء المتعلم المسجلة:")
-            append("\nعدد محاولات الأسئلة: ").append(progress.questionAttemptsCount)
-            append("\nعدد المفاهيم المرصودة: ").append(progress.conceptsObserved)
-            progress.firstTryAccuracyPercent?.let { append("\nدقة المحاولة الأولى: ").append(it).append("%") }
-            progress.latestAccuracyPercent?.let { append("\nالدقة الأحدث: ").append(it).append("%") }
-            progress.stableConceptsPercent?.let { append("\nنسبة المفاهيم المستقرة: ").append(it).append("%") }
-            val finalizedAttempts = workspaceAttempts.value.filter { it.gradingStatus == "FINALIZED" }
-            val pendingAttempts = workspaceAttempts.value.filter { it.gradingStatus == "PENDING_REVIEW" }
-            append("\nعدد محاولات التقييم المعتمدة: ").append(finalizedAttempts.size)
-            if (pendingAttempts.isNotEmpty()) {
-                append("\nمحاولات بانتظار تصحيح المعلم: ").append(pendingAttempts.size)
-            }
-            finalizedAttempts.forEach { attempt ->
-                append("\n- ").append(attempt.assessmentTitle)
-                    .append(": ").append(attempt.scorePercent).append("%")
-                    .append(if (attempt.passed) " (اجتاز)" else " (لم يجتز)")
-                    .append(" • ").append(attempt.completedAt)
-            }
-            progress.recurringMistakes.forEach { mistake ->
-                append("\nخطأ متكرر في ").append(mistake.conceptTag)
-                    .append(": ").append(mistake.occurrences).append(" مرات")
-                    .append("؛ الإجابة المختارة: ").append(mistake.selectedAnswer)
-                    .append("؛ المتوقعة: ").append(mistake.expectedAnswer)
-            }
-            append("\n\nلا تستنتج نتائج تتجاوز هذه السجلات، واذكر نقص العينة عند الحاجة.")
+        val learnerEvidence = if (effectiveTask == TaskType.LEARNER_REPORT) {
+            RemediationEvidenceBuilder.buildLearnerReportEvidence(
+                learningReport = learningProgressReport.value,
+                assessments = workspaceAssessments.value,
+                assessmentAttempts = workspaceAttempts.value,
+                questionResponses = learnerQuestionResponses.value,
+                knownPersonNames = knownPersonNamesForPrivacy(snapshot)
+            )
         } else ""
         val approvedBookQuestions = if (effectiveTask == TaskType.INTERACTIVE_LESSON) {
             workspaceQuestions.value.filter {
@@ -6171,6 +6272,7 @@ class MainViewModel(
                     template = promptTemplates.value.firstOrNull { it.task == effectiveTask && it.id == snapshot.activePromptTemplateId }
                         ?: promptTemplates.value.firstOrNull { it.task == effectiveTask },
                     catalogModels = snapshot.aiModelCatalog,
+                    knownPersonNames = knownPersonNamesForPrivacy(snapshot),
                     onProgress = { percent, stage ->
                         _uiState.update { it.copy(generationProgressPercent = percent, generationStage = stage) }
                     }
@@ -6444,6 +6546,7 @@ class MainViewModel(
             var savedCount = 0
             var skippedCount = 0
             val failures = mutableListOf<String>()
+            val validationWarnings = mutableListOf<String>()
             var lastVisibleResult = ""
             var lastVisibleTask: TaskType? = null
             var lastQuestionCoverage: QuestionConceptCoverageReport? = null
@@ -6481,8 +6584,7 @@ class MainViewModel(
                     val lessonTaskPlan = if (snapshot.studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS) {
                         LessonAuthoringOrchestrator.questionBankPlan(
                             hasStoredLessonText = source.isNotBlank(),
-                            hasObjectiveDraft = latestByTask[TaskType.OBJECTIVES] != null,
-                            hasConceptDraft = latestByTask[TaskType.CONCEPTS] != null
+                            hasObjectiveDraft = latestByTask[TaskType.OBJECTIVES] != null
                         )
                     } else plannedTasks
 
@@ -6595,6 +6697,7 @@ class MainViewModel(
                                 difficultyHint = snapshot.questionDifficulty.id,
                                 template = promptTemplates.value.firstOrNull { it.task == effectiveTask },
                                 catalogModels = snapshot.aiModelCatalog,
+                                knownPersonNames = knownPersonNamesForPrivacy(snapshot),
                                 onProgress = { percent, stage ->
                                     val totalSteps = (lessons.size * lessonTaskPlan.size).coerceAtLeast(1)
                                     val completedSteps = lessonIndex * lessonTaskPlan.size + taskIndex
@@ -6637,6 +6740,9 @@ class MainViewModel(
                                     expectedLatestVersion = latestByTask[effectiveTask]?.version ?: 0
                                 )
                                 savedCount++
+                                if (output.validationIssues.isNotEmpty()) {
+                                    validationWarnings += "${lesson.title} • ${effectiveTask.labelAr}: ${output.validationIssues.first()}"
+                                }
                                 lastVisibleResult = outputText
                                 lastVisibleTask = effectiveTask
                                 if (effectiveTask == TaskType.QUESTIONS) {
@@ -6671,7 +6777,19 @@ class MainViewModel(
                     }
                 }
                 val prefix = if (isSingleLessonPipeline) "اكتمل خط إنتاج الدرس:" else "اكتملت الدفعة:"
-                val summary = "$prefix $savedCount مسودة محفوظة، $skippedCount مهمة متجاوزة، ${failures.size} إخفاق."
+                val warningsSuffix = if (validationWarnings.isNotEmpty()) " (${validationWarnings.size} مسودة تحتاج مراجعة بنية)" else ""
+                val summary = "$prefix $savedCount مسودة محفوظة، $skippedCount مهمة متجاوزة، ${failures.size} إخفاق.$warningsSuffix"
+                val detailMessage = buildString {
+                    append(summary)
+                    if (validationWarnings.isNotEmpty()) {
+                        append("\n\nملاحظات تحقق تحتاج مراجعة:\n")
+                        append(validationWarnings.take(10).joinToString("\n") { "• $it" })
+                    }
+                    if (failures.isNotEmpty()) {
+                        append("\n\nتفاصيل الإخفاقات:\n")
+                        append(failures.take(20).joinToString("\n") { "• $it" })
+                    }
+                }
                 _uiState.update {
                     it.copy(
                         task = lastVisibleTask ?: it.task,
@@ -6689,11 +6807,11 @@ class MainViewModel(
                         alert = AlertMessage(
                             title = when {
                                 failures.isNotEmpty() -> "اكتمل جزئياً"
+                                validationWarnings.isNotEmpty() -> "اكتمل مع ملاحظات مراجعة"
                                 isSingleLessonPipeline -> "اكتمل خط إنتاج الدرس (15 مرحلة)"
                                 else -> "اكتمل التوليد الجماعي"
                             },
-                            message = summary + if (failures.isEmpty()) "" else "\n\nتفاصيل الإخفاقات:\n" +
-                                failures.take(20).joinToString("\n") { "• " + it }
+                            message = detailMessage
                         ),
                         toastMessage = "تم حفظ المخرجات كمسودات؛ الخطوة التالية: اعتمد الأهداف والمفاهيم والأسئلة ثم اربط أسئلة الاجتياز لتفعيل المرحلة للطالب."
                     )

@@ -353,6 +353,77 @@ class QuestionGradingServiceTest {
         }
     }
 
+    @Test
+    fun requestAiSuggestionRedactsKnownPersonNamesFromQuestionAndResponse() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = database.eduMiniDao()
+            val analytical = question("q-pii", QuestionType.CORRECT_ERROR).copy(
+                prompt = "صحّح حل الطالب سارة العمري في مسألة 7 × 8 = 54"
+            )
+            dao.insertQuestions(listOf(analytical.toEntity()))
+            val provider = ProviderConfig(
+                id = "provider-1",
+                provider = ProviderType.GEMINI,
+                label = "Gemini",
+                model = "test-model",
+                baseUrl = "",
+                apiKey = "test-key",
+                enabled = true,
+                createdAt = 1L
+            )
+            var capturedPrompt = ""
+            val rawSuggestion = """
+                {
+                  "suggestedPoints":1.0,
+                  "maxPoints":1.0,
+                  "confidence":0.95,
+                  "needsManualReview":false,
+                  "rationale":"تصحيح دقيق.",
+                  "feedback":"عمل ممتاز.",
+                  "criteria":[
+                    {"id":"provide_correction","title":"التصحيح","awardedPoints":0.7,"maxPoints":0.7,"rationale":"صحيح"},
+                    {"id":"explain_reason","title":"التفسير","awardedPoints":0.3,"maxPoints":0.3,"rationale":"واضح"}
+                  ]
+                }
+            """.trimIndent()
+            val service = QuestionGradingService(dao) { _, _, request ->
+                capturedPrompt = request.prompt
+                GeneratedResult(
+                    text = rawSuggestion,
+                    providerLabel = "Gemini",
+                    model = "test-model",
+                    createdAt = "2026-12-13T10:00:00Z"
+                )
+            }
+            service.recordResponses(
+                workspaceId = "ws-1",
+                userId = "learner-1",
+                questions = listOf(analytical),
+                answers = mapOf(analytical.id to "أنا سارة العمري أرى أن الصواب 56"),
+                sourceMode = "bank_quiz",
+                attemptGroupId = "pii-group"
+            )
+
+            service.requestAiSuggestion(
+                responseId = "qr-pii-group-q-pii",
+                providers = listOf(provider),
+                selectedProvider = ProviderType.GEMINI,
+                modelId = "test-model",
+                profileId = "provider-1",
+                knownPersonNames = listOf("سارة العمري")
+            )
+
+            assertFalse(capturedPrompt.contains("سارة العمري"))
+            assertTrue(capturedPrompt.contains("[متعلم]"))
+        } finally {
+            database.close()
+        }
+    }
+
     private fun question(id: String, type: QuestionType) = QuestionItem(
         id = id,
         workspaceId = "ws-1",

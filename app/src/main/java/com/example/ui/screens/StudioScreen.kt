@@ -55,15 +55,19 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Publish
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -110,6 +114,7 @@ import kotlinx.coroutines.launch
 import com.example.R
 import com.example.data.ai.BookIndexPromptRegistry
 import com.example.data.ai.LessonAuthoringOrchestrator
+import com.example.data.ai.RemediationEvidenceSummary
 import com.example.model.BookRef
 import com.example.model.CloudDraft
 import com.example.model.ConceptMasterySummary
@@ -158,6 +163,8 @@ import com.example.ui.theme.EduMuted
 import com.example.ui.theme.EduOrange
 import com.example.ui.theme.EduPurple
 import com.example.ui.theme.EduRed
+import com.example.ui.theme.EduSecurityBg
+import com.example.ui.theme.EduSecurityText
 import com.example.ui.theme.EduWhite
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.FilterList
@@ -254,6 +261,7 @@ fun StudioScreen(
     onSaveTeacherNote: (String, Boolean) -> Unit = { _, _ -> },
     onApplyPromptTemplate: (PromptTemplateRecord) -> Unit = {},
     onApproveDraft: (String) -> Unit,
+    onPublishDraft: (String) -> Unit = {},
     onLoadDraft: (DraftRecord) -> Unit,
     onDeleteDraft: (String) -> Unit,
     onLoadCloudDraft: (CloudDraft) -> Unit = {},
@@ -263,6 +271,11 @@ fun StudioScreen(
     onPreviewPackage: (InteractivePackageRecord, Boolean) -> Unit,
     onPublishPackage: (InteractivePackageRecord) -> Unit,
     onDeletePackage: (InteractivePackageRecord) -> Unit,
+    activeDraftId: String = "",
+    activeDraftStatus: DraftStatus? = null,
+    remediationEvidenceSummary: RemediationEvidenceSummary = RemediationEvidenceSummary(),
+    includeAssessmentEvidenceForRemediation: Boolean = true,
+    onToggleIncludeAssessmentEvidenceForRemediation: () -> Unit = {},
     passQuizQuestionsCount: Int = 0,
     eligibleUnlinkedPassQuizCount: Int = 0,
     reviewedQuestionsCountForLesson: Int = 0,
@@ -413,6 +426,7 @@ fun StudioScreen(
                     onSaveTeacherNote = onSaveTeacherNote,
                     onApplyPromptTemplate = onApplyPromptTemplate,
                     onApproveDraft = onApproveDraft,
+                    onPublishDraft = onPublishDraft,
                     onLoadDraft = onLoadDraft,
                     onDeleteDraft = onDeleteDraft,
                     onLoadCloudDraft = onLoadCloudDraft,
@@ -422,6 +436,11 @@ fun StudioScreen(
                     onPreviewPackage = onPreviewPackage,
                     onPublishPackage = onPublishPackage,
                     onDeletePackage = onDeletePackage,
+                    activeDraftId = activeDraftId,
+                    activeDraftStatus = activeDraftStatus,
+                    remediationEvidenceSummary = remediationEvidenceSummary,
+                    includeAssessmentEvidenceForRemediation = includeAssessmentEvidenceForRemediation,
+                    onToggleIncludeAssessmentEvidenceForRemediation = onToggleIncludeAssessmentEvidenceForRemediation,
                     passQuizQuestionsCount = passQuizQuestionsCount,
                     eligibleUnlinkedPassQuizCount = eligibleUnlinkedPassQuizCount,
                     reviewedQuestionsCountForLesson = reviewedQuestionsCountForLesson,
@@ -518,6 +537,7 @@ fun StudioScreen(
                     onSaveTeacherNote = onSaveTeacherNote,
                     onApplyPromptTemplate = onApplyPromptTemplate,
                     onApproveDraft = onApproveDraft,
+                    onPublishDraft = onPublishDraft,
                     onLoadDraft = onLoadDraft,
                     onDeleteDraft = onDeleteDraft,
                     onLoadCloudDraft = onLoadCloudDraft,
@@ -527,6 +547,11 @@ fun StudioScreen(
                     onPreviewPackage = onPreviewPackage,
                     onPublishPackage = onPublishPackage,
                     onDeletePackage = onDeletePackage,
+                    activeDraftId = activeDraftId,
+                    activeDraftStatus = activeDraftStatus,
+                    remediationEvidenceSummary = remediationEvidenceSummary,
+                    includeAssessmentEvidenceForRemediation = includeAssessmentEvidenceForRemediation,
+                    onToggleIncludeAssessmentEvidenceForRemediation = onToggleIncludeAssessmentEvidenceForRemediation,
                     passQuizQuestionsCount = passQuizQuestionsCount,
                     eligibleUnlinkedPassQuizCount = eligibleUnlinkedPassQuizCount,
                     reviewedQuestionsCountForLesson = reviewedQuestionsCountForLesson,
@@ -638,6 +663,7 @@ private fun StudioWorkbench(
     onSaveTeacherNote: (String, Boolean) -> Unit,
     onApplyPromptTemplate: (PromptTemplateRecord) -> Unit,
     onApproveDraft: (String) -> Unit,
+    onPublishDraft: (String) -> Unit = {},
     onLoadDraft: (DraftRecord) -> Unit,
     onDeleteDraft: (String) -> Unit,
     onLoadCloudDraft: (CloudDraft) -> Unit,
@@ -647,6 +673,11 @@ private fun StudioWorkbench(
     onPreviewPackage: (InteractivePackageRecord, Boolean) -> Unit,
     onPublishPackage: (InteractivePackageRecord) -> Unit,
     onDeletePackage: (InteractivePackageRecord) -> Unit,
+    activeDraftId: String = "",
+    activeDraftStatus: DraftStatus? = null,
+    remediationEvidenceSummary: RemediationEvidenceSummary = RemediationEvidenceSummary(),
+    includeAssessmentEvidenceForRemediation: Boolean = true,
+    onToggleIncludeAssessmentEvidenceForRemediation: () -> Unit = {},
     passQuizQuestionsCount: Int = 0,
     eligibleUnlinkedPassQuizCount: Int = 0,
     reviewedQuestionsCountForLesson: Int = 0,
@@ -674,7 +705,7 @@ private fun StudioWorkbench(
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(payload) }
                     ?: error("تعذر فتح ملف التصدير للكتابة.")
             }.onSuccess {
-                onShowFeedback("تم تصدير الدرس التفاعلي بصيغة JSON.")
+                onShowFeedback("تم تصدير ملف الدرس التفاعلي بنجاح.")
             }.onFailure { error ->
                 onShowFeedback("تعذر تصدير الدرس: ${error.message ?: "خطأ غير معروف"}")
             }
@@ -686,7 +717,7 @@ private fun StudioWorkbench(
         if (uri != null) {
             runCatching {
                 val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    ?: error("تعذر قراءة ملف JSON.")
+                    ?: error("تعذر قراءة ملف الدرس التفاعلي.")
                 val imported = InteractiveLessonExchange.validateQuestionReferences(
                     InteractiveLessonExchange.importJson(raw),
                     allowedBookQuestionIds
@@ -1091,6 +1122,20 @@ private fun StudioWorkbench(
                                 onLinkPassQuizQuestions = onLinkPassQuizQuestions,
                                 onOpenPassQuizBank = onOpenPassQuizBank,
                                 onJumpToTask = onSelectTask
+                            )
+                        }
+
+                        if (selectedLesson != null &&
+                            studioTask in setOf(
+                                TaskType.REMEDIATION,
+                                TaskType.DIFFICULTY_ADAPTER,
+                                TaskType.ASSESSMENT
+                            )
+                        ) {
+                            RemediationAssessmentEvidenceCard(
+                                summary = remediationEvidenceSummary,
+                                includeEvidence = includeAssessmentEvidenceForRemediation,
+                                onToggleIncludeEvidence = onToggleIncludeAssessmentEvidenceForRemediation
                             )
                         }
 
@@ -1571,7 +1616,7 @@ private fun StudioWorkbench(
                                     ) {
                                         Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(5.dp))
-                                        Text("استيراد JSON")
+                                        Text("استيراد درس تفاعلي")
                                     }
                                     OutlinedButton(
                                         onClick = {
@@ -1604,7 +1649,7 @@ private fun StudioWorkbench(
                                     ) {
                                         Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(5.dp))
-                                        Text("تصدير JSON")
+                                        Text("تصدير ملف التفاعلي")
                                     }
                                 }
                                 Text(
@@ -1802,7 +1847,7 @@ private fun StudioWorkbench(
                                         ) {
                                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("معاينة الأنشطة التعليمية (JSON)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                            Text("معاينة الأنشطة التعليمية", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -1822,6 +1867,30 @@ private fun StudioWorkbench(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("بناء ونشر حزمة الأنشطة للطالب", color = EduGreenDark, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                                 }
+                            }
+                            val resolvedActiveDraft = remember(lessonDrafts, activeDraftId) {
+                                if (activeDraftId.isNotBlank()) lessonDrafts.firstOrNull { it.id == activeDraftId } else null
+                            }
+                            val resolvedActiveDraftId = activeDraftId.ifBlank { resolvedActiveDraft?.id.orEmpty() }
+                            val resolvedActiveDraftStatus = activeDraftStatus
+                                ?: resolvedActiveDraft?.status?.let(DraftStatus::fromId)
+                                ?: if (generatedResult.isNotBlank()) DraftStatus.DRAFT else null
+                            if (studioTask != TaskType.CONTENT_REVIEW &&
+                                (resolvedActiveDraftId.isNotBlank() || generatedResult.isNotBlank())
+                            ) {
+                                StudioPublishLifecycleBar(
+                                    activeDraftId = resolvedActiveDraftId,
+                                    status = resolvedActiveDraftStatus ?: DraftStatus.DRAFT,
+                                    isBusy = isBusy,
+                                    onApproveDraft = { id ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onApproveDraft(id)
+                                    },
+                                    onPublishDraft = { id ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onPublishDraft(id)
+                                    }
+                                )
                             }
                             if (studioTask == TaskType.CONTENT_REVIEW || taskDrafts.any { it.task == TaskType.CONTENT_REVIEW }) {
                                 Surface(
@@ -1945,7 +2014,7 @@ private fun StudioWorkbench(
                                         }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "${draft.provider} • ${draft.model} • ${statusEnum.labelAr}",
+                                                text = "${draft.provider} • ${statusEnum.labelAr}",
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = EduInk
                                             )
@@ -1968,36 +2037,53 @@ private fun StudioWorkbench(
                                                 )
                                             }
                                         }
-                                        if (canApproveDraft) {
+                                            if (canApproveDraft) {
+                                                IconButton(
+                                                    onClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        onApproveDraft(draft.id)
+                                                    },
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .testTag("approve_draft_${draft.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.CheckCircle,
+                                                        contentDescription = "اعتماد المسودة",
+                                                        tint = EduGreenDark
+                                                    )
+                                                }
+                                            }
+                                            if (draft.task != TaskType.CONTENT_REVIEW && statusEnum != DraftStatus.PUBLISHED) {
+                                                IconButton(
+                                                    onClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        onPublishDraft(draft.id)
+                                                    },
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .testTag("publish_draft_${draft.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Publish,
+                                                        contentDescription = "نشر للطالب",
+                                                        tint = EduPurple
+                                                    )
+                                                }
+                                            }
                                             IconButton(
-                                                onClick = {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    onApproveDraft(draft.id)
-                                                },
-                                                modifier = Modifier
-                                                    .minimumInteractiveComponentSize()
-                                                    .testTag("approve_draft_${draft.id}")
+                                                onClick = { onDeleteDraft(draft.id) },
+                                                modifier = Modifier.minimumInteractiveComponentSize()
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Outlined.CheckCircle,
-                                                    contentDescription = "اعتماد المسودة",
-                                                    tint = EduGreenDark
+                                                    imageVector = Icons.Outlined.DeleteOutline,
+                                                    contentDescription = "حذف المسودة",
+                                                    tint = EduRed
                                                 )
                                             }
                                         }
-                                        IconButton(
-                                            onClick = { onDeleteDraft(draft.id) },
-                                            modifier = Modifier.minimumInteractiveComponentSize()
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.DeleteOutline,
-                                                contentDescription = "حذف المسودة",
-                                                tint = EduRed
-                                            )
-                                        }
                                     }
                                 }
-                            }
                             }
                         }
 
@@ -2018,7 +2104,7 @@ private fun StudioWorkbench(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
-                                        text = "المسودات السحابية المتزامنة (Firestore)",
+                                        text = "المسودات السحابية المتزامنة",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = EduInk
                                     )
@@ -2262,7 +2348,7 @@ private fun StudioWorkbench(
                             ) {
                                 Text("إدارة نص الدرس المرجعي", style = MaterialTheme.typography.titleMedium, color = EduInk)
                                 Text(
-                                    "ثبّت نص الدرس المرجعي في قاعدة البيانات (lesson_texts) من النص المدخل أو من الناتج المراجع؛ يُستخدم هذا المرجع لاحقاً لتوليد الشرح التفاعلي والعلاج وبنك الأسئلة.",
+                                    "ثبّت مرجع نص الدرس المعتمد في قاعدة البيانات من النص المدخل أو من الناتج المراجع؛ يُستخدم هذا المرجع لاحقاً لتوليد الشرح التفاعلي والعلاج وبنك الأسئلة.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = EduMuted
                                 )
@@ -2375,6 +2461,388 @@ private fun StudioWorkbench(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun RemediationAssessmentEvidenceCard(
+    summary: RemediationEvidenceSummary,
+    includeEvidence: Boolean,
+    onToggleIncludeEvidence: () -> Unit
+) {
+    var previewExpanded by remember { mutableStateOf(false) }
+
+    EduPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("studio_remediation_evidence_card"),
+        containerColor = if (includeEvidence && summary.hasEvidence) EduSecurityBg else EduFieldBg,
+        borderColor = if (includeEvidence && summary.hasEvidence) EduOrange.copy(alpha = 0.55f) else EduLine,
+        accentColor = if (includeEvidence) EduOrange else EduMuted
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Psychology,
+                    contentDescription = null,
+                    tint = if (includeEvidence) EduSecurityText else EduMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column {
+                    Text(
+                        text = "أدلة التقييم المجهّلة لدعم العلاج",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EduInk,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (includeEvidence) {
+                            "مفعّل • تُحقن مؤشرات الأداء والأخطاء مع التوليد"
+                        } else {
+                            "متوقف • سيُبنى المحتوى على نص الدرس العام فقط"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EduMuted
+                    )
+                }
+            }
+            Switch(
+                checked = includeEvidence,
+                onCheckedChange = { onToggleIncludeEvidence() },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = EduWhite,
+                    checkedTrackColor = EduGreen
+                ),
+                modifier = Modifier.testTag("toggle_remediation_assessment_evidence")
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = EduSecurityBg,
+            border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.35f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = EduSecurityText,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "بيانات مجهّلة الهوية — بدون أسماء أو معرفات طلبة",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EduSecurityText,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            RemediationMetricChip(
+                label = "مفاهيم ضعيفة: ${summary.weakConceptsCount}",
+                highlight = summary.weakConceptsCount > 0
+            )
+            RemediationMetricChip(
+                label = "تقييمات محللة: ${summary.assessmentsAnalyzedCount}",
+                highlight = summary.assessmentsAnalyzedCount > 0
+            )
+            if (summary.failedAssessmentsCount > 0) {
+                RemediationMetricChip(
+                    label = "تقييمات تحتاج دعماً: ${summary.failedAssessmentsCount}",
+                    highlight = true
+                )
+            }
+            if (summary.teacherFeedbackCount > 0) {
+                RemediationMetricChip(
+                    label = "ملاحظات مصححين: ${summary.teacherFeedbackCount}",
+                    highlight = true
+                )
+            }
+        }
+
+        if (summary.weakConceptTitles.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                summary.weakConceptTitles.take(5).forEach { conceptTitle ->
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = EduWhite,
+                        border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.4f))
+                    ) {
+                        Text(
+                            text = conceptTitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduInk,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (summary.previewText.isNotBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .minimumInteractiveComponentSize()
+                    .clickable { previewExpanded = !previewExpanded }
+                    .testTag("remediation_evidence_preview_toggle"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (previewExpanded) "إخفاء معاينة الملخص المجهّل المرسل للتوليد" else "معاينة الملخص المجهّل المرسل مع الموجه",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = EduGreenDark,
+                    fontWeight = FontWeight.Bold
+                )
+                Icon(
+                    imageVector = if (previewExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (previewExpanded) "طي المعاينة" else "توسيع المعاينة",
+                    tint = EduGreenDark
+                )
+            }
+            AnimatedVisibility(visible = previewExpanded) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = EduWhite,
+                    border = BorderStroke(1.dp, EduLine),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("remediation_evidence_preview_text")
+                ) {
+                    Text(
+                        text = summary.previewText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduInk,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemediationMetricChip(
+    label: String,
+    highlight: Boolean
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (highlight) EduWhite else EduBg,
+        border = BorderStroke(1.dp, if (highlight) EduOrange.copy(alpha = 0.45f) else EduLine)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (highlight) EduSecurityText else EduMuted,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StudioPublishLifecycleBar(
+    activeDraftId: String,
+    status: DraftStatus,
+    isBusy: Boolean,
+    onApproveDraft: (String) -> Unit,
+    onPublishDraft: (String) -> Unit
+) {
+    val currentStageIndex = when (status) {
+        DraftStatus.DRAFT, DraftStatus.ARCHIVED -> 0
+        DraftStatus.APPROVED -> 1
+        DraftStatus.PUBLISHED -> 2
+    }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (status == DraftStatus.PUBLISHED) EduMint.copy(alpha = 0.45f) else EduFieldBg,
+        border = BorderStroke(1.dp, if (status == DraftStatus.PUBLISHED) EduGreen else EduLine),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("studio_publish_lifecycle_bar")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (status == DraftStatus.PUBLISHED) Icons.Rounded.Verified else Icons.Rounded.Publish,
+                        contentDescription = null,
+                        tint = if (status == DraftStatus.PUBLISHED) EduGreenDark else EduPurple,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "دورة اعتماد ونشر المحتوى",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = EduInk,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (status == DraftStatus.PUBLISHED) EduGreen else EduLilac
+                ) {
+                    Text(
+                        text = status.labelAr,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (status == DraftStatus.PUBLISHED) EduWhite else EduPurple,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("مسودة", "معتمد", "منشور للطالب").forEachIndexed { index, stageLabel ->
+                    val reached = index <= currentStageIndex
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = when {
+                            index == 2 && reached -> EduGreen
+                            reached -> EduMint
+                            else -> EduWhite
+                        },
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (reached) EduGreen else EduLine
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (reached && index < 2 || (index == 2 && reached)) "$stageLabel ✓" else stageLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = when {
+                                    index == 2 && reached -> EduWhite
+                                    reached -> EduGreenDark
+                                    else -> EduMuted
+                                },
+                                fontWeight = if (reached) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (activeDraftId.isNotBlank()) {
+                when (status) {
+                    DraftStatus.DRAFT -> {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { onApproveDraft(activeDraftId) },
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, EduGreen),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("lifecycle_approve_active_draft_button")
+                            ) {
+                                Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("اعتماد المسودة", color = EduGreenDark, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = { onPublishDraft(activeDraftId) },
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = EduPurple, contentColor = EduWhite),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("publish_active_draft_button")
+                            ) {
+                                Icon(Icons.Rounded.Publish, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("نشر للطالب", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    DraftStatus.APPROVED -> {
+                        Button(
+                            onClick = { onPublishDraft(activeDraftId) },
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = EduPurple, contentColor = EduWhite),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("publish_active_draft_button")
+                        ) {
+                            Icon(Icons.Rounded.Publish, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("نشر للطالب لإتاحته في مسار التعلّم", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    DraftStatus.PUBLISHED -> {
+                        Text(
+                            text = "هذا المحتوى منشور ومتاح الآن في نافذة دراسة الطالب.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduGreenDark,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    DraftStatus.ARCHIVED -> {
+                        Text(
+                            text = "هذه النسخة مؤرشفة؛ احفظ نسخة جديدة لاعتمادها ونشرها للطالب.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduMuted
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = "احفظ المحتوى كنسخة أولاً لتفعيل خطوات الاعتماد والنشر للطالب.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduMuted
+                )
+            }
+        }
+    }
+}
+
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun StudioModernHeroCard(
     selectedLesson: LessonRef?,
     activeBook: BookRef?,
@@ -2418,7 +2886,7 @@ private fun StudioModernHeroCard(
                     BookCoverImage(
                         coverPath = activeBook?.coverPath,
                         workspaceRootPath = workspaceRootPath,
-                        bookTitle = selectedLesson?.bookTitle ?: activeBook?.title ?: "Edu Studio",
+                        bookTitle = selectedLesson?.bookTitle ?: activeBook?.title ?: "استوديو الإعداد",
                         subjectKey = selectedLesson?.subjectKey ?: activeBook?.subjectKey ?: "AI",
                         cornerRadius = 11.dp,
                         targetWidthPx = 220,
@@ -2429,7 +2897,7 @@ private fun StudioModernHeroCard(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = "GENERATION STUDIO • AI CONTENT",
+                            text = stringResource(R.string.studio_kicker),
                             style = MaterialTheme.typography.labelSmall,
                             color = EduHeroKicker
                         )
@@ -2638,7 +3106,7 @@ private fun QuestionBankStructuredEditor(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                "تعذر تحويل استجابة بنك الأسئلة إلى محرر الأسئلة المنظم. لن يتم فتح JSON للتحرير.",
+                "تعذر تحويل استجابة بنك الأسئلة إلى محرر الأسئلة المنظم. لن تُفتح البيانات الخام للتحرير.",
                 modifier = Modifier.padding(14.dp),
                 color = EduInk,
                 style = MaterialTheme.typography.bodyMedium
@@ -3403,7 +3871,7 @@ private fun StudioQuestionConceptGroundingCard(
                             border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.35f))
                         ) {
                             Text(
-                                text = "${concept.conceptKey} • ${concept.title}",
+                                text = concept.title,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = EduGreenDark,
                                 fontWeight = FontWeight.SemiBold,
@@ -4065,7 +4533,7 @@ private fun StudioTaskTrackDifferentiationCard(task: TaskType) {
             badge = "المسار المرجعي",
             title = "إدخال وتثبيت نص الدرس الأساسي",
             role = "استخراج أو تنسيق نص الدرس الكامل من الصفحات أو المحرر ليكون المصدر الموثوق.",
-            destinationAndBoundary = "يُحفظ في جدول lesson_texts عند الحفظ أو الاعتماد — لا ينشئ أسئلة اختبار أو خطط علاج.",
+            destinationAndBoundary = "يُحفظ في مرجع نص الدرس المعتمد عند الحفظ أو الاعتماد — لا ينشئ أسئلة اختبار أو خطط علاج.",
             containerColor = EduMint.copy(alpha = 0.38f),
             borderColor = EduGreen.copy(alpha = 0.45f),
             accentColor = EduGreenDark
@@ -4092,7 +4560,7 @@ private fun StudioTaskTrackDifferentiationCard(task: TaskType) {
             badge = "مسار بنك الأسئلة والاجتياز",
             title = "بنك الأسئلة وبوابة اجتياز المرحلة",
             role = "استخراج أسئلة الكتاب أو توليد أسئلة تقويمية مضبوطة المخطط والمفاهيم لفتح المراحل وتكوين الاختبارات.",
-            destinationAndBoundary = "يُحفظ في جدول questions وبوابة الاجتياز (بعد المراجعة) — منفصل تماماً عن شرح البطاقات التفاعلية والعلاج.",
+            destinationAndBoundary = "يُحفظ في بنك الأسئلة وبوابة الاجتياز (بعد المراجعة) — منفصل تماماً عن شرح البطاقات التفاعلية والعلاج.",
             containerColor = EduBlue.copy(alpha = 0.09f),
             borderColor = EduBlue.copy(alpha = 0.45f),
             accentColor = EduBlue

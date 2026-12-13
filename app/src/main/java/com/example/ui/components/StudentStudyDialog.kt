@@ -42,7 +42,6 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Flag
@@ -182,6 +181,12 @@ fun StudentStudyDialog(
                 .thenByDescending { it.version }
         )
     }
+    val remediationDrafts = remember(drafts, visibleDraftStatuses) {
+        drafts.filter {
+            it.status in visibleDraftStatuses &&
+                it.task == TaskType.REMEDIATION
+        }.sortedByDescending { it.version }
+    }
     val visibleObjectives = remember(learningObjectives, showAdminShortcuts) {
         if (showAdminShortcuts) learningObjectives else learningObjectives.filter { it.reviewStatus == "APPROVED" }
     }
@@ -189,6 +194,7 @@ fun StudentStudyDialog(
         if (showAdminShortcuts) lessonConcepts else lessonConcepts.filter { it.reviewStatus == "APPROVED" }
     }
     val approvedDrafts = studyDrafts
+    val supportMaterialsCount = approvedDrafts.size + remediationDrafts.size
     val approvedInteractiveLessonDraft = remember(drafts, visibleDraftStatuses) {
         drafts.filter { it.status in visibleDraftStatuses && it.task == TaskType.INTERACTIVE_LESSON }
             .sortedWith(
@@ -294,8 +300,8 @@ fun StudentStudyDialog(
                     if (lessonImagePaths.isNotEmpty()) {
                         add(0 to Triple("صفحات الكتاب", Icons.Outlined.Image, null))
                     }
-                    add(1 to Triple("الدرس التفاعلي", Icons.Rounded.Code, if (hasInteractive) "متاح" else null))
-                    add(2 to Triple("الشرح والملخص", Icons.AutoMirrored.Rounded.MenuBook, approvedDrafts.size.takeIf { it > 0 }?.toString()))
+                    add(1 to Triple("الدرس التفاعلي", Icons.Rounded.AutoAwesome, if (hasInteractive) "متاح" else null))
+                    add(2 to Triple("الشرح والتقوية", Icons.AutoMirrored.Rounded.MenuBook, supportMaterialsCount.takeIf { it > 0 }?.toString()))
                     add(3 to Triple("الاختبار", Icons.Rounded.Quiz, lessonQuizQuestions.size.takeIf { it > 0 }?.toString()))
                 }
                 Surface(
@@ -404,7 +410,7 @@ fun StudentStudyDialog(
                                             .minimumInteractiveComponentSize()
                                             .testTag("study_toggle_interactive_button")
                                     ) {
-                                        Icon(Icons.Rounded.Code, contentDescription = null, tint = EduPurple, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = EduPurple, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(5.dp))
                                         Text(
                                             text = if (hasInteractive) "فتح الدرس التفاعلي" else "الدرس التفاعلي",
@@ -827,7 +833,7 @@ fun StudentStudyDialog(
                                             EduPanel(modifier = Modifier.fillMaxWidth()) {
                                                 Text(
                                                     text = if (showAdminShortcuts) {
-                                                        "لا يوجد درس تفاعلي منشور أو معتمد لهذا الدرس بعد. يمكنك نشره من Studio."
+                                                        "لا يوجد درس تفاعلي منشور أو معتمد لهذا الدرس بعد. يمكنك نشره من الاستوديو."
                                                     } else {
                                                         "الدرس التفاعلي لهذا الدرس غير منشور بعد. تصفح الشرح والملخص أو راجع معلمك."
                                                     },
@@ -910,7 +916,58 @@ fun StudentStudyDialog(
                                     concepts = visibleConcepts
                                 )
                             }
-                            if (approvedDrafts.isEmpty()) {
+                            if (remediationDrafts.isNotEmpty()) {
+                                remediationDrafts.forEach { remediation ->
+                                    val statusBadge = when (remediation.status) {
+                                        DraftStatus.PUBLISHED.id -> "منشور ✓"
+                                        DraftStatus.APPROVED.id -> "معتمد ✓"
+                                        else -> "مسودة"
+                                    }
+                                    EduPanel(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("student_study_remediation_card"),
+                                        containerColor = EduSecurityBg,
+                                        borderColor = EduOrange.copy(alpha = 0.55f),
+                                        accentColor = EduOrange
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = EduOrange.copy(alpha = 0.22f)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Lightbulb,
+                                                        contentDescription = null,
+                                                        tint = EduSecurityText,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Text(
+                                                        text = "مسار التقوية المخصّص لك • $statusBadge",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = EduSecurityText,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        EduMarkdownReader(
+                                            text = remediation.content,
+                                            headerLabel = "دعم المفاهيم • الإصدار ${remediation.version}"
+                                        )
+                                    }
+                                }
+                            }
+                            if (approvedDrafts.isEmpty() && remediationDrafts.isEmpty()) {
                                 EduPanel(modifier = Modifier.fillMaxWidth()) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -919,7 +976,7 @@ fun StudentStudyDialog(
                                         Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = EduMuted)
                                         Text(
                                             text = if (showAdminShortcuts) {
-                                                "لا توجد شروحات أو ملخصات منشورة أو معتمدة لهذا الدرس بعد."
+                                                "لا توجد شروحات أو خطط تقوية منشورة أو معتمدة لهذا الدرس بعد."
                                             } else {
                                                 "لا توجد شروحات أو ملخصات منشورة لهذا الدرس بعد."
                                             },
@@ -937,7 +994,7 @@ fun StudentStudyDialog(
                                     }
                                     EduMarkdownReader(
                                         text = d.content,
-                                        headerLabel = "${d.task.labelAr} • v${d.version} • $statusBadge"
+                                        headerLabel = "${d.task.labelAr} • الإصدار ${d.version} • $statusBadge"
                                     )
                                 }
                             }
@@ -1056,6 +1113,57 @@ fun StudentStudyDialog(
 }
 
 @Composable
+private fun EmptyQuizSafeguardBanner(
+    showAdminShortcuts: Boolean,
+    onOpenGenerateQuestions: (() -> Unit)?
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = EduSecurityBg,
+        border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.5f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("student_study_empty_quiz_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = EduSecurityText,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(20.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "بوابة اجتياز الدرس بانتظار ربط الأسئلة",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = EduSecurityText,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (showAdminShortcuts && onOpenGenerateQuestions != null) {
+                        "لحماية تسلسل التعلّم، لن يفتح الدرس التالي للطلبة تلقائياً حتى تُعتمد وتُربط أسئلة الاجتياز من بنك الأسئلة."
+                    } else {
+                        "لا يمكن احتساب اجتياز هذا الدرس بعد؛ أخبر معلمك بإضافة وربط أسئلة الاختبار المعتمدة."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduInk
+                )
+            }
+        }
+    }
+}
+@Composable
 private fun StudentLessonQuizTab(
     lesson: LessonRef,
     questions: List<QuestionItem>,
@@ -1173,6 +1281,10 @@ private fun StudentLessonQuizTab(
                     }
                 }
             }
+            EmptyQuizSafeguardBanner(
+                showAdminShortcuts = showAdminShortcuts,
+                onOpenGenerateQuestions = onOpenGenerateQuestions
+            )
             EduPanel(
                 modifier = Modifier
                     .fillMaxWidth()

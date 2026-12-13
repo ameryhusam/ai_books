@@ -194,7 +194,8 @@ class FirestoreSyncRepository(
             val safeContent = draft.content.trim().take(200_000)
             require(safeContent.isNotEmpty()) { "محتوى المسودة فارغ ولا يمكن مزامنته." }
             val safeStatus = when (draft.status.uppercase()) {
-                DraftStatus.APPROVED.id, DraftStatus.ARCHIVED.id, DraftStatus.DRAFT.id -> draft.status.uppercase()
+                DraftStatus.APPROVED.id, DraftStatus.PUBLISHED.id, DraftStatus.ARCHIVED.id, DraftStatus.DRAFT.id ->
+                    draft.status.uppercase()
                 else -> DraftStatus.DRAFT.id
             }
             val safeVersion = draft.version.coerceIn(1, 10_000).toLong()
@@ -331,9 +332,11 @@ class FirestoreSyncRepository(
         completed: Boolean,
         xpEarned: Int,
         scorePercent: Int,
-        notes: String? = null
+        notes: String? = null,
+        localLearnerId: String = com.example.model.LearnerProfile.DEFAULT_USER_ID
     ): Result<Unit> {
-        val docId = progressDocId(workspaceId, lesson.bookKey, lesson.unitKey, lesson.lessonKey)
+        val safeLearnerId = localLearnerId.trim().ifBlank { com.example.model.LearnerProfile.DEFAULT_USER_ID }.take(96)
+        val docId = progressDocId(workspaceId, lesson.bookKey, lesson.unitKey, lesson.lessonKey, safeLearnerId)
         var docPath = "users/$userId/progress/$docId"
         return try {
             val uid = requireUserId()
@@ -356,6 +359,7 @@ class FirestoreSyncRepository(
             val existingSnapshot = docRef.get().await()
             if (existingSnapshot.exists()) {
                 val updatePayload = mutableMapOf<String, Any>(
+                    "learnerId" to safeLearnerId,
                     "completed" to completed,
                     "xpEarned" to safeXp,
                     "scorePercent" to safeScore,
@@ -368,6 +372,7 @@ class FirestoreSyncRepository(
             } else {
                 val createPayload = mapOf(
                     "userId" to uid,
+                    "learnerId" to safeLearnerId,
                     "workspaceId" to safeWorkspace,
                     "bookKey" to safeBook,
                     "unitKey" to safeUnit,
@@ -600,9 +605,15 @@ class FirestoreSyncRepository(
             workspaceId: String,
             bookKey: String,
             unitKey: String,
-            lessonKey: String
+            lessonKey: String,
+            localLearnerId: String = com.example.model.LearnerProfile.DEFAULT_USER_ID
         ): String {
-            return sanitizeId("prog", workspaceId, bookKey, unitKey, lessonKey)
+            val normalizedLearner = localLearnerId.trim().ifBlank { com.example.model.LearnerProfile.DEFAULT_USER_ID }
+            return if (normalizedLearner == com.example.model.LearnerProfile.DEFAULT_USER_ID) {
+                sanitizeId("prog", workspaceId, bookKey, unitKey, lessonKey)
+            } else {
+                sanitizeId("prog", workspaceId, normalizedLearner, bookKey, unitKey, lessonKey)
+            }
         }
 
         private fun sanitizeId(prefix: String, vararg parts: String): String {

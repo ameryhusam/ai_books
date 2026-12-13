@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.domain.curriculum.CurriculumDisplayFormatter
 import com.example.model.DirectWorkspaceInspection
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduGreen
@@ -192,7 +193,7 @@ fun SingleGradePickerDialog(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = "${g.gradeKey} • ${g.booksCount} مادة • ${g.lessonsCount} درس",
+                                        text = "${CurriculumDisplayFormatter.gradeDisplayName(g.gradeKey)} • ${g.booksCount} مادة • ${g.lessonsCount} درس",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = EduInk
                                     )

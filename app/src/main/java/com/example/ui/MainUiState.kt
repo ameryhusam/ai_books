@@ -94,7 +94,7 @@ enum class StudioGenerationMode(val labelAr: String) {
     SINGLE_LESSON("محتوى درس واحد"),
     SINGLE_LESSON_FULL_CONTENT("درس متكامل (15 مرحلة)"),
     BULK_QUESTIONS("بنك أسئلة لجميع الدروس"),
-    FULL_LESSON_CONTENT("كامل محتويات الدرس")
+    BULK_FULL_CONTENT("كامل محتويات المادة")
 }
 
 enum class StudioGenerationOperation(val labelAr: String) {
@@ -137,6 +137,7 @@ data class MainUiState(
     val attachPdfPages: Boolean = true,
     val lessonSourceAttachmentMode: String = "workspace_images",
     val allowExperimentalDraftConceptsForQuestions: Boolean = false,
+    val includeAssessmentEvidenceForRemediation: Boolean = true,
     val questionConceptCoverage: QuestionConceptCoverageReport? = null,
     val sourceText: String = "",
     val extraInstructions: String = "",

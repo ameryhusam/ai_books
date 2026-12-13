@@ -1590,7 +1590,7 @@ private fun NextRecommendedStepCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "توليد في Studio",
+                        text = "توليد في الاستوديو",
                         style = MaterialTheme.typography.labelMedium,
                         color = EduInk
                     )
@@ -1752,6 +1752,17 @@ private fun WeakConceptsReinforcementCard(
                                 Text("تدريب", style = MaterialTheme.typography.labelSmall)
                             }
                             if (showAdminGenerationActions) {
+                                OutlinedButton(
+                                    onClick = { onGenerateConceptRemediation(item.conceptTag, TaskType.REMEDIATION) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.65f)),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("generate_remediation_${item.conceptTag}")
+                                ) {
+                                    Text("خطة علاج", style = MaterialTheme.typography.labelSmall, color = EduOrange, fontWeight = FontWeight.Bold)
+                                }
                                 OutlinedButton(
                                     onClick = { onGenerateConceptRemediation(item.conceptTag, TaskType.EXPLANATION) },
                                     shape = RoundedCornerShape(10.dp),
@@ -3162,7 +3173,7 @@ private fun LearningPathNodeCard(
                 ) {
                     Icon(imageVector = Icons.Rounded.AutoAwesome, contentDescription = "تحرير في الاستوديو", tint = EduMuted, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Studio", style = MaterialTheme.typography.labelSmall, color = EduMuted)
+                    Text("الاستوديو", style = MaterialTheme.typography.labelSmall, color = EduMuted)
                 }
             }
         }

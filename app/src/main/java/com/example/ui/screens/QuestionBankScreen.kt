@@ -908,7 +908,7 @@ fun QuestionBankScreen(
                                         color = EduInk
                                     )
                                     Text(
-                                        text = "ولّد أسئلة من Studio ثم اضغط «حفظ في بنك الأسئلة»، أو أضف سؤالاً يدوياً.",
+                                        text = "ولّد أسئلة من استوديو المحتوى ثم اضغط «حفظ في بنك الأسئلة»، أو أضف سؤالاً يدوياً.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = EduMuted
                                     )
@@ -921,7 +921,7 @@ fun QuestionBankScreen(
                                     border = BorderStroke(1.dp, EduGreen),
                                     modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
-                                    Text("الذهاب إلى Studio للتوليد", color = EduGreenDark)
+                                    Text("الذهاب إلى استوديو المحتوى للتوليد", color = EduGreenDark)
                                 }
                             }
                         }
@@ -1210,12 +1210,12 @@ fun QuestionBankScreen(
                         item(key = "objectives_empty") {
                             EduPanel(modifier = Modifier.fillMaxWidth()) {
                                 Text("لا توجد أهداف تعلم محفوظة ضمن التصفية الحالية", style = MaterialTheme.typography.titleSmall, color = EduInk)
-                                Text("أنشئ هدفاً تعليمياً يدوياً أو اعتمد مسودة أهداف من Studio.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
+                                Text("أنشئ هدفاً تعليمياً يدوياً أو اعتمد مسودة أهداف من الاستوديو.", style = MaterialTheme.typography.bodySmall, color = EduMuted)
                             }
                         }
                     } else {
                         items(items = visibleObjectives, key = { "obj_${it.id}" }) { obj ->
-                            val lessonTitle = lessonTitleByTriple[Triple(obj.bookKey, obj.unitKey, obj.lessonKey)] ?: obj.lessonKey
+                            val lessonTitle = lessonTitleByTriple[Triple(obj.bookKey, obj.unitKey, obj.lessonKey)] ?: "درس محدد"
                             EduPanel(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1230,7 +1230,7 @@ fun QuestionBankScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(obj.title, style = MaterialTheme.typography.titleSmall, color = EduInk)
                                             Text(
-                                                text = "$lessonTitle • ${obj.cognitiveLevel} • أولوية: ${obj.priority}",
+                                                text = "$lessonTitle • ${CurriculumDisplayFormatter.cognitiveLevelLabel(obj.cognitiveLevel)} • أولوية: ${obj.priority}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = EduMuted
                                             )
@@ -2496,7 +2496,7 @@ private fun AssessmentEditorDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "لا توجد أسئلة مولدة بالذكاء الاصطناعي ومعتمدة بعد. ولّد أسئلة من Studio واعتمدها، أو ألغِ هذا الخيار لاستخدام أسئلة أخرى معتمدة.",
+                            text = "لا توجد أسئلة مولدة بالذكاء الاصطناعي ومعتمدة بعد. ولّد أسئلة من استوديو المحتوى واعتمدها، أو ألغِ هذا الخيار لاستخدام أسئلة أخرى معتمدة.",
                             style = MaterialTheme.typography.bodySmall,
                             color = EduInk,
                             modifier = Modifier.padding(10.dp)

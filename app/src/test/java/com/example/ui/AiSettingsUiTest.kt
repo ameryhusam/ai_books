@@ -202,7 +202,7 @@ class AiSettingsUiTest {
 
         scrollSettingsToTag("ai_model_catalog_summary_card")
         composeRule.onNodeWithTag("ai_model_catalog_summary_card").assertIsDisplayed()
-        composeRule.onNodeWithText("AI Model Catalog", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("قائمة نماذج الذكاء الاصطناعي", substring = true).assertIsDisplayed()
 
         // API keys are separated and masked by default, with reveal toggle
         scrollSettingsToTag("api_key_card_GEMINI_API_KEY_1")

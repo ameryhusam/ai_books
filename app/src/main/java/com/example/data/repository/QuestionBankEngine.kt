@@ -319,6 +319,7 @@ object QuestionBankEngine {
                 correctAnswer = payload.correctAnswer.trim(),
                 conceptTag = payload.conceptTag.trim(),
                 conceptId = payload.conceptId.trim(),
+                conceptKeys = payload.conceptKeys.map { it.trim() }.filter { it.isNotBlank() }.distinct(),
                 rationale = payload.rationale.trim(),
                 sourcePages = payload.sourcePages.trim()
             )
@@ -346,7 +347,8 @@ object QuestionBankEngine {
                 createdAt = createdAt,
                 conceptTag = payload.conceptTag.ifBlank { lesson.title },
                 sourceType = QuestionSourceType.AI_GENERATED,
-                linkedConceptId = payload.conceptId
+                linkedConceptId = payload.conceptId,
+                conceptKeys = payload.conceptKeys
             )
         }
         val expectedDistribution = QuestionResponseContract.expectedDistribution(expectedCount, selectedTypeIds)
@@ -466,6 +468,10 @@ object QuestionBankEngine {
             val conceptTag = firstStr(obj, "conceptTag", "concept", "topic", "skill")
                 .ifBlank { lesson.title }
             val conceptId = firstStr(obj, "conceptId")
+            val conceptKeys = (obj["conceptKeys"] as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank) }
+                ?.distinct()
+                .orEmpty()
 
             QuestionItem(
                 id = parsedId,
@@ -493,7 +499,8 @@ object QuestionBankEngine {
                 sourceIndexSha256 = firstStr(obj, "sourceIndexSha256"),
                 sourceType = sourceType,
                 includedInLessonPassQuiz = includedInLessonPassQuiz,
-                linkedConceptId = conceptId
+                linkedConceptId = conceptId,
+                conceptKeys = conceptKeys
             )
         }
     }

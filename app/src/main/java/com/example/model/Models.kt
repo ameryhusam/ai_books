@@ -67,7 +67,20 @@ enum class TaskType(
     CONTENT_REVIEW("content_review", "تدقيق صحة المحتوى", TaskCategory.REMEDIATION_QA),
     LEARNER_REPORT("learner_report", "تقرير المتعلم", TaskCategory.REMEDIATION_QA);
 
+    val isContractLocked: Boolean
+        get() = this in CONTRACT_LOCKED_TASKS
+
     companion object {
+        val CONTRACT_LOCKED_TASKS: Set<TaskType> = setOf(
+            QUESTIONS,
+            OBJECTIVES,
+            CONCEPTS,
+            SOURCE_QUESTIONS,
+            EDUCATIONAL_ACTIVITIES,
+            INTERACTIVE_LESSON,
+            CONTENT_REVIEW
+        )
+
         fun fromId(id: String): TaskType = when (id.trim()) {
             "interactive" -> EDUCATIONAL_ACTIVITIES // Legacy persisted task alias.
             else -> entries.firstOrNull { it.id == id.trim() } ?: EXPLANATION
@@ -941,6 +954,7 @@ data class QuestionContentPayload(
     @QuestionRequiredField val difficulty: String,
     val conceptTag: String = "",
     val conceptId: String = "",
+    val conceptKeys: List<String> = emptyList(),
     val rationale: String = "",
     val sourcePages: String = ""
 )
@@ -997,7 +1011,8 @@ data class QuestionItem(
     val sourceIndexSha256: String = "",
     val sourceType: QuestionSourceType = QuestionSourceType.LEGACY_UNKNOWN,
     val includedInLessonPassQuiz: Boolean = false,
-    val linkedConceptId: String = ""
+    val linkedConceptId: String = "",
+    val conceptKeys: List<String> = emptyList()
 )
 
 data class LessonConceptOption(

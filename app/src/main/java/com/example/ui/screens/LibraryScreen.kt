@@ -888,7 +888,7 @@ private fun LibraryPriorityActionCard(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("استكمال المحتوى في Studio", fontWeight = FontWeight.Bold)
+                        Text("استكمال المحتوى في الاستوديو", fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         onClick = {
@@ -942,7 +942,7 @@ private fun LibraryPriorityActionCard(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "يمكنك فتح أي درس في Studio لتحديث مسودة أو نشر حزمة تفاعلية جديدة.",
+                            text = "يمكنك فتح أي درس في الاستوديو لتحديث مسودة أو نشر حزمة تفاعلية جديدة.",
                             style = MaterialTheme.typography.bodySmall,
                             color = EduMuted
                         )
@@ -976,7 +976,7 @@ private fun WorkspaceMaintenanceDrawer(
         cloudDraftsState is SyncUiState.Error -> cloudDraftsState.message
         cloudDraftsState is SyncUiState.Success && cloudProgressState is SyncUiState.Success ->
             "${cloudDraftsState.data.size} مسودة • ${cloudProgressState.data.size} تقدم محفوظ سحابياً"
-        else -> "جارٍ المزامنة مع Firestore..."
+        else -> "جارٍ المزامنة مع السحابة..."
     }
 
     EduPanel(

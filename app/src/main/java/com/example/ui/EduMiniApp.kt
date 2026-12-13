@@ -493,6 +493,7 @@ private fun AuthenticatedEduMiniContent(
     val parentProgressSummary by viewModel.parentProgressSummary.collectAsStateWithLifecycle()
     val cloudDraftsState by viewModel.cloudDraftsState.collectAsStateWithLifecycle()
     val cloudProgressState by viewModel.cloudProgressState.collectAsStateWithLifecycle()
+    val remediationEvidenceSummary by viewModel.remediationEvidenceSummary.collectAsStateWithLifecycle()
 
     val bookmarkedLessons = remember(state.workspace, workspaceTeacherNotes) {
         val lessons = state.workspace?.lessons.orEmpty()
@@ -1084,11 +1085,17 @@ private fun AuthenticatedEduMiniContent(
                                         viewModel.applyPromptTemplate(tpl, openStudio = false)
                                     },
                                     onApproveDraft = viewModel::approveDraft,
+                                    onPublishDraft = viewModel::publishDraft,
                                     onLoadDraft = viewModel::loadDraftIntoEditor,
                                     onDeleteDraft = viewModel::deleteDraft,
                                     onLoadCloudDraft = viewModel::loadCloudDraftIntoEditor,
                                     onApproveCloudDraft = viewModel::approveCloudDraft,
                                     onDeleteCloudDraft = viewModel::deleteCloudDraft,
+                                    activeDraftId = state.activeDraftId,
+                                    activeDraftStatus = lessonDrafts.firstOrNull { it.id == state.activeDraftId }?.status?.let(DraftStatus::fromId),
+                                    remediationEvidenceSummary = remediationEvidenceSummary,
+                                    includeAssessmentEvidenceForRemediation = state.includeAssessmentEvidenceForRemediation,
+                                    onToggleIncludeAssessmentEvidenceForRemediation = viewModel::toggleIncludeAssessmentEvidenceForRemediation,
                                     onPickInteractivePackage = {
                                         packagePickerLauncher.launch(
                                             arrayOf(
@@ -1713,7 +1720,7 @@ private fun AuthRoleVerificationScreen(
                         text = listOfNotNull(
                             userDisplayName?.takeIf { it.isNotBlank() },
                             userEmail?.takeIf { it.isNotBlank() }
-                        ).joinToString(" • ").ifBlank { "فحص مجموعة users في Firestore" },
+                        ).joinToString(" • ").ifBlank { "التحقق من صلاحية الحساب السحابي" },
                         style = MaterialTheme.typography.bodySmall,
                         color = EduMuted
                     )

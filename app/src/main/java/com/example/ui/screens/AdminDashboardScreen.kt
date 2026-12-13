@@ -897,7 +897,7 @@ private fun ClassroomCard(
                     color = if (isActive) EduGreen else EduMint
                 ) {
                     Text(
-                        text = classroom.gradeKey,
+                        text = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(classroom.gradeKey),
                         style = MaterialTheme.typography.labelLarge,
                         color = if (isActive) EduWhite else EduGreenDark,
                         fontWeight = FontWeight.ExtraBold,

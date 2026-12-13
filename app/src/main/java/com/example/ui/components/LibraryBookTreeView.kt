@@ -851,7 +851,7 @@ fun LibraryBookTreeView(
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
-                                        text = if (readinessPercent < 100) "فتح الدرس الناقص في Studio" else "فتح في Studio",
+                                        text = if (readinessPercent < 100) "فتح الدرس الناقص في الاستوديو" else "فتح في الاستوديو",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -1029,13 +1029,14 @@ fun LibraryBookTreeView(
                                                             .padding(start = 10.dp),
                                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                                     ) {
-                                                        unit.lessons.forEach { lesson ->
+                                                        unit.lessons.forEachIndexed { lessonIndex, lesson ->
                                                             val readiness = lessonReadiness[
                                                                 Triple(lesson.bookKey, lesson.unitKey, lesson.lessonKey)
                                                             ]
                                                             val resolvedPageRange = LessonSourcePageRangeResolver.resolve(book.schemaVersion, lesson)
                                                             TreeLessonLeafRow(
                                                                 lesson = lesson,
+                                                                lessonNumber = lessonIndex + 1,
                                                                 bookSchemaVersion = book.schemaVersion,
                                                                 readiness = readiness,
                                                                 isSelected = selectedLesson?.bookKey == lesson.bookKey &&
@@ -1102,6 +1103,7 @@ fun LibraryBookTreeView(
 @Composable
 private fun TreeLessonLeafRow(
     lesson: LessonRef,
+    lessonNumber: Int = 1,
     bookSchemaVersion: String? = null,
     readiness: LessonContentReadiness?,
     isSelected: Boolean,
@@ -1138,9 +1140,10 @@ private fun TreeLessonLeafRow(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = lesson.lessonKey,
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "$lessonNumber",
+                            style = MaterialTheme.typography.labelMedium,
                             color = EduPurple,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 3.dp)
@@ -1211,7 +1214,7 @@ private fun TreeLessonLeafRow(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = "فتح الدرس في Studio",
+                        contentDescription = "فتح الدرس في الاستوديو",
                         tint = EduInk,
                         modifier = Modifier.size(20.dp)
                     )

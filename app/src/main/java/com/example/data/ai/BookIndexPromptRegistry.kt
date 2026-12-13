@@ -1,5 +1,6 @@
 package com.example.data.ai
 
+import com.example.domain.curriculum.CurriculumDisplayFormatter
 import com.example.model.BookIndexSchemaSpec
 import com.example.model.LessonRef
 import com.example.model.PromptBlueprintSpec
@@ -321,12 +322,12 @@ object BookIndexPromptRegistry {
         PromptBlueprintSpec(
             id = "prompt_remediation",
             task = TaskType.REMEDIATION,
-            titleAr = "إعداد موارد التقوية",
-            subtitleAr = "شرح بديل وأمثلة وتدريبات علاجية عامة مرتبطة بالمفاهيم",
+            titleAr = "بناء المحتوى العلاجي",
+            subtitleAr = "تقوية مخصّصة مبنية على مؤشرات التقييم المجهّلة عند توفرها، أو دعم مفاهيمي عام عند غيابها",
             sourcePath = "prompts/book_indexing/remediation_content.prompt.md",
-            roleInstruction = "إعداد موارد تقوية عامة لا تفترض وجود بيانات طالب",
-            outputContract = "المفهوم المستهدف، تفسير مبسط، مثال، تدريب متدرج وأسئلة تحقق",
-            quickInstructions = "جهّز موارد تقوية عامة للمفاهيم الصعبة، ولا تنسب ضعفاً أو خطأً إلى طالب بعينه."
+            roleInstruction = "إعداد محتوى علاجي مبني على مؤشرات التقييم المجهّلة عند توفرها، أو تقوية عامة للمفاهيم دون ذكر بيانات طلبة",
+            outputContract = "المفهوم المستهدف، تشخيص مواضع الالتباس وفق المؤشرات، الشرح البديل، مثال محلول، تدريب متدرج وأسئلة تحقق",
+            quickInstructions = "حلّل مؤشرات التقييم المجهّلة المرفقة ووجّه الشرح البديل والتدريب المتدرج نحوها دون أي أسماء أو بيانات شخصية، وإن غابت الأدلة أنشئ تقوية عامة للمفاهيم الصعبة."
         ),
         PromptBlueprintSpec(
             id = "prompt_content_review",
@@ -644,7 +645,7 @@ object BookIndexPromptRegistry {
             append("أنت مساعد إعداد محتوى تعليمي. أنشئ ")
             append(taskInstruction)
             append(" للصف ")
-            append(lesson.grade)
+            append(CurriculumDisplayFormatter.gradeDisplayName(lesson.grade))
             append("، الكتاب ")
             append(lesson.bookTitle)
             append("، الوحدة ")

@@ -140,7 +140,8 @@ class AiGenerationService(
         questionStyleHint: String = "",
         difficultyHint: String = "",
         responseSchemaJson: String = "",
-        responseFormat: String = "text"
+        responseFormat: String = "text",
+        knownPersonNames: Collection<String> = emptyList()
     ): String {
         val blueprint = BookIndexPromptRegistry.blueprintFor(task)
         val promptTemplate = context?.let { appContext ->
@@ -150,21 +151,21 @@ class AiGenerationService(
             "ملف قالب المهمة غير موجود أو فارغ: ${blueprint.sourcePath}"
         }
         val safeLesson = lesson.copy(
-            bookTitle = PromptPrivacySanitizer.sanitize(lesson.bookTitle),
-            unitTitle = PromptPrivacySanitizer.sanitize(lesson.unitTitle),
-            title = PromptPrivacySanitizer.sanitize(lesson.title)
+            bookTitle = PromptPrivacySanitizer.sanitize(lesson.bookTitle, knownPersonNames),
+            unitTitle = PromptPrivacySanitizer.sanitize(lesson.unitTitle, knownPersonNames),
+            title = PromptPrivacySanitizer.sanitize(lesson.title, knownPersonNames)
         )
         return BookIndexPromptRegistry.assemblePrompt(
         lesson = safeLesson,
         task = task,
-        source = PromptPrivacySanitizer.sanitize(source),
-        extra = PromptPrivacySanitizer.sanitize(extra),
+        source = PromptPrivacySanitizer.sanitize(source, knownPersonNames),
+        extra = PromptPrivacySanitizer.sanitize(extra, knownPersonNames),
         questionCount = questionCount,
         questionTypeIds = questionTypeIds,
         questionLanguage = questionLanguage,
         attachedPdfPagesCount = attachedPdfPagesCount,
-        questionStyleHint = PromptPrivacySanitizer.sanitize(questionStyleHint),
-        difficultyHint = PromptPrivacySanitizer.sanitize(difficultyHint),
+        questionStyleHint = PromptPrivacySanitizer.sanitize(questionStyleHint, knownPersonNames),
+        difficultyHint = PromptPrivacySanitizer.sanitize(difficultyHint, knownPersonNames),
         promptTemplate = promptTemplate,
         responseSchemaJson = responseSchemaJson,
         responseFormat = responseFormat

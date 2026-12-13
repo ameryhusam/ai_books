@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import com.example.data.ai.AiExecutionRequest
+import com.example.data.ai.PromptPrivacySanitizer
 import com.example.data.local.ConceptEntity
 import com.example.data.local.EduMiniDao
 import com.example.data.local.QuestionAttemptEntity
@@ -263,7 +264,7 @@ class QuestionGradingService(
 
     suspend fun requestAiSuggestion(
         responseId: String, providers: List<ProviderConfig>, selectedProvider: ProviderType,
-        modelId: String, profileId: String
+        modelId: String, profileId: String, knownPersonNames: Collection<String> = emptyList()
     ): AiGradeSuggestion {
         val response = dao.getQuestionResponse(responseId) ?: error("الإجابة المطلوب تصحيحها غير موجودة.")
         require(response.gradingStatus == ResponseGradingStatus.PENDING_REVIEW.id) { "هذه الإجابة لا تحتاج إلى اقتراح تصحيح جديد." }
@@ -283,9 +284,11 @@ class QuestionGradingService(
         val rubric = if (question.type == QuestionType.FIND_ERROR.id) {
             "identify_error (0.4), explain_reason (0.3), provide_correction (0.3)"
         } else "provide_correction (0.7), explain_reason (0.3)"
+        val sanitizedQuestion = PromptPrivacySanitizer.sanitize(question.prompt, knownPersonNames)
+        val sanitizedLearnerResponse = PromptPrivacySanitizer.sanitize(response.responseText, knownPersonNames)
         val input = mapOf(
-            "question" to question.prompt, "questionType" to question.type,
-            "learnerResponse" to response.responseText, "approvedAnswerKey" to question.correctAnswer,
+            "question" to sanitizedQuestion, "questionType" to question.type,
+            "learnerResponse" to sanitizedLearnerResponse, "approvedAnswerKey" to question.correctAnswer,
             "approvedRationale" to question.rationale, "approvedConceptEvidence" to conceptEvidence,
             "rubric" to rubric, "maxPoints" to response.maxPoints.toString()
         )

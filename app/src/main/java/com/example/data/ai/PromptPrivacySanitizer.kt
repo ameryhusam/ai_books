@@ -20,9 +20,21 @@ object PromptPrivacySanitizer {
         "(?i)((?:رقم\\s+الهوية|الهوية\\s+الوطنية|national\\s+id|identity\\s+number)\\s*[:：]?\\s*)[A-Z0-9-]{6,24}"
     )
 
-    fun sanitize(value: String): String {
+    private val labelledPersonPattern = Regex(
+        "(?i)((?:اسم\\s+الطالب|اسم\\s+المتعلم|اسم\\s+ولي\\s+الأمر|student\\s+name|learner\\s+name)\\s*[:：]\\s*)([^\\n\\r,;|.\\[\\]]+)"
+    )
+
+    private val protectedCurriculumTerms = setOf(
+        "الطالب الرئيسي", "ولي الأمر الرئيسي", "المادة", "الدرس", "الوحدة", "الكتاب",
+        "الرياضيات", "العلوم", "اللغة العربية", "التربية الإسلامية", "الدراسات الاجتماعية",
+        "الفيزياء", "الكيمياء", "الأحياء", "التاريخ", "الجغرافيا", "المفهوم", "النشاط"
+    )
+
+    fun sanitize(value: String): String = sanitize(value, emptyList())
+
+    fun sanitize(value: String, knownPersonNames: Collection<String>): String {
         if (value.isBlank()) return value
-        return value
+        var scrubbed = value
             .replace(emailPattern, "[REDACTED_EMAIL]")
             .replace(labelledPhonePattern) { match ->
                 match.groupValues[1] + "[REDACTED_PHONE]"
@@ -31,5 +43,33 @@ object PromptPrivacySanitizer {
             .replace(labelledIdPattern) { match ->
                 match.groupValues[1] + "[REDACTED_ID]"
             }
+            .replace(labelledPersonPattern) { match ->
+                match.groupValues[1] + "[متعلم]"
+            }
+
+        val nameTokens = knownPersonNames
+            .asSequence()
+            .map { it.trim() }
+            .filter { name ->
+                name.length >= 3 &&
+                    name !in protectedCurriculumTerms &&
+                    !name.equals("default", ignoreCase = true)
+            }
+            .flatMap { fullName ->
+                val parts = fullName.split(Regex("\\s+")).filter { part ->
+                    part.length >= 4 && part !in protectedCurriculumTerms
+                }
+                sequenceOf(fullName) + parts.asSequence()
+            }
+            .distinct()
+            .sortedByDescending { it.length }
+            .toList()
+
+        for (token in nameTokens) {
+            val escaped = Regex.escape(token)
+            val tokenRegex = Regex("(?<![\\p{L}\\p{N}_])$escaped(?![\\p{L}\\p{N}_])", RegexOption.IGNORE_CASE)
+            scrubbed = scrubbed.replace(tokenRegex, "[متعلم]")
+        }
+        return scrubbed
     }
 }

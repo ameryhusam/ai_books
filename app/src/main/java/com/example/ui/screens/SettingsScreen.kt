@@ -465,7 +465,7 @@ private fun SettingsHubContent(
                         cloudProgressState is SyncUiState.Error -> "تعذر مزامنة التقدم: ${cloudProgressState.message}"
                         cloudDraftsState is SyncUiState.Success && cloudProgressState is SyncUiState.Success ->
                             "متصل • ${cloudDraftsState.data.size} مسودة • ${cloudProgressState.data.size} سجل تقدم"
-                        else -> "جارٍ الاتصال بقاعدة بيانات Firestore..."
+                        else -> "جارٍ الاتصال بالسحابة التعليمية..."
                     }
                     AiStatusBadge(
                         text = syncSummaryText,
@@ -808,7 +808,7 @@ private fun SettingsHubContent(
                                         val firstTask = groupedTasks[cat]?.firstOrNull()
                                         if (firstTask != null && newTplTask.category != cat) {
                                             newTplTask = firstTask
-                                            if (firstTask == TaskType.QUESTIONS) {
+                                            if (firstTask.isContractLocked) {
                                                 newTplSchema = ""
                                                 newTplMapping = ""
                                             }
@@ -824,7 +824,7 @@ private fun SettingsHubContent(
                                     selectedValue = newTplTask,
                                     onSelect = { t ->
                                         newTplTask = t
-                                        if (t == TaskType.QUESTIONS) {
+                                        if (t.isContractLocked) {
                                             newTplSchema = ""
                                             newTplMapping = ""
                                         }
@@ -854,9 +854,9 @@ private fun SettingsHubContent(
                                     .fillMaxWidth()
                                     .testTag("new_template_instructions_input")
                             )
-                            if (newTplTask == TaskType.QUESTIONS) {
+                            if (newTplTask.isContractLocked) {
                                 Text(
-                                    text = "مخطط الأسئلة يُشتق تلقائياً من عقد بنك الأسئلة وحقول التخزين المعتمدة.",
+                                    text = "مخطط هذه المهمة مقفل ومُدار تلقائياً من عقد النظام المعتمد لضمان دقة البنية.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.primary
                                 )
@@ -993,8 +993,8 @@ private fun SettingsHubContent(
                                             newTplCategory = tpl.task.category
                                             newTplTask = tpl.task
                                             newTplInstructions = tpl.instructions
-                                            newTplSchema = if (tpl.task == TaskType.QUESTIONS) "" else tpl.responseSchemaJson
-                                            newTplMapping = if (tpl.task == TaskType.QUESTIONS) "" else tpl.responseMappingJson
+                                            newTplSchema = if (tpl.task.isContractLocked) "" else tpl.responseSchemaJson
+                                            newTplMapping = if (tpl.task.isContractLocked) "" else tpl.responseMappingJson
                                         }) { Text("تعديل") }
                                         TextButton(onClick = { onUseTemplateInStudio(tpl) }) { Text("تطبيق") }
                                         if (!tpl.isBuiltIn) {
@@ -1082,13 +1082,14 @@ private fun SettingsHubContent(
                                             modifier = Modifier.padding(10.dp),
                                             verticalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
+                                            val runOk = run.status == "SUCCESS"
                                             Text(
-                                                text = "${run.providerLabel} (${run.model}) • ${run.status}",
+                                                text = "${run.providerLabel} • ${if (runOk) "تم بنجاح" else "تعذر الإتمام"}",
                                                 style = MaterialTheme.typography.titleSmall,
-                                                color = if (run.status == "SUCCESS") colors.primary else colors.error
+                                                color = if (runOk) colors.primary else colors.error
                                             )
                                             Text(
-                                                text = "${run.task.labelAr} • ${run.lessonKey}" +
+                                                text = run.task.labelAr +
                                                     (run.errorSummary?.let { " • $it" } ?: ""),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = colors.onSurfaceVariant

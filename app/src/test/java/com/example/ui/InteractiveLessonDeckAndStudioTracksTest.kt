@@ -398,7 +398,7 @@ class InteractiveLessonDeckAndStudioTracksTest {
         composeRule.onNodeWithTag("studio_screen_scroll")
             .performScrollToNode(hasTestTag("studio_task_role_card"))
         composeRule.onNodeWithText("المسار المرجعي").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("جدول lesson_texts", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("مرجع نص الدرس المعتمد", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test

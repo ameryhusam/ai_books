@@ -617,9 +617,9 @@ fun SourceLayoutAndPartsCard(
         draft.sourceLayout == IndexSourceLayout.MERGED_PARTS_FILE || draft.partKey == "BOTH" ->
             "كتاب كامل مدمج (الجزآن معاً)"
         draft.sourceLayout == IndexSourceLayout.SINGLE_PART_FILE && draft.partKey == "P02" ->
-            "جزء مستقل — الجزء الثاني (P02)"
+            "جزء مستقل — الجزء الثاني"
         draft.sourceLayout == IndexSourceLayout.SINGLE_PART_FILE && draft.partKey == "P01" ->
-            "جزء مستقل — الجزء الأول (P01)"
+            "جزء مستقل — الجزء الأول"
         else -> "اختر بنية الملف والجزء"
     }
 
@@ -668,7 +668,7 @@ fun SourceLayoutAndPartsCard(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = "جزء مستقل — الجزء الأول (P01)",
+                            text = "جزء مستقل — الجزء الأول",
                             fontWeight = if (p01Active) FontWeight.Bold else FontWeight.Normal,
                             color = if (p01Active) EduGreenDark else EduInk
                         )
@@ -691,7 +691,7 @@ fun SourceLayoutAndPartsCard(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = "جزء مستقل — الجزء الثاني (P02)",
+                            text = "جزء مستقل — الجزء الثاني",
                             fontWeight = if (p02Active) FontWeight.Bold else FontWeight.Normal,
                             color = if (p02Active) EduGreenDark else EduInk
                         )

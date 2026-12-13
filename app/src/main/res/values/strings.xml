@@ -7,7 +7,7 @@
     <string name="nav_parent_dashboard">ولي الأمر</string>
     <string name="nav_admin_dashboard">لوحة الإدارة</string>
     <string name="nav_library">المكتبة</string>
-    <string name="nav_studio">Studio</string>
+    <string name="nav_studio">الاستوديو</string>
     <string name="nav_quiz_bank">بنك الأسئلة</string>
     <string name="quiz_bank_title">بنك الأسئلة والتقييم الذاتي</string>
     <string name="nav_settings">الإعدادات</string>
@@ -36,7 +36,7 @@
     <string name="empty_books_hint">لم يتم ربط مجلد صف دراسي بعد. اضغط «ربط مجلد مساحة العمل محلياً» لاختيار مجلد كتب الصف مباشرة دون نسخ الملفات.</string>
     <string name="empty_lessons_hint">اختر مادة من القائمة أو اربط مجلد صف يحتوي index.json لكتب المادة.</string>
     <string name="back_to_library">العودة للمكتبة</string>
-    <string name="studio_kicker">GENERATION STUDIO</string>
+    <string name="studio_kicker">استوديو الإعداد الذكي للمحتوى</string>
     <string name="studio_title">استوديو الدرس</string>
     <string name="studio_pick_lesson">اختر درساً</string>
     <string name="studio_pdf_viewer_title">مصدر الدرس (PDF)</string>
@@ -84,15 +84,15 @@
     <string name="cd_hero_banner">رسم توضيحي لمساحة التعلم</string>
     <string name="cd_delete_provider">حذف المزود</string>
     <string name="auth_screen_title">تسجيل الدخول والمزامنة السحابية</string>
-    <string name="auth_screen_subtitle">سجّل دخولك بحساب Google لمزامنة مسودات الدروس وتقدم التعلم بأمان عبر Firebase Firestore.</string>
+    <string name="auth_screen_subtitle">سجّل دخولك بحساب Google لمزامنة مسودات الدروس وتقدم التعلم بأمان عبر السحابة.</string>
     <string name="auth_google_sign_in_cta">تسجيل الدخول بحساب Google</string>
     <string name="auth_checking_session">جارٍ التحقق من جلسة Google...</string>
     <string name="auth_feature_sync">مزامنة فورية لمسودات الاستوديو وتقدم الدروس بين أجهزتك</string>
     <string name="auth_feature_security">حساب معزول بقواعد أمان صارمة لكل مستخدم</string>
-    <string name="cloud_sync_heading">المزامنة السحابية (Firebase Firestore)</string>
+    <string name="cloud_sync_heading">المزامنة السحابية الآمنة</string>
     <string name="cloud_sync_now_cta">مزامنة المسودات والتقدم الآن</string>
     <string name="auth_sign_out_cta">تسجيل الخروج</string>
-    <string name="pdf_picker_kicker">SMART PDF TEXTBOOK INTAKE</string>
+    <string name="pdf_picker_kicker">استيراد الكتاب المدرسي الذكي</string>
     <string name="pdf_picker_title_learner">اختر كتابك المدرسي (PDF) من جهازك</string>
     <string name="pdf_picker_sub_learner">يُكتشف الفهرس وتُراجع الوحدات والدروس لتقرأ كتابك وتذاكر تفاعلياً</string>
     <string name="pdf_picker_title_admin">استيراد واكتشاف كتاب مدرسي (PDF)</string>
@@ -142,7 +142,7 @@
     <string name="review_audit_saved_badge">تم حفظ سجل تدقيق الاكتشاف</string>
     <string name="ai_settings_default_provider_title">مزود الذكاء الاصطناعي الافتراضي</string>
     <string name="ai_settings_default_provider_sub">اختيار المزود الافتراضي يوجّه الطلبات الجديدة إليه دون حذف مفاتيح أو إعدادات المزود الآخر.</string>
-    <string name="ai_settings_catalog_title">AI Model Catalog</string>
+    <string name="ai_settings_catalog_title">قائمة نماذج الذكاء الاصطناعي</string>
     <string name="ai_settings_catalog_sub">استعراض النماذج المعتمدة، تعيين النموذج الافتراضي، ومتابعة ترتيب النماذج الاحتياطية.</string>
     <string name="ai_settings_open_catalog_cta">إدارة كتالوج النماذج</string>
     <string name="ai_settings_fallback_title">النماذج الاحتياطية وترتيب الأولوية</string>

@@ -119,6 +119,7 @@ class BookRegistrationScreenUiTest {
                         },
                         availableGrades = BookMetadataMapper.allGrades(),
                         availableSubjects = BookMetadataMapper.allSubjects(),
+                        availableComponentsBySubject = mapOf("ARAB" to mapOf("GRAMMAR" to "النحو")),
                         onClose = {}
                     )
                 }

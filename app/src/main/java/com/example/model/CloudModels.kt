@@ -44,6 +44,7 @@ data class CloudDraft(
 data class LessonProgress(
     @DocumentId val id: String = "",
     val userId: String = "",
+    val learnerId: String = LearnerProfile.DEFAULT_USER_ID,
     val workspaceId: String = "",
     val bookKey: String = "",
     val unitKey: String = "",

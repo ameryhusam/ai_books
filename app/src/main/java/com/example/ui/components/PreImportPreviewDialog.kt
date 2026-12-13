@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.domain.curriculum.CurriculumDisplayFormatter
 import com.example.model.StagedWorkspacePreview
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduGreen
@@ -114,7 +115,7 @@ fun PreImportPreviewDialog(
                         preview.grades.forEach { g ->
                             val active = selectedGrades.contains(g.gradeKey)
                             EduPill(
-                                text = "${g.gradeKey} (${g.lessonsCount} درس)",
+                                text = "${CurriculumDisplayFormatter.gradeDisplayName(g.gradeKey)} (${g.lessonsCount} درس)",
                                 active = active,
                                 onClick = {
                                     if (active && selectedGrades.size > 1) {
@@ -141,7 +142,7 @@ fun PreImportPreviewDialog(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "${g.gradeKey} • ${g.booksCount} مادة • ${g.lessonsCount} درس",
+                                text = "${CurriculumDisplayFormatter.gradeDisplayName(g.gradeKey)} • ${g.booksCount} مادة • ${g.lessonsCount} درس",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = EduInk
                             )

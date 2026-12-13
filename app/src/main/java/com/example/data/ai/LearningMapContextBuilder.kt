@@ -45,7 +45,11 @@ object LearningMapContextBuilder {
                 append(approvedConceptsContext.trim())
                 append("\n\n")
             } else if (conceptContext.isNotBlank()) {
-                append("خريطة المفاهيم المتاحة للدرس. استخدم المفاتيح والعلاقات الواردة كما هي، ولا تنشئ مفاهيم مرجعية مكررة:\n")
+                if (task == TaskType.QUESTIONS) {
+                    append("خريطة المفاهيم المتاحة للدرس. استخدم حقل `conceptKeys` (بمفاتيح `conceptKey` الواردة كما هي)، ولا تُخرج conceptId ولا تنشئ مفاهيم مرجعية مكررة:\n")
+                } else {
+                    append("خريطة المفاهيم المتاحة للدرس. استخدم المفاتيح والعلاقات الواردة كما هي، ولا تنشئ مفاهيم مرجعية مكررة:\n")
+                }
                 append(conceptContext.trim())
                 append("\n\n")
             }

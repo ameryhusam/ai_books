@@ -709,7 +709,7 @@ class EduMiniCoreTest {
             attachedPdfPagesCount = 2
         )
         assertTrue(prompt.contains("12"))
-        assertTrue(prompt.contains("G04"))
+        assertTrue(prompt.contains("الصف الرابع"))
         assertTrue(prompt.contains("الدرس الأول"))
         assertTrue(prompt.contains("نص تجريبي"))
         assertTrue(prompt.contains("ملف PDF الأصلي للدرس مرفق"))
