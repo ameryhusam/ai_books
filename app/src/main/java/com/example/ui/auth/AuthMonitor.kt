@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
@@ -126,13 +126,13 @@ fun AuthMonitorDiagnosticCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.BugReport,
+                        imageVector = Icons.Rounded.CloudQueue,
                         contentDescription = null,
                         tint = EduMuted,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "تشخيص المصادقة (AuthMonitor)",
+                        text = "حالة الاتصال السحابي",
                         style = MaterialTheme.typography.labelMedium,
                         color = EduInk,
                         fontWeight = FontWeight.Bold
@@ -151,14 +151,14 @@ fun AuthMonitorDiagnosticCard(
             }
 
             Text(
-                text = "حالة المستخدم الحالي: $currentUserSummary",
+                text = "الحالة الحالية: $currentUserSummary",
                 style = MaterialTheme.typography.bodySmall,
                 color = EduMuted
             )
 
             if (!lastErrorCode.isNullOrBlank() || !lastErrorMessage.isNullOrBlank()) {
                 Text(
-                    text = "آخر رمز خطأ: ${lastErrorCode ?: "N/A"} • ${lastErrorMessage.orEmpty()}",
+                    text = "تنبيه الاتصال: ${lastErrorMessage.orEmpty()}",
                     style = MaterialTheme.typography.bodySmall,
                     color = EduRed,
                     fontWeight = FontWeight.Medium
@@ -173,17 +173,16 @@ fun AuthMonitorDiagnosticCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "تفاصيل الفحص:",
+                        text = "تفاصيل التهيئة:",
                         style = MaterialTheme.typography.labelSmall,
                         color = EduInk,
                         fontWeight = FontWeight.Bold
                     )
-                    val webClientStatus = if (resolveDefaultWebClientId(context).isNotBlank()) "موجود" else "مفقود"
-                    val firebaseStatus = if (firebaseReady) "مهيأ" else "غير مهيأ (google-services.json مفقود)"
+                    val webClientStatus = if (resolveDefaultWebClientId(context).isNotBlank()) "متاح" else "بانتظار الربط"
+                    val firebaseStatus = if (firebaseReady) "مفعّل ومتصل" else "وضع محلي (الربط السحابي قيد التجهيز)"
                     Text(
-                        text = "• Firebase App: $firebaseStatus\n• CredentialManager: مفعل\n• Google Web Client ID: $webClientStatus\n• Auth State Flow: ${if (auth != null) "مراقب بصورة مستمرة" else "متوقف في الوضع المحلي"}",
+                        text = "• السحابة التعليمية: $firebaseStatus\n• مصادقة Google: $webClientStatus\n• المزامنة الفورية: ${if (auth != null) "نشطة عند تسجيل الدخول" else "محلية فقط حالياً"}",
                         style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
                         color = EduMuted
                     )
                 }

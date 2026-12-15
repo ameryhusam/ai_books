@@ -217,8 +217,8 @@ fun EduMiniApp(
                                 val firebaseReady = EduMiniApplication.ensureFirebaseInitialized(app)
                                 val firestoreDb = if (firebaseReady) {
                                     runCatching {
-                                        val dbId = app.getString(R.string.firestore_database_id)
-                                        if (dbId.isNotBlank()) FirebaseFirestore.getInstance(dbId) else FirebaseFirestore.getInstance()
+                                        val dbId = app.getString(R.string.firestore_database_id).trim()
+                                        if (dbId.isNotBlank()) FirebaseFirestore.getInstance(dbId) else null
                                     }.getOrNull()
                                 } else {
                                     null
@@ -308,7 +308,10 @@ fun EduMiniApp(
                                 onSelectParent = viewModel::selectParentProfile,
                                 onSelectRole = viewModel::selectRole,
                                 onBindDirectFolder = { folderPickerLauncher.launch(null) },
-                                onOpenGoogleAuth = { localDemoBypass = false }
+                                onOpenGoogleAuth = { localDemoBypass = false },
+                                gradeNamesByKey = state.curriculumGrades,
+                                onAddLearner = viewModel::addLearnerProfile,
+                                onAddParent = viewModel::addParentAccount
                             )
                         }
                         else -> {
@@ -316,6 +319,8 @@ fun EduMiniApp(
                                 viewModel = viewModel,
                                 userEmail = userEmail,
                                 userDisplayName = userDisplayName,
+                                isCloudAuthenticated = isCloudAuthenticated,
+                                onOpenGoogleAuth = { localDemoBypass = false },
                                 onSignOut = performSignOut
                             )
                         }
@@ -462,6 +467,8 @@ private fun AuthenticatedEduMiniContent(
     viewModel: MainViewModel,
     userEmail: String?,
     userDisplayName: String?,
+    isCloudAuthenticated: Boolean,
+    onOpenGoogleAuth: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -521,6 +528,14 @@ private fun AuthenticatedEduMiniContent(
     ) { uri: Uri? ->
         if (uri != null) {
             viewModel.importWorkspacePageImagesZip(uri)
+        }
+    }
+
+    val workspacePackageZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.inspectWorkspaceZip(uri)
         }
     }
 
@@ -613,7 +628,10 @@ private fun AuthenticatedEduMiniContent(
                 onSelectParent = viewModel::selectParentProfile,
                 onSelectRole = viewModel::selectRole,
                 onBindDirectFolder = { folderPickerLauncher.launch(null) },
+                onOpenGoogleAuth = if (!isCloudAuthenticated) onOpenGoogleAuth else null,
                 gradeNamesByKey = state.curriculumGrades,
+                onAddLearner = viewModel::addLearnerProfile,
+                onAddParent = viewModel::addParentAccount,
                 modifier = Modifier.navigationBarsPadding()
             )
         } else {
@@ -919,6 +937,15 @@ private fun AuthenticatedEduMiniContent(
                                             )
                                         )
                                     },
+                                    onPickWorkspacePackageZip = {
+                                        workspacePackageZipLauncher.launch(
+                                            arrayOf(
+                                                "application/zip",
+                                                "application/x-zip-compressed",
+                                                "application/octet-stream"
+                                            )
+                                        )
+                                    },
                                     onPickImagesFolder = {
                                         pageImageFolderPickerLauncher.launch(null)
                                     },
@@ -939,7 +966,7 @@ private fun AuthenticatedEduMiniContent(
                                     onOpenGlobalSearch = viewModel::openGlobalSearch,
                                     onExportWorkspace = {
                                         val grade = state.workspace?.gradeKey ?: "workspace"
-                                        exportZipLauncher.launch("edu-mini-$grade-legacy.zip")
+                                        exportZipLauncher.launch("edu-mini-$grade-workspace.zip")
                                     },
                                     onExportBackupJson = {
                                         val grade = state.workspace?.gradeKey ?: "workspace"
@@ -1211,9 +1238,12 @@ private fun AuthenticatedEduMiniContent(
                                     promptTemplates = promptTemplates,
                                     userEmail = userEmail,
                                     userDisplayName = userDisplayName,
+                                    isCloudAuthenticated = isCloudAuthenticated,
                                     cloudDraftsState = cloudDraftsState,
                                     cloudProgressState = cloudProgressState,
                                     onSyncWorkspaceToCloud = viewModel::syncWorkspaceToCloud,
+                                    onPullWorkspaceFromCloud = if (isCloudAuthenticated) viewModel::pullWorkspaceFromCloud else null,
+                                    onOpenGoogleAuth = if (!isCloudAuthenticated) onOpenGoogleAuth else null,
                                     onSignOut = onSignOut,
                                     onBackToLibrary = { viewModel.navigateTo(AppPage.LIBRARY) },
                                     onSelectProviderType = viewModel::updateProviderType,
@@ -1233,6 +1263,48 @@ private fun AuthenticatedEduMiniContent(
                                     onDeletePromptTemplate = viewModel::deletePromptTemplate,
                                     onUseTemplateInStudio = { tpl ->
                                         viewModel.applyPromptTemplate(tpl, openStudio = true)
+                                    },
+                                    availableLearners = state.availableLearners,
+                                    activeLearner = state.activeLearner,
+                                    availableParents = state.availableParents,
+                                    activeParent = state.activeParent,
+                                    parentLinksByParentId = state.parentLinksByParentId,
+                                    gradeNamesByKey = state.curriculumGrades,
+                                    onAddLearner = viewModel::addLearnerProfile,
+                                    onSelectLearner = viewModel::selectLearnerProfile,
+                                    onUpdateLearnerGrade = viewModel::updateLearnerGrade,
+                                    onDeleteLearner = viewModel::deleteLearnerProfile,
+                                    onAddParent = viewModel::addParentAccount,
+                                    onSelectParent = viewModel::selectParentProfile,
+                                    onDeleteParent = viewModel::deleteParentAccount,
+                                    onToggleParentStudentLink = viewModel::toggleParentStudentLink,
+                                    hasWorkspace = state.workspace != null,
+                                    workspaceLabel = state.workspace?.let { ws ->
+                                        com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(
+                                            gradeKey = ws.gradeKey,
+                                            gradeNamesByKey = state.curriculumGrades,
+                                            fallbackTitle = ws.title
+                                        )
+                                    },
+                                    onExportBackupJson = {
+                                        val grade = state.workspace?.gradeKey ?: "workspace"
+                                        exportBackupLauncher.launch("edu-mini-$grade-backup.json")
+                                    },
+                                    onRestoreBackupJson = {
+                                        restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                    },
+                                    onExportWorkspaceZip = {
+                                        val grade = state.workspace?.gradeKey ?: "workspace"
+                                        exportZipLauncher.launch("edu-mini-$grade-workspace.zip")
+                                    },
+                                    onImportWorkspacePackageZip = {
+                                        workspacePackageZipLauncher.launch(
+                                            arrayOf(
+                                                "application/zip",
+                                                "application/x-zip-compressed",
+                                                "application/octet-stream"
+                                            )
+                                        )
                                     }
                                 )
                             }

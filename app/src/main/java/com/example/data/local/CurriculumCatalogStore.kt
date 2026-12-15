@@ -185,6 +185,24 @@ interface CurriculumCatalogDao {
 
     @Query("DELETE FROM curriculum_catalog_aliases WHERE kind = :kind AND normalized_alias = :alias AND is_built_in = 0")
     suspend fun deleteCustomAlias(kind: String, alias: String)
+
+    @Query("SELECT * FROM curriculum_catalog_entries ORDER BY kind, catalog_key")
+    suspend fun getAllEntriesSnapshot(): List<CurriculumCatalogEntryEntity>
+
+    @Query("SELECT * FROM curriculum_catalog_aliases ORDER BY kind, normalized_alias")
+    suspend fun getAllAliasesSnapshot(): List<CurriculumCatalogAliasEntity>
+
+    @Query("SELECT * FROM curriculum_subject_components ORDER BY subject_key, component_key")
+    suspend fun getAllSubjectComponentsSnapshot(): List<CurriculumSubjectComponentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEntries(entries: List<CurriculumCatalogEntryEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAliasesIgnore(aliases: List<CurriculumCatalogAliasEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSubjectComponents(links: List<CurriculumSubjectComponentEntity>)
 }
 
 /**

@@ -144,6 +144,52 @@ class FirestoreSyncRepository(
         )
     }
 
+    suspend fun fetchDraftsSnapshot(userId: String): Result<List<CloudDraft>> {
+        val path = "users/$userId/drafts"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "تم تبديل الحساب؛ تم رفض قراءة مسودات مستخدم آخر." }
+            val snap = requireFirestore().collection("users")
+                .document(uid)
+                .collection("drafts")
+                .get()
+                .await()
+            val items = snap.toObjects(
+                CloudDraft::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            )
+            Result.success(items)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchProgressSnapshot(userId: String): Result<List<LessonProgress>> {
+        val path = "users/$userId/progress"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "تم تبديل الحساب؛ تم رفض قراءة تقدم مستخدم آخر." }
+            val snap = requireFirestore().collection("users")
+                .document(uid)
+                .collection("progress")
+                .get()
+                .await()
+            val items = snap.toObjects(
+                LessonProgress::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            )
+            Result.success(items)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
     fun observeProgress(userId: String): Flow<List<LessonProgress>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "تم تبديل الحساب؛ تم رفض قراءة تقدم مستخدم آخر." }
@@ -635,8 +681,8 @@ class FirestoreSyncRepository(
         private fun safeFirestore(context: Context): FirebaseFirestore? {
             if (!com.example.EduMiniApplication.ensureFirebaseInitialized(context)) return null
             return try {
-                val dbId = context.applicationContext.getString(R.string.firestore_database_id)
-                if (dbId.isNotBlank()) FirebaseFirestore.getInstance(dbId) else FirebaseFirestore.getInstance()
+                val dbId = context.applicationContext.getString(R.string.firestore_database_id).trim()
+                if (dbId.isNotBlank()) FirebaseFirestore.getInstance(dbId) else null
             } catch (_: Exception) {
                 null
             }

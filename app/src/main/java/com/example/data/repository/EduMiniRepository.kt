@@ -22,8 +22,12 @@ import com.example.data.local.BookEntity
 import com.example.data.local.DraftEntity
 import com.example.data.local.EduMiniDao
 import com.example.data.local.EduMiniDatabase
+import com.example.data.local.CurriculumCatalogAliasEntity
 import com.example.data.local.CurriculumCatalogDao
+import com.example.data.local.CurriculumCatalogEntryEntity
 import com.example.data.local.CurriculumCatalogPathResolver
+import com.example.data.local.CurriculumSubjectComponentEntity
+import com.example.data.workspace.BookMetadataMapper
 import com.example.data.local.GenerationRunEntity
 import com.example.data.local.InteractivePackageEntity
 import com.example.data.local.LessonEntity
@@ -590,8 +594,9 @@ class EduMiniRepository(
         }
         if (existingGrade != null) {
             File(imported.rootPath).deleteRecursively()
+            val localized = BookMetadataMapper.gradeDisplayName(imported.gradeKey) ?: imported.gradeKey
             throw IllegalStateException(
-                "الصف " + imported.gradeKey + " مسجل مسبقاً؛ أوقفنا الاستيراد لمنع إنشاء نسخة مكررة. استخدم مسار تحديث مساحة العمل الحالية."
+                "$localized مسجل مسبقاً؛ أوقفنا الاستيراد لمنع إنشاء نسخة مكررة. استخدم مسار تحديث مساحة العمل الحالية."
             )
         }
         val database = roomDatabase
@@ -603,7 +608,8 @@ class EduMiniRepository(
                 if (rawBackup != null) {
                     val backupGrade = WorkspaceExporter.parseFullBackup(rawBackup).workspaceCatalog?.gradeKey
                     require(backupGrade == null || backupGrade.equals(imported.gradeKey, ignoreCase = true)) {
-                        "بيانات full_backup.json لا تخص الصف " + imported.gradeKey + "؛ أوقفنا الاستعادة لمنع ربط بيانات صف آخر."
+                        val localized = BookMetadataMapper.gradeDisplayName(imported.gradeKey) ?: imported.gradeKey
+                        "بيانات full_backup.json لا تخص $localized؛ أوقفنا الاستعادة لمنع ربط بيانات صف آخر."
                     }
                 }
                 saveImportedWorkspace(imported)
@@ -634,10 +640,11 @@ class EduMiniRepository(
     suspend fun createClassroom(gradeKey: String, title: String): ImportedWorkspace {
         val cleanGrade = gradeKey.trim().uppercase()
         require(cleanGrade.isNotBlank()) { "يرجى إدخال رمز الصف الدراسي (مثل G05)." }
+        val localized = BookMetadataMapper.gradeDisplayName(cleanGrade) ?: "الصف $cleanGrade"
         val existing = dao.observeAllWorkspaces().first()
             .firstOrNull { it.gradeKey.equals(cleanGrade, ignoreCase = true) }
-        require(existing == null) { "الصف $cleanGrade موجود مسبقاً." }
-        val cleanTitle = title.trim().ifBlank { "الصف $cleanGrade" }
+        require(existing == null) { "$localized موجود مسبقاً." }
+        val cleanTitle = title.trim().ifBlank { localized }
         val sanitizedKey = cleanGrade.lowercase().replace(Regex("[^a-z0-9_-]"), "_").ifBlank { "class" }
         val workspace = ImportedWorkspace(
             workspaceId = "class_${sanitizedKey}_${java.util.UUID.randomUUID().toString().take(6)}",
@@ -3207,6 +3214,108 @@ class EduMiniRepository(
         )
     }
 
+    suspend fun importCloudSnapshotIntoRoom(
+        workspaceId: String,
+        drafts: List<com.example.model.CloudDraft>,
+        progressList: List<com.example.model.LessonProgress>,
+        defaultLearnerId: String = LearnerProfile.DEFAULT_USER_ID
+    ): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        if (workspaceId.isBlank()) return@withContext 0 to 0
+        val database = roomDatabase
+        suspend fun apply(): Pair<Int, Int> {
+            val ws = dao.getWorkspaceByIdSnapshot(workspaceId)
+            val wsBooks = dao.getBooksForWorkspaceSnapshot(workspaceId).map { it.bookKey }.toSet()
+            val wsLessons = dao.getLessonsForWorkspaceSnapshot(workspaceId)
+                .map { "${it.bookKey}|${it.unitKey}|${it.lessonKey}" }
+                .toSet()
+            var draftsImported = 0
+            for (cloudDraft in drafts) {
+                val matchesWorkspace = cloudDraft.workspaceId == workspaceId ||
+                    (ws != null && cloudDraft.grade.equals(ws.gradeKey, ignoreCase = true) &&
+                        (cloudDraft.bookKey in wsBooks || wsBooks.isEmpty()))
+                if (!matchesWorkspace || cloudDraft.content.isBlank()) continue
+                val localId = cloudDraft.id.ifBlank {
+                    "cloud-${cloudDraft.bookKey}-${cloudDraft.unitKey}-${cloudDraft.lessonKey}-${cloudDraft.task}-v${cloudDraft.version}"
+                }
+                val existing = dao.getDraftById(localId)
+                val cloudVersion = cloudDraft.version.toInt().coerceAtLeast(1)
+                if (existing == null || cloudVersion > existing.version ||
+                    existing.status != cloudDraft.status || existing.content != cloudDraft.content
+                ) {
+                    val createdIso = cloudDraft.createdAt?.toDate()?.toInstant()?.toString()
+                        ?: existing?.createdAt
+                        ?: Instant.now().toString()
+                    dao.insertDraft(
+                        DraftEntity(
+                            id = localId,
+                            workspaceId = workspaceId,
+                            gradeKey = cloudDraft.grade.ifBlank { ws?.gradeKey.orEmpty() },
+                            bookKey = cloudDraft.bookKey,
+                            unitKey = cloudDraft.unitKey,
+                            lessonKey = cloudDraft.lessonKey,
+                            task = cloudDraft.taskTypeOrDefault().id,
+                            title = cloudDraft.title.ifBlank { cloudDraft.lessonKey },
+                            provider = cloudDraft.provider.ifBlank { "cloud" },
+                            model = cloudDraft.model.ifBlank { "cloud" },
+                            createdAt = createdIso,
+                            content = cloudDraft.content,
+                            status = cloudDraft.statusOrDefault().id,
+                            version = cloudVersion,
+                            sourcePages = existing?.sourcePages,
+                            sourceHash = existing?.sourceHash.orEmpty(),
+                            templateId = cloudDraft.templateId,
+                            templateVersion = cloudDraft.templateVersion.toInt().coerceAtLeast(1),
+                            responseSchemaHash = cloudDraft.responseSchemaHash,
+                            requestFingerprint = cloudDraft.requestFingerprint,
+                            contentHash = cloudDraft.contentHash.ifBlank { sha256Full(cloudDraft.content) },
+                            sourcePdfHash = cloudDraft.sourcePdfHash,
+                            promptUsed = cloudDraft.promptUsed,
+                            responseSchemaJson = cloudDraft.responseSchemaJson,
+                            sourceIndexSha256 = cloudDraft.sourceIndexSha256
+                        )
+                    )
+                    draftsImported++
+                }
+            }
+            var progressImported = 0
+            for (cloudProg in progressList) {
+                val lessonComposite = "${cloudProg.bookKey}|${cloudProg.unitKey}|${cloudProg.lessonKey}"
+                val matchesWorkspace = cloudProg.workspaceId == workspaceId ||
+                    (wsLessons.isNotEmpty() && lessonComposite in wsLessons)
+                if (!matchesWorkspace) continue
+                val targetLearnerId = cloudProg.learnerId.trim().ifBlank { defaultLearnerId }
+                val existingList = dao.observeProgressForWorkspace(workspaceId, targetLearnerId).first()
+                val existing = existingList.firstOrNull {
+                    it.bookKey == cloudProg.bookKey &&
+                        it.unitKey == cloudProg.unitKey &&
+                        it.lessonKey == cloudProg.lessonKey
+                }
+                val mergedCompleted = (existing?.completed == true) || cloudProg.completed
+                val mergedPoints = maxOf(existing?.pointsEarned ?: 0, cloudProg.xpEarned.toInt().coerceAtLeast(0))
+                val cloudCompletedAt = cloudProg.updatedAt?.toDate()?.toInstant()?.toString()
+                    ?: existing?.completedAt
+                    ?: if (mergedCompleted) Instant.now().toString() else null
+                if (existing == null || existing.completed != mergedCompleted || existing.pointsEarned != mergedPoints) {
+                    dao.upsertLessonProgress(
+                        LessonProgressEntity(
+                            workspaceId = workspaceId,
+                            bookKey = cloudProg.bookKey,
+                            unitKey = cloudProg.unitKey,
+                            lessonKey = cloudProg.lessonKey,
+                            completed = mergedCompleted,
+                            pointsEarned = mergedPoints,
+                            completedAt = cloudCompletedAt,
+                            userId = targetLearnerId
+                        )
+                    )
+                    progressImported++
+                }
+            }
+            return draftsImported to progressImported
+        }
+        return@withContext if (database != null) database.withTransaction { apply() } else apply()
+    }
+
     suspend fun approveDraft(draftId: String, approvedBy: String = "local_teacher"): Int {
         val draft = dao.getDraftById(draftId) ?: return 0
         val task = TaskType.fromId(draft.task)
@@ -4843,6 +4952,17 @@ class EduMiniRepository(
         val parentLinks = if (includeDeviceScopedState) {
             dao.observeAllParentStudentLinks().first()
         } else emptyList()
+        val interactivePackages = dao.observePackagesForWorkspace(workspace.workspaceId).first()
+        val workspaceIndexes = dao.observeWorkspaceIndexes(workspace.workspaceId).first()
+        val curriculumEntries = if (includeDeviceScopedState) {
+            curriculumCatalogDao?.getAllEntriesSnapshot().orEmpty()
+        } else emptyList()
+        val curriculumAliases = if (includeDeviceScopedState) {
+            curriculumCatalogDao?.getAllAliasesSnapshot().orEmpty()
+        } else emptyList()
+        val curriculumSubjectComponents = if (includeDeviceScopedState) {
+            curriculumCatalogDao?.getAllSubjectComponentsSnapshot().orEmpty()
+        } else emptyList()
         val payload = WorkspaceExporter.serializeFullBackup(
             workspaceId = workspace.workspaceId,
             drafts = drafts,
@@ -4868,12 +4988,18 @@ class EduMiniRepository(
             lessons = catalogLessons,
             backupScope = backupScope,
             parentProfiles = parentProfiles,
-            parentStudentLinks = parentLinks
+            parentStudentLinks = parentLinks,
+            interactivePackages = interactivePackages,
+            workspaceIndexes = workspaceIndexes,
+            curriculumEntries = curriculumEntries,
+            curriculumAliases = curriculumAliases,
+            curriculumSubjectComponents = curriculumSubjectComponents,
+            lessonQuizPassPercent = if (includeDeviceScopedState) getLessonQuizPassPercent() else null
         )
         outputStream.writer(Charsets.UTF_8).use { writer ->
             writer.write(payload)
         }
-        drafts.size + questions.size + assessments.size + notes.size + qAttempts.size + concepts.size + questionConcepts.size + learningObjectives.size + objectiveConcepts.size + questionResponses.size + lessonTexts.size + catalogBooks.size + catalogUnits.size + catalogLessons.size
+        drafts.size + questions.size + assessments.size + notes.size + qAttempts.size + concepts.size + questionConcepts.size + learningObjectives.size + objectiveConcepts.size + questionResponses.size + lessonTexts.size + catalogBooks.size + catalogUnits.size + catalogLessons.size + interactivePackages.size
     }
 
     suspend fun importFullBackupJson(
@@ -4903,6 +5029,7 @@ class EduMiniRepository(
         requireUniqueBackupIds("المفاهيم", bundle.concepts.map { it.id })
         requireUniqueBackupIds("الأهداف التعليمية", bundle.learningObjectives.map { it.id })
         requireUniqueBackupIds("الإجابات", bundle.questionResponses.map { it.id })
+        requireUniqueBackupIds("الحزم التفاعلية", bundle.interactivePackages.map { it.id })
         require(bundle.objectiveConcepts.map { it.objectiveId to it.conceptId }.distinct().size == bundle.objectiveConcepts.size) {
             "النسخة الاحتياطية تحتوي ربطاً مكرراً بين الأهداف والمفاهيم."
         }
@@ -5024,11 +5151,35 @@ class EduMiniRepository(
                     sortOrder = lesson.sortOrder
                 )
             }
+            val existingIndexesByBook = dao.observeWorkspaceIndexes(wsId).first().associateBy { it.bookKey }
+            val restoredIndexes = if (bundle.workspaceIndexes.isNotEmpty()) {
+                val fromBackup = bundle.workspaceIndexes.map { idx ->
+                    val existing = existingIndexesByBook[idx.bookKey]
+                    WorkspaceIndexEntity(
+                        workspaceId = wsId,
+                        bookKey = idx.bookKey,
+                        indexUri = existing?.indexUri ?: idx.indexUri,
+                        indexRelativePath = idx.indexRelativePath,
+                        manifestUri = existing?.manifestUri ?: idx.manifestUri,
+                        manifestRelativePath = idx.manifestRelativePath,
+                        indexSha256 = idx.indexSha256,
+                        manifestSha256 = idx.manifestSha256,
+                        sourceSha256 = idx.sourceSha256,
+                        indexSchemaVersion = idx.indexSchemaVersion,
+                        manifestVersion = idx.manifestVersion,
+                        lastSyncedAt = idx.lastSyncedAt
+                    )
+                }
+                val backupBooksSet = fromBackup.map { it.bookKey }.toSet()
+                fromBackup + existingIndexesByBook.values.filter { it.bookKey !in backupBooksSet }
+            } else {
+                existingIndexesByBook.values.toList()
+            }
             dao.syncDirectWorkspaceCatalog(
                 workspace = restoredWorkspace,
                 books = restoredBooks,
                 lessons = restoredLessons,
-                indexes = dao.observeWorkspaceIndexes(wsId).first(),
+                indexes = restoredIndexes,
                 units = restoredUnits
             )
         }
@@ -5465,8 +5616,75 @@ class EduMiniRepository(
             }
             _parentLinksVersion.value += 1L
         }
+        bundle.interactivePackages.forEach { pkg ->
+            val targetId = if (remapIds) stableImportedId("pkg", pkg.id) else pkg.id
+            dao.insertInteractivePackage(
+                InteractivePackageEntity(
+                    id = targetId,
+                    workspaceId = wsId.ifBlank { pkg.workspaceId },
+                    gradeKey = pkg.gradeKey,
+                    bookKey = pkg.bookKey,
+                    unitKey = pkg.unitKey,
+                    lessonKey = pkg.lessonKey,
+                    kind = pkg.kind,
+                    title = pkg.title,
+                    rootDir = pkg.rootDir,
+                    entryFile = pkg.entryFile,
+                    sourcePages = pkg.sourcePages,
+                    version = pkg.version,
+                    status = pkg.status,
+                    publishedForStudents = pkg.publishedForStudents,
+                    reportJson = pkg.reportJson,
+                    createdAt = pkg.createdAt
+                )
+            )
+        }
+        if (shouldRestoreDeviceScopedState) {
+            curriculumCatalogDao?.let { catalogDao ->
+                if (bundle.curriculumEntries.isNotEmpty()) {
+                    catalogDao.upsertEntries(
+                        bundle.curriculumEntries.map { entry ->
+                            CurriculumCatalogEntryEntity(
+                                kind = entry.kind,
+                                catalogKey = entry.catalogKey,
+                                canonicalName = entry.canonicalName,
+                                displayName = entry.displayName,
+                                isEnabled = entry.isEnabled,
+                                isBuiltIn = entry.isBuiltIn
+                            )
+                        }
+                    )
+                }
+                if (bundle.curriculumAliases.isNotEmpty()) {
+                    catalogDao.insertAliasesIgnore(
+                        bundle.curriculumAliases.map { alias ->
+                            CurriculumCatalogAliasEntity(
+                                kind = alias.kind,
+                                normalizedAlias = alias.normalizedAlias,
+                                targetKey = alias.targetKey,
+                                isBuiltIn = alias.isBuiltIn
+                            )
+                        }
+                    )
+                }
+                if (bundle.curriculumSubjectComponents.isNotEmpty()) {
+                    catalogDao.insertSubjectComponents(
+                        bundle.curriculumSubjectComponents.map { link ->
+                            CurriculumSubjectComponentEntity(
+                                subjectKey = link.subjectKey,
+                                componentKey = link.componentKey
+                            )
+                        }
+                    )
+                }
+            }
+            bundle.lessonQuizPassPercent?.let { restoredPassPercent ->
+                setLessonQuizPassPercent(restoredPassPercent)
+            }
+        }
         val lessonTextsSuffix = if (bundle.lessonTexts.isNotEmpty()) "، و${bundle.lessonTexts.size} نص درس" else ""
-        "تمت استعادة ${bundle.drafts.size} مسودة، ${bundle.questions.size} سؤال، ${bundle.assessments.size} تقييم، و${bundle.teacherNotes.size} ملاحظة$lessonTextsSuffix بنجاح."
+        val packagesSuffix = if (bundle.interactivePackages.isNotEmpty()) "، و${bundle.interactivePackages.size} حزمة تفاعلية" else ""
+        "تمت استعادة ${bundle.drafts.size} مسودة، ${bundle.questions.size} سؤال، ${bundle.assessments.size} تقييم، و${bundle.teacherNotes.size} ملاحظة$lessonTextsSuffix$packagesSuffix بنجاح."
         }
     }
 

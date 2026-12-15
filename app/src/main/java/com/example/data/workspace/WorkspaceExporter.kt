@@ -390,8 +390,68 @@ data class BackupLessonCatalogDto(
 )
 
 @Serializable
+data class BackupInteractivePackageDto(
+    val id: String,
+    val workspaceId: String,
+    val gradeKey: String,
+    val bookKey: String,
+    val unitKey: String,
+    val lessonKey: String,
+    val kind: String,
+    val title: String,
+    val rootDir: String = "",
+    val entryFile: String,
+    val sourcePages: String? = null,
+    val version: Int = 1,
+    val status: String = "DRAFT",
+    val publishedForStudents: Boolean = false,
+    val reportJson: String = "",
+    val createdAt: String = ""
+)
+
+@Serializable
+data class BackupWorkspaceIndexDto(
+    val workspaceId: String,
+    val bookKey: String,
+    val indexUri: String = "",
+    val indexRelativePath: String,
+    val manifestUri: String? = null,
+    val manifestRelativePath: String? = null,
+    val indexSha256: String,
+    val manifestSha256: String? = null,
+    val sourceSha256: String? = null,
+    val indexSchemaVersion: String? = null,
+    val manifestVersion: String? = null,
+    val lastSyncedAt: Long = 0L
+)
+
+@Serializable
+data class BackupCurriculumEntryDto(
+    val kind: String,
+    val catalogKey: String,
+    val canonicalName: String,
+    val displayName: String,
+    val isEnabled: Boolean = true,
+    val isBuiltIn: Boolean = true
+)
+
+@Serializable
+data class BackupCurriculumAliasDto(
+    val kind: String,
+    val normalizedAlias: String,
+    val targetKey: String,
+    val isBuiltIn: Boolean = false
+)
+
+@Serializable
+data class BackupCurriculumSubjectComponentDto(
+    val subjectKey: String,
+    val componentKey: String
+)
+
+@Serializable
 data class EduMiniBackupBundle(
-    val formatVersion: String = "edu-mini-backup-1.5",
+    val formatVersion: String = "edu-mini-backup-1.6",
     val backupScope: String = "LOCAL_FULL",
     val exportedAt: String = "",
     val workspaceId: String = "",
@@ -418,7 +478,13 @@ data class EduMiniBackupBundle(
     val units: List<BackupWorkspaceUnitDto> = emptyList(),
     val lessons: List<BackupLessonCatalogDto> = emptyList(),
     val parentProfiles: List<BackupParentProfileDto> = emptyList(),
-    val parentStudentLinks: List<BackupParentStudentLinkDto> = emptyList()
+    val parentStudentLinks: List<BackupParentStudentLinkDto> = emptyList(),
+    val interactivePackages: List<BackupInteractivePackageDto> = emptyList(),
+    val workspaceIndexes: List<BackupWorkspaceIndexDto> = emptyList(),
+    val curriculumEntries: List<BackupCurriculumEntryDto> = emptyList(),
+    val curriculumAliases: List<BackupCurriculumAliasDto> = emptyList(),
+    val curriculumSubjectComponents: List<BackupCurriculumSubjectComponentDto> = emptyList(),
+    val lessonQuizPassPercent: Int? = null
 )
 
 object WorkspaceExporter {
@@ -534,27 +600,32 @@ object WorkspaceExporter {
                 if (isCanonicalPageImagePath(safeArchivePath)) pageImageCount++
             }
 
-            if (UriIO.isContentUri(workspace.rootPath)) {
-                val treeUri = android.net.Uri.parse(workspace.rootPath)
-                val rootDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
-                prefixGrade = shouldPrefixSelectedGradeSafRoot(context, treeUri, rootDocId, workspace.gradeKey)
-                streamSafTreeIntoZip(context, treeUri, rootDocId, "") { relative, documentUri ->
-                    context.contentResolver.openInputStream(documentUri)?.let {
-                        writeAsset(relative, it)
+            if (workspace.rootPath.isNotBlank()) {
+                if (UriIO.isContentUri(workspace.rootPath)) {
+                    val treeUri = android.net.Uri.parse(workspace.rootPath)
+                    val rootDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                    prefixGrade = shouldPrefixSelectedGradeSafRoot(context, treeUri, rootDocId, workspace.gradeKey)
+                    streamSafTreeIntoZip(context, treeUri, rootDocId, "") { relative, documentUri ->
+                        context.contentResolver.openInputStream(documentUri)?.let {
+                            writeAsset(relative, it)
+                        }
                     }
-                }
-            } else {
-                val root = File(workspace.rootPath)
-                require(root.isDirectory) { "Workspace asset root is missing: " + workspace.rootPath }
-                val canonicalRoot = root.canonicalPath + File.separator
-                val rootPath = root.toPath()
-                prefixGrade = shouldPrefixSelectedGradeFileRoot(root, workspace.gradeKey)
-                root.walkTopDown().filter { it.isFile }.forEach { file ->
-                    require(file.canonicalPath.startsWith(canonicalRoot)) {
-                        "Workspace contains a file outside its root: " + file.path
+                } else {
+                    val root = File(workspace.rootPath)
+                    if (root.isDirectory) {
+                        val canonicalRoot = root.canonicalPath + File.separator
+                        val rootPath = root.toPath()
+                        prefixGrade = shouldPrefixSelectedGradeFileRoot(root, workspace.gradeKey)
+                        root.walkTopDown().filter { it.isFile }.forEach { file ->
+                            require(file.canonicalPath.startsWith(canonicalRoot)) {
+                                "Workspace contains a file outside its root: " + file.path
+                            }
+                            val relative = rootPath.relativize(file.toPath()).toString().replace('\\', '/')
+                            writeAsset(relative, file.inputStream().buffered())
+                        }
+                    } else if (workspace.books.isEmpty() && workspace.lessons.isEmpty()) {
+                        throw IllegalArgumentException("مجلد مساحة العمل غير موجود: ${workspace.rootPath}")
                     }
-                    val relative = rootPath.relativize(file.toPath()).toString().replace('\\', '/')
-                    writeAsset(relative, file.inputStream().buffered())
                 }
             }
             zos.putNextEntry(ZipEntry("full_backup.json"))
@@ -562,7 +633,21 @@ object WorkspaceExporter {
             zos.closeEntry()
             entriesCount++
         }
-        require(pageImageCount > 0) { "لا توجد صور صفحات في مساحة العمل لتصديرها." }
+        val parsedBackup = runCatching { parseFullBackup(fullBackupJson) }.getOrNull()
+        val hasRoomContent = workspace.books.isNotEmpty() ||
+            workspace.lessons.isNotEmpty() ||
+            (parsedBackup != null && (
+                parsedBackup.books.isNotEmpty() ||
+                    parsedBackup.lessons.isNotEmpty() ||
+                    parsedBackup.drafts.isNotEmpty() ||
+                    parsedBackup.questions.isNotEmpty() ||
+                    parsedBackup.assessments.isNotEmpty() ||
+                    parsedBackup.lessonTexts.isNotEmpty() ||
+                    parsedBackup.interactivePackages.isNotEmpty()
+                ))
+        require(pageImageCount > 0 || hasRoomContent) {
+            "لا توجد صور صفحات أو محتوى دراسي في مساحة العمل لتصديرها."
+        }
         return ExportReceipt(entriesCount = entriesCount, draftsCount = 0, questionsCount = 0)
     }
 
@@ -972,7 +1057,13 @@ object WorkspaceExporter {
         lessons: List<LessonEntity> = emptyList(),
         backupScope: String = "LOCAL_FULL",
         parentProfiles: List<ParentProfile> = emptyList(),
-        parentStudentLinks: List<ParentStudentLinkEntity> = emptyList()
+        parentStudentLinks: List<ParentStudentLinkEntity> = emptyList(),
+        interactivePackages: List<com.example.data.local.InteractivePackageEntity> = emptyList(),
+        workspaceIndexes: List<com.example.data.local.WorkspaceIndexEntity> = emptyList(),
+        curriculumEntries: List<com.example.data.local.CurriculumCatalogEntryEntity> = emptyList(),
+        curriculumAliases: List<com.example.data.local.CurriculumCatalogAliasEntity> = emptyList(),
+        curriculumSubjectComponents: List<com.example.data.local.CurriculumSubjectComponentEntity> = emptyList(),
+        lessonQuizPassPercent: Int? = null
     ): String {
         require(backupScope in setOf("LOCAL_FULL", "WORKSPACE")) {
             "نطاق النسخة الاحتياطية غير معروف: " + backupScope
@@ -1294,7 +1385,68 @@ object WorkspaceExporter {
                     pdfPageEnd = it.pdfPageEnd,
                     sortOrder = it.sortOrder
                 )
-            }
+            },
+            interactivePackages = interactivePackages.map {
+                BackupInteractivePackageDto(
+                    id = it.id,
+                    workspaceId = it.workspaceId,
+                    gradeKey = it.gradeKey,
+                    bookKey = it.bookKey,
+                    unitKey = it.unitKey,
+                    lessonKey = it.lessonKey,
+                    kind = it.kind,
+                    title = it.title,
+                    rootDir = it.rootDir,
+                    entryFile = it.entryFile,
+                    sourcePages = it.sourcePages,
+                    version = it.version,
+                    status = it.status,
+                    publishedForStudents = it.publishedForStudents,
+                    reportJson = it.reportJson,
+                    createdAt = it.createdAt
+                )
+            },
+            workspaceIndexes = workspaceIndexes.map {
+                BackupWorkspaceIndexDto(
+                    workspaceId = it.workspaceId,
+                    bookKey = it.bookKey,
+                    indexUri = it.indexUri,
+                    indexRelativePath = it.indexRelativePath,
+                    manifestUri = it.manifestUri,
+                    manifestRelativePath = it.manifestRelativePath,
+                    indexSha256 = it.indexSha256,
+                    manifestSha256 = it.manifestSha256,
+                    sourceSha256 = it.sourceSha256,
+                    indexSchemaVersion = it.indexSchemaVersion,
+                    manifestVersion = it.manifestVersion,
+                    lastSyncedAt = it.lastSyncedAt
+                )
+            },
+            curriculumEntries = if (includeDeviceScopedState) curriculumEntries.map {
+                BackupCurriculumEntryDto(
+                    kind = it.kind,
+                    catalogKey = it.catalogKey,
+                    canonicalName = it.canonicalName,
+                    displayName = it.displayName,
+                    isEnabled = it.isEnabled,
+                    isBuiltIn = it.isBuiltIn
+                )
+            } else emptyList(),
+            curriculumAliases = if (includeDeviceScopedState) curriculumAliases.map {
+                BackupCurriculumAliasDto(
+                    kind = it.kind,
+                    normalizedAlias = it.normalizedAlias,
+                    targetKey = it.targetKey,
+                    isBuiltIn = it.isBuiltIn
+                )
+            } else emptyList(),
+            curriculumSubjectComponents = if (includeDeviceScopedState) curriculumSubjectComponents.map {
+                BackupCurriculumSubjectComponentDto(
+                    subjectKey = it.subjectKey,
+                    componentKey = it.componentKey
+                )
+            } else emptyList(),
+            lessonQuizPassPercent = if (includeDeviceScopedState) lessonQuizPassPercent else null
         )
         return json.encodeToString(bundle)
     }

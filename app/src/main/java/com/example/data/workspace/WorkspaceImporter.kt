@@ -287,15 +287,17 @@ class WorkspaceImporter(
                         reviewIndexPaths = previewReviewIndexPaths
                     )
                     require(parsed.books.isNotEmpty()) {
-                        "فشل التحقق من الكتب بعد نسخها إلى مساحة العمل الداخلية للصف $gradeKey."
+                        val localized = BookMetadataMapper.gradeDisplayName(gradeKey) ?: gradeKey
+                        "فشل التحقق من الكتب بعد نسخها إلى مساحة العمل الداخلية لـ$localized."
                     }
-                    onProgress("تثبيت مواد ودروس الصف ${gradeKey}", (10 + (idx + 1) * 70 / gradesToImport.size.coerceAtLeast(1)).coerceAtMost(95))
+                    val localizedGradeTitle = BookMetadataMapper.gradeDisplayName(gradeKey) ?: gradeKey
+                    onProgress("تثبيت مواد ودروس $localizedGradeTitle", (10 + (idx + 1) * 70 / gradesToImport.size.coerceAtLeast(1)).coerceAtMost(95))
                     committed.add(
                         ImportedWorkspace(
                             workspaceId = workspaceId,
                             gradeKey = gradeKey,
                             rootPath = destDir.absolutePath,
-                            title = "$gradeKey • ${parsed.books.size} كتاب",
+                            title = "$localizedGradeTitle • ${parsed.books.size} كتاب",
                             books = parsed.books,
                             lessons = parsed.lessons,
                             filesCount = validBookFiles.size,
