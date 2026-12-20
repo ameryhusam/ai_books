@@ -313,11 +313,15 @@ class QuestionGradingService(
         val rubric = QuestionGradingEngine.formatRubricForPrompt(activeRubric)
         val sanitizedQuestion = PromptPrivacySanitizer.sanitize(question.prompt, knownPersonNames)
         val sanitizedLearnerResponse = PromptPrivacySanitizer.sanitize(response.responseText, knownPersonNames)
+        val sanitizedAnswerKey = PromptPrivacySanitizer.sanitize(question.correctAnswer, knownPersonNames)
+        val sanitizedRationale = PromptPrivacySanitizer.sanitize(question.rationale, knownPersonNames)
+        val sanitizedConceptEvidence = PromptPrivacySanitizer.sanitize(conceptEvidence, knownPersonNames)
+        val sanitizedRubric = PromptPrivacySanitizer.sanitize(rubric, knownPersonNames)
         val input = mapOf(
             "question" to sanitizedQuestion, "questionType" to question.type,
-            "learnerResponse" to sanitizedLearnerResponse, "approvedAnswerKey" to question.correctAnswer,
-            "approvedRationale" to question.rationale, "approvedConceptEvidence" to conceptEvidence,
-            "rubric" to rubric, "maxPoints" to response.maxPoints.toString()
+            "learnerResponse" to sanitizedLearnerResponse, "approvedAnswerKey" to sanitizedAnswerKey,
+            "approvedRationale" to sanitizedRationale, "approvedConceptEvidence" to sanitizedConceptEvidence,
+            "rubric" to sanitizedRubric, "maxPoints" to response.maxPoints.toString()
         )
         val prompt = listOf(
             "أنت مساعد تصحيح تربوي للمعلم. قيّم الإجابة وفق السؤال ومفتاح الإجابة والتعليل ودليل المفهوم ومعايير التصحيح المرفقة فقط.",
@@ -336,7 +340,8 @@ class QuestionGradingService(
                 requestedModelId = modelId, requestedProfileId = profile.id,
                 responseSchemaJson = schema, responseFormat = "json",
                 templateId = "teacher_question_grading", templateVersion = 1,
-                requestFingerprint = "grade|" + response.id + "|" + response.updatedAt
+                requestFingerprint = "grade|" + response.id + "|" + response.updatedAt,
+                knownPersonNames = knownPersonNames
             )
         )
         val parsed = try {

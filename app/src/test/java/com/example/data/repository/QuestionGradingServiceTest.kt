@@ -4,7 +4,9 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import com.example.data.local.AssessmentAttemptEntity
+import com.example.data.local.ConceptEntity
 import com.example.data.local.EduMiniDatabase
+import com.example.data.local.QuestionConceptEntity
 import com.example.data.local.QuestionEntity
 import com.example.model.GeneratedResult
 import com.example.model.ProviderConfig
@@ -481,6 +483,104 @@ class QuestionGradingServiceTest {
             )
             assertEquals(0.8, proposal.suggestedPoints, 0.001)
             assertEquals(listOf("accuracy", "example"), proposal.criteria.map { it.criterionId })
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun requestAiSuggestionSanitizesAllPromptFieldsAndForwardsKnownNames() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = database.eduMiniDao()
+            val rubricJson = """[{"id":"accuracy","title":"دقة إجابة سارة العمري","maxPoints":1.0,"description":"راجع بريد student@example.com"}]"""
+            val q = question("q-full-pii", QuestionType.SHORT_ANSWER).copy(
+                prompt = "اشرح قاعدة الفاعل",
+                correctAnswer = "إجابة نموذجية كتبها سارة العمري",
+                rationale = "لأن سارة العمري ذكرت الدليل عبر student@example.com"
+            )
+            dao.insertQuestions(listOf(q.toEntity(rubricJson = rubricJson)))
+
+            val conceptId = "concept-ws-1-pii"
+            dao.upsertConcept(
+                ConceptEntity(
+                    id = conceptId,
+                    workspaceId = "ws-1",
+                    conceptKey = "pii_concept",
+                    title = "الفاعل",
+                    description = "اسم مرفوع مثل خالد المنصور",
+                    sourceEvidence = "مثال للطالب خالد المنصور",
+                    reviewStatus = "APPROVED",
+                    createdAt = "2026-12-20T12:00:00Z",
+                    approvedAt = "2026-12-20T12:00:00Z",
+                    approvedBy = "teacher-1"
+                )
+            )
+            dao.insertQuestionConceptMappings(
+                listOf(
+                    QuestionConceptEntity(
+                        workspaceId = "ws-1",
+                        questionId = q.id,
+                        conceptId = conceptId,
+                        approvedAt = "2026-12-20T12:00:00Z",
+                        approvedBy = "teacher-1"
+                    )
+                )
+            )
+
+            val provider = ProviderConfig(
+                id = "provider-1",
+                provider = ProviderType.GEMINI,
+                label = "Gemini",
+                model = "test-model",
+                baseUrl = "",
+                apiKey = "test-key",
+                enabled = true,
+                createdAt = 1L
+            )
+            var capturedPrompt = ""
+            var capturedNames: Collection<String> = emptyList()
+            val service = QuestionGradingService(
+                dao = dao,
+                lessonPassPercentProvider = { 80 }
+            ) { _, _, request ->
+                capturedPrompt = request.prompt
+                capturedNames = request.knownPersonNames
+                GeneratedResult(
+                    text = """{"suggestedPoints":1.0,"maxPoints":1.0,"confidence":0.95,"needsManualReview":false,"rationale":"مطابق للمعيار","feedback":"أحسنت","criteria":[{"id":"accuracy","title":"دقة إجابة [متعلم]","awardedPoints":1.0,"maxPoints":1.0,"rationale":"صحيح"}]}""",
+                    providerLabel = "Gemini",
+                    model = "test-model",
+                    createdAt = "2026-12-20T12:00:00Z"
+                )
+            }
+
+            service.recordResponses(
+                workspaceId = "ws-1",
+                userId = "student-1",
+                questions = listOf(q),
+                answers = mapOf(q.id to "إجابة الطالب خالد المنصور"),
+                sourceMode = "lesson_quiz",
+                attemptGroupId = "full-pii-group"
+            )
+
+            val knownNames = listOf("سارة العمري", "خالد المنصور")
+            service.requestAiSuggestion(
+                responseId = "qr-full-pii-group-q-full-pii",
+                providers = listOf(provider),
+                selectedProvider = ProviderType.GEMINI,
+                modelId = "test-model",
+                profileId = "provider-1",
+                knownPersonNames = knownNames
+            )
+
+            assertFalse(capturedPrompt.contains("سارة العمري"))
+            assertFalse(capturedPrompt.contains("خالد المنصور"))
+            assertFalse(capturedPrompt.contains("student@example.com"))
+            assertTrue(capturedPrompt.contains("[REDACTED_EMAIL]"))
+            assertEquals(knownNames, capturedNames.toList())
         } finally {
             database.close()
         }

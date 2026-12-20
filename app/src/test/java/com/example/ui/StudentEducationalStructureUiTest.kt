@@ -46,10 +46,14 @@ import com.example.model.QuestionType
 import com.example.model.TaskType
 import com.example.model.UnitCompletionStatus
 import com.example.model.UserRole
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.example.ui.components.GlobalSearchDialog
 import com.example.ui.components.StudentStudyDialog
-import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.LearnerMasteryScreen
+import com.example.ui.screens.StudentContentScreen
+import com.example.ui.screens.StudentHomeScreen
 import com.example.ui.theme.EduMiniTheme
 import org.junit.Rule
 import org.junit.Test
@@ -382,39 +386,52 @@ class StudentEducationalStructureUiTest {
             nextRecommendedLesson = mathLesson
         )
 
+        var showContentScreen by mutableStateOf(false)
+        var requestedTab: com.example.model.StudentAssessmentsTab? = null
+
         composeRule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 EduMiniTheme {
                     Box(modifier = Modifier.width(412.dp).height(900.dp)) {
-                        DashboardScreen(
-                            summary = summary,
-                            userRole = UserRole.LEARNER,
-                            activeLearner = LearnerProfile("l1", "ريم", "G07"),
-                            gradeNamesByKey = mapOf("G07" to "الصف السابع"),
-                            subjectNamesByKey = mapOf("MATH" to "الرياضيات", "SCI" to "العلوم")
-                        )
+                        if (!showContentScreen) {
+                            StudentHomeScreen(
+                                summary = summary,
+                                activeLearner = LearnerProfile("l1", "ريم", "G07"),
+                                gradeNamesByKey = mapOf("G07" to "الصف السابع"),
+                                subjectNamesByKey = mapOf("MATH" to "الرياضيات", "SCI" to "العلوم"),
+                                onOpenContentForBook = { showContentScreen = true },
+                                onOpenAssessments = { tab -> requestedTab = tab }
+                            )
+                        } else {
+                            StudentContentScreen(
+                                summary = summary,
+                                activeLearner = LearnerProfile("l1", "ريم", "G07"),
+                                gradeNamesByKey = mapOf("G07" to "الصف السابع"),
+                                subjectNamesByKey = mapOf("MATH" to "الرياضيات", "SCI" to "العلوم")
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Localized grade badge & subject filter strip
+        // Home screen shows localized grade badge, smart reinforcement cross-link, and hides admin AI buttons & monolithic sections
         composeRule.onNodeWithText("مسار الطالب • الصف السابع").assertIsDisplayed()
-        composeRule.onNodeWithTag("student_subject_filter_strip").assertIsDisplayed()
-        composeRule.onNodeWithTag("student_subject_filter_MATH").assertIsDisplayed()
-        composeRule.onNodeWithTag("student_subject_filter_SCI").assertIsDisplayed()
-
-        // Weak concept practice enabled for learners without admin AI buttons
-        composeRule.onNodeWithTag("dashboard_screen_scroll")
-            .performScrollToNode(hasTestTag("reinforce_concept_الكسور"))
-        composeRule.onNodeWithTag("reinforce_concept_الكسور").assertIsDisplayed()
+        composeRule.onNodeWithTag("student_home_scroll")
+            .performScrollToNode(hasTestTag("student_home_reinforcement_link_card"))
+        composeRule.onNodeWithTag("student_home_reinforcement_link_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("student_home_open_reinforcement_button").performClick()
+        composeRule.waitForIdle()
+        org.junit.Assert.assertEquals(com.example.model.StudentAssessmentsTab.CONCEPTS, requestedTab)
         composeRule.onAllNodesWithTag("generate_explanation_الكسور").assertCountEquals(0)
         composeRule.onAllNodesWithTag("generate_adaptive_questions_الكسور").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("student_books_showcase_section").assertCountEquals(0)
 
-        // Filter to MATH and confirm Science book card hides
-        composeRule.onNodeWithTag("dashboard_screen_scroll")
-            .performScrollToNode(hasTestTag("student_subject_filter_MATH"))
-        composeRule.onNodeWithTag("student_subject_filter_MATH").performClick()
+        // Navigate to Content screen -> subject filter strip & books showcase render cleanly without progress KPI/report clutter
+        composeRule.runOnIdle { showContentScreen = true }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("student_subject_filter_strip").assertIsDisplayed()
+        composeRule.onNodeWithTag("student_subject_filter_MATH").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("student_book_card_${mathBook.bookKey}").assertIsDisplayed()
@@ -525,19 +542,23 @@ class StudentEducationalStructureUiTest {
             }
         }
 
-        // Launchable assessment & subject filters render
+        // Default ASSESSMENTS tab renders launchable assessment
         composeRule.onNodeWithTag("learner_mastery_scroll")
             .performScrollToNode(hasTestTag("mastery_assessments_card"))
         composeRule.onNodeWithTag("mastery_assessments_card").assertIsDisplayed()
         composeRule.onNodeWithTag("mastery_start_assessment_${assessment.id}").assertIsDisplayed()
 
-        // Unassessed approved concept shows up cleanly
+        // Switch to CONCEPTS tab and confirm unassessed approved concept renders cleanly
+        composeRule.onNodeWithTag("mastery_tab_concepts").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("learner_mastery_scroll")
             .performScrollToNode(hasTestTag("mastery_concept_card_حل المعادلات"))
         composeRule.onNodeWithTag("mastery_concept_card_حل المعادلات").assertIsDisplayed()
         composeRule.onNodeWithText("لم يُختبَر").assertIsDisplayed()
 
-        // Launch the timed exam dialog
+        // Switch back to ASSESSMENTS tab and launch the timed exam dialog
+        composeRule.onNodeWithTag("mastery_tab_assessments").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("learner_mastery_scroll")
             .performScrollToNode(hasTestTag("mastery_start_assessment_${assessment.id}"))
         composeRule.onNodeWithTag("mastery_start_assessment_${assessment.id}").performClick()

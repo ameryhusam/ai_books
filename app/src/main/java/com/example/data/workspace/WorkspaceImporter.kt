@@ -201,7 +201,7 @@ class WorkspaceImporter(
         allowReviewImport: Boolean = false,
         onProgress: (String, Int) -> Unit = { _, _ -> }
     ): List<ImportedWorkspace> = withContext(Dispatchers.IO) {
-        val tempDir = File(preview.tempDirPath)
+        val tempDir = requireContainedStagingDir(preview.tempDirPath)
         if (!tempDir.exists()) {
             throw IllegalStateException("انتهت صلاحية المعاينة المؤقتة؛ أعد اختيار الملف.")
         }
@@ -330,7 +330,10 @@ class WorkspaceImporter(
     }
 
     fun discardStagedPreview(preview: StagedWorkspacePreview) {
-        runCatching { File(preview.tempDirPath).deleteRecursively() }
+        runCatching {
+            val safeDir = requireContainedStagingDir(preview.tempDirPath)
+            safeDir.deleteRecursively()
+        }
     }
 
     /**
@@ -416,7 +419,7 @@ class WorkspaceImporter(
     ): ParsedGradeTree {
         val backupFile = File(baseDir, "full_backup.json")
         require(backupFile.isFile) { "ملف full_backup.json غير موجود." }
-        val bundle = WorkspaceExporter.parseFullBackup(backupFile.readText(Charsets.UTF_8))
+        val bundle = WorkspaceExporter.parseFullBackup(readBoundedText(backupFile, MAX_BACKUP_JSON_BYTES))
         val catalog = requireNotNull(bundle.workspaceCatalog) {
             "النسخة الاحتياطية لا تحتوي بيانات مساحة العمل في Room."
         }
@@ -610,7 +613,7 @@ class WorkspaceImporter(
             .filter { it.equals("index.json", ignoreCase = true) || it.endsWith("/index.json", ignoreCase = true) }
             .mapNotNull { relative ->
                 val file = File(baseDir, relative)
-                val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return@mapNotNull null
+                val raw = runCatching { readBoundedText(file, MAX_METADATA_JSON_BYTES) }.getOrNull() ?: return@mapNotNull null
                 val hash = sha256(raw)
                 relative.replace('\\', '/').trimStart('/').lowercase(Locale.ROOT) to hash
             }.toMap()
@@ -656,7 +659,7 @@ class WorkspaceImporter(
             }
             val manifestObj: JsonObject? = if (manifestFile.isFile) {
                 runCatching {
-                    json.parseToJsonElement(manifestFile.readText(Charsets.UTF_8)).jsonObject
+                    json.parseToJsonElement(readBoundedText(manifestFile, MAX_METADATA_JSON_BYTES)).jsonObject
                 }.onFailure {
                     warningsOut.add("manifest غير صالح: $bookRel")
                 }.getOrNull()
@@ -665,7 +668,7 @@ class WorkspaceImporter(
                 null
             }
             val indexFile = File(baseDir, indexPath)
-            val indexRaw = runCatching { indexFile.readText(Charsets.UTF_8) }.getOrElse {
+            val indexRaw = runCatching { readBoundedText(indexFile, MAX_METADATA_JSON_BYTES) }.getOrElse {
                 warningsOut.add("تعذر قراءة index.json: $bookRel")
                 continue
             }
@@ -678,7 +681,7 @@ class WorkspaceImporter(
 
             val manifestRaw = if (manifestFile.isFile) {
                 try {
-                    manifestFile.readText(Charsets.UTF_8)
+                    readBoundedText(manifestFile, MAX_METADATA_JSON_BYTES)
                 } catch (e: Exception) {
                     warningsOut.add("تعذر قراءة book_manifest.json: $bookRel")
                     continue
@@ -753,7 +756,7 @@ class WorkspaceImporter(
             val manifestCover = manifestObj?.str("cover")
                 ?.trim()
                 ?.removePrefix("./")
-                ?.takeIf { it.isNotBlank() }
+                ?.takeIf { it.isNotBlank() && runCatching { safePath(it) }.isSuccess }
             val coverRel = buildList {
                 if (manifestCover != null) add("$bookRel/$manifestCover")
                 add("$bookRel/cover.png")
@@ -769,7 +772,7 @@ class WorkspaceImporter(
                 zipNameSet.first { it.equals(matchedKey, ignoreCase = true) }
             }
             val resolvedCoverPath = coverRel?.let { rel ->
-                File(baseDir, rel).takeIf { it.exists() }?.absolutePath
+                resolveContainedFile(baseDir, rel)?.takeIf { it.exists() }?.absolutePath
             }
 
             val bookPdfRel = buildList {
@@ -787,7 +790,7 @@ class WorkspaceImporter(
                     !path.contains("/units/", ignoreCase = true)
             }
             val resolvedBookPdfPath = bookPdfRel?.let { rel ->
-                File(baseDir, rel).takeIf { it.exists() }?.absolutePath
+                resolveContainedFile(baseDir, rel)?.takeIf { it.exists() }?.absolutePath
             }
 
             val destIndexFile = File(destRootPath, indexPath)
@@ -886,7 +889,7 @@ class WorkspaceImporter(
         val manifestFile = File(root, "manifest.json")
         if (!manifestFile.isFile) return emptyList()
         val manifest = runCatching {
-            json.parseToJsonElement(manifestFile.readText()).jsonObject
+            json.parseToJsonElement(readBoundedText(manifestFile, MAX_METADATA_JSON_BYTES)).jsonObject
         }.getOrElse { throw IllegalArgumentException("manifest.json غير صالح: ${it.message}") }
         val artifacts = manifest["artifacts"] as? JsonArray ?: return emptyList()
         artifacts.forEach { element ->
@@ -1146,10 +1149,38 @@ class WorkspaceImporter(
         }
     }
 
+    private fun requireContainedStagingDir(rawPath: String): File {
+        val rootCanonical = workspacesRoot.apply { mkdirs() }.canonicalPath + File.separator
+        val candidate = File(rawPath)
+        val candidateCanonical = candidate.canonicalPath
+        require(candidateCanonical.startsWith(rootCanonical) && candidate.name.startsWith(".tmp-")) {
+            "مسار المعاينة المؤقتة خارج مساحة العمل المسموح بها."
+        }
+        return candidate
+    }
+
+    private fun resolveContainedFile(baseDir: File, relativePath: String): File? {
+        if (runCatching { safePath(relativePath) }.isFailure) return null
+        val baseCanonical = runCatching { baseDir.canonicalPath + File.separator }.getOrNull() ?: return null
+        val candidate = File(baseDir, relativePath)
+        val candidateCanonical = runCatching { candidate.canonicalPath }.getOrNull() ?: return null
+        return candidate.takeIf { candidateCanonical.startsWith(baseCanonical) }
+    }
+
+    private fun readBoundedText(file: File, maxBytes: Long): String {
+        val length = file.length()
+        require(length <= maxBytes) {
+            "حجم ملف البيانات ${file.name} يتجاوز الحد المسموح به."
+        }
+        return file.readText(Charsets.UTF_8)
+    }
+
     companion object {
         const val MAX_ZIP_BYTES = 120L * 1024L * 1024L
         const val MAX_EXPANDED_BYTES = 350L * 1024L * 1024L
         const val MAX_FILES = 6000
+        const val MAX_METADATA_JSON_BYTES = 5L * 1024L * 1024L
+        const val MAX_BACKUP_JSON_BYTES = 25L * 1024L * 1024L
 
         private val DRIVE_PREFIX_REGEX = Regex("^[A-Za-z]:")
         private val TRAILING_NUMBER_REGEX = Regex("(\\d+)$")

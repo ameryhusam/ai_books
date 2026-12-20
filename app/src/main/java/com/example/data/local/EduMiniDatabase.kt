@@ -2004,8 +2004,7 @@ abstract class EduMiniDatabase : RoomDatabase() {
                     "edu-mini-local.db"
                 )
                     .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32)
-                    .fallbackToDestructiveMigration(true)
-                    .fallbackToDestructiveMigrationOnDowngrade(true)
+                    // Never wipe user-authored books, drafts, questions, rubrics, or learner progress silently.
                     .addCallback(CurriculumCatalogSeedCallback())
                     .build()
                     .also { instance = it }

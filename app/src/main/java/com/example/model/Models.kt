@@ -1371,8 +1371,16 @@ data class BookIndexSchemaSpec(
     val schemaJson: String
 )
 
+enum class StudentAssessmentsTab(val labelAr: String) {
+    ASSESSMENTS("الاختبارات"),
+    CONCEPTS("التقوية والمفاهيم"),
+    RESULTS("النتائج والتقارير")
+}
+
 enum class AppPage {
     DASHBOARD,
+    STUDENT_CONTENT,
+    STUDENT_PATH,
     LEARNER_MASTERY,
     PARENT_DASHBOARD,
     ADMIN_DASHBOARD,

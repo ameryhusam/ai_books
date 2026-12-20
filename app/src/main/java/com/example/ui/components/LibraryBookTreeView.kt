@@ -1,6 +1,9 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Preview
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -283,9 +287,11 @@ fun LibraryBookTreeView(
                     )
                 }
                 if (treeBranches.isNotEmpty()) {
-                    val allUnitIds = treeBranches.flatMap { b ->
-                        b.units.map { "${b.book.bookKey}::${it.unitKey}" }
-                    }.toSet()
+                    val allUnitIds = remember(treeBranches) {
+                        treeBranches.flatMap { b ->
+                            b.units.map { "${b.book.bookKey}::${it.unitKey}" }
+                        }.toSet()
+                    }
                     val allExpanded = expandedBookKeys.size >= treeBranches.size &&
                         expandedUnitIds.size >= allUnitIds.size
                     TextButton(
@@ -328,24 +334,26 @@ fun LibraryBookTreeView(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (subjectOptions.size > 1) {
-                        val subjectDropdownOptions = buildList {
-                            add(
-                                EduDropdownOption(
-                                    value = "",
-                                    label = "كل المواد",
-                                    count = workspace.books.size,
-                                    testTag = "library_subject_filter_all"
-                                )
-                            )
-                            subjectOptions.forEach { subject ->
+                        val subjectDropdownOptions = remember(subjectOptions, workspace.books.size) {
+                            buildList {
                                 add(
                                     EduDropdownOption(
-                                        value = subject.canonicalKey,
-                                        label = subject.displayName,
-                                        count = subject.bookCount,
-                                        testTag = "library_subject_filter_${subject.canonicalKey}"
+                                        value = "",
+                                        label = "كل المواد",
+                                        count = workspace.books.size,
+                                        testTag = "library_subject_filter_all"
                                     )
                                 )
+                                subjectOptions.forEach { subject ->
+                                    add(
+                                        EduDropdownOption(
+                                            value = subject.canonicalKey,
+                                            label = subject.displayName,
+                                            count = subject.bookCount,
+                                            testTag = "library_subject_filter_${subject.canonicalKey}"
+                                        )
+                                    )
+                                }
                             }
                         }
                         EduOrderedFilterDropdown(
@@ -359,12 +367,14 @@ fun LibraryBookTreeView(
                         )
                     }
                     if (workspace.lessons.isNotEmpty()) {
-                        val partDropdownOptions = LibraryPartFilter.entries.map { filter ->
-                            EduDropdownOption(
-                                value = filter,
-                                label = filter.labelAr,
-                                testTag = "library_filter_${filter.name.lowercase()}"
-                            )
+                        val partDropdownOptions = remember {
+                            LibraryPartFilter.entries.map { filter ->
+                                EduDropdownOption(
+                                    value = filter,
+                                    label = filter.labelAr,
+                                    testTag = "library_filter_${filter.name.lowercase()}"
+                                )
+                            }
                         }
                         EduOrderedFilterDropdown(
                             label = "الجزء والجاهزية",
@@ -384,6 +394,22 @@ fun LibraryBookTreeView(
                         leadingIcon = {
                             Icon(imageVector = Icons.Rounded.Search, contentDescription = null, tint = EduMuted)
                         },
+                        trailingIcon = if (searchQuery.isNotEmpty()) {
+                            {
+                                IconButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("library_lesson_search_clear")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "مسح البحث",
+                                        tint = EduMuted
+                                    )
+                                }
+                            }
+                        } else null,
                         placeholder = {
                             Text("ابحث عن كتاب أو وحدة أو درس...", style = MaterialTheme.typography.bodyMedium, color = EduMuted)
                         },
@@ -613,14 +639,19 @@ fun LibraryBookTreeView(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = EduMuted
                                 )
+                                val animatedReadiness by animateFloatAsState(
+                                    targetValue = (readinessPercent / 100f).coerceIn(0f, 1f),
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                    label = "book_readiness_${book.bookKey}"
+                                )
                                 LinearProgressIndicator(
-                                    progress = { (readinessPercent / 100f).coerceIn(0f, 1f) },
+                                    progress = { animatedReadiness },
                                     color = EduPurple,
                                     trackColor = EduBg,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(3.dp))
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(999.dp))
                                 )
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -959,6 +990,7 @@ fun LibraryBookTreeView(
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
+                                                        .minimumInteractiveComponentSize()
                                                         .clip(RoundedCornerShape(10.dp))
                                                         .clickable {
                                                             expandedUnitIds = if (isUnitExpanded) {
@@ -1085,13 +1117,18 @@ fun LibraryBookTreeView(
                         pendingDeleteBook = null
                         onDeleteBook?.invoke(bookToDelete)
                     },
-                    modifier = Modifier.testTag("confirm_delete_book_button")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("confirm_delete_book_button")
                 ) {
                     Text("حذف الكتاب", color = EduRed, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteBook = null }) {
+                TextButton(
+                    onClick = { pendingDeleteBook = null },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
                     Text("إلغاء", color = EduMuted)
                 }
             }
@@ -1158,19 +1195,21 @@ private fun TreeLessonLeafRow(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val resolvedRange = LessonSourcePageRangeResolver.resolve(bookSchemaVersion, lesson)
-                    val pageLabel = lesson.pageRange?.takeIf { it.isNotBlank() }
-                        ?: lesson.printedPageRange?.takeIf { it.isNotBlank() }
-                        ?: resolvedRange?.let { "${it.start}-${it.end}" }
-                    val meta = buildString {
-                        val localizedPart = CurriculumDisplayFormatter.shortPartLabel(lesson.partKey)
-                        if (!localizedPart.isNullOrBlank()) append(localizedPart)
-                        if (!pageLabel.isNullOrBlank()) {
+                    val meta = remember(bookSchemaVersion, lesson, readiness?.readinessPercent) {
+                        val resolvedRange = LessonSourcePageRangeResolver.resolve(bookSchemaVersion, lesson)
+                        val pageLabel = lesson.pageRange?.takeIf { it.isNotBlank() }
+                            ?: lesson.printedPageRange?.takeIf { it.isNotBlank() }
+                            ?: resolvedRange?.let { "${it.start}-${it.end}" }
+                        buildString {
+                            val localizedPart = CurriculumDisplayFormatter.shortPartLabel(lesson.partKey)
+                            if (!localizedPart.isNullOrBlank()) append(localizedPart)
+                            if (!pageLabel.isNullOrBlank()) {
+                                if (isNotEmpty()) append(" • ")
+                                append("ص $pageLabel")
+                            }
                             if (isNotEmpty()) append(" • ")
-                            append("ص $pageLabel")
+                            append("جاهزية ${readiness?.readinessPercent ?: 0}%")
                         }
-                        if (isNotEmpty()) append(" • ")
-                        append("جاهزية ${readiness?.readinessPercent ?: 0}%")
                     }
                     Text(
                         text = meta,

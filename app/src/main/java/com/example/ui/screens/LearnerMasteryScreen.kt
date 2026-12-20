@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,10 +27,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.School
@@ -42,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,20 +57,24 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ConceptEntity
 import com.example.data.local.QuestionConceptEntity
 import com.example.domain.curriculum.CurriculumDisplayFormatter
 import com.example.domain.curriculum.SubjectCatalogNormalizer
+import com.example.domain.quiz.LessonQuizSourcePolicy
 import com.example.model.AssessmentAttemptRecord
 import com.example.model.AssessmentRecord
 import com.example.model.ConceptMasterySummary
 import com.example.model.ImportedWorkspace
 import com.example.model.LearnerProfile
 import com.example.model.LearningProgressReport
+import com.example.model.LessonRef
 import com.example.model.MasteryStatus
 import com.example.model.QuestionItem
 import com.example.model.QuestionMasteryStats
+import com.example.model.StudentAssessmentsTab
 import com.example.ui.components.AssessmentLaunchGuardAndRunner
 import com.example.ui.components.EduPanel
 import com.example.ui.components.EduPill
@@ -92,13 +103,20 @@ private enum class ConceptFilterMode(val labelAr: String) {
     UNSEEN("لم يُختبَر")
 }
 
+private enum class AssessmentFilterMode(val labelAr: String) {
+    ALL("الكل"),
+    PENDING("بانتظار الإنجاز"),
+    PASSED("مجتاز")
+}
+
 private data class EnrichedConceptEntry(
     val summary: ConceptMasterySummary,
     val canonicalSubjectId: String?,
-    val hierarchyBreadcrumb: String?
+    val hierarchyBreadcrumb: String?,
+    val matchedLesson: LessonRef?
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun LearnerMasteryScreen(
     concepts: List<ConceptMasterySummary>,
@@ -129,10 +147,37 @@ fun LearnerMasteryScreen(
         proctoringStatus: String,
         proctoringNotes: String
     ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
+    selectedTab: StudentAssessmentsTab = StudentAssessmentsTab.ASSESSMENTS,
+    onSelectTab: (StudentAssessmentsTab) -> Unit = {},
+    onOpenLessonInContent: (LessonRef) -> Unit = {},
+    onExportLearningReport: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var filterMode by remember { mutableStateOf(ConceptFilterMode.ALL) }
-    var selectedSubjectKey by remember { mutableStateOf("") }
+    var localTabName by rememberSaveable(selectedTab) { mutableStateOf(selectedTab.name) }
+    val activeTab = remember(localTabName, selectedTab) {
+        runCatching { StudentAssessmentsTab.valueOf(localTabName) }.getOrDefault(selectedTab)
+    }
+    fun selectTab(tab: StudentAssessmentsTab) {
+        localTabName = tab.name
+        onSelectTab(tab)
+    }
+
+    var assessmentFilterName by rememberSaveable { mutableStateOf(AssessmentFilterMode.ALL.name) }
+    val assessmentFilter = remember(assessmentFilterName) {
+        runCatching { AssessmentFilterMode.valueOf(assessmentFilterName) }.getOrDefault(AssessmentFilterMode.ALL)
+    }
+    fun setAssessmentFilter(mode: AssessmentFilterMode) {
+        assessmentFilterName = mode.name
+    }
+
+    var filterModeName by rememberSaveable { mutableStateOf(ConceptFilterMode.ALL.name) }
+    val filterMode = remember(filterModeName) {
+        runCatching { ConceptFilterMode.valueOf(filterModeName) }.getOrDefault(ConceptFilterMode.ALL)
+    }
+    fun setFilterMode(mode: ConceptFilterMode) {
+        filterModeName = mode.name
+    }
+    var selectedSubjectKey by rememberSaveable { mutableStateOf("") }
     var activeTimedAssessment by remember { mutableStateOf<AssessmentRecord?>(null) }
 
     val stableCount = learningProgressReport.stableConceptsCount
@@ -143,10 +188,47 @@ fun LearnerMasteryScreen(
     }
     val questionsById = remember(questions) { questions.associateBy { it.id } }
     val books = remember(workspace) { workspace?.books.orEmpty() }
+    val lessons = remember(workspace) { workspace?.lessons.orEmpty() }
+    val lessonByBookUnitLesson = remember(lessons) {
+        lessons.associateBy { Triple(it.bookKey, it.unitKey, it.lessonKey) }
+    }
+    val lessonByBookLesson = remember(lessons) {
+        lessons.associateBy { it.bookKey to it.lessonKey }
+    }
+    val lessonByKey = remember(lessons) {
+        lessons.associateBy { it.lessonKey }
+    }
     val bookByKey = remember(books) { books.associateBy { it.bookKey } }
     val bookByTitle = remember(books) { books.associateBy { it.title.trim() } }
     val subjects = remember(books, subjectNamesByKey) {
         SubjectCatalogNormalizer.deduplicateSubjects(books, subjectNamesByKey)
+    }
+
+    val launchableAssessments = remember(assessments, questionsById) {
+        if (questionsById.isEmpty()) emptyList() else {
+            assessments.filter { asm ->
+                LessonQuizSourcePolicy.validateAssessmentForLaunch(asm, questionsById).isValid
+            }
+        }
+    }
+    val passedAssessmentIds = remember(assessmentAttempts) {
+        assessmentAttempts.filter { it.passed }.map { it.assessmentId }.toSet()
+    }
+    val passedAssessmentsCount = remember(launchableAssessments, passedAssessmentIds) {
+        launchableAssessments.count { it.id in passedAssessmentIds }
+    }
+    val filteredAssessments = remember(launchableAssessments, passedAssessmentIds, assessmentFilter) {
+        when (assessmentFilter) {
+            AssessmentFilterMode.ALL -> launchableAssessments
+            AssessmentFilterMode.PENDING -> launchableAssessments.filter { it.id !in passedAssessmentIds }
+            AssessmentFilterMode.PASSED -> launchableAssessments.filter { it.id in passedAssessmentIds }
+        }
+    }
+    val sortedAttempts = remember(assessmentAttempts) {
+        assessmentAttempts.sortedByDescending { it.completedAt }
+    }
+    val assessmentsById = remember(assessments) {
+        assessments.associateBy { it.id }
     }
 
     val mergedConcepts = remember(concepts, curriculumConcepts, questionConceptMappings, questionsById, bookByKey) {
@@ -179,25 +261,45 @@ fun LearnerMasteryScreen(
     }
 
     val enrichedConcepts = remember(mergedConcepts, questions, bookByKey, bookByTitle, subjectNamesByKey, componentsBySubject) {
+        val byBookLessonTag = HashMap<Triple<String, String, String>, QuestionItem>(questions.size)
+        val byBookLesson = HashMap<Pair<String, String>, QuestionItem>(questions.size)
+        val byLessonTag = HashMap<Pair<String, String>, QuestionItem>(questions.size)
+        val byTag = HashMap<String, QuestionItem>(questions.size)
+        val byBookUnitLessonTag = HashMap<String, QuestionItem>(questions.size)
+        val byBookUnitLesson = HashMap<String, QuestionItem>(questions.size)
+        questions.forEach { q ->
+            val normTag = q.conceptTag.trim().lowercase()
+            val bltKey = Triple(q.bookKey, q.lessonKey, normTag)
+            val blKey = q.bookKey to q.lessonKey
+            val ltKey = q.lessonKey to normTag
+            val bultKey = "${q.bookKey}|${q.unitKey}|${q.lessonKey}|$normTag"
+            val bulKey = "${q.bookKey}|${q.unitKey}|${q.lessonKey}"
+            if (bltKey !in byBookLessonTag) byBookLessonTag[bltKey] = q
+            if (blKey !in byBookLesson) byBookLesson[blKey] = q
+            if (ltKey !in byLessonTag) byLessonTag[ltKey] = q
+            if (normTag !in byTag) byTag[normTag] = q
+            if (bultKey !in byBookUnitLessonTag) byBookUnitLessonTag[bultKey] = q
+            if (bulKey !in byBookUnitLesson) byBookUnitLesson[bulKey] = q
+        }
         mergedConcepts.map { item ->
-            val matchedQ = questions.firstOrNull { q ->
-                !item.bookKey.isNullOrBlank() &&
-                    !item.lessonKey.isNullOrBlank() &&
-                    q.bookKey == item.bookKey &&
-                    (item.unitKey.isNullOrBlank() || q.unitKey == item.unitKey) &&
-                    q.lessonKey == item.lessonKey &&
-                    q.conceptTag.trim().equals(item.conceptTag.trim(), ignoreCase = true)
-            } ?: questions.firstOrNull { q ->
-                !item.bookKey.isNullOrBlank() &&
-                    !item.lessonKey.isNullOrBlank() &&
-                    q.bookKey == item.bookKey &&
-                    (item.unitKey.isNullOrBlank() || q.unitKey == item.unitKey) &&
-                    q.lessonKey == item.lessonKey
-            } ?: questions.firstOrNull { q ->
-                q.conceptTag.trim().equals(item.conceptTag.trim(), ignoreCase = true) &&
-                    (item.lessonKey.isNullOrBlank() || q.lessonKey == item.lessonKey)
-            } ?: questions.firstOrNull { q ->
-                q.conceptTag.trim().equals(item.conceptTag.trim(), ignoreCase = true)
+            val normTag = item.conceptTag.trim().lowercase()
+            val bk = item.bookKey.orEmpty()
+            val uk = item.unitKey.orEmpty()
+            val lk = item.lessonKey.orEmpty()
+            val matchedQ = when {
+                bk.isNotBlank() && lk.isNotBlank() && uk.isNotBlank() ->
+                    byBookUnitLessonTag["$bk|$uk|$lk|$normTag"]
+                        ?: byBookUnitLesson["$bk|$uk|$lk"]
+                        ?: byLessonTag[lk to normTag]
+                        ?: byTag[normTag]
+                bk.isNotBlank() && lk.isNotBlank() ->
+                    byBookLessonTag[Triple(bk, lk, normTag)]
+                        ?: byBookLesson[bk to lk]
+                        ?: byLessonTag[lk to normTag]
+                        ?: byTag[normTag]
+                lk.isNotBlank() ->
+                    byLessonTag[lk to normTag] ?: byTag[normTag]
+                else -> byTag[normTag]
             }
             val matchedBook = item.bookKey?.takeIf { it.isNotBlank() }?.let { bookByKey[it] }
                 ?: matchedQ?.bookKey?.let { bookByKey[it] }
@@ -213,12 +315,32 @@ fun LearnerMasteryScreen(
                 item.bookTitle?.takeIf { it.isNotBlank() },
                 item.lessonTitle?.takeIf { it.isNotBlank() }
             ).distinct().joinToString(" • ").takeIf { it.isNotBlank() }
+            val matchedLesson = when {
+                bk.isNotBlank() && uk.isNotBlank() && lk.isNotBlank() ->
+                    lessonByBookUnitLesson[Triple(bk, uk, lk)] ?: lessonByBookLesson[bk to lk] ?: lessonByKey[lk]
+                bk.isNotBlank() && lk.isNotBlank() ->
+                    lessonByBookLesson[bk to lk] ?: lessonByKey[lk]
+                lk.isNotBlank() -> lessonByKey[lk]
+                matchedQ != null ->
+                    lessonByBookUnitLesson[Triple(matchedQ.bookKey, matchedQ.unitKey, matchedQ.lessonKey)]
+                        ?: lessonByBookLesson[matchedQ.bookKey to matchedQ.lessonKey]
+                        ?: lessonByKey[matchedQ.lessonKey]
+                else -> null
+            }
             EnrichedConceptEntry(
                 summary = item,
                 canonicalSubjectId = canonicalSubject,
-                hierarchyBreadcrumb = breadcrumb
+                hierarchyBreadcrumb = breadcrumb,
+                matchedLesson = matchedLesson
             )
         }
+    }
+
+    val conceptCountsBySubject = remember(enrichedConcepts) {
+        enrichedConcepts
+            .mapNotNull { it.canonicalSubjectId?.lowercase() }
+            .groupingBy { it }
+            .eachCount()
     }
 
     val uncategorizedConceptsCount = remember(enrichedConcepts) {
@@ -263,6 +385,16 @@ fun LearnerMasteryScreen(
             ConceptFilterMode.NEEDS_REVIEW -> weakConcepts.sortedBy { it.summary.accuracyPercent }
             ConceptFilterMode.MASTERED -> masteredConcepts.sortedByDescending { it.summary.accuracyPercent }
             ConceptFilterMode.UNSEEN -> unseenConcepts.sortedBy { it.summary.conceptTag }
+        }
+    }
+    val stableConceptItems = remember(visibleConcepts) {
+        val seen = HashMap<String, Int>(visibleConcepts.size)
+        visibleConcepts.map { entry ->
+            val base = "concept_${entry.summary.bookKey.orEmpty()}_${entry.summary.unitKey.orEmpty()}_${entry.summary.lessonKey.orEmpty()}_${entry.summary.conceptTag}"
+            val dup = seen.getOrDefault(base, 0)
+            seen[base] = dup + 1
+            val key = if (dup == 0) base else "${base}_$dup"
+            key to entry
         }
     }
 
@@ -350,266 +482,479 @@ fun LearnerMasteryScreen(
                                 color = EduHeroSub
                             )
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                MasteryHeroMetricTile(
-                                    value = latestAccuracy?.let { "$it%" } ?: "—",
-                                    label = "أحدث دقة",
-                                    accent = EduYellow,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                MasteryHeroMetricTile(
-                                    value = if (learningProgressReport.eligibleConceptsCount > 0) "$stableCount" else "${masteredConcepts.size}",
-                                    label = if (learningProgressReport.eligibleConceptsCount > 0) "مفاهيم مستقرة" else "مفاهيم متقنة",
-                                    accent = EduHeroKicker,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                MasteryHeroMetricTile(
-                                    value = "$totalPoints",
-                                    label = "نقاط XP",
-                                    accent = EduWhite,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            item(key = "mastery_next_step_card") {
-                EduPanel(
-                    modifier = Modifier.fillMaxWidth(),
-                    containerColor = EduMint.copy(alpha = 0.45f),
-                    borderColor = EduGreen.copy(alpha = 0.55f)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Psychology,
-                            contentDescription = null,
-                            tint = EduGreenDark,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "خطوتك القادمة للتقوية",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = EduInk
-                            )
-                            Text(
-                                text = if (weakConcepts.isNotEmpty()) {
-                                    "لديك ${weakConcepts.size} مفهوم يحتاج مراجعة مركزة؛ ابدأ جلسة قصيرة الآن لتعزيز التذكر."
-                                } else {
-                                    "المراجعة القصيرة المنتظمة تساعدك على تثبيت المعلومات واستخدامها في أسئلة جديدة."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = EduMuted
-                            )
-                        }
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        MasteryMiniStatPill(
-                            icon = Icons.Rounded.Quiz,
-                            text = "أسئلة متاحة: $reviewedQuestionsCount"
-                        )
-                        MasteryMiniStatPill(
-                            icon = Icons.Rounded.Bolt,
-                            text = "أسئلة مُجابة: $attemptedQuestionsCount"
-                        )
-                    }
-                    EduYellowButton(
-                        text = if (weakConcepts.isNotEmpty()) "ابدأ جلسة تقوية مركزة" else "ابدأ جلسة مراجعة عامة",
-                        icon = Icons.Rounded.Psychology,
-                        enabled = reviewedQuestionsCount > 0,
-                        onClick = { onLaunchReinforcement(weakConcepts.firstOrNull()?.summary?.conceptTag) },
-                        testTag = "learner_start_reinforcement_button"
-                    )
-                    if (reviewedQuestionsCount == 0) {
-                        Text(
-                            text = "ستتوفر جلسات المراجعة بمجرد اعتماد أسئلة التقييم للدروس.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EduMuted
-                        )
-                    }
-                }
-            }
-
-            if (assessments.isNotEmpty() && questionsById.isNotEmpty()) {
-                item(key = "mastery_assessments_section") {
-                    StudentPublishedAssessmentsCard(
-                        assessments = assessments,
-                        attempts = assessmentAttempts,
-                        allQuestionsById = questionsById,
-                        onStartAssessment = { activeTimedAssessment = it },
-                        testTagPrefix = "mastery"
-                    )
-                }
-            }
-
-            item(key = "mastery_concepts_header") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
-                                contentDescription = null,
-                                tint = EduPurple,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "تحليل إتقان المفاهيم (${subjectFilteredConcepts.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = EduInk
-                            )
-                        }
-                    }
-
-                    if (subjects.size > 1 || uncategorizedConceptsCount > 0) {
-                        LazyRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("mastery_subject_filter_strip"),
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            item(key = "mastery_sub_all") {
-                                EduPill(
-                                    text = "كل المواد (${enrichedConcepts.size})",
-                                    active = selectedSubjectKey.isBlank(),
-                                    onClick = { selectedSubjectKey = "" },
-                                    testTag = "mastery_subject_filter_all"
-                                )
-                            }
-                            items(
-                                items = subjects,
-                                key = { "mastery_sub_${it.canonicalKey}" }
-                            ) { sub ->
-                                val active = selectedSubjectKey.equals(sub.canonicalKey, ignoreCase = true)
-                                val countForSub = enrichedConcepts.count {
-                                    it.canonicalSubjectId?.equals(sub.canonicalKey, ignoreCase = true) == true
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    MasteryHeroMetricTile(
+                                        value = latestAccuracy?.let { "$it%" } ?: "—",
+                                        label = "أحدث دقة",
+                                        accent = EduYellow,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MasteryHeroMetricTile(
+                                        value = if (learningProgressReport.eligibleConceptsCount > 0) "$stableCount" else "${masteredConcepts.size}",
+                                        label = if (learningProgressReport.eligibleConceptsCount > 0) "مفاهيم مستقرة" else "مفاهيم متقنة",
+                                        accent = EduHeroKicker,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
-                                EduPill(
-                                    text = "${sub.displayName} ($countForSub)",
-                                    active = active,
-                                    onClick = { selectedSubjectKey = if (active) "" else sub.canonicalKey },
-                                    testTag = "mastery_subject_filter_${sub.canonicalKey}"
-                                )
-                            }
-                            if (uncategorizedConceptsCount > 0) {
-                                item(key = "mastery_sub_uncategorized") {
-                                    val active = selectedSubjectKey == "__UNCATEGORIZED__"
-                                    EduPill(
-                                        text = "غير مصنّفة بمادة ($uncategorizedConceptsCount)",
-                                        active = active,
-                                        onClick = { selectedSubjectKey = if (active) "" else "__UNCATEGORIZED__" },
-                                        testTag = "mastery_subject_filter_uncategorized"
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    MasteryHeroMetricTile(
+                                        value = if (launchableAssessments.isNotEmpty()) "$passedAssessmentsCount/${launchableAssessments.size}" else "0",
+                                        label = "التقييمات المجتازة",
+                                        accent = EduMint,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MasteryHeroMetricTile(
+                                        value = "$totalPoints",
+                                        label = "نقاط XP",
+                                        accent = EduWhite,
+                                        modifier = Modifier.weight(1f)
                                     )
                                 }
                             }
                         }
                     }
+                }
+            }
 
-                    if (subjectFilteredConcepts.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            EduPill(
-                                text = "${ConceptFilterMode.ALL.labelAr} (${subjectFilteredConcepts.size})",
-                                active = filterMode == ConceptFilterMode.ALL,
-                                onClick = { filterMode = ConceptFilterMode.ALL },
-                                testTag = "mastery_filter_all"
+            stickyHeader(key = "mastery_tabs_row") {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = EduWhite,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(1.dp, EduLine),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mastery_tabs_row"),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val tabs = listOf(
+                            Triple(
+                                StudentAssessmentsTab.ASSESSMENTS,
+                                "${StudentAssessmentsTab.ASSESSMENTS.labelAr} (${launchableAssessments.size})",
+                                Icons.Rounded.Quiz to "mastery_tab_assessments"
+                            ),
+                            Triple(
+                                StudentAssessmentsTab.CONCEPTS,
+                                "${StudentAssessmentsTab.CONCEPTS.labelAr} (${weakConcepts.size})",
+                                Icons.Rounded.Psychology to "mastery_tab_concepts"
+                            ),
+                            Triple(
+                                StudentAssessmentsTab.RESULTS,
+                                StudentAssessmentsTab.RESULTS.labelAr,
+                                Icons.Rounded.AutoGraph to "mastery_tab_results"
                             )
-                            EduPill(
-                                text = "${ConceptFilterMode.NEEDS_REVIEW.labelAr} (${weakConcepts.size})",
-                                active = filterMode == ConceptFilterMode.NEEDS_REVIEW,
-                                onClick = { filterMode = ConceptFilterMode.NEEDS_REVIEW },
-                                testTag = "mastery_filter_weak"
-                            )
-                            EduPill(
-                                text = "${ConceptFilterMode.MASTERED.labelAr} (${masteredConcepts.size})",
-                                active = filterMode == ConceptFilterMode.MASTERED,
-                                onClick = { filterMode = ConceptFilterMode.MASTERED },
-                                testTag = "mastery_filter_mastered"
-                            )
-                            if (unseenConcepts.isNotEmpty() || filterMode == ConceptFilterMode.UNSEEN) {
-                                EduPill(
-                                    text = "${ConceptFilterMode.UNSEEN.labelAr} (${unseenConcepts.size})",
-                                    active = filterMode == ConceptFilterMode.UNSEEN,
-                                    onClick = { filterMode = ConceptFilterMode.UNSEEN },
-                                    testTag = "mastery_filter_unseen"
-                                )
+                        )
+                        items(items = tabs, key = { (tab, _, _) -> tab.name }) { (tab, label, iconAndTag) ->
+                            val (icon, tag) = iconAndTag
+                            val isSelected = activeTab == tab
+                            val pillShape = RoundedCornerShape(12.dp)
+                            Surface(
+                                shape = pillShape,
+                                color = if (isSelected) EduGreenDark else EduBg,
+                                border = BorderStroke(1.dp, if (isSelected) EduGreenDark else EduLine),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(pillShape)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { selectTab(tab) },
+                                    border = null,
+                                    shape = pillShape,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = Color.Transparent,
+                                        contentColor = if (isSelected) EduWhite else EduInk
+                                    ),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag(tag)
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = if (isSelected) EduYellow else EduGreenDark,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            if (visibleConcepts.isEmpty()) {
-                item(key = "mastery_concepts_empty") {
-                    EduPanel(
-                        modifier = Modifier.fillMaxWidth(),
-                        containerColor = EduWhite
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = EduLilac,
-                                modifier = Modifier.size(40.dp)
+            when (activeTab) {
+                StudentAssessmentsTab.ASSESSMENTS -> {
+                    if (launchableAssessments.isNotEmpty()) {
+                        item(key = "assessments_filter_strip") {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.School,
-                                    contentDescription = null,
-                                    tint = EduPurple,
-                                    modifier = Modifier.padding(9.dp)
+                                val pendingCount = launchableAssessments.size - passedAssessmentsCount
+                                EduPill(
+                                    text = "${AssessmentFilterMode.ALL.labelAr} (${launchableAssessments.size})",
+                                    active = assessmentFilter == AssessmentFilterMode.ALL,
+                                    onClick = { setAssessmentFilter(AssessmentFilterMode.ALL) },
+                                    testTag = "assessments_filter_all"
+                                )
+                                EduPill(
+                                    text = "${AssessmentFilterMode.PENDING.labelAr} ($pendingCount)",
+                                    active = assessmentFilter == AssessmentFilterMode.PENDING,
+                                    onClick = { setAssessmentFilter(AssessmentFilterMode.PENDING) },
+                                    testTag = "assessments_filter_pending"
+                                )
+                                EduPill(
+                                    text = "${AssessmentFilterMode.PASSED.labelAr} ($passedAssessmentsCount)",
+                                    active = assessmentFilter == AssessmentFilterMode.PASSED,
+                                    onClick = { setAssessmentFilter(AssessmentFilterMode.PASSED) },
+                                    testTag = "assessments_filter_passed"
                                 )
                             }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (enrichedConcepts.isEmpty()) "لا توجد قياسات مفاهيم مسجّلة بعد" else "لا توجد مفاهيم ضمن هذا التصنيف",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = EduInk
+                        }
+                    }
+
+                    if (filteredAssessments.isNotEmpty() && questionsById.isNotEmpty()) {
+                        item(key = "mastery_assessments_section") {
+                            StudentPublishedAssessmentsCard(
+                                assessments = filteredAssessments,
+                                attempts = assessmentAttempts,
+                                allQuestionsById = questionsById,
+                                onStartAssessment = { activeTimedAssessment = it },
+                                testTagPrefix = "mastery"
+                            )
+                        }
+                    } else {
+                        item(key = "mastery_assessments_empty_card") {
+                            EduPanel(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mastery_assessments_empty_card"),
+                                containerColor = EduWhite
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = EduLilac,
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Quiz,
+                                            contentDescription = null,
+                                            tint = EduPurple,
+                                            modifier = Modifier.padding(9.dp)
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = if (launchableAssessments.isEmpty()) {
+                                                "لا توجد اختبارات منشورة حالياً"
+                                            } else {
+                                                "لا توجد تقييمات ضمن هذا التصنيف"
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = EduInk,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = if (launchableAssessments.isEmpty()) {
+                                                "ستظهر هنا الاختبارات الدورية والشاملة فور نشرها من قِبل المعلم. يمكنك متابعة التقوية وتدريب المفاهيم في الأثناء."
+                                            } else {
+                                                "بدّل التصفية لعرض بقية التقييمات المتاحة."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = EduMuted
+                                        )
+                                    }
+                                }
+                                if (reviewedQuestionsCount > 0 || weakConcepts.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = { selectTab(StudentAssessmentsTab.CONCEPTS) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, EduGreenDark),
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.Rounded.Psychology, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "الانتقال إلى التقوية والمفاهيم",
+                                            color = EduGreenDark,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                StudentAssessmentsTab.CONCEPTS -> {
+                    item(key = "mastery_next_step_card") {
+                        EduPanel(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("mastery_next_step_card"),
+                            containerColor = EduMint.copy(alpha = 0.45f),
+                            borderColor = EduGreen.copy(alpha = 0.55f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Psychology,
+                                    contentDescription = null,
+                                    tint = EduGreenDark,
+                                    modifier = Modifier.size(22.dp)
                                 )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "خطوتك القادمة للتقوية",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = EduInk
+                                    )
+                                    Text(
+                                        text = if (weakConcepts.isNotEmpty()) {
+                                            "لديك ${weakConcepts.size} مفهوم يحتاج مراجعة مركزة؛ ابدأ جلسة قصيرة الآن لتعزيز التذكر."
+                                        } else {
+                                            "المراجعة القصيرة المنتظمة تساعدك على تثبيت المعلومات واستخدامها في أسئلة جديدة."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = EduMuted
+                                    )
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                MasteryMiniStatPill(
+                                    icon = Icons.Rounded.Quiz,
+                                    text = "أسئلة متاحة: $reviewedQuestionsCount"
+                                )
+                                MasteryMiniStatPill(
+                                    icon = Icons.Rounded.Bolt,
+                                    text = "أسئلة مُجابة: $attemptedQuestionsCount"
+                                )
+                            }
+                            EduYellowButton(
+                                text = if (weakConcepts.isNotEmpty()) "ابدأ جلسة تقوية مركزة" else "ابدأ جلسة مراجعة عامة",
+                                icon = Icons.Rounded.Psychology,
+                                enabled = reviewedQuestionsCount > 0,
+                                onClick = { onLaunchReinforcement(weakConcepts.firstOrNull()?.summary?.conceptTag) },
+                                testTag = "learner_start_reinforcement_button"
+                            )
+                            if (reviewedQuestionsCount == 0) {
                                 Text(
-                                    text = if (enrichedConcepts.isEmpty()) {
-                                        "عند حل اختبارات الدروس ستظهر هنا نسبة إتقان كل مفهوم وفرص التقوية المخصصة لك."
-                                    } else {
-                                        "اختر مادة أو تصنيفاً آخر لعرض بقية المفاهيم."
-                                    },
+                                    text = "ستتوفر جلسات المراجعة بمجرد اعتماد أسئلة التقييم للدروس.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = EduMuted
                                 )
                             }
                         }
                     }
+
+                    item(key = "mastery_concepts_header") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
+                                        contentDescription = null,
+                                        tint = EduPurple,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "تحليل إتقان المفاهيم (${subjectFilteredConcepts.size})",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = EduInk
+                                    )
+                                }
+                            }
+
+                            if (subjects.size > 1 || uncategorizedConceptsCount > 0) {
+                                LazyRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("mastery_subject_filter_strip"),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    item(key = "mastery_sub_all") {
+                                        EduPill(
+                                            text = "كل المواد (${enrichedConcepts.size})",
+                                            active = selectedSubjectKey.isBlank(),
+                                            onClick = { selectedSubjectKey = "" },
+                                            testTag = "mastery_subject_filter_all"
+                                        )
+                                    }
+                                    items(
+                                        items = subjects,
+                                        key = { "mastery_sub_${it.canonicalKey}" }
+                                    ) { sub ->
+                                        val active = selectedSubjectKey.equals(sub.canonicalKey, ignoreCase = true)
+                                        val countForSub = conceptCountsBySubject[sub.canonicalKey.lowercase()] ?: 0
+                                        EduPill(
+                                            text = "${sub.displayName} ($countForSub)",
+                                            active = active,
+                                            onClick = { selectedSubjectKey = if (active) "" else sub.canonicalKey },
+                                            testTag = "mastery_subject_filter_${sub.canonicalKey}"
+                                        )
+                                    }
+                                    if (uncategorizedConceptsCount > 0) {
+                                        item(key = "mastery_sub_uncategorized") {
+                                            val active = selectedSubjectKey == "__UNCATEGORIZED__"
+                                            EduPill(
+                                                text = "غير مصنّفة بمادة ($uncategorizedConceptsCount)",
+                                                active = active,
+                                                onClick = { selectedSubjectKey = if (active) "" else "__UNCATEGORIZED__" },
+                                                testTag = "mastery_subject_filter_uncategorized"
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (subjectFilteredConcepts.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    EduPill(
+                                        text = "${ConceptFilterMode.ALL.labelAr} (${subjectFilteredConcepts.size})",
+                                        active = filterMode == ConceptFilterMode.ALL,
+                                        onClick = { setFilterMode(ConceptFilterMode.ALL) },
+                                        testTag = "mastery_filter_all"
+                                    )
+                                    EduPill(
+                                        text = "${ConceptFilterMode.NEEDS_REVIEW.labelAr} (${weakConcepts.size})",
+                                        active = filterMode == ConceptFilterMode.NEEDS_REVIEW,
+                                        onClick = { setFilterMode(ConceptFilterMode.NEEDS_REVIEW) },
+                                        testTag = "mastery_filter_weak"
+                                    )
+                                    EduPill(
+                                        text = "${ConceptFilterMode.MASTERED.labelAr} (${masteredConcepts.size})",
+                                        active = filterMode == ConceptFilterMode.MASTERED,
+                                        onClick = { setFilterMode(ConceptFilterMode.MASTERED) },
+                                        testTag = "mastery_filter_mastered"
+                                    )
+                                    if (unseenConcepts.isNotEmpty() || filterMode == ConceptFilterMode.UNSEEN) {
+                                        EduPill(
+                                            text = "${ConceptFilterMode.UNSEEN.labelAr} (${unseenConcepts.size})",
+                                            active = filterMode == ConceptFilterMode.UNSEEN,
+                                            onClick = { setFilterMode(ConceptFilterMode.UNSEEN) },
+                                            testTag = "mastery_filter_unseen"
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (visibleConcepts.isEmpty()) {
+                        item(key = "mastery_concepts_empty") {
+                            EduPanel(
+                                modifier = Modifier.fillMaxWidth(),
+                                containerColor = EduWhite
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = EduLilac,
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.School,
+                                            contentDescription = null,
+                                            tint = EduPurple,
+                                            modifier = Modifier.padding(9.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (enrichedConcepts.isEmpty()) "لا توجد قياسات مفاهيم مسجّلة بعد" else "لا توجد مفاهيم ضمن هذا التصنيف",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = EduInk
+                                        )
+                                        Text(
+                                            text = if (enrichedConcepts.isEmpty()) {
+                                                "عند حل اختبارات الدروس ستظهر هنا نسبة إتقان كل مفهوم وفرص التقوية المخصصة لك."
+                                            } else {
+                                                "اختر مادة أو تصنيفاً آخر لعرض بقية المفاهيم."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = EduMuted
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(
+                            items = stableConceptItems,
+                            key = { (stableKey, _) -> stableKey }
+                        ) { (_, entry) ->
+                            ConceptMasteryRowCard(
+                                concept = entry.summary,
+                                hierarchyBreadcrumb = entry.hierarchyBreadcrumb,
+                                canPractice = reviewedQuestionsCount > 0,
+                                matchedLesson = entry.matchedLesson,
+                                onPracticeConcept = { onLaunchReinforcement(entry.summary.conceptTag) },
+                                onOpenLesson = entry.matchedLesson?.let { target -> { onOpenLessonInContent(target) } }
+                            )
+                        }
+                    }
                 }
-            } else {
-                itemsIndexed(
-                    items = visibleConcepts,
-                    key = { idx, item -> "concept_${idx}_${item.summary.lessonKey.orEmpty()}_${item.summary.conceptTag}" }
-                ) { _, entry ->
-                    ConceptMasteryRowCard(
-                        concept = entry.summary,
-                        hierarchyBreadcrumb = entry.hierarchyBreadcrumb,
-                        canPractice = reviewedQuestionsCount > 0,
-                        onPracticeConcept = { onLaunchReinforcement(entry.summary.conceptTag) }
-                    )
+
+                StudentAssessmentsTab.RESULTS -> {
+                    item(key = "mastery_results_report") {
+                        LearningProgressReportCard(
+                            report = learningProgressReport,
+                            isLearner = true,
+                            learnerName = activeLearner.displayName,
+                            onExport = onExportLearningReport
+                        )
+                    }
+
+                    item(key = "mastery_attempts_history_card") {
+                        AssessmentAttemptsHistoryCard(
+                            attempts = sortedAttempts,
+                            assessmentsById = assessmentsById
+                        )
+                    }
                 }
             }
         }
@@ -679,12 +1024,15 @@ private fun MasteryMiniStatPill(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConceptMasteryRowCard(
     concept: ConceptMasterySummary,
     hierarchyBreadcrumb: String?,
     canPractice: Boolean,
-    onPracticeConcept: () -> Unit
+    matchedLesson: LessonRef? = null,
+    onPracticeConcept: () -> Unit,
+    onOpenLesson: (() -> Unit)? = null
 ) {
     val isUnseen = concept.status == MasteryStatus.UNSEEN || concept.attemptsCount == 0
     val needsHelp = !isUnseen && (concept.status == MasteryStatus.NEEDS_REINFORCEMENT || concept.accuracyPercent < 75)
@@ -759,8 +1107,13 @@ private fun ConceptMasteryRowCard(
             }
         }
 
+        val animatedConceptProgress by animateFloatAsState(
+            targetValue = if (isUnseen) 0f else (concept.accuracyPercent / 100f).coerceIn(0f, 1f),
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "concept_mastery_bar"
+        )
         LinearProgressIndicator(
-            progress = { if (isUnseen) 0f else (concept.accuracyPercent / 100f).coerceIn(0f, 1f) },
+            progress = { animatedConceptProgress },
             color = statusColor,
             trackColor = EduBg,
             modifier = Modifier
@@ -769,25 +1122,191 @@ private fun ConceptMasteryRowCard(
                 .clip(RoundedCornerShape(8.dp))
         )
 
-        if ((needsHelp || isUnseen) && canPractice) {
-            OutlinedButton(
-                onClick = onPracticeConcept,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, EduPurple),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = EduPurple),
-                modifier = Modifier.minimumInteractiveComponentSize()
+        val showPracticeAction = (needsHelp || isUnseen) && canPractice
+        val showLessonAction = matchedLesson != null && onOpenLesson != null
+        if (showPracticeAction || showLessonAction) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Psychology,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (isUnseen) "ابدأ التدريب على هذا المفهوم" else "تدريب سريع على هذا المفهوم",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                if (showPracticeAction) {
+                    OutlinedButton(
+                        onClick = onPracticeConcept,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, EduPurple),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = EduPurple),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Psychology,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isUnseen) "ابدأ التدريب على هذا المفهوم" else "تدريب سريع على هذا المفهوم",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                if (showLessonAction) {
+                    OutlinedButton(
+                        onClick = onOpenLesson!!,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, EduGreenDark),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = EduGreenDark),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("mastery_open_lesson_${concept.conceptTag}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "فتح الدرس",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AssessmentAttemptsHistoryCard(
+    attempts: List<AssessmentAttemptRecord>,
+    assessmentsById: Map<String, AssessmentRecord>
+) {
+    EduPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("mastery_attempts_history_card"),
+        borderColor = EduLine,
+        containerColor = EduWhite,
+        accentColor = EduPurple
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.History,
+                contentDescription = null,
+                tint = EduPurple,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = "سجل محاولات الاختبارات (${attempts.size})",
+                style = MaterialTheme.typography.titleMedium,
+                color = EduInk,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        if (attempts.isEmpty()) {
+            Text(
+                text = "لم تُسجَّل محاولات اختبارات موقوتة بعد. ستظهر هنا نتائجك التفصيلية فور إتمام أول اختبار.",
+                style = MaterialTheme.typography.bodySmall,
+                color = EduMuted
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                attempts.take(15).forEach { attempt ->
+                    val title = attempt.assessmentTitle.ifBlank {
+                        assessmentsById[attempt.assessmentId]?.title ?: "تقييم"
+                    }
+                    val minutes = attempt.durationSeconds / 60
+                    val seconds = attempt.durationSeconds % 60
+                    val durationText = if (minutes > 0) "${minutes}د ${seconds}ث" else "${seconds}ث"
+                    val isPendingReview = attempt.pendingReviewCount > 0 || attempt.gradingStatus == "PENDING_REVIEW"
+                    val statusLabel = when {
+                        isPendingReview -> "بانتظار مراجعة (${attempt.pendingReviewCount.coerceAtLeast(1)})"
+                        attempt.passed -> "ناجح"
+                        else -> "يحتاج إعادة"
+                    }
+                    val statusColor = when {
+                        isPendingReview -> EduPurple
+                        attempt.passed -> EduGreenDark
+                        else -> EduOrange
+                    }
+                    val statusBg = when {
+                        isPendingReview -> EduLilac
+                        attempt.passed -> EduMint
+                        else -> EduOrange.copy(alpha = 0.16f)
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = EduBg,
+                        border = BorderStroke(1.dp, EduLine),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mastery_attempt_row_${attempt.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = EduInk,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = statusBg
+                                    ) {
+                                        Text(
+                                            text = statusLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = statusColor,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "${attempt.correctCount}/${attempt.totalQuestions} صحيح • $durationText • +${attempt.earnedXp} XP",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EduMuted
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = statusBg
+                            ) {
+                                Text(
+                                    text = "${attempt.scorePercent}%",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = statusColor,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

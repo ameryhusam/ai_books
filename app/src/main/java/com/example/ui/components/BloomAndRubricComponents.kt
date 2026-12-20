@@ -24,13 +24,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Grading
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Grading
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -378,7 +379,7 @@ fun RubricCriteriaReadOnlyRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Grading,
+                    imageVector = Icons.AutoMirrored.Rounded.Grading,
                     contentDescription = null,
                     tint = EduPurple,
                     modifier = Modifier.size(16.dp)
@@ -583,17 +584,25 @@ fun StudioApprovedObjectivesBloomCard(
         }
         map
     }
+    val totalCategorized = remember(levelCounts) { levelCounts.values.sum().coerceAtLeast(1) }
+    val cardGradient = Brush.verticalGradient(
+        colors = listOf(EduLilac.copy(alpha = 0.38f), EduWhite)
+    )
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = EduLilac.copy(alpha = 0.25f),
-        border = BorderStroke(1.dp, EduLine),
+        shape = RoundedCornerShape(18.dp),
+        color = EduWhite,
+        tonalElevation = 1.dp,
+        shadowElevation = 1.dp,
+        border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.18f)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("studio_approved_objectives_bloom_card")
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier
+                .background(cardGradient)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -602,21 +611,36 @@ fun StudioApprovedObjectivesBloomCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Psychology,
-                        contentDescription = null,
-                        tint = EduPurple,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "الأهداف المعتمدة ومستويات بلوم (${objectives.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = EduInk,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = EduPurple.copy(alpha = 0.12f),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Psychology,
+                                contentDescription = null,
+                                tint = EduPurple,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = "الأهداف المعتمدة ومستويات بلوم",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = EduInk,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${objectives.size} أهداف مرتبطة بهذا الدرس",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduMuted
+                        )
+                    }
                 }
                 TextButton(
                     onClick = onManageObjectives,
@@ -624,10 +648,33 @@ fun StudioApprovedObjectivesBloomCard(
                         .minimumInteractiveComponentSize()
                         .testTag("studio_open_objectives_button")
                 ) {
-                    Text("الأهداف", style = MaterialTheme.typography.labelMedium, color = EduPurple)
+                    Text(
+                        text = "الأهداف",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EduPurple,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
             if (levelCounts.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(EduLine.copy(alpha = 0.45f)),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    levelCounts.forEach { (level, count) ->
+                        val tone = bloomToneFor(level.id)
+                        Box(
+                            modifier = Modifier
+                                .weight(count.toFloat() / totalCategorized.toFloat())
+                                .height(8.dp)
+                                .background(tone.bar)
+                        )
+                    }
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -637,32 +684,52 @@ fun StudioApprovedObjectivesBloomCard(
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = tone.container,
-                            border = BorderStroke(1.dp, tone.bar.copy(alpha = 0.5f))
+                            border = BorderStroke(1.dp, tone.bar.copy(alpha = 0.45f))
                         ) {
-                            Text(
-                                text = "${level.labelAr}: $count",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = tone.content,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(tone.bar)
+                                )
+                                Text(
+                                    text = "${level.labelAr}: $count",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tone.content,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
             }
-            objectives.take(3).forEach { objective ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BloomLevelBadge(rawLevel = objective.cognitiveLevel)
-                    Text(
-                        text = objective.title,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EduInk,
-                        modifier = Modifier.weight(1f)
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                objectives.take(3).forEach { objective ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = EduWhite.copy(alpha = 0.86f),
+                        border = BorderStroke(1.dp, EduLine.copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BloomLevelBadge(rawLevel = objective.cognitiveLevel)
+                            Text(
+                                text = objective.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduInk,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
             }
             if (objectives.size > 3) {

@@ -43,7 +43,12 @@
             "interactive_lesson",
             "educational_activities",
             "interactive",
-            "questions"
+            "questions",
+            "lesson_text",
+            "concepts",
+            "assessment",
+            "remediation",
+            "learner_report"
           ],
           "description": "Studio generation task identifier."
         },
@@ -68,6 +73,7 @@
           "enum": [
             "DRAFT",
             "APPROVED",
+            "PUBLISHED",
             "ARCHIVED"
           ],
           "description": "Review/publish workflow status."
@@ -120,6 +126,27 @@
           "maxLength": 64,
           "pattern": "^(|[a-f0-9]{64})$",
           "description": "SHA-256 hash of the source PDF, or empty when no PDF was attached."
+        },
+        "promptUsed": {
+          "type": "string",
+          "maxLength": 100000,
+          "description": "Sanitized prompt template payload used for generation; optional for legacy drafts."
+        },
+        "responseSchemaJson": {
+          "type": "string",
+          "maxLength": 100000,
+          "description": "JSON response schema captured during generation; optional for legacy drafts."
+        },
+        "sourceIndexSha256": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^(|[a-f0-9]{64})$",
+          "description": "SHA-256 hash of the source book index, or empty when unavailable."
+        },
+        "targetLearnerId": {
+          "type": "string",
+          "maxLength": 96,
+          "description": "Target local learner profile ID for remediation drafts; empty for shared lesson drafts."
         }
       },
       "required": [
@@ -148,6 +175,11 @@
         "userId": {
           "type": "string",
           "description": "Authenticated Firebase UID of the owner."
+        },
+        "learnerId": {
+          "type": "string",
+          "maxLength": 96,
+          "description": "Local learner profile identifier scoped under the authenticated owner."
         },
         "workspaceId": {
           "type": "string",
@@ -223,9 +255,10 @@
           "type": "string",
           "enum": [
             "admin",
+            "parent",
             "student"
           ],
-          "description": "Application access role determining Admin Dashboard or Student View redirect."
+          "description": "Application access role determining Admin Dashboard, Parent Dashboard, or Student View redirect."
         },
         "displayName": {
           "type": "string",
@@ -234,6 +267,14 @@
         "enrolledGradeKey": {
           "type": "string",
           "description": "Optional classroom grade key assigned to a student (e.g. G04)."
+        },
+        "linkedStudentIds": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional list of student IDs linked to a server-provisioned parent account."
         },
         "createdAt": {
           "type": "string",

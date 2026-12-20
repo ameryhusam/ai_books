@@ -397,6 +397,16 @@ fun SandboxedPackageWebView(
                         }
 
                         webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): Boolean {
+                                val url = request?.url ?: return true
+                                val allowed = url.scheme.equals("https", ignoreCase = true) &&
+                                    url.host.equals(VIRTUAL_ORIGIN_HOST, ignoreCase = true)
+                                return !allowed
+                            }
+
                             override fun shouldInterceptRequest(
                                 view: WebView?,
                                 request: WebResourceRequest?
@@ -509,30 +519,32 @@ private fun serveLocalAssetResponse(
         )
     }
 
-    // Handle HTTP Range requests (206 Partial Content) for local HTML5 audio/video & GLB streaming
+    // Handle HTTP Range requests (206 Partial Content) via streaming to avoid loading large media into memory
     if (!rangeHeader.isNullOrBlank() && totalLength > 0) {
         val rangeMatch = Regex("bytes=(\\d+)-(\\d*)").find(rangeHeader)
         if (rangeMatch != null) {
             val start = rangeMatch.groupValues[1].toLongOrNull() ?: 0L
             val end = rangeMatch.groupValues[2].toLongOrNull()?.coerceAtMost(totalLength - 1) ?: (totalLength - 1)
             if (start in 0..end) {
-                val allBytes = resolvedStream.use { it.readBytes() }
-                val safeEnd = end.toInt().coerceAtMost(allBytes.size - 1)
-                val safeStart = start.toInt().coerceAtMost(safeEnd)
-                val slice = allBytes.copyOfRange(safeStart, safeEnd + 1)
-                val headers = corsHeaders() + mapOf(
-                    "Accept-Ranges" to "bytes",
-                    "Content-Range" to "bytes $safeStart-$safeEnd/$totalLength",
-                    "Content-Length" to slice.size.toString()
-                )
-                return WebResourceResponse(
-                    mime,
-                    encoding,
-                    206,
-                    "Partial Content",
-                    headers,
-                    ByteArrayInputStream(slice)
-                )
+                val rangeLength = end - start + 1
+                val skipped = skipFully(resolvedStream, start)
+                if (skipped) {
+                    val headers = corsHeaders() + mapOf(
+                        "Accept-Ranges" to "bytes",
+                        "Content-Range" to "bytes $start-$end/$totalLength",
+                        "Content-Length" to rangeLength.toString()
+                    )
+                    return WebResourceResponse(
+                        mime,
+                        encoding,
+                        206,
+                        "Partial Content",
+                        headers,
+                        BoundedRangeInputStream(resolvedStream, rangeLength)
+                    )
+                } else {
+                    runCatching { resolvedStream.close() }
+                }
             }
         }
     }
@@ -586,6 +598,47 @@ private fun corsHeaders(): Map<String, String> = mapOf(
     "Access-Control-Allow-Methods" to "GET, OPTIONS",
     "Cache-Control" to "no-store"
 )
+
+private fun skipFully(stream: InputStream, bytesToSkip: Long): Boolean {
+    var remaining = bytesToSkip
+    val discard = ByteArray(8 * 1024)
+    while (remaining > 0) {
+        val skipped = stream.skip(remaining)
+        if (skipped > 0) {
+            remaining -= skipped
+            continue
+        }
+        val toRead = minOf(discard.size.toLong(), remaining).toInt()
+        val read = stream.read(discard, 0, toRead)
+        if (read < 0) return false
+        remaining -= read
+    }
+    return true
+}
+
+private class BoundedRangeInputStream(
+    private val delegate: InputStream,
+    private var remaining: Long
+) : InputStream() {
+    override fun read(): Int {
+        if (remaining <= 0L) return -1
+        val b = delegate.read()
+        if (b >= 0) remaining--
+        return b
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (remaining <= 0L) return -1
+        val maxRead = minOf(len.toLong(), remaining).toInt()
+        val count = delegate.read(b, off, maxRead)
+        if (count > 0) remaining -= count
+        return count
+    }
+
+    override fun close() {
+        delegate.close()
+    }
+}
 
 private fun blockedResponse(): WebResourceResponse {
     return WebResourceResponse(

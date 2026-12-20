@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -103,10 +108,16 @@ fun StudioLiveGenerationBanner(
         }
 
         if (clampedPct != null) {
+            val animatedPct by animateFloatAsState(
+                targetValue = clampedPct / 100f,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "studio_live_gen_progress"
+            )
             LinearProgressIndicator(
-                progress = { clampedPct / 100f },
+                progress = { animatedPct },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(8.dp)
                     .clip(RoundedCornerShape(EduRadii.pill)),
                 color = EduPurple,
                 trackColor = EduWhite
@@ -115,6 +126,7 @@ fun StudioLiveGenerationBanner(
             LinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(8.dp)
                     .clip(RoundedCornerShape(EduRadii.pill)),
                 color = EduPurple,
                 trackColor = EduWhite

@@ -99,6 +99,9 @@ service cloud.firestore {
              (!('requestFingerprint' in data) || (data.requestFingerprint is string && (data.requestFingerprint == '' || data.requestFingerprint.matches('^[a-f0-9]{64}$')))) &&
              (!('contentHash' in data) || (data.contentHash is string && (data.contentHash == '' || data.contentHash.matches('^[a-f0-9]{64}$')))) &&
              (!('sourcePdfHash' in data) || (data.sourcePdfHash is string && (data.sourcePdfHash == '' || data.sourcePdfHash.matches('^[a-f0-9]{64}$')))) &&
+             (!('promptUsed' in data) || (data.promptUsed is string && data.promptUsed.size() <= 100000)) &&
+             (!('responseSchemaJson' in data) || (data.responseSchemaJson is string && data.responseSchemaJson.size() <= 100000)) &&
+             (!('sourceIndexSha256' in data) || (data.sourceIndexSha256 is string && (data.sourceIndexSha256 == '' || data.sourceIndexSha256.matches('^[a-f0-9]{64}$')))) &&
              (!('targetLearnerId' in data) || (data.targetLearnerId is string && data.targetLearnerId.size() <= 96)) &&
              data.status in ['DRAFT', 'APPROVED', 'PUBLISHED', 'ARCHIVED'] &&
              data.version is int && data.version >= 1 && data.version <= 10000 &&
@@ -108,6 +111,7 @@ service cloud.firestore {
 
     function isValidLessonProgress(data) {
       return data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+             (!('learnerId' in data) || (data.learnerId is string && data.learnerId.size() >= 1 && data.learnerId.size() <= 96)) &&
              data.workspaceId is string && data.workspaceId.size() >= 1 && data.workspaceId.size() <= 128 &&
              data.bookKey is string && data.bookKey.size() >= 1 && data.bookKey.size() <= 64 &&
              data.unitKey is string && data.unitKey.size() >= 1 && data.unitKey.size() <= 64 &&
@@ -123,9 +127,10 @@ service cloud.firestore {
 
     function isValidUserAccount(data) {
       return data.userId is string && data.userId == request.auth.uid && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.role in ['admin', 'student'] &&
+             data.role in ['admin', 'parent', 'student'] &&
              (!('displayName' in data) || (data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120)) &&
              (!('enrolledGradeKey' in data) || (data.enrolledGradeKey is string && data.enrolledGradeKey.size() >= 1 && data.enrolledGradeKey.size() <= 32)) &&
+             (!('linkedStudentIds' in data) || (data.linkedStudentIds is list && data.linkedStudentIds.size() <= 50)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -168,6 +173,7 @@ service cloud.firestore {
                        incoming().role == existing().role &&
                        incoming().createdAt == existing().createdAt &&
                        (!('enrolledGradeKey' in existing()) ? !('enrolledGradeKey' in incoming()) : incoming().enrolledGradeKey == existing().enrolledGradeKey) &&
+                       (!('linkedStudentIds' in existing()) ? !('linkedStudentIds' in incoming()) : incoming().linkedStudentIds == existing().linkedStudentIds) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
 
       allow delete: if false;
@@ -189,6 +195,7 @@ service cloud.firestore {
                          'lessonKey', 'task', 'title', 'provider', 'model',
                          'content', 'templateId', 'templateVersion', 'responseSchemaHash',
                          'requestFingerprint', 'contentHash', 'sourcePdfHash',
+                         'promptUsed', 'responseSchemaJson', 'sourceIndexSha256',
                          'targetLearnerId', 'status', 'version', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidCloudDraft(incoming());
@@ -204,6 +211,7 @@ service cloud.firestore {
                            'title', 'content', 'status', 'version', 'updatedAt',
                            'templateId', 'templateVersion', 'responseSchemaHash',
                            'requestFingerprint', 'contentHash', 'sourcePdfHash',
+                           'promptUsed', 'responseSchemaJson', 'sourceIndexSha256',
                            'targetLearnerId'
                          ])
                        );
@@ -223,7 +231,7 @@ service cloud.firestore {
                          'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'userId', 'workspaceId', 'bookKey', 'unitKey', 'lessonKey',
+                         'userId', 'learnerId', 'workspaceId', 'bookKey', 'unitKey', 'lessonKey',
                          'lessonTitle', 'completed', 'xpEarned', 'scorePercent',
                          'notes', 'createdAt', 'updatedAt'
                        ]) &&
@@ -235,7 +243,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
-                         'completed', 'xpEarned', 'scorePercent', 'notes', 'updatedAt'
+                         'learnerId', 'completed', 'xpEarned', 'scorePercent', 'notes', 'updatedAt'
                        ]);
 
       allow delete: if isOwner(userId) && isValidId(progressId);

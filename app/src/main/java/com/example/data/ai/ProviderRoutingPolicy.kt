@@ -78,3 +78,36 @@ internal object ProviderRoutingPolicy {
             .distinct()
     }
 }
+
+/**
+ * Requires HTTPS for remote OpenAI-compatible endpoints so API keys and lesson content
+ * are never transmitted in cleartext over the network. Plain HTTP is allowed only for
+ * explicit local loopback / emulator addresses (e.g. Ollama, LM Studio, MockWebServer).
+ */
+object OpenAiEndpointPolicy {
+    const val VALIDATION_MESSAGE_AR =
+        "أدخل رابطاً آمناً يبدأ بـ https:// (أو http:// للخوادم المحلية مثل localhost أو 127.0.0.1 فقط)."
+
+    private val localHosts = setOf("localhost", "127.0.0.1", "10.0.2.2", "::1", "[::1]")
+
+    fun isAllowed(rawBaseUrl: String): Boolean {
+        val trimmed = rawBaseUrl.trim()
+        if (trimmed.length < 10) return false
+        val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase() ?: return false
+        val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return false
+        if (!uri.userInfo.isNullOrBlank()) return false
+        return when (scheme) {
+            "https" -> true
+            "http" -> host in localHosts
+            else -> false
+        }
+    }
+
+    fun isLocalHttpEndpoint(rawBaseUrl: String): Boolean {
+        val uri = runCatching { java.net.URI(rawBaseUrl.trim()) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase().orEmpty()
+        return uri.scheme.equals("http", ignoreCase = true) && host in localHosts
+    }
+}
+

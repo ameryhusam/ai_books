@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- Exclude Keystore-bound encrypted provider prefs and local learner profiles -->
+        <exclude domain="sharedpref" path="edu_mini_secure_prefs.xml" />
+        <exclude domain="sharedpref" path="edumini_learner_profiles.xml" />
+        <exclude domain="database" path="edu-mini-local.db" />
+        <exclude domain="database" path="edu-mini-local.db-wal" />
+        <exclude domain="database" path="edu-mini-local.db-shm" />
+    </cloud-backup>
+    <device-transfer>
+        <!-- Keystore keys do not transfer across devices; exclude encrypted prefs -->
+        <exclude domain="sharedpref" path="edu_mini_secure_prefs.xml" />
+    </device-transfer>
+</data-extraction-rules>

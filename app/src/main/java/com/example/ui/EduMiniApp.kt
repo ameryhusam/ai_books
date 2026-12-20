@@ -37,13 +37,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.ui.theme.EduBreakpoints
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Quiz
+import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -51,8 +55,10 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FamilyRestroom
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Quiz
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -154,6 +160,9 @@ import com.example.ui.screens.ParentDashboardScreen
 import com.example.ui.screens.QuestionBankScreen
 import com.example.ui.screens.RoleEntryScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.StudentContentScreen
+import com.example.ui.screens.StudentHomeScreen
+import com.example.ui.screens.StudentPathScreen
 import com.example.ui.screens.StudioScreen
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduFieldBg
@@ -636,7 +645,7 @@ private fun AuthenticatedEduMiniContent(
             )
         } else {
             val isSecondaryTab = when (state.userRole) {
-                UserRole.LEARNER -> state.page == AppPage.LEARNER_MASTERY
+                UserRole.LEARNER -> state.page != AppPage.DASHBOARD
                 UserRole.PARENT -> false
                 UserRole.ADMIN -> state.page != AppPage.ADMIN_DASHBOARD
                 UserRole.ENTRY -> false
@@ -800,54 +809,122 @@ private fun AuthenticatedEduMiniContent(
 
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             when (state.page) {
-                                AppPage.DASHBOARD -> DashboardScreen(
+                                AppPage.DASHBOARD -> if (state.userRole == UserRole.LEARNER) {
+                                    StudentHomeScreen(
+                                        summary = dashboardSummary,
+                                        activeLearner = state.activeLearner,
+                                        availableGradesCount = state.availableBoundGrades.size,
+                                        gradeNamesByKey = state.curriculumGrades,
+                                        subjectNamesByKey = state.curriculumSubjects,
+                                        componentsBySubject = state.curriculumComponentsBySubject,
+                                        assessments = workspaceAssessments,
+                                        assessmentAttempts = workspaceAttempts,
+                                        workspaceQuestions = workspaceQuestions,
+                                        bookmarkedLessons = bookmarkedLessons,
+                                        bookCoversByKey = bookCoversByKey,
+                                        workspaceRootPath = state.workspace?.rootPath,
+                                        isCloudAuthenticated = state.isCloudAuthenticated,
+                                        onOpenStudentStudy = viewModel::openStudentStudy,
+                                        onOpenContentForBook = viewModel::openStudentContent,
+                                        onOpenPath = { viewModel.openStudentPath() },
+                                        onOpenAssessments = viewModel::openStudentAssessments,
+                                        onOpenGlobalSearch = viewModel::openGlobalSearch,
+                                        onSignOut = onSignOut,
+                                        onSwitchToRoleEntry = viewModel::switchToRoleEntry
+                                    )
+                                } else {
+                                    DashboardScreen(
+                                        summary = dashboardSummary,
+                                        userRole = state.userRole,
+                                        dashboardState = dashboardState,
+                                        bookContentProgress = bookContentProgress,
+                                        conceptMasterySummaries = conceptSummaries,
+                                        learningProgressReport = learningProgressReport,
+                                        onExportLearningReport = { exportLearningReportLauncher.launch("تقرير_متابعة_التعلم.md") },
+                                        activeLearner = state.activeLearner,
+                                        availableLearners = state.availableLearners,
+                                        availableGrades = state.availableBoundGrades,
+                                        gradeNamesByKey = state.curriculumGrades,
+                                        subjectNamesByKey = state.curriculumSubjects,
+                                        componentsBySubject = state.curriculumComponentsBySubject,
+                                        learningObjectives = workspaceLearningObjectives,
+                                        assessments = workspaceAssessments,
+                                        assessmentAttempts = workspaceAttempts,
+                                        workspaceQuestions = workspaceQuestions,
+                                        questionStats = questionStats,
+                                        onRecordAssessmentAttempt = viewModel::recordAssessmentAttempt,
+                                        selectedBookFilterKey = dashboardState.selectedBookKey,
+                                        bookmarkedLessons = bookmarkedLessons,
+                                        bookCoversByKey = bookCoversByKey,
+                                        workspaceRootPath = state.workspace?.rootPath,
+                                        onSelectLearner = viewModel::selectLearnerProfile,
+                                        onAddLearner = viewModel::addLearnerProfile,
+                                        onSelectBookFilter = viewModel::selectDashboardBookFilter,
+                                        onSelectLessonFilter = viewModel::selectDashboardLessonFilter,
+                                        onToggleUnitExpanded = viewModel::toggleDashboardUnitExpanded,
+                                        onToggleAllUnitsExpanded = viewModel::toggleExpandCollapseAllDashboardUnits,
+                                        onDismissCompletedUnitBanner = viewModel::dismissCompletedUnitBanner,
+                                        onOpenLessonInStudio = viewModel::selectLessonAndOpenStudio,
+                                        onOpenStudentStudy = viewModel::openStudentStudy,
+                                        onPreviewLessonPages = viewModel::openStudentStudy,
+                                        onLaunchConceptReinforcement = viewModel::launchConceptReinforcement,
+                                        onGenerateConceptRemediation = viewModel::generateConceptRemediation,
+                                        onOpenGlobalSearch = viewModel::openGlobalSearch,
+                                        onBindDirectFolder = { folderPickerLauncher.launch(null) },
+                                        onPickLocalTextbookPdf = {
+                                            standalonePdfPickerLauncher.launch(arrayOf("application/pdf"))
+                                        },
+                                        hasActiveAiProvider = hasActiveAiProvider,
+                                        isBusy = state.isBusy,
+                                        onOpenLibrary = { viewModel.navigateTo(AppPage.LIBRARY) },
+                                        isCloudAuthenticated = state.isCloudAuthenticated,
+                                        onSignOut = onSignOut,
+                                        onSwitchToRoleEntry = viewModel::switchToRoleEntry,
+                                        lessonQuizPassPercent = state.lessonQuizPassPercent
+                                    )
+                                }
+
+                                AppPage.STUDENT_CONTENT -> StudentContentScreen(
                                     summary = dashboardSummary,
-                                    userRole = state.userRole,
-                                    dashboardState = dashboardState,
-                                    bookContentProgress = bookContentProgress,
-                                    conceptMasterySummaries = conceptSummaries,
-                                    learningProgressReport = learningProgressReport,
-                                    onExportLearningReport = { exportLearningReportLauncher.launch("تقرير_متابعة_التعلم.md") },
                                     activeLearner = state.activeLearner,
-                                    availableLearners = state.availableLearners,
-                                    availableGrades = state.availableBoundGrades,
+                                    availableGradesCount = state.availableBoundGrades.size,
                                     gradeNamesByKey = state.curriculumGrades,
                                     subjectNamesByKey = state.curriculumSubjects,
                                     componentsBySubject = state.curriculumComponentsBySubject,
                                     learningObjectives = workspaceLearningObjectives,
-                                    assessments = workspaceAssessments,
-                                    assessmentAttempts = workspaceAttempts,
-                                    workspaceQuestions = workspaceQuestions,
-                                    questionStats = questionStats,
-                                    onRecordAssessmentAttempt = viewModel::recordAssessmentAttempt,
-                                    selectedBookFilterKey = dashboardState.selectedBookKey,
-                                    bookmarkedLessons = bookmarkedLessons,
+                                    workspaceDrafts = workspaceDrafts,
+                                    selectedBookKey = dashboardState.selectedBookKey,
                                     bookCoversByKey = bookCoversByKey,
                                     workspaceRootPath = state.workspace?.rootPath,
-                                    onSelectLearner = viewModel::selectLearnerProfile,
-                                    onAddLearner = viewModel::addLearnerProfile,
+                                    isCloudAuthenticated = state.isCloudAuthenticated,
+                                    lessonQuizPassPercent = state.lessonQuizPassPercent,
+                                    onSelectBook = viewModel::selectDashboardBookFilter,
+                                    onOpenStudentStudy = viewModel::openStudentStudy,
+                                    onSignOut = onSignOut,
+                                    onSwitchToRoleEntry = viewModel::switchToRoleEntry
+                                )
+
+                                AppPage.STUDENT_PATH -> StudentPathScreen(
+                                    summary = dashboardSummary,
+                                    dashboardState = dashboardState,
+                                    activeLearner = state.activeLearner,
+                                    availableGradesCount = state.availableBoundGrades.size,
+                                    gradeNamesByKey = state.curriculumGrades,
+                                    subjectNamesByKey = state.curriculumSubjects,
+                                    componentsBySubject = state.curriculumComponentsBySubject,
+                                    learningObjectives = workspaceLearningObjectives,
+                                    bookCoversByKey = bookCoversByKey,
+                                    workspaceRootPath = state.workspace?.rootPath,
+                                    isCloudAuthenticated = state.isCloudAuthenticated,
+                                    lessonQuizPassPercent = state.lessonQuizPassPercent,
                                     onSelectBookFilter = viewModel::selectDashboardBookFilter,
                                     onSelectLessonFilter = viewModel::selectDashboardLessonFilter,
                                     onToggleUnitExpanded = viewModel::toggleDashboardUnitExpanded,
                                     onToggleAllUnitsExpanded = viewModel::toggleExpandCollapseAllDashboardUnits,
                                     onDismissCompletedUnitBanner = viewModel::dismissCompletedUnitBanner,
-                                    onOpenLessonInStudio = viewModel::selectLessonAndOpenStudio,
                                     onOpenStudentStudy = viewModel::openStudentStudy,
-                                    onPreviewLessonPages = viewModel::openStudentStudy,
-                                    onLaunchConceptReinforcement = viewModel::launchConceptReinforcement,
-                                    onGenerateConceptRemediation = viewModel::generateConceptRemediation,
-                                    onOpenGlobalSearch = viewModel::openGlobalSearch,
-                                    onBindDirectFolder = { folderPickerLauncher.launch(null) },
-                                    onPickLocalTextbookPdf = {
-                                        standalonePdfPickerLauncher.launch(arrayOf("application/pdf"))
-                                    },
-                                    hasActiveAiProvider = hasActiveAiProvider,
-                                    isBusy = state.isBusy,
-                                    onOpenLibrary = { viewModel.navigateTo(AppPage.LIBRARY) },
-                                    isCloudAuthenticated = state.isCloudAuthenticated,
                                     onSignOut = onSignOut,
-                                    onSwitchToRoleEntry = viewModel::switchToRoleEntry,
-                                    lessonQuizPassPercent = state.lessonQuizPassPercent
+                                    onSwitchToRoleEntry = viewModel::switchToRoleEntry
                                 )
 
                                 AppPage.LEARNER_MASTERY -> LearnerMasteryScreen(
@@ -865,7 +942,14 @@ private fun AuthenticatedEduMiniContent(
                                     questionConceptMappings = workspaceQuestionConceptMappings,
                                     assessments = workspaceAssessments,
                                     assessmentAttempts = workspaceAttempts,
-                                    onRecordAssessmentAttempt = viewModel::recordAssessmentAttempt
+                                    onRecordAssessmentAttempt = viewModel::recordAssessmentAttempt,
+                                    selectedTab = state.learnerAssessmentsTab,
+                                    onSelectTab = viewModel::selectLearnerAssessmentsTab,
+                                    onOpenLessonInContent = { lesson ->
+                                        viewModel.openStudentContent(lesson.bookKey)
+                                        viewModel.openStudentStudy(lesson)
+                                    },
+                                    onExportLearningReport = { exportLearningReportLauncher.launch("تقرير_متابعة_التعلم.md") }
                                 )
 
                                 AppPage.PARENT_DASHBOARD -> ParentDashboardScreen(
@@ -2013,9 +2097,9 @@ internal fun EduBottomNavigationBar(
                     icon = {
                         Icon(
                             imageVector = if (currentPage == AppPage.DASHBOARD) {
-                                Icons.Rounded.Dashboard
+                                Icons.Rounded.Home
                             } else {
-                                Icons.Outlined.Dashboard
+                                Icons.Outlined.Home
                             },
                             contentDescription = stringResource(R.string.nav_dashboard)
                         )
@@ -2023,11 +2107,61 @@ internal fun EduBottomNavigationBar(
                     label = {
                         Text(
                             text = stringResource(R.string.nav_dashboard),
-                            style = MaterialTheme.typography.labelSmall
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     colors = navColors,
                     modifier = Modifier.testTag("nav_dashboard")
+                )
+                NavigationBarItem(
+                    selected = currentPage == AppPage.STUDENT_CONTENT,
+                    onClick = { onSelectPage(AppPage.STUDENT_CONTENT) },
+                    icon = {
+                        Icon(
+                            imageVector = if (currentPage == AppPage.STUDENT_CONTENT) {
+                                Icons.AutoMirrored.Rounded.MenuBook
+                            } else {
+                                Icons.AutoMirrored.Outlined.MenuBook
+                            },
+                            contentDescription = stringResource(R.string.nav_student_content)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = stringResource(R.string.nav_student_content),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    colors = navColors,
+                    modifier = Modifier.testTag("nav_student_content")
+                )
+                NavigationBarItem(
+                    selected = currentPage == AppPage.STUDENT_PATH,
+                    onClick = { onSelectPage(AppPage.STUDENT_PATH) },
+                    icon = {
+                        Icon(
+                            imageVector = if (currentPage == AppPage.STUDENT_PATH) {
+                                Icons.Rounded.Route
+                            } else {
+                                Icons.Outlined.Route
+                            },
+                            contentDescription = stringResource(R.string.nav_student_path)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = stringResource(R.string.nav_student_path),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    colors = navColors,
+                    modifier = Modifier.testTag("nav_student_path")
                 )
                 NavigationBarItem(
                     selected = currentPage == AppPage.LEARNER_MASTERY,
@@ -2035,9 +2169,9 @@ internal fun EduBottomNavigationBar(
                     icon = {
                         Icon(
                             imageVector = if (currentPage == AppPage.LEARNER_MASTERY) {
-                                Icons.Rounded.Psychology
+                                Icons.Rounded.Quiz
                             } else {
-                                Icons.Outlined.Psychology
+                                Icons.Outlined.Quiz
                             },
                             contentDescription = stringResource(R.string.nav_mastery)
                         )
@@ -2045,7 +2179,9 @@ internal fun EduBottomNavigationBar(
                     label = {
                         Text(
                             text = stringResource(R.string.nav_mastery),
-                            style = MaterialTheme.typography.labelSmall
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     colors = navColors,
@@ -2195,16 +2331,68 @@ internal fun EduNavigationRail(
                 icon = {
                     Icon(
                         imageVector = if (currentPage == AppPage.DASHBOARD) {
-                            Icons.Rounded.Dashboard
+                            Icons.Rounded.Home
                         } else {
-                            Icons.Outlined.Dashboard
+                            Icons.Outlined.Home
                         },
                         contentDescription = stringResource(R.string.nav_dashboard)
                     )
                 },
-                label = { Text(stringResource(R.string.nav_dashboard)) },
+                label = {
+                    Text(
+                        text = stringResource(R.string.nav_dashboard),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 colors = railColors,
                 modifier = Modifier.testTag("rail_dashboard")
+            )
+            NavigationRailItem(
+                selected = currentPage == AppPage.STUDENT_CONTENT,
+                onClick = { onSelectPage(AppPage.STUDENT_CONTENT) },
+                icon = {
+                    Icon(
+                        imageVector = if (currentPage == AppPage.STUDENT_CONTENT) {
+                            Icons.AutoMirrored.Rounded.MenuBook
+                        } else {
+                            Icons.AutoMirrored.Outlined.MenuBook
+                        },
+                        contentDescription = stringResource(R.string.nav_student_content)
+                    )
+                },
+                label = {
+                    Text(
+                        text = stringResource(R.string.nav_student_content),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                colors = railColors,
+                modifier = Modifier.testTag("rail_student_content")
+            )
+            NavigationRailItem(
+                selected = currentPage == AppPage.STUDENT_PATH,
+                onClick = { onSelectPage(AppPage.STUDENT_PATH) },
+                icon = {
+                    Icon(
+                        imageVector = if (currentPage == AppPage.STUDENT_PATH) {
+                            Icons.Rounded.Route
+                        } else {
+                            Icons.Outlined.Route
+                        },
+                        contentDescription = stringResource(R.string.nav_student_path)
+                    )
+                },
+                label = {
+                    Text(
+                        text = stringResource(R.string.nav_student_path),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                colors = railColors,
+                modifier = Modifier.testTag("rail_student_path")
             )
             NavigationRailItem(
                 selected = currentPage == AppPage.LEARNER_MASTERY,
@@ -2212,14 +2400,20 @@ internal fun EduNavigationRail(
                 icon = {
                     Icon(
                         imageVector = if (currentPage == AppPage.LEARNER_MASTERY) {
-                            Icons.Rounded.Psychology
+                            Icons.Rounded.Quiz
                         } else {
-                            Icons.Outlined.Psychology
+                            Icons.Outlined.Quiz
                         },
                         contentDescription = stringResource(R.string.nav_mastery)
                     )
                 },
-                label = { Text(stringResource(R.string.nav_mastery)) },
+                label = {
+                    Text(
+                        text = stringResource(R.string.nav_mastery),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 colors = railColors,
                 modifier = Modifier.testTag("rail_mastery")
             )

@@ -258,7 +258,7 @@ fun BookMetadataReviewCard(
         ?: "اختر الصف الدراسي"
     val selectedSubjectDisplay = if (!hasGrade) "اختر الصف أولاً" else {
         subjects[draft.subjectKey.uppercase()]
-            ?: draft.subjectName?.takeIf { it.isNotBlank() }
+            ?: draft.subjectName.takeIf { it.isNotBlank() }
             ?: "اختر المادة الدراسية"
     }
     val selectedComponentDisplay = draft.componentKey?.uppercase()?.let { cKey ->
@@ -589,7 +589,7 @@ fun BookMetadataReviewCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "تنبيه: التركيبة المحددة (${grades[draft.gradeKey.uppercase()] ?: BookMetadataMapper.gradeDisplayName(draft.gradeKey) ?: draft.gradeName.ifBlank { "صف غير محدد" }} / ${subjects[draft.subjectKey.uppercase()] ?: draft.subjectName?.ifBlank { "مادة غير محددة" } ?: "مادة غير محددة"}${draft.componentKey?.let { key -> " / ${components[key] ?: BookMetadataMapper.componentDisplayName(key) ?: "قسم غير معروف"}" } ?: ""}) غير مكتملة أو غير متوافقة مع كتالوج المناهج المعتمد.",
+                    text = "تنبيه: التركيبة المحددة (${grades[draft.gradeKey.uppercase()] ?: BookMetadataMapper.gradeDisplayName(draft.gradeKey) ?: draft.gradeName.ifBlank { "صف غير محدد" }} / ${subjects[draft.subjectKey.uppercase()] ?: draft.subjectName.ifBlank { "مادة غير محددة" }}${draft.componentKey?.let { key -> " / ${components[key] ?: BookMetadataMapper.componentDisplayName(key) ?: "قسم غير معروف"}" } ?: ""}) غير مكتملة أو غير متوافقة مع كتالوج المناهج المعتمد.",
                     style = MaterialTheme.typography.bodySmall,
                     color = EduOrange
                 )

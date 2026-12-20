@@ -3,13 +3,16 @@ package com.example.ui.auth
 import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudQueue
@@ -31,15 +34,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.EduBg
+import com.example.ui.theme.EduGreen
 import com.example.ui.theme.EduInk
 import com.example.ui.theme.EduLine
 import com.example.ui.theme.EduMuted
+import com.example.ui.theme.EduOrange
 import com.example.ui.theme.EduRed
 import com.example.ui.theme.EduWhite
+import com.example.BuildConfig
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
@@ -50,8 +57,10 @@ object AuthDiagnosticLogger {
     fun logUserStatus(user: FirebaseUser?) {
         if (user == null) {
             Log.i(TAG, "AuthStatus: User is unauthenticated (null)")
-        } else {
+        } else if (BuildConfig.DEBUG) {
             Log.i(TAG, "AuthStatus: User authenticated -> uid=${user.uid}, email=${user.email}, provider=${user.providerId}")
+        } else {
+            Log.i(TAG, "AuthStatus: User authenticated -> provider=${user.providerId}")
         }
     }
 
@@ -104,16 +113,23 @@ fun AuthMonitorDiagnosticCard(
         }
     }
 
+    val statusColor = when {
+        !lastErrorCode.isNullOrBlank() || !lastErrorMessage.isNullOrBlank() -> EduRed
+        firebaseReady && auth?.currentUser != null -> EduGreen
+        firebaseReady -> EduOrange
+        else -> EduMuted
+    }
+
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(16.dp),
         color = EduBg,
-        border = BorderStroke(1.dp, EduLine),
+        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.25f)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("auth_diagnostic_card")
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
@@ -123,12 +139,18 @@ fun AuthMonitorDiagnosticCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(statusColor)
+                    )
                     Icon(
                         imageVector = Icons.Rounded.CloudQueue,
                         contentDescription = null,
-                        tint = EduMuted,
+                        tint = statusColor,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(

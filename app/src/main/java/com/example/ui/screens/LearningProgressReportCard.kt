@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,10 +26,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.LearningProgressReport
@@ -42,6 +47,7 @@ import com.example.ui.theme.EduLine
 import com.example.ui.theme.EduMuted
 import com.example.ui.theme.EduOrange
 import com.example.ui.theme.EduPurple
+import com.example.ui.theme.EduRadii
 import com.example.ui.theme.EduWhite
 
 @Composable
@@ -53,7 +59,9 @@ fun LearningProgressReportCard(
     modifier: Modifier = Modifier
 ) {
     EduPanel(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("learning_progress_report_card"),
         accentColor = EduGreenDark
     ) {
         Row(
@@ -288,19 +296,24 @@ private fun ReportMetric(
 
 @Composable
 private fun WeeklyScoreRow(week: WeeklyAssessmentSummary) {
+    val animatedScore by animateFloatAsState(
+        targetValue = week.averageScorePercent.coerceIn(0, 100) / 100f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "weekly_score_${week.weekStart}"
+    )
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("أسبوع ${week.label}", style = MaterialTheme.typography.bodySmall, color = EduInk)
             Text("${week.averageScorePercent}% • ${week.attemptsCount} اختبار", style = MaterialTheme.typography.bodySmall, color = EduGreenDark, fontWeight = FontWeight.SemiBold)
         }
         LinearProgressIndicator(
-            progress = { week.averageScorePercent.coerceIn(0, 100) / 100f },
+            progress = { animatedScore },
             color = EduGreen,
             trackColor = EduBg,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .height(8.dp)
+                .clip(RoundedCornerShape(EduRadii.pill))
         )
     }
 }

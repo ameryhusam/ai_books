@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -14,11 +15,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.draw.clip
+import java.util.Locale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -161,6 +165,10 @@ fun TimedExamRunnerDialog(
     var focusLossCount by remember(assessment.id) { mutableIntStateOf(0) }
     var showFocusWarning by remember(assessment.id) { mutableStateOf(false) }
     var finalProctorReport by remember(assessment.id) { mutableStateOf<ExamProctoringReport?>(null) }
+    var confirmExitVisible by remember(assessment.id) { mutableStateOf(false) }
+    var confirmEarlySubmitVisible by remember(assessment.id) { mutableStateOf(false) }
+    val answeredCount = questions.count { answers[it.id]?.isNotBlank() == true }
+    val unansweredCount = (questions.size - answeredCount).coerceAtLeast(0)
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, assessment.proctored, finished) {
@@ -218,8 +226,12 @@ fun TimedExamRunnerDialog(
         }
     }
 
+    fun requestExit() {
+        if (finished) onDismiss() else confirmExitVisible = true
+    }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { requestExit() },
         containerColor = EduWhite,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -242,12 +254,36 @@ fun TimedExamRunnerDialog(
                             color = if (remainingSeconds <= 60) EduRed.copy(alpha = 0.14f) else EduMint
                         ) {
                             Text(
-                                text = String.format("%02d:%02d", mins, secs),
+                                text = String.format(Locale.US, "%02d:%02d", mins, secs),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (remainingSeconds <= 60) EduRed else EduGreenDark,
+                                fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
+                    }
+                }
+                if (!finished && questions.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LinearProgressIndicator(
+                            progress = { (answeredCount.toFloat() / questions.size.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                            color = EduGreen,
+                            trackColor = EduBg,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                        )
+                        Text(
+                            text = "$answeredCount/${questions.size} مُجاب",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduMuted,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
                 if (assessment.proctored) {
@@ -284,8 +320,12 @@ fun TimedExamRunnerDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (finished) {
-                    val summary = QuestionBankEngine.gradeQuiz(questions, answers)
-                    val pendingReviewCount = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
+                    val summary = remember(finished, questions) {
+                        QuestionBankEngine.gradeQuiz(questions, answers.toMap())
+                    }
+                    val pendingReviewCount = remember(questions) {
+                        questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
+                    }
                     val passed = pendingReviewCount == 0 && summary.scorePercent >= assessment.passScorePercent
                     val proctorReport = finalProctorReport
                     Column(
@@ -409,8 +449,13 @@ fun TimedExamRunnerDialog(
                 }
             } else {
                 TextButton(
-                    onClick = { finishExam(timedOut = false) },
-                    modifier = Modifier.minimumInteractiveComponentSize()
+                    onClick = {
+                        if (unansweredCount > 0) confirmEarlySubmitVisible = true
+                        else finishExam(timedOut = false)
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("timed_exam_submit_button")
                 ) {
                     Text("تسليم التقييم", color = EduGreenDark, fontWeight = FontWeight.Bold)
                 }
@@ -419,12 +464,84 @@ fun TimedExamRunnerDialog(
         dismissButton = {
             if (!finished) {
                 TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.minimumInteractiveComponentSize()
+                    onClick = { requestExit() },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("timed_exam_exit_button")
                 ) {
                     Text("خروج", color = EduMuted)
                 }
             }
         }
     )
+
+    if (confirmExitVisible && !finished) {
+        AlertDialog(
+            onDismissRequest = { confirmExitVisible = false },
+            containerColor = EduWhite,
+            title = { Text("الخروج من التقييم؟", color = EduInk) },
+            text = {
+                Text(
+                    text = if (assessment.proctored) {
+                        "لا يزال التقييم المراقب جارياً ($answeredCount/${questions.size} مُجاب). يؤدي الخروج الآن إلى فقدان الإجابات غير المسلّمة."
+                    } else {
+                        "لا يزال التقييم جارياً ($answeredCount/${questions.size} مُجاب). يؤدي الخروج الآن إلى فقدان الإجابات غير المسلّمة."
+                    },
+                    color = EduInk
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmExitVisible = false
+                        onDismiss()
+                    },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text("تأكيد الخروج", color = EduRed, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmExitVisible = false },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text("متابعة التقييم", color = EduGreenDark, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    if (confirmEarlySubmitVisible && !finished) {
+        AlertDialog(
+            onDismissRequest = { confirmEarlySubmitVisible = false },
+            containerColor = EduWhite,
+            title = { Text("تسليم التقييم الآن؟", color = EduInk) },
+            text = {
+                Text(
+                    text = "لا يزال لديك $unansweredCount سؤال غير مُجاب. هل تريد التسليم الآن أم العودة لإكمال الإجابات؟",
+                    color = EduInk
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmEarlySubmitVisible = false
+                        finishExam(timedOut = false)
+                    },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text("تسليم على أي حال", color = EduGreenDark, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmEarlySubmitVisible = false },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text("العودة للأسئلة", color = EduMuted)
+                }
+            }
+        )
+    }
 }

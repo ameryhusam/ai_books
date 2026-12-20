@@ -2959,7 +2959,8 @@ class EduMiniRepository(
                 templateVersion = activeTemplate?.version ?: 1,
                 responseSchemaHash = schemaHash,
                 requestFingerprint = requestSeedHash,
-                sourcePdfHash = pdfHash
+                sourcePdfHash = pdfHash,
+                knownPersonNames = knownPersonNames
             )
         )
         onProgress(88, "فحص الاستجابة مع الاحتفاظ بالمحتوى المستلم")

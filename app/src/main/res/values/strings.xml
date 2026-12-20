@@ -2,8 +2,10 @@
 <resources>
     <string name="app_name">Edu Mini</string>
     <string name="brand_subtitle">محتوى تعليمي ذكي</string>
-    <string name="nav_dashboard">مسار التعلّم</string>
-    <string name="nav_mastery">المفاهيم والتقييم</string>
+    <string name="nav_dashboard">الرئيسية</string>
+    <string name="nav_student_content">المحتوى</string>
+    <string name="nav_student_path">مسار التعلّم</string>
+    <string name="nav_mastery">التقييمات والنتائج</string>
     <string name="nav_parent_dashboard">ولي الأمر</string>
     <string name="nav_admin_dashboard">لوحة الإدارة</string>
     <string name="nav_library">المكتبة</string>

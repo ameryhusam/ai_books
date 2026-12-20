@@ -50,6 +50,9 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.ParentDashboardScreen
 import com.example.ui.screens.QuestionBankScreen
+import com.example.ui.screens.StudentContentScreen
+import com.example.ui.screens.StudentHomeScreen
+import com.example.ui.screens.StudentPathScreen
 import com.example.ui.screens.StudioScreen
 import com.example.ui.theme.EduBreakpoints
 import com.example.ui.theme.EduMiniTheme
@@ -289,15 +292,27 @@ class ResponsiveRoleAndPolicyUiTest {
             nextRecommendedLesson = lesson
         )
 
+        var learnerPage by mutableStateOf(AppPage.DASHBOARD)
+
         composeRule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 EduMiniTheme {
                     Box(modifier = Modifier.width(390.dp).height(844.dp)) {
-                        DashboardScreen(
-                            summary = if (showActive) activeSummary else emptySummary,
-                            userRole = UserRole.LEARNER,
-                            activeLearner = LearnerProfile("l1", "سالم", "G04")
-                        )
+                        val activeData = if (showActive) activeSummary else emptySummary
+                        when (learnerPage) {
+                            AppPage.DASHBOARD -> StudentHomeScreen(
+                                summary = activeData,
+                                activeLearner = LearnerProfile("l1", "سالم", "G04")
+                            )
+                            AppPage.STUDENT_CONTENT -> StudentContentScreen(
+                                summary = activeData,
+                                activeLearner = LearnerProfile("l1", "سالم", "G04")
+                            )
+                            else -> StudentPathScreen(
+                                summary = activeData,
+                                activeLearner = LearnerProfile("l1", "سالم", "G04")
+                            )
+                        }
                     }
                 }
             }
@@ -307,14 +322,23 @@ class ResponsiveRoleAndPolicyUiTest {
         composeRule.onAllNodesWithTag("dashboard_empty_pdf_picker_card").assertCountEquals(0)
         composeRule.onAllNodesWithTag("learner_dashboard_pdf_picker_card").assertCountEquals(0)
 
-        // Active workspace for LEARNER: no PDF picker, no studio button, no PDF preview
+        // Active workspace for LEARNER on Home: no PDF picker, no studio button, no PDF preview
         composeRule.runOnIdle { showActive = true }
         composeRule.waitForIdle()
         composeRule.onAllNodesWithTag("learner_dashboard_pdf_picker_card").assertCountEquals(0)
         composeRule.onAllNodesWithTag("dashboard_continue_studio_button").assertCountEquals(0)
         composeRule.onAllNodesWithTag("dashboard_next_pdf_button").assertCountEquals(0)
-        composeRule.onAllNodesWithTag("path_pdf_${lesson.lessonKey}").assertCountEquals(0)
+
+        // Active workspace on Content: books showcase renders cleanly without PDF/studio controls
+        composeRule.runOnIdle { learnerPage = AppPage.STUDENT_CONTENT }
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("student_books_showcase_section").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("path_pdf_${lesson.lessonKey}").assertCountEquals(0)
+
+        // Active workspace on Path: learning path lesson CTA renders without PDF action
+        composeRule.runOnIdle { learnerPage = AppPage.STUDENT_PATH }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("path_pdf_${lesson.lessonKey}").assertCountEquals(0)
         composeRule.onNodeWithTag("path_study_${lesson.lessonKey}").assertIsDisplayed()
     }
 

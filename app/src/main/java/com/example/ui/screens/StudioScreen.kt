@@ -10,6 +10,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -176,10 +180,14 @@ import com.example.ui.components.EduDropdownOption
 import com.example.ui.components.EduGroupedTaskSelector
 import com.example.ui.components.EduOrderedFilterDropdown
 import com.example.ui.components.EduSectionHeader
+import com.example.ui.components.EduTechnicalHeroBackdrop
 import com.example.ui.components.StudioBulkSummaryBanner
 import com.example.ui.components.StudioLiveGenerationBanner
 import com.example.ui.components.icon
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.ui.theme.EduRadii
+import com.example.ui.theme.EduSlateDark
+import com.example.ui.theme.EduTealGlow
 import com.example.ui.theme.EduYellow
 
 @Suppress("UNUSED_PARAMETER")
@@ -1225,6 +1233,7 @@ private fun StudioWorkbench(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable(onClick = onToggleAttachPdfPages)
                                         .padding(vertical = 2.dp),
@@ -1249,20 +1258,44 @@ private fun StudioWorkbench(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         if (sourceAttachmentMode == "workspace_images") {
-                                            Button(onClick = { onSourceAttachmentModeChange("workspace_images") }, modifier = Modifier.weight(1f)) {
+                                            Button(
+                                                onClick = { onSourceAttachmentModeChange("workspace_images") },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                            ) {
                                                 Text("صور مباشرة")
                                             }
                                         } else {
-                                            OutlinedButton(onClick = { onSourceAttachmentModeChange("workspace_images") }, modifier = Modifier.weight(1f)) {
+                                            OutlinedButton(
+                                                onClick = { onSourceAttachmentModeChange("workspace_images") },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                            ) {
                                                 Text("صور مباشرة")
                                             }
                                         }
                                         if (sourceAttachmentMode == "workspace_pdf") {
-                                            Button(onClick = { onSourceAttachmentModeChange("workspace_pdf") }, modifier = Modifier.weight(1f)) {
+                                            Button(
+                                                onClick = { onSourceAttachmentModeChange("workspace_pdf") },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                            ) {
                                                 Text("PDF مؤقت (Gemini)")
                                             }
                                         } else {
-                                            OutlinedButton(onClick = { onSourceAttachmentModeChange("workspace_pdf") }, modifier = Modifier.weight(1f)) {
+                                            OutlinedButton(
+                                                onClick = { onSourceAttachmentModeChange("workspace_pdf") },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                            ) {
                                                 Text("PDF مؤقت (Gemini)")
                                             }
                                         }
@@ -2031,6 +2064,7 @@ private fun StudioWorkbench(
                                 EduPanel(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(16.dp))
                                         .clickable { onLoadDraft(draft) }
                                         .testTag("studio_draft_card_${draft.id}")
@@ -2167,6 +2201,7 @@ private fun StudioWorkbench(
                                     EduPanel(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .minimumInteractiveComponentSize()
                                             .clip(RoundedCornerShape(16.dp))
                                             .clickable { onLoadCloudDraft(cd) }
                                     ) {
@@ -2993,12 +3028,18 @@ private fun StudioModernHeroCard(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
+                            com.example.ui.theme.EduSlateDark,
                             EduGreenDark,
                             EduGreen
                         )
                     )
                 )
         ) {
+            com.example.ui.components.EduTechnicalHeroBackdrop(
+                modifier = Modifier.matchParentSize(),
+                gridColor = EduWhite.copy(alpha = 0.055f),
+                arcColor = com.example.ui.theme.EduTealGlow.copy(alpha = 0.16f)
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3366,6 +3407,7 @@ private fun StudioGenerateActionButtons(
     onGenerate: () -> Unit,
     onCancelGeneration: () -> Unit
 ) {
+    val fullPlanStagesCount = remember { LessonAuthoringOrchestrator.fullLessonPlan().size }
     EduYellowButton(
         text = if (isBusy) {
             stringResource(R.string.studio_generating_cta)
@@ -3377,7 +3419,7 @@ private fun StudioGenerateActionButtons(
                     StudioGenerationOperation.REVIEW -> "مراجعة محتوى الدرس"
                 }
                 StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT -> when (operation) {
-                    StudioGenerationOperation.GENERATE -> "بدء دورة التأليف المتكاملة للدرس (15)"
+                    StudioGenerationOperation.GENERATE -> "بدء دورة التأليف المتكاملة للدرس ($fullPlanStagesCount)"
                     StudioGenerationOperation.UPDATE -> "تحديث دورة التأليف الكاملة للدرس"
                     StudioGenerationOperation.REVIEW -> "مراجعة مخرجات الدرس الكاملة"
                 }
@@ -3433,18 +3475,23 @@ private fun StudioGenerationControlPanel(
     onOperationChange: (StudioGenerationOperation) -> Unit,
     onSelectBook: (String) -> Unit
 ) {
-    val selectedBook = books.firstOrNull { it.bookKey == selectedBookKey }
+    val fullPlanStagesCount = remember { LessonAuthoringOrchestrator.fullLessonPlan().size }
+    val selectedBook = remember(books, selectedBookKey) {
+        books.firstOrNull { it.bookKey == selectedBookKey }
+    }
     val subjectBooks = remember(books) {
         books.distinctBy {
             SubjectCatalogNormalizer.canonicalSubjectId(it) + "|" + it.componentKey.orEmpty().trim().uppercase()
         }
     }
-    val lessonCount = selectedBook?.let { selected ->
-        lessons.count {
-            if (selected.subjectKey.isBlank()) it.bookKey == selected.bookKey
-            else it.subjectKey == selected.subjectKey && it.componentKey == selected.componentKey
-        }.takeIf { it > 0 } ?: lessons.count { it.bookKey == selected.bookKey }
-    } ?: 0
+    val lessonCount = remember(selectedBook, lessons) {
+        selectedBook?.let { selected ->
+            lessons.count {
+                if (selected.subjectKey.isBlank()) it.bookKey == selected.bookKey
+                else it.subjectKey == selected.subjectKey && it.componentKey == selected.componentKey
+            }.takeIf { it > 0 } ?: lessons.count { it.bookKey == selected.bookKey }
+        } ?: 0
+    }
     val isBulkMode = mode == StudioGenerationMode.BULK_QUESTIONS || mode == StudioGenerationMode.BULK_FULL_CONTENT
 
     EduPanel(modifier = Modifier.fillMaxWidth()) {
@@ -3491,7 +3538,7 @@ private fun StudioGenerationControlPanel(
                 testTag = "studio_mode_single_lesson"
             )
             EduPill(
-                text = "درس متكامل (14)",
+                text = "درس متكامل ($fullPlanStagesCount)",
                 active = mode == StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT,
                 onClick = { onModeChange(StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT) },
                 testTag = "studio_mode_single_lesson_full_content"
@@ -3673,25 +3720,40 @@ private fun StudioLessonSwitcherDialog(
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Surface(color = EduGreenDark, modifier = Modifier.fillMaxWidth()) {
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(EduSlateDark, EduGreenDark, EduGreen)
+                                )
+                            )
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = EduWhite)
-                        Text(
-                            text = "اختيار الكتاب والدرس في الاستوديو",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = EduWhite,
-                            modifier = Modifier.weight(1f)
+                        EduTechnicalHeroBackdrop(
+                            modifier = Modifier.matchParentSize(),
+                            gridColor = EduWhite.copy(alpha = 0.055f),
+                            arcColor = EduTealGlow.copy(alpha = 0.16f)
                         )
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.minimumInteractiveComponentSize()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Outlined.Close, contentDescription = "إغلاق", tint = EduWhite)
+                            Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = EduWhite)
+                            Text(
+                                text = "اختيار الكتاب والدرس في الاستوديو",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = EduWhite,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Outlined.Close, contentDescription = "إغلاق", tint = EduWhite)
+                            }
                         }
                     }
                 }
@@ -3716,6 +3778,22 @@ private fun StudioLessonSwitcherDialog(
                         value = query,
                         onValueChange = { query = it },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = EduMuted) },
+                        trailingIcon = if (query.isNotEmpty()) {
+                            {
+                                IconButton(
+                                    onClick = { query = "" },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("studio_switcher_search_clear")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "مسح البحث",
+                                        tint = EduMuted
+                                    )
+                                }
+                            }
+                        } else null,
                         placeholder = { Text("ابحث عن درس أو وحدة...") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
@@ -3725,7 +3803,9 @@ private fun StudioLessonSwitcherDialog(
                             focusedBorderColor = EduGreen,
                             unfocusedBorderColor = EduLine
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("studio_switcher_search")
                     )
                 }
 
@@ -3750,6 +3830,7 @@ private fun StudioLessonSwitcherDialog(
                         EduPanel(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable { onSelectLesson(lesson) },
                             containerColor = if (isCurrent) EduMint else EduWhite,
@@ -4099,18 +4180,25 @@ private fun StudioSingleLessonFullContentPanel(
 ) {
     val stages = remember { LessonAuthoringOrchestrator.fullLessonPlan() }
     val approvedStatuses = remember { setOf(DraftStatus.APPROVED.id, DraftStatus.PUBLISHED.id) }
-    val completedCount = remember(stages, lessonDrafts, currentLessonTextContent, lessonPackages) {
+    val draftsByTask = remember(lessonDrafts) { lessonDrafts.groupBy { it.task } }
+    val completedCount = remember(stages, draftsByTask, currentLessonTextContent, lessonPackages) {
         stages.count { stage ->
+            val stageDrafts = draftsByTask[stage].orEmpty()
             when (stage) {
                 TaskType.LESSON_TEXT -> !currentLessonTextContent.isNullOrBlank() ||
-                    lessonDrafts.any { it.task == stage && it.status in approvedStatuses }
+                    stageDrafts.any { it.status in approvedStatuses }
                 TaskType.INTERACTIVE_LESSON -> lessonPackages.any { it.publishedForStudents } ||
-                    lessonDrafts.any { it.task == stage && it.status in approvedStatuses }
-                else -> lessonDrafts.any { it.task == stage && it.status in approvedStatuses }
+                    stageDrafts.any { it.status in approvedStatuses }
+                else -> stageDrafts.any { it.status in approvedStatuses }
             }
         }
     }
     val progressFraction = if (stages.isEmpty()) 0f else completedCount.toFloat() / stages.size.toFloat()
+    val animatedProgress by animateFloatAsState(
+        targetValue = progressFraction,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "full_lesson_stage_progress"
+    )
 
     EduPanel(
         modifier = Modifier
@@ -4124,7 +4212,7 @@ private fun StudioSingleLessonFullContentPanel(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "مسار التأليف المتكامل للدرس (14 مرحلة)",
+                    text = "مسار التأليف المتكامل للدرس (${stages.size} مرحلة)",
                     style = MaterialTheme.typography.titleMedium,
                     color = EduInk
                 )
@@ -4146,12 +4234,13 @@ private fun StudioSingleLessonFullContentPanel(
         }
 
         LinearProgressIndicator(
-            progress = { progressFraction },
+            progress = { animatedProgress },
             color = EduGreen,
             trackColor = EduMint,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(4.dp))
+                .height(8.dp)
+                .clip(RoundedCornerShape(EduRadii.pill))
         )
 
         if (selectedLesson == null) {
@@ -4175,7 +4264,7 @@ private fun StudioSingleLessonFullContentPanel(
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             stages.forEachIndexed { index, stage ->
-                val stageDrafts = lessonDrafts.filter { it.task == stage }
+                val stageDrafts = draftsByTask[stage].orEmpty()
                 val isApproved = when (stage) {
                     TaskType.LESSON_TEXT -> !currentLessonTextContent.isNullOrBlank() ||
                         stageDrafts.any { it.status in approvedStatuses }

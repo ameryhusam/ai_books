@@ -86,6 +86,7 @@ import com.example.model.QuestionMasteryStats
 import com.example.model.QuestionType
 import com.example.model.QuestionSourceType
 import com.example.model.StagedWorkspacePreview
+import com.example.model.StudentAssessmentsTab
 import com.example.model.StudentDashboardState
 import com.example.model.SyncUiState
 import com.example.model.TaskType
@@ -1026,6 +1027,7 @@ class MainViewModel(
             state.copy(
                 userRole = role,
                 page = targetPage,
+                learnerAssessmentsTab = StudentAssessmentsTab.ASSESSMENTS,
                 activeLearner = nextActiveLearner,
                 studentStudyLesson = null,
                 lastLessonQuizResult = null,
@@ -1278,7 +1280,12 @@ class MainViewModel(
     fun navigateTo(page: AppPage) {
         _uiState.update { state ->
             val allowed = when (state.userRole) {
-                UserRole.LEARNER -> if (page == AppPage.DASHBOARD || page == AppPage.LEARNER_MASTERY) page else AppPage.DASHBOARD
+                UserRole.LEARNER -> if (
+                    page == AppPage.DASHBOARD ||
+                    page == AppPage.STUDENT_CONTENT ||
+                    page == AppPage.STUDENT_PATH ||
+                    page == AppPage.LEARNER_MASTERY
+                ) page else AppPage.DASHBOARD
                 UserRole.PARENT -> AppPage.PARENT_DASHBOARD
                 UserRole.ADMIN -> if (
                     page == AppPage.ADMIN_DASHBOARD ||
@@ -1290,6 +1297,45 @@ class MainViewModel(
                 UserRole.ENTRY -> page
             }
             state.copy(page = allowed)
+        }
+    }
+
+    fun selectLearnerAssessmentsTab(tab: StudentAssessmentsTab) {
+        _uiState.update { it.copy(learnerAssessmentsTab = tab) }
+    }
+
+    fun openStudentContent(bookKey: String? = null) {
+        val cleanKey = bookKey?.trim().orEmpty()
+        if (cleanKey.isNotBlank()) {
+            _studentDashboardState.update { it.copy(selectedBookKey = cleanKey) }
+        }
+        _uiState.update { state ->
+            val targetPage = if (state.userRole == UserRole.LEARNER) AppPage.STUDENT_CONTENT else state.page
+            state.copy(
+                page = targetPage,
+                selectedBookKey = if (cleanKey.isNotBlank()) cleanKey else state.selectedBookKey
+            )
+        }
+    }
+
+    fun openStudentPath(bookKey: String? = null) {
+        val cleanKey = bookKey?.trim().orEmpty()
+        if (cleanKey.isNotBlank()) {
+            _studentDashboardState.update { it.copy(selectedBookKey = cleanKey) }
+        }
+        _uiState.update { state ->
+            val targetPage = if (state.userRole == UserRole.LEARNER) AppPage.STUDENT_PATH else state.page
+            state.copy(page = targetPage)
+        }
+    }
+
+    fun openStudentAssessments(tab: StudentAssessmentsTab = StudentAssessmentsTab.ASSESSMENTS) {
+        _uiState.update { state ->
+            val targetPage = if (state.userRole == UserRole.LEARNER) AppPage.LEARNER_MASTERY else state.page
+            state.copy(
+                page = targetPage,
+                learnerAssessmentsTab = tab
+            )
         }
     }
 
@@ -7091,14 +7137,13 @@ class MainViewModel(
         }
         val trimmedBaseUrl = form.baseUrl.trim()
         if (form.provider == ProviderType.OPENAI_COMPATIBLE &&
-            (!trimmedBaseUrl.startsWith("http://") && !trimmedBaseUrl.startsWith("https://") ||
-                trimmedBaseUrl.length < 10)
+            !com.example.data.ai.OpenAiEndpointPolicy.isAllowed(trimmedBaseUrl)
         ) {
             _uiState.update {
                 it.copy(
                     alert = AlertMessage(
                         "رابط غير صالح",
-                        "أدخل رابط Base URL صحيح يبدأ بـ http:// أو https:// لمزوّد OpenAI المتوافق."
+                        com.example.data.ai.OpenAiEndpointPolicy.VALIDATION_MESSAGE_AR
                     )
                 )
             }

@@ -114,6 +114,7 @@ data class MainUiState(
     val activeParent: ParentProfile = ParentProfile.DEFAULT,
     val parentLinksByParentId: Map<String, List<String>> = emptyMap(),
     val page: AppPage = AppPage.DASHBOARD,
+    val learnerAssessmentsTab: StudentAssessmentsTab = StudentAssessmentsTab.ASSESSMENTS,
     val selectedWorkspaceId: String? = null,
     val workspace: ImportedWorkspace? = null,
     val workspaces: List<WorkspaceSummary> = emptyList(),

@@ -405,6 +405,8 @@ class ResidualAuditZigzagAndStudioTest {
             }
         }
 
+        composeRule.onNodeWithTag("mastery_tab_concepts").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("learner_mastery_scroll")
             .performScrollToNode(hasTestTag("mastery_subject_filter_strip"))
         composeRule.onNodeWithTag("mastery_subject_filter_uncategorized").assertIsDisplayed().performClick()
@@ -500,9 +502,8 @@ class ResidualAuditZigzagAndStudioTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 EduMiniTheme {
-                    DashboardScreen(
+                    com.example.ui.screens.StudentPathScreen(
                         summary = summary,
-                        userRole = UserRole.LEARNER,
                         activeLearner = LearnerProfile(
                             userId = "learner_1",
                             displayName = "ماجد",
@@ -514,13 +515,13 @@ class ResidualAuditZigzagAndStudioTest {
             }
         }
 
-        composeRule.onNodeWithTag("dashboard_screen_scroll")
+        composeRule.onNodeWithTag("student_path_scroll")
             .performScrollToNode(hasTestTag("zigzag_stage_node_${lesson1.lessonKey}"))
         composeRule.onNodeWithTag("path_stage_badge_${lesson1.lessonKey}").assertIsDisplayed()
         composeRule.onNodeWithTag("path_study_${lesson1.lessonKey}").assertIsEnabled()
         composeRule.onNodeWithText("اجتياز: 2 سؤال", substring = true).assertIsDisplayed()
 
-        composeRule.onNodeWithTag("dashboard_screen_scroll")
+        composeRule.onNodeWithTag("student_path_scroll")
             .performScrollToNode(hasTestTag("path_study_${lesson2.lessonKey}"))
         composeRule.onNodeWithTag("path_stage_lock_${lesson2.lessonKey}").assertIsDisplayed()
         composeRule.onNodeWithTag("path_study_${lesson2.lessonKey}").assertIsNotEnabled()

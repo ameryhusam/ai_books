@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Legacy Auto Backup exclusions (API < 31) -->
+    <exclude domain="sharedpref" path="edu_mini_secure_prefs.xml" />
+    <exclude domain="sharedpref" path="edumini_learner_profiles.xml" />
+    <exclude domain="database" path="edu-mini-local.db" />
+    <exclude domain="database" path="edu-mini-local.db-wal" />
+    <exclude domain="database" path="edu-mini-local.db-shm" />
+</full-backup-content>

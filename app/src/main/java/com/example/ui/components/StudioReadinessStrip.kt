@@ -1,6 +1,9 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -149,10 +153,19 @@ fun StudioLessonReadinessStrip(
     }
     val totalReadyCount = coreReadyCount + extendedReadyCount
     val activeInExtended = extendedNodes.any { it.task == activeTask }
-    var showExtendedStages by rememberSaveable(selectedLesson.lessonKey) {
+    var showExtendedStages by rememberSaveable(
+        selectedLesson.bookKey,
+        selectedLesson.unitKey,
+        selectedLesson.lessonKey
+    ) {
         mutableStateOf(activeInExtended)
     }
     val progressRatio = (totalReadyCount.toFloat() / allNodesCount.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = progressRatio,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "studio_readiness_progress"
+    )
 
     EduPanel(
         modifier = modifier
@@ -194,9 +207,10 @@ fun StudioLessonReadinessStrip(
         }
 
         LinearProgressIndicator(
-            progress = { progressRatio },
+            progress = { animatedProgress },
             modifier = Modifier
                 .fillMaxWidth()
+                .height(8.dp)
                 .clip(RoundedCornerShape(EduRadii.pill)),
             color = if (totalReadyCount == allNodesCount) EduGreen else EduPurple,
             trackColor = EduFieldBg

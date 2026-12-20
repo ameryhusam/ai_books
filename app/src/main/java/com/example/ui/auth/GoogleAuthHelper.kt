@@ -65,6 +65,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -498,16 +500,32 @@ fun AuthScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = EduMint,
-                    modifier = Modifier.fillMaxWidth().height(110.dp)
+                    tonalElevation = 1.dp,
+                    border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.14f)),
+                    modifier = Modifier.fillMaxWidth().height(126.dp)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_library_banner),
-                        contentDescription = stringResource(R.string.cd_hero_banner),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_library_banner),
+                            contentDescription = stringResource(R.string.cd_hero_banner),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            EduGreenDark.copy(alpha = 0.28f)
+                                        )
+                                    )
+                                )
+                        )
+                    }
                 }
 
                 Text(

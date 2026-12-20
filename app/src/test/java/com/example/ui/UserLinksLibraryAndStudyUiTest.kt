@@ -522,30 +522,45 @@ class UserLinksLibraryAndStudyUiTest {
             nextRecommendedLesson = lesson
         )
 
+        val showPathState = androidx.compose.runtime.mutableStateOf(false)
         composeRule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 EduMiniTheme {
-                    DashboardScreen(
-                        summary = summary,
-                        userRole = UserRole.LEARNER,
-                        activeLearner = LearnerProfile(
-                            userId = "learner_1",
-                            displayName = "سالم",
-                            enrolledGradeKey = "G04"
+                    if (!showPathState.value) {
+                        com.example.ui.screens.StudentContentScreen(
+                            summary = summary,
+                            activeLearner = LearnerProfile(
+                                userId = "learner_1",
+                                displayName = "سالم",
+                                enrolledGradeKey = "G04"
+                            )
                         )
-                    )
+                    } else {
+                        com.example.ui.screens.StudentPathScreen(
+                            summary = summary,
+                            activeLearner = LearnerProfile(
+                                userId = "learner_1",
+                                displayName = "سالم",
+                                enrolledGradeKey = "G04"
+                            )
+                        )
+                    }
                 }
             }
         }
 
         composeRule.onNodeWithTag("student_books_showcase_section").assertIsDisplayed()
         composeRule.onNodeWithTag("student_book_card_${book.bookKey}").assertIsDisplayed()
+        composeRule.onAllNodesWithText("عرض PDF").assertCountEquals(0)
+
+        composeRule.runOnIdle { showPathState.value = true }
+        composeRule.waitForIdle()
         composeRule.onAllNodesWithTag("dashboard_next_pdf_button").assertCountEquals(0)
         composeRule.onAllNodesWithTag("path_pdf_${lesson.lessonKey}").assertCountEquals(0)
-        composeRule.onNodeWithTag("dashboard_screen_scroll")
+        composeRule.onNodeWithTag("student_path_scroll")
             .performScrollToNode(hasTestTag("path_study_${lesson.lessonKey}"))
         composeRule.onNodeWithTag("path_study_${lesson.lessonKey}").assertIsDisplayed()
-        composeRule.onNodeWithTag("dashboard_screen_scroll")
+        composeRule.onNodeWithTag("student_path_scroll")
             .performScrollToNode(hasTestTag("path_study_${secondLesson.lessonKey}"))
         composeRule.onNodeWithTag("path_study_${secondLesson.lessonKey}").assertIsNotEnabled()
         composeRule.onAllNodesWithText("عرض PDF").assertCountEquals(0)

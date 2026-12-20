@@ -96,6 +96,7 @@ data class AiExecutionRequest(
     val responseSchemaHash: String = "",
     val requestFingerprint: String = "",
     val sourcePdfHash: String = "",
+    val knownPersonNames: Collection<String> = emptyList(),
     val onReserveProvider: (suspend (ProviderConfig) -> Boolean)? = null,
     val onProviderStateChanged: (suspend (providerId: String, status: String, retryAfterEpochMs: Long) -> Unit)? = null,
     val onAttemptFinished: (suspend (providerLabel: String, model: String, success: Boolean, error: String?) -> Unit)? = null
@@ -605,7 +606,7 @@ class AiGenerationService(
         val onReserveProvider = request.onReserveProvider
         val onProviderStateChanged = request.onProviderStateChanged
         val onAttemptFinished = request.onAttemptFinished
-        val prompt = PromptPrivacySanitizer.sanitize(request.prompt)
+        val prompt = PromptPrivacySanitizer.sanitize(request.prompt, request.knownPersonNames)
 
         require(prompt.isNotBlank()) { "يجب تجهيز البرومبت قبل تنفيذ طلب AI." }
         require(requestedModelId.isNotBlank()) { "يجب اختيار نموذج من كتالوج مدير النظام." }
@@ -1075,6 +1076,9 @@ class AiGenerationService(
         val cleanBase = profile.baseUrl.trim().trimEnd('/')
         if (cleanBase.isBlank()) {
             throw ProviderCallException("يرجى إدخال Base URL صالح", isTransient = false)
+        }
+        if (!OpenAiEndpointPolicy.isAllowed(cleanBase)) {
+            throw ProviderCallException(OpenAiEndpointPolicy.VALIDATION_MESSAGE_AR, isTransient = false)
         }
         val url = "$cleanBase/chat/completions"
 

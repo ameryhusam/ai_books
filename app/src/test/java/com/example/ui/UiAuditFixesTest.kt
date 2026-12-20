@@ -176,7 +176,7 @@ class UiAuditFixesTest {
 
         assertEquals(0, submitCount)
         composeRule.onNodeWithTag("provider_baseurl_input").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("أدخل رابطاً صالحاً يبدأ بـ http:// أو https://").assertIsDisplayed()
+        composeRule.onNodeWithText(com.example.data.ai.OpenAiEndpointPolicy.VALIDATION_MESSAGE_AR).assertIsDisplayed()
         composeRule.onNodeWithTag("provider_apikey_input").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("مفتاح API مطلوب ولا يمكن تركه فارغاً.").assertIsDisplayed()
     }

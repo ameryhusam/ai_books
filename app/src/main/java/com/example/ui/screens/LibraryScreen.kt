@@ -172,9 +172,13 @@ fun LibraryScreen(
 
     val books = workspace?.books.orEmpty()
     val lessons = workspace?.lessons.orEmpty()
-    val selectedArchiveBook = books.firstOrNull { it.bookKey == selectedBookKey }
-    val archiveRootIsLocal = workspace != null && workspace.rootPath.isNotBlank() &&
-        !UriIO.isContentUri(workspace.rootPath) && !workspace.rootPath.startsWith("safroot::")
+    val selectedArchiveBook = remember(books, selectedBookKey) {
+        books.firstOrNull { it.bookKey == selectedBookKey }
+    }
+    val archiveRootIsLocal = remember(workspace?.workspaceId, workspace?.rootPath) {
+        workspace != null && workspace.rootPath.isNotBlank() &&
+            !UriIO.isContentUri(workspace.rootPath) && !workspace.rootPath.startsWith("safroot::")
+    }
     val bookSchemaByKey = remember(books) { books.associate { it.bookKey to it.schemaVersion } }
     val imageReadyLessonsCount = remember(lessons, bookSchemaByKey) {
         lessons.count { lesson ->
@@ -606,13 +610,19 @@ private fun LibraryCommandHeader(
                 modifier = Modifier
                     .matchParentSize()
                     .background(
-                        Brush.horizontalGradient(
+                        Brush.linearGradient(
                             colors = listOf(
-                                EduGreenDark.copy(alpha = 0.48f),
-                                EduGreen.copy(alpha = 0.90f)
+                                com.example.ui.theme.EduSlateDark.copy(alpha = 0.88f),
+                                EduGreenDark.copy(alpha = 0.82f),
+                                EduGreen.copy(alpha = 0.88f)
                             )
                         )
                     )
+            )
+            com.example.ui.components.EduTechnicalHeroBackdrop(
+                modifier = Modifier.matchParentSize(),
+                gridColor = EduWhite.copy(alpha = 0.055f),
+                arcColor = com.example.ui.theme.EduTealGlow.copy(alpha = 0.16f)
             )
             Column(
                 modifier = Modifier
@@ -630,7 +640,7 @@ private fun LibraryCommandHeader(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = "LIBRARY • BOOK & INDEX OPERATIONS",
+                            text = "المكتبة • إدارة الكتب والفهارس",
                             style = MaterialTheme.typography.labelSmall,
                             color = EduHeroKicker
                         )
@@ -699,6 +709,7 @@ private fun LibraryCommandHeader(
                                     if (active) EduWhite else EduWhite.copy(alpha = 0.35f)
                                 ),
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(999.dp))
                                     .clickable { onSelectWorkspace(ws.workspaceId) }
                                     .testTag("ws_pill_${ws.workspaceId}")
@@ -717,6 +728,7 @@ private fun LibraryCommandHeader(
                             color = EduGreenDark.copy(alpha = 0.65f),
                             border = BorderStroke(1.dp, EduWhite.copy(alpha = 0.45f)),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable(onClick = onBindDirectFolder)
                                 .testTag("add_more_grades_button")
@@ -991,6 +1003,7 @@ private fun WorkspaceMaintenanceDrawer(
 ) {
     val cloudStatusText = when {
         cloudDraftsState is SyncUiState.Error -> cloudDraftsState.message
+        cloudProgressState is SyncUiState.Error -> cloudProgressState.message
         cloudDraftsState is SyncUiState.Success && cloudProgressState is SyncUiState.Success ->
             "${cloudDraftsState.data.size} مسودة • ${cloudProgressState.data.size} تقدم محفوظ سحابياً"
         else -> "جارٍ المزامنة مع السحابة..."
@@ -1066,6 +1079,7 @@ private fun WorkspaceMaintenanceDrawer(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .minimumInteractiveComponentSize()
                 .clip(RoundedCornerShape(10.dp))
                 .clickable(onClick = onToggleExpanded)
                 .padding(vertical = 2.dp),
@@ -1101,7 +1115,7 @@ private fun WorkspaceMaintenanceDrawer(
                     }
                     val diskLabel = remember(diskUsageBytes) {
                         val mb = diskUsageBytes / (1024.0 * 1024.0)
-                        if (mb >= 1.0) String.format("%.1f MB", mb) else "${(diskUsageBytes / 1024L).coerceAtLeast(1L)} KB"
+                        if (mb >= 1.0) String.format(java.util.Locale.US, "%.1f MB", mb) else "${(diskUsageBytes / 1024L).coerceAtLeast(1L)} KB"
                     }
                     Text(
                         text = if (isDirectWorkspace) {

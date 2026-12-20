@@ -62,7 +62,9 @@ fun PreImportPreviewDialog(
         }
     }
     var acceptReviewRisk by remember(preview.stagingId) { mutableStateOf(false) }
-    val sizeMb = String.format("%.2f MB", preview.expandedBytes / (1024.0 * 1024.0))
+    val sizeMb = remember(preview.expandedBytes) {
+        String.format(java.util.Locale.US, "%.2f MB", preview.expandedBytes / (1024.0 * 1024.0))
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,

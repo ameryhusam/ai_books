@@ -701,7 +701,7 @@ fun ApiKeyManagementHeaderAndForm(
     val trimmedBaseUrl = form.baseUrl.trim()
     val isApiKeyValid = trimmedApiKey.isNotEmpty()
     val isBaseUrlValid = form.provider != ProviderType.OPENAI_COMPATIBLE ||
-        ((trimmedBaseUrl.startsWith("https://") || trimmedBaseUrl.startsWith("http://")) && trimmedBaseUrl.length >= 10)
+        com.example.data.ai.OpenAiEndpointPolicy.isAllowed(trimmedBaseUrl)
     val formVisible = isAddFormExpanded || form.editingProviderId != null
 
     AiSettingsCard(modifier = modifier.fillMaxWidth()) {
@@ -902,9 +902,15 @@ fun ApiKeyManagementHeaderAndForm(
                             onValueChange = onBaseUrlChange,
                             singleLine = true,
                             isError = validationAttempted && !isBaseUrlValid,
-                            supportingText = if (validationAttempted && !isBaseUrlValid) {
-                                { Text("أدخل رابطاً صالحاً يبدأ بـ http:// أو https://") }
-                            } else null,
+                            supportingText = when {
+                                validationAttempted && !isBaseUrlValid -> {
+                                    { Text(com.example.data.ai.OpenAiEndpointPolicy.VALIDATION_MESSAGE_AR) }
+                                }
+                                com.example.data.ai.OpenAiEndpointPolicy.isLocalHttpEndpoint(trimmedBaseUrl) -> {
+                                    { Text("اتصال محلي غير مشفر؛ يُسمح به فقط للخوادم على نفس الجهاز.") }
+                                }
+                                else -> null
+                            },
                             shape = RoundedCornerShape(12.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = colors.surface,

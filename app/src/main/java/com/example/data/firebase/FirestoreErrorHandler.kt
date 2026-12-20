@@ -1,6 +1,7 @@
 package com.example.data.firebase
 
 import android.util.Log
+import com.example.BuildConfig
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -17,6 +18,14 @@ enum class OperationType(val value: String) {
     WRITE("write"),
 }
 
+private fun redactEmail(raw: String?): String? {
+    val clean = raw?.trim().orEmpty()
+    if (clean.isEmpty()) return null
+    val at = clean.indexOf('@')
+    if (at <= 0 || at >= clean.lastIndex) return "[redacted]"
+    return clean.first() + "***" + clean.substring(at)
+}
+
 fun handleFirestoreError(
     exception: Throwable,
     operationType: OperationType,
@@ -31,15 +40,17 @@ fun handleFirestoreError(
     val providerInfoList = currentUser?.providerData?.map { provider ->
         JSONObject().apply {
             put("providerId", provider.providerId)
-            put("email", provider.email)
+            put("email", if (BuildConfig.DEBUG) provider.email else redactEmail(provider.email))
         }
     } ?: emptyList()
 
     val authInfoJson = JSONObject().apply {
-        put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
+        put("userId", if (BuildConfig.DEBUG) currentUser?.uid else currentUser?.uid?.take(6))
+        put("email", if (BuildConfig.DEBUG) currentUser?.email else redactEmail(currentUser?.email))
         put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
+        if (BuildConfig.DEBUG) {
+            put("tenantId", currentUser?.tenantId)
+        }
         put("providerInfo", JSONArray(providerInfoList))
     }
 

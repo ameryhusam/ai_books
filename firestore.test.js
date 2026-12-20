@@ -436,3 +436,139 @@ test("Remediation draft supports targetLearnerId and PUBLISHED status with lengt
     )
   );
 });
+
+test("Full FirestoreSyncRepository parity: drafts accept promptUsed, responseSchemaJson, and sourceIndexSha256", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const draftsRef = aliceDb.collection(`users/${ALICE_UID}/drafts`);
+
+  await assertSucceeds(
+    draftsRef.doc("draft_full_sync").set(
+      buildDraftPayload(ALICE_UID, {
+        templateId: "lesson-explanation-v2",
+        templateVersion: 2,
+        responseSchemaHash: "a".repeat(64),
+        requestFingerprint: "b".repeat(64),
+        contentHash: "c".repeat(64),
+        sourcePdfHash: "d".repeat(64),
+        promptUsed: "قالب الشرح بدون بيانات شخصية",
+        responseSchemaJson: '{"type":"OBJECT","properties":{"summary":{"type":"STRING"}}}',
+        sourceIndexSha256: "e".repeat(64),
+        targetLearnerId: "",
+      })
+    )
+  );
+
+  await assertSucceeds(
+    draftsRef.doc("draft_full_sync").update({
+      title: "الدرس الأول - محدث",
+      content: "محتوى محدث بالكامل",
+      templateId: "lesson-explanation-v3",
+      templateVersion: 3,
+      responseSchemaHash: "1".repeat(64),
+      requestFingerprint: "2".repeat(64),
+      contentHash: "3".repeat(64),
+      sourcePdfHash: "4".repeat(64),
+      promptUsed: "قالب محدث",
+      responseSchemaJson: '{"type":"OBJECT"}',
+      sourceIndexSha256: "5".repeat(64),
+      targetLearnerId: "",
+      status: "APPROVED",
+      version: 2,
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  await assertFails(
+    draftsRef.doc("draft_bad_index_hash").set(
+      buildDraftPayload(ALICE_UID, { sourceIndexSha256: "invalid-sha" })
+    )
+  );
+
+  await assertFails(
+    draftsRef.doc("draft_prompt_too_big").set(
+      buildDraftPayload(ALICE_UID, { promptUsed: "x".repeat(100001) })
+    )
+  );
+});
+
+test("Full FirestoreSyncRepository parity: progress accepts learnerId on create and update", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const progressRef = aliceDb.collection(`users/${ALICE_UID}/progress`);
+
+  await assertSucceeds(
+    progressRef.doc("prog_with_learner").set(
+      buildProgressPayload(ALICE_UID, { learnerId: "learner_child_01" })
+    )
+  );
+
+  await assertSucceeds(
+    progressRef.doc("prog_with_learner").update({
+      learnerId: "learner_child_01",
+      completed: true,
+      xpEarned: 80,
+      scorePercent: 95,
+      notes: "تقدم ممتاز",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  await assertFails(
+    progressRef.doc("prog_bad_learner").set(
+      buildProgressPayload(ALICE_UID, { learnerId: "" })
+    )
+  );
+
+  await assertFails(
+    progressRef.doc("prog_long_learner").set(
+      buildProgressPayload(ALICE_UID, { learnerId: "l".repeat(97) })
+    )
+  );
+});
+
+test("Parent role: server-provisioned parent can update displayName but cannot mutate role or linkedStudentIds", async () => {
+  const parentUid = "parent_789";
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("users").doc(parentUid).set(
+      buildUserPayload(parentUid, {
+        role: "parent",
+        displayName: "ولي أمر",
+        linkedStudentIds: ["student_1", "student_2"],
+      })
+    );
+  });
+
+  const parentDb = testEnv.authenticatedContext(parentUid).firestore();
+  await assertSucceeds(parentDb.collection("users").doc(parentUid).get());
+  await assertSucceeds(
+    parentDb.collection("users").doc(parentUid).update({
+      displayName: "ولي أمر محدث",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  await assertFails(
+    parentDb.collection("users").doc(parentUid).update({
+      role: "admin",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+  await assertFails(
+    parentDb.collection("users").doc(parentUid).update({
+      linkedStudentIds: ["student_1", "student_999"],
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+
+  // Clients cannot self-create as parent or attach linkedStudentIds
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).set(
+      buildUserPayload(ALICE_UID, { role: "parent" })
+    )
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).set(
+      buildUserPayload(ALICE_UID, { linkedStudentIds: ["student_1"] })
+    )
+  );
+});
+

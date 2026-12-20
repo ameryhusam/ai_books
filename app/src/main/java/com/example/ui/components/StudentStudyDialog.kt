@@ -250,7 +250,9 @@ fun StudentStudyDialog(
     var showPagesAlongsideInteractive by remember(lesson.lessonKey, lesson.bookKey, lesson.unitKey, lessonImagePaths) {
         mutableStateOf(lessonImagePaths.isNotEmpty())
     }
-    var interactiveCompletedXp by remember(lesson.lessonKey) { mutableStateOf<Int?>(null) }
+    var interactiveCompletedXp by remember(lesson.bookKey, lesson.unitKey, lesson.lessonKey) {
+        mutableStateOf<Int?>(null)
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -266,11 +268,16 @@ fun StudentStudyDialog(
             color = EduBg
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                Surface(color = EduGreen, modifier = Modifier.fillMaxWidth()) {
+                Surface(color = EduGreenDark, modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .background(
+                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                    colors = listOf(com.example.ui.theme.EduSlateDark, EduGreenDark, EduGreen)
+                                )
+                            )
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -278,14 +285,19 @@ fun StudentStudyDialog(
                             Text(
                                 text = lesson.title,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = EduWhite
+                                color = EduWhite,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                             val hierarchyPrefix = bookHierarchyLabel?.takeIf { it.isNotBlank() } ?: lesson.bookTitle
                             Text(
                                 text = "$hierarchyPrefix • ${lesson.unitTitle}" +
                                     (if (isCompleted) " • مكتمل ✓" else ""),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = EduWhite.copy(alpha = 0.92f)
+                                color = EduWhite.copy(alpha = 0.92f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         IconButton(
@@ -299,72 +311,168 @@ fun StudentStudyDialog(
                     }
                 }
 
-                // Compact horizontal 4-step study bar: القراءة <-> التفاعلي <-> الشرح <-> الاختبار
-                val studySteps = buildList {
+                // Clear separation between Learning Content (0, 1, 2) and Pass-Quiz Gate (3)
+                val contentSteps = buildList {
                     if (lessonImagePaths.isNotEmpty()) {
                         add(0 to Triple("صفحات الكتاب", Icons.Outlined.Image, null))
                     }
                     add(1 to Triple("الدرس التفاعلي", Icons.Rounded.AutoAwesome, if (hasInteractive) "متاح" else null))
                     add(2 to Triple("الشرح والتقوية", Icons.AutoMirrored.Rounded.MenuBook, supportMaterialsCount.takeIf { it > 0 }?.toString()))
-                    add(3 to Triple("الاختبار", Icons.Rounded.Quiz, lessonQuizQuestions.size.takeIf { it > 0 }?.toString()))
                 }
+                val isQuizMode = activeTab == 3
                 Surface(
                     color = EduWhite,
                     border = BorderStroke(1.dp, EduLine),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        itemsIndexed(studySteps) { _, (tabIndex, step) ->
-                            val (label, icon, badgeText) = step
-                            val selected = activeTab == tabIndex
-                            val tabShape = RoundedCornerShape(14.dp)
-                            Surface(
-                                shape = tabShape,
-                                color = if (selected) EduGreen else EduBg,
-                                border = BorderStroke(1.dp, if (selected) EduGreen else EduLine),
-                                modifier = Modifier
-                                    .testTag("student_study_tab_$tabIndex")
-                                    .minimumInteractiveComponentSize()
-                                    .clip(tabShape)
-                                    .clickable { activeTab = tabIndex }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            itemsIndexed(contentSteps) { _, (tabIndex, step) ->
+                                val (label, icon, badgeText) = step
+                                val selected = activeTab == tabIndex
+                                val tabShape = RoundedCornerShape(14.dp)
+                                Surface(
+                                    shape = tabShape,
+                                    color = if (selected) EduGreen else EduBg,
+                                    border = BorderStroke(1.dp, if (selected) EduGreen else EduLine),
+                                    modifier = Modifier
+                                        .testTag("student_study_tab_$tabIndex")
+                                        .minimumInteractiveComponentSize()
+                                        .clip(tabShape)
+                                        .clickable { activeTab = tabIndex }
                                 ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = null,
-                                        tint = if (selected) EduWhite else EduGreenDark,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (selected) EduWhite else EduInk,
-                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (!badgeText.isNullOrBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = if (selected) EduWhite.copy(alpha = 0.22f) else EduMint
-                                        ) {
-                                            Text(
-                                                text = badgeText,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (selected) EduWhite else EduGreenDark,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = null,
+                                            tint = if (selected) EduWhite else EduGreenDark,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) EduWhite else EduInk,
+                                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (!badgeText.isNullOrBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = if (selected) EduWhite.copy(alpha = 0.22f) else EduMint
+                                            ) {
+                                                Text(
+                                                    text = badgeText,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (selected) EduWhite else EduGreenDark,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
+                            }
+
+                            item(key = "study_quiz_zone_divider") {
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(26.dp)
+                                        .background(EduLine)
+                                )
+                            }
+
+                            item(key = "study_quiz_gate_tab") {
+                                val selected = isQuizMode
+                                val tabShape = RoundedCornerShape(14.dp)
+                                Surface(
+                                    shape = tabShape,
+                                    color = if (selected) EduPurple else EduLilac,
+                                    border = BorderStroke(1.dp, if (selected) EduPurple else EduPurple.copy(alpha = 0.4f)),
+                                    modifier = Modifier
+                                        .testTag("student_study_tab_3")
+                                        .minimumInteractiveComponentSize()
+                                        .clip(tabShape)
+                                        .clickable { activeTab = 3 }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Quiz,
+                                            contentDescription = null,
+                                            tint = if (selected) EduWhite else EduPurple,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "اختبار الاجتياز",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) EduWhite else EduPurple,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        lessonQuizQuestions.size.takeIf { it > 0 }?.let { qCount ->
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = if (selected) EduWhite.copy(alpha = 0.22f) else EduWhite
+                                            ) {
+                                                Text(
+                                                    text = qCount.toString(),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (selected) EduWhite else EduPurple,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            color = if (isQuizMode) EduLilac.copy(alpha = 0.65f) else EduMint.copy(alpha = 0.32f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("student_study_mode_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isQuizMode) Icons.Rounded.Quiz else Icons.AutoMirrored.Rounded.MenuBook,
+                                    contentDescription = null,
+                                    tint = if (isQuizMode) EduPurple else EduGreenDark,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (isQuizMode) {
+                                        "وضع التقييم وبوابة الاجتياز • يتطلب تحقيق ${lessonQuizPassPercent}%+ لإكمال الدرس"
+                                    } else {
+                                        "وضع المحتوى والشرح التفاعلي • استكمل الفهم قبل دخول اختبار الاجتياز"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isQuizMode) EduPurple else EduGreenDark,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -1523,6 +1631,9 @@ private fun StudentLessonQuizTab(
             }
         }
 
+        val approvedAttemptByQuestionId = remember(approvedAttempt) {
+            approvedAttempt?.associateBy { it.questionId }.orEmpty()
+        }
         questions.forEachIndexed { idx, q ->
             val picked = answers[q.id].orEmpty()
             val stats = questionStats[q.id]
@@ -1545,7 +1656,7 @@ private fun StudentLessonQuizTab(
                 )
                 if (submitted) {
                     if (QuestionGradingEngine.requiresTeacherReview(q.type)) {
-                        val gradedItem = approvedAttempt?.firstOrNull { it.questionId == q.id }
+                        val gradedItem = approvedAttemptByQuestionId[q.id]
                         if (gradedItem != null) {
                             val fullPoints = gradedItem.awardedPoints >= gradedItem.maxPoints
                             Surface(
