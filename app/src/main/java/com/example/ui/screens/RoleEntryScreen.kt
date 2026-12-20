@@ -25,21 +25,34 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +65,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.workspace.BookMetadataMapper
 import com.example.domain.curriculum.CurriculumDisplayFormatter
 import com.example.model.ImportedWorkspace
 import com.example.model.LearnerProfile
@@ -75,7 +89,7 @@ import com.example.ui.theme.EduPurple
 import com.example.ui.theme.EduWhite
 import com.example.ui.theme.EduYellow
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun RoleEntryScreen(
     workspace: ImportedWorkspace?,
@@ -92,10 +106,14 @@ fun RoleEntryScreen(
     onBindDirectFolder: () -> Unit,
     onOpenGoogleAuth: (() -> Unit)? = null,
     gradeNamesByKey: Map<String, String> = emptyMap(),
+    onAddLearner: (String, String?) -> Unit = { _, _ -> },
+    onAddParent: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val distinctGrades = workspaces.map { it.gradeKey.uppercase() }.distinct().sorted()
     val hasAnyWorkspace = workspaces.isNotEmpty() || workspace != null
+    var showAddLearnerDialog by remember { mutableStateOf(false) }
+    var showAddParentDialog by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -107,7 +125,8 @@ fun RoleEntryScreen(
         LazyColumn(
             modifier = Modifier
                 .widthIn(max = 760.dp)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .testTag("role_entry_lazy_list"),
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -268,14 +287,35 @@ fun RoleEntryScreen(
                     buttonContent = EduInk,
                     testTag = "enter_as_learner_button",
                     extraContent = {
-                        if (availableLearners.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
                                     text = "اختر حساب الطالب:",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = EduInk,
                                     fontWeight = FontWeight.Bold
                                 )
+                                TextButton(
+                                    onClick = { showAddLearnerDialog = true },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("entry_add_learner_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        tint = EduGreenDark,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("إضافة طالب", color = EduGreenDark, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            if (availableLearners.isNotEmpty()) {
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                                     verticalArrangement = Arrangement.spacedBy(7.dp)
@@ -369,15 +409,36 @@ fun RoleEntryScreen(
                     buttonContent = EduWhite,
                     testTag = "enter_as_parent_button",
                     extraContent = {
-                        if (availableParents.size > 1 || linkedIds.isNotEmpty() || activeParent.userId != ParentProfile.DEFAULT_PARENT_ID) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (availableParents.size > 1) {
-                                    Text(
-                                        text = "اختر حساب ولي الأمر:",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = EduInk,
-                                        fontWeight = FontWeight.Bold
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "حساب ولي الأمر:",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = EduInk,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                TextButton(
+                                    onClick = { showAddParentDialog = true },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("entry_add_parent_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        tint = EduGreenDark,
+                                        modifier = Modifier.size(16.dp)
                                     )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("إضافة ولي أمر", color = EduGreenDark, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            if (availableParents.size > 1 || linkedIds.isNotEmpty() || activeParent.userId != ParentProfile.DEFAULT_PARENT_ID) {
+                                if (availableParents.size > 1) {
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                                         verticalArrangement = Arrangement.spacedBy(7.dp)
@@ -488,6 +549,135 @@ fun RoleEntryScreen(
                 }
             }
         }
+    }
+
+    if (showAddLearnerDialog) {
+        var nameInput by remember { mutableStateOf("") }
+        var selectedGrade by remember { mutableStateOf<String?>(null) }
+        var gradeExpanded by remember { mutableStateOf(false) }
+        val gradeOptions = remember(gradeNamesByKey) {
+            (gradeNamesByKey.keys + BookMetadataMapper.allGrades().keys)
+                .map { it.trim().uppercase() }
+                .filter { it.isNotBlank() }
+                .distinct()
+        }
+        val selectedGradeLabel = selectedGrade?.let {
+            CurriculumDisplayFormatter.gradeDisplayName(it, gradeNamesByKey)
+        } ?: "تلقائي"
+        AlertDialog(
+            onDismissRequest = { showAddLearnerDialog = false },
+            containerColor = EduWhite,
+            title = { Text("إضافة طالب جديد", color = EduInk) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        label = { Text("اسم الطالب") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("entry_new_learner_name_input")
+                    )
+                    ExposedDropdownMenuBox(
+                        expanded = gradeExpanded,
+                        onExpandedChange = { gradeExpanded = it }
+                    ) {
+                        OutlinedTextField(
+                            value = selectedGradeLabel,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("الصف الدراسي (اختياري)") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(gradeExpanded) },
+                            modifier = Modifier
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth()
+                                .testTag("entry_learner_grade_dropdown")
+                        )
+                        ExposedDropdownMenu(
+                            expanded = gradeExpanded,
+                            onDismissRequest = { gradeExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("تلقائي") },
+                                onClick = {
+                                    selectedGrade = null
+                                    gradeExpanded = false
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("entry_new_learner_grade_AUTO")
+                            )
+                            gradeOptions.forEach { key ->
+                                DropdownMenuItem(
+                                    text = { Text(CurriculumDisplayFormatter.gradeDisplayName(key, gradeNamesByKey)) },
+                                    onClick = {
+                                        selectedGrade = key
+                                        gradeExpanded = false
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("entry_new_learner_grade_$key")
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onAddLearner(nameInput.trim(), selectedGrade)
+                        showAddLearnerDialog = false
+                    },
+                    enabled = nameInput.trim().isNotEmpty(),
+                    modifier = Modifier.testTag("entry_confirm_add_learner_button")
+                ) {
+                    Text("إضافة")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddLearnerDialog = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    if (showAddParentDialog) {
+        var parentNameInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddParentDialog = false },
+            containerColor = EduWhite,
+            title = { Text("إضافة ولي أمر جديد", color = EduInk) },
+            text = {
+                OutlinedTextField(
+                    value = parentNameInput,
+                    onValueChange = { parentNameInput = it },
+                    label = { Text("اسم ولي الأمر") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("entry_new_parent_name_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onAddParent(parentNameInput.trim())
+                        showAddParentDialog = false
+                    },
+                    enabled = parentNameInput.trim().isNotEmpty(),
+                    modifier = Modifier.testTag("entry_confirm_add_parent_button")
+                ) {
+                    Text("إضافة")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddParentDialog = false }) { Text("إلغاء") }
+            }
+        )
     }
 }
 

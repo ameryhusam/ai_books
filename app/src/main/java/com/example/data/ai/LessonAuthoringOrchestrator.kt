@@ -32,8 +32,7 @@ object LessonAuthoringOrchestrator {
         TaskType.QUESTIONS,
         TaskType.INTERACTIVE_LESSON,
         TaskType.EDUCATIONAL_ACTIVITIES,
-        TaskType.ASSESSMENT,
-        TaskType.REMEDIATION
+        TaskType.ASSESSMENT
     )
 
     fun questionBankPlan(

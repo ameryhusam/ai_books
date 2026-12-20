@@ -22,55 +22,55 @@ class StudentStudyPresentationPolicyTest {
     }
 
     @Test
-    fun lessonPassQuizUsesOnlyReviewedBookExtractedQuestions() {
-        val bookReviewed = sampleQuestion("q-book-1", QuestionSourceType.BOOK_EXTRACTED, reviewed = true)
-        val bookReviewed2 = sampleQuestion("q-book-2", QuestionSourceType.BOOK_EXTRACTED, reviewed = true)
-        val bookUnreviewed = sampleQuestion("q-book-unrev", QuestionSourceType.BOOK_EXTRACTED, reviewed = false)
-        val aiGenerated = sampleQuestion("q-ai-1", QuestionSourceType.AI_GENERATED, reviewed = true)
-        val manual = sampleQuestion("q-man-1", QuestionSourceType.MANUAL, reviewed = true)
-        val checkpoint = sampleQuestion("q-int-1", QuestionSourceType.BOOK_EXTRACTED, reviewed = true)
+    fun lessonPassQuizUsesOnlyExplicitlySelectedReviewedEligibleQuestions() {
+        val bookSelected = sampleQuestion("q-book-1", QuestionSourceType.BOOK_EXTRACTED, reviewed = true, includedInLessonPassQuiz = true)
+        val aiSelected = sampleQuestion("q-ai-1", QuestionSourceType.AI_GENERATED, reviewed = true, includedInLessonPassQuiz = true)
+        val manualSelected = sampleQuestion("q-man-1", QuestionSourceType.MANUAL, reviewed = true, includedInLessonPassQuiz = true)
+        val bookUnselected = sampleQuestion("q-book-2", QuestionSourceType.BOOK_EXTRACTED, reviewed = true, includedInLessonPassQuiz = false)
+        val bookUnreviewed = sampleQuestion("q-book-unrev", QuestionSourceType.BOOK_EXTRACTED, reviewed = false, includedInLessonPassQuiz = true)
+        val checkpoint = sampleQuestion("q-int-1", QuestionSourceType.BOOK_EXTRACTED, reviewed = true, includedInLessonPassQuiz = true)
 
-        val resolved = LessonQuizSourcePolicy.resolveLessonPassQuizQuestions(
-            lessonQuestions = listOf(bookReviewed, bookReviewed2, bookUnreviewed, aiGenerated, manual, checkpoint)
+        val resolved = LessonQuizSourcePolicy.filterSelectedLessonPassQuizQuestions(
+            lessonQuestions = listOf(bookSelected, bookUnselected, bookUnreviewed, aiSelected, manualSelected, checkpoint)
         )
-        assertEquals(listOf("q-book-1", "q-book-2"), resolved.map { it.id })
+        assertEquals(listOf("q-book-1", "q-ai-1", "q-man-1"), resolved.map { it.id })
 
-        val linkedOnly = LessonQuizSourcePolicy.resolveLessonPassQuizQuestions(
-            lessonQuestions = listOf(bookReviewed, bookReviewed2, aiGenerated),
-            linkedBookQuestionIds = listOf("q-book-2", "q-ai-1")
+        // No fallback when nothing is explicitly selected
+        val emptySelection = LessonQuizSourcePolicy.filterSelectedLessonPassQuizQuestions(
+            lessonQuestions = listOf(bookUnselected)
         )
-        assertEquals(listOf("q-book-2"), linkedOnly.map { it.id })
+        assertEquals(emptyList<String>(), emptySelection.map { it.id })
     }
 
     @Test
     fun lessonPassQuizContainsOnlyMultipleChoiceAndTrueFalseQuestions() {
-        val mcq = sampleQuestion("q-book-mcq", QuestionSourceType.BOOK_EXTRACTED, reviewed = true)
+        val mcq = sampleQuestion("q-book-mcq", QuestionSourceType.BOOK_EXTRACTED, reviewed = true, includedInLessonPassQuiz = true)
         val trueFalse = sampleQuestion(
             "q-book-tf", QuestionSourceType.BOOK_EXTRACTED, reviewed = true,
-            type = QuestionType.TRUE_FALSE
+            type = QuestionType.TRUE_FALSE, includedInLessonPassQuiz = true
         )
         val shortAnswer = sampleQuestion(
             "q-book-short", QuestionSourceType.BOOK_EXTRACTED, reviewed = true,
-            type = QuestionType.SHORT_ANSWER
+            type = QuestionType.SHORT_ANSWER, includedInLessonPassQuiz = true
         )
         val fillBlank = sampleQuestion(
             "q-book-fill", QuestionSourceType.BOOK_EXTRACTED, reviewed = true,
-            type = QuestionType.FILL_BLANK
+            type = QuestionType.FILL_BLANK, includedInLessonPassQuiz = true
         )
         val findError = sampleQuestion(
             "q-book-find-error", QuestionSourceType.BOOK_EXTRACTED, reviewed = true,
-            type = QuestionType.FIND_ERROR
+            type = QuestionType.FIND_ERROR, includedInLessonPassQuiz = true
         )
         val correctError = sampleQuestion(
             "q-book-correct-error", QuestionSourceType.BOOK_EXTRACTED, reviewed = true,
-            type = QuestionType.CORRECT_ERROR
+            type = QuestionType.CORRECT_ERROR, includedInLessonPassQuiz = true
         )
         val interactiveCheckpoint = sampleQuestion(
             "checkpoint-without-special-id", QuestionSourceType.INTERACTIVE_CHECKPOINT,
-            reviewed = true
+            reviewed = true, includedInLessonPassQuiz = true
         )
 
-        val resolved = LessonQuizSourcePolicy.resolveLessonPassQuizQuestions(
+        val resolved = LessonQuizSourcePolicy.filterSelectedLessonPassQuizQuestions(
             lessonQuestions = listOf(
                 mcq, trueFalse, shortAnswer, fillBlank, findError, correctError, interactiveCheckpoint
             )
@@ -109,7 +109,8 @@ class StudentStudyPresentationPolicyTest {
         id: String,
         sourceType: QuestionSourceType,
         reviewed: Boolean,
-        type: QuestionType = QuestionType.MCQ
+        type: QuestionType = QuestionType.MCQ,
+        includedInLessonPassQuiz: Boolean = false
     ) = QuestionItem(
         id = id,
         workspaceId = "ws-1",
@@ -125,6 +126,7 @@ class StudentStudyPresentationPolicyTest {
         rationale = "",
         difficulty = QuestionDifficulty.MEDIUM,
         reviewed = reviewed,
-        sourceType = sourceType
+        sourceType = sourceType,
+        includedInLessonPassQuiz = includedInLessonPassQuiz
     )
 }

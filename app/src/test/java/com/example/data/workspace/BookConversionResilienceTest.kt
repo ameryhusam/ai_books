@@ -304,4 +304,67 @@ class BookConversionResilienceTest {
         assertTrue(conflicts.isNotEmpty())
         assertTrue(conflicts.any { it.suggestedEvidenceFix != null })
     }
+
+    @Test
+    fun detectRegistrationConflictsCatchesUnderscoreBoundariesArabicVariantsUnitMismatchAndUnknownLayout() {
+        val base = BookIndexIntakeDraft(
+            sourceFileName = "science_2026.pdf",
+            sourceSha256 = "b".repeat(64),
+            totalPdfPages = 100,
+            bookTitle = "العلوم",
+            gradeKey = "G07",
+            gradeName = "الصف السابع",
+            subjectKey = "SCI",
+            subjectName = "العلوم",
+            editionKey = "2026",
+            sourceLayout = IndexSourceLayout.SINGLE_PART_FILE,
+            partKey = "P02",
+            sourceLayoutEvidence = "book_p01_cover.pdf"
+        )
+        assertTrue(
+            "Expected underscore-delimited p01 evidence to conflict with P02",
+            BookIndexDraftEditor.detectRegistrationConflicts(base).any { it.suggestedEvidenceFix != null }
+        )
+
+        val arabicVariant = base.copy(
+            partKey = "P01",
+            sourceLayoutEvidence = "الغلاف مكتوب عليه جزء2"
+        )
+        assertTrue(
+            "Expected Arabic 'جزء2' evidence to conflict with P01",
+            BookIndexDraftEditor.detectRegistrationConflicts(arabicVariant).any { it.suggestedEvidenceFix != null }
+        )
+
+        val unitMismatch = base.copy(
+            partKey = "P01",
+            sourceLayoutEvidence = "الجزء الأول",
+            units = listOf(
+                BookIndexUnitDraft(
+                    unitKey = "unit_01",
+                    title = "الوحدة الأولى",
+                    partKey = "P02",
+                    lessons = emptyList()
+                )
+            )
+        )
+        assertTrue(
+            "Expected mismatched unit partKey inside SINGLE_PART_FILE to be flagged",
+            BookIndexDraftEditor.detectRegistrationConflicts(unitMismatch).any {
+                it.message.contains("تعارض في الوحدات")
+            }
+        )
+
+        val unknownLayout = base.copy(
+            sourceFileName = "arabic_part2_4th.pdf",
+            sourceLayout = IndexSourceLayout.UNKNOWN,
+            partKey = null,
+            sourceLayoutEvidence = ""
+        )
+        assertTrue(
+            "Expected UNKNOWN layout to warn when filename indicates P02",
+            BookIndexDraftEditor.detectRegistrationConflicts(unknownLayout).any {
+                it.message.contains("بنية الملف لم تُحدد بعد")
+            }
+        )
+    }
 }

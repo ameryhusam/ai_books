@@ -50,7 +50,7 @@ object BookIndexPromptRegistry {
                           "title": { "type": "STRING" },
                           "description": { "type": "STRING" },
                           "performanceIndicator": { "type": "STRING" },
-                          "cognitiveLevel": { "type": "STRING" },
+                          "cognitiveLevel": { "type": "STRING", "enum": ["remember", "understand", "apply", "analyze", "evaluate", "create"] },
                           "sourceEvidence": { "type": "STRING" },
                           "priority": { "type": "STRING", "enum": ["CORE", "ENRICHMENT"] }
                         },
@@ -63,7 +63,7 @@ object BookIndexPromptRegistry {
                   "additionalProperties": false
                 }
             """.trimIndent(),
-            quickInstructions = "صُغ أهدافاً سلوكية قابلة للقياس، مع مؤشر تحقق ودليل مصدر لكل هدف. أخرج JSON فقط."
+            quickInstructions = "صُغ أهدافاً سلوكية قابلة للقياس، وحدّد مستوى بلوم المعدّل لكل هدف من (remember, understand, apply, analyze, evaluate, create) دون إجبار الدرس على تغطية المستويات الستة. أرفق مؤشر تحقق ودليل مصدر وأخرج JSON فقط."
         ),
         PromptBlueprintSpec(
             id = "prompt_vocabulary",
@@ -114,7 +114,7 @@ object BookIndexPromptRegistry {
             roleInstruction = "بنك أسئلة مع الخيارات والإجابة الصحيحة والتفسير ومستوى الصعوبة وربط كل سؤال بالصفحة المرجعية",
             outputContract = "رقم السؤال + الخيارات أو صيغة التوصيل/الترتيب + الإجابة: + التفسير: + الصعوبة: أو مصفوفة JSON",
             schemaSnippet = QuestionResponseContract.schemaJson,
-            quickInstructions = "نوّع الأسئلة بين اختيار من متعدد، صح أم خطأ، إكمال الفراغ، وترتيب مع تحديد conceptTag لكل سؤال."
+            quickInstructions = "نوّع الأسئلة بين الأنواع المطلوبة وحدّد conceptTag، وأدرج cognitiveLevel من (remember, understand, apply, analyze, evaluate, create) بما يطابق الأهداف المعتمدة للدرس دون اختراع مستويات غير مدعومة."
         ),
         PromptBlueprintSpec(
             id = "prompt_concepts",
@@ -275,6 +275,8 @@ object BookIndexPromptRegistry {
                           "sourceType": { "type": "STRING", "enum": ["BOOK_EXTRACTED", "AI_CREATED"] },
                           "sourcePages": { "type": "STRING" },
                           "conceptTag": { "type": "STRING" },
+                          "cognitiveLevel": { "type": "STRING", "enum": ["remember", "understand", "apply", "analyze", "evaluate", "create"] },
+                          "objectiveKeys": { "type": "ARRAY", "items": { "type": "STRING" } },
                           "body": { "type": "STRING" },
                           "checkpoint": {
                             "type": "OBJECT",
@@ -307,27 +309,27 @@ object BookIndexPromptRegistry {
                   "additionalProperties": false
                 }
             """.trimIndent(),
-            quickInstructions = "استخرج أنشطة الكتاب كما هي مع الصفحة والمصدر، ثم اقترح أنشطة جديدة منفصلة بوسم AI_CREATED. أخرج JSON صالحاً وفق المخطط ولا تنشئ أسئلة بنك جديدة."
+            quickInstructions = "استخرج أنشطة الكتاب كما هي مع الصفحة والمصدر، ثم اقترح أنشطة جديدة منفصلة بوسم AI_CREATED وحدد cognitiveLevel وobjectiveKeys لكل خطوة بحسب أهداف الدرس دون إجبار تغطية المستويات الستة. أخرج JSON صالحاً وفق المخطط ولا تنشئ أسئلة بنك جديدة."
         ),
         PromptBlueprintSpec(
             id = "prompt_assessment",
             task = TaskType.ASSESSMENT,
             titleAr = "بناء تقييم الدرس",
-            subtitleAr = "إعداد أداة تقييم مرتبطة بالمفاهيم والأهداف ومستويات الأداء",
+            subtitleAr = "إعداد أداة تقييم مرتبطة بالمفاهيم والأهداف ومستويات بلوم وسلالم التقدير",
             sourcePath = "prompts/book_indexing/assessment_builder.prompt.md",
-            roleInstruction = "بناء أداة تقييم متوازنة مرتبطة بأهداف الدرس",
-            outputContract = "جدول مواصفات مبسط، أسئلة متنوعة، مفاتيح الإجابة ومعايير التصحيح",
-            quickInstructions = "أنشئ تقييماً يقيس الأهداف والمفاهيم ولا يختبر معلومات خارج الدرس."
+            roleInstruction = "بناء أداة تقييم متوازنة مرتبطة بأهداف الدرس ومستويات بلوم المعدّل",
+            outputContract = "جدول مواصفات (الهدف × مستوى بلوم × عدد الأسئلة × الوزن)، أسئلة متنوعة، مفاتيح الإجابة ومعايير سلم تقدير (Rubric) للأسئلة المفتوحة",
+            quickInstructions = "أنشئ تقييماً يقيس الأهداف والمفاهيم ولا يختبر معلومات خارج الدرس. أضف جدول مواصفات مبسطاً حسب مستوى بلوم المعدّل (دون إجبار تغطية المستويات الستة) وسلالم تقدير واضحة قابلة للقياس للأسئلة المفتوحة."
         ),
         PromptBlueprintSpec(
             id = "prompt_remediation",
             task = TaskType.REMEDIATION,
             titleAr = "بناء المحتوى العلاجي",
-            subtitleAr = "تقوية مخصّصة مبنية على مؤشرات التقييم المجهّلة عند توفرها، أو دعم مفاهيمي عام عند غيابها",
+            subtitleAr = "تقوية مخصّصة مبنية حصرياً على مؤشرات تقييم المتعلّم المجهّلة وأخطائه في الدرس",
             sourcePath = "prompts/book_indexing/remediation_content.prompt.md",
-            roleInstruction = "إعداد محتوى علاجي مبني على مؤشرات التقييم المجهّلة عند توفرها، أو تقوية عامة للمفاهيم دون ذكر بيانات طلبة",
+            roleInstruction = "إعداد محتوى علاجي مخصّص مبني حصرياً على مؤشرات التقييم المجهّلة ونقاط الضعف المسجلة دون ذكر بيانات طلبة",
             outputContract = "المفهوم المستهدف، تشخيص مواضع الالتباس وفق المؤشرات، الشرح البديل، مثال محلول، تدريب متدرج وأسئلة تحقق",
-            quickInstructions = "حلّل مؤشرات التقييم المجهّلة المرفقة ووجّه الشرح البديل والتدريب المتدرج نحوها دون أي أسماء أو بيانات شخصية، وإن غابت الأدلة أنشئ تقوية عامة للمفاهيم الصعبة."
+            quickInstructions = "حلّل مؤشرات التقييم المجهّلة وأخطاء الأداء المرفقة ووجّه الشرح البديل والأمثلة المحلولة والتدريب المتدرج لمعالجتها بدقة دون أي أسماء أو بيانات شخصية."
         ),
         PromptBlueprintSpec(
             id = "prompt_content_review",
@@ -424,7 +426,7 @@ object BookIndexPromptRegistry {
                   "additionalProperties": false
                 }
             """.trimIndent(),
-            quickInstructions = "راجع المحتوى مقابل المصدر وخريطة التعلم والأسئلة؛ أخرج تقرير JSON وفق المخطط فقط، ولا تعدّل المحتوى أو تعتمد أو تنشر."
+            quickInstructions = "راجع المحتوى مقابل المصدر وخريطة التعلم والأسئلة؛ تحقّق من اتساق المستوى المعرفي (تصنيف بلوم المعدّل) بين الأسئلة والأهداف دون إجبار كل درس على المستويات الستة، ونبّه فقط عند تركّز الأسئلة في التذكر رغم وجود أهداف عليا. أخرج تقرير JSON وفق المخطط فقط، ولا تعدّل المحتوى أو تعتمد أو تنشر."
         ),
         PromptBlueprintSpec(
             id = "prompt_learner_report",

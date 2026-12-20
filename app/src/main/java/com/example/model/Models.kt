@@ -487,7 +487,8 @@ data class DraftRecord(
     val sourcePdfHash: String = "",
     val promptUsed: String = "",
     val responseSchemaJson: String = "",
-    val sourceIndexSha256: String = ""
+    val sourceIndexSha256: String = "",
+    val targetLearnerId: String = ""
 )
 
 data class LessonTextRecord(
@@ -940,6 +941,86 @@ enum class QuestionDifficulty(val id: String, val labelAr: String) {
     }
 }
 
+enum class BloomLevel(
+    val id: String,
+    val labelAr: String,
+    val order: Int,
+    val isHigherOrder: Boolean
+) {
+    REMEMBER("remember", "تذكّر", 1, false),
+    UNDERSTAND("understand", "فهم", 2, false),
+    APPLY("apply", "تطبيق", 3, false),
+    ANALYZE("analyze", "تحليل", 4, true),
+    EVALUATE("evaluate", "تقييم", 5, true),
+    CREATE("create", "إبداع", 6, true);
+
+    companion object {
+        val canonicalIds: List<String> = entries.map { it.id }
+
+        fun fromIdOrNull(raw: String?): BloomLevel? {
+            val norm = raw?.trim()?.lowercase().orEmpty()
+            if (norm.isBlank()) return null
+            return when (norm) {
+                "remember", "knowledge", "recall", "تذكر", "تذكّر", "حفظ" -> REMEMBER
+                "understand", "comprehension", "فهم", "استيعاب" -> UNDERSTAND
+                "apply", "application", "تطبيق" -> APPLY
+                "analyze", "analyse", "analysis", "تحليل" -> ANALYZE
+                "evaluate", "evaluation", "تقييم", "تقويم" -> EVALUATE
+                "create", "synthesis", "إبداع", "ابداع", "ابتكار", "تركيب" -> CREATE
+                else -> entries.firstOrNull { it.id == norm || it.labelAr == raw?.trim() }
+            }
+        }
+
+        /**
+         * Normalizes legacy English, Arabic, or compound labels (e.g. "فهم وتطبيق")
+         * to a canonical Revised Bloom's Taxonomy level id. Returns "" when unknown.
+         */
+        fun normalize(raw: String?): String {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isBlank()) return ""
+            fromIdOrNull(trimmed)?.let { return it.id }
+            val compact = trimmed.replace(" ", "")
+            return when {
+                compact.contains("فهموتطبيق") -> APPLY.id
+                else -> ""
+            }
+        }
+
+        fun normalizeOrDefault(raw: String?, default: BloomLevel = UNDERSTAND): String =
+            normalize(raw).ifBlank { default.id }
+    }
+}
+
+enum class ObjectivePriority(
+    val id: String,
+    val labelAr: String
+) {
+    CORE("CORE", "أساسي"),
+    ENRICHMENT("ENRICHMENT", "إثرائي");
+
+    companion object {
+        fun fromIdOrNull(raw: String?): ObjectivePriority? =
+            entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) }
+
+        /** Maps legacy HIGH/MEDIUM -> CORE and LOW -> ENRICHMENT while preserving canonical values. */
+        fun normalize(raw: String?, default: ObjectivePriority = CORE): String {
+            return when (raw?.trim()?.uppercase().orEmpty()) {
+                "CORE", "HIGH", "MEDIUM" -> CORE.id
+                "ENRICHMENT", "LOW" -> ENRICHMENT.id
+                else -> default.id
+            }
+        }
+    }
+}
+
+@Serializable
+data class RubricCriterion(
+    val id: String,
+    val title: String,
+    val maxPoints: Double,
+    val description: String = ""
+)
+
 @SerialInfo
 @Target(AnnotationTarget.PROPERTY)
 @Retention(AnnotationRetention.RUNTIME)
@@ -956,7 +1037,8 @@ data class QuestionContentPayload(
     val conceptId: String = "",
     val conceptKeys: List<String> = emptyList(),
     val rationale: String = "",
-    val sourcePages: String = ""
+    val sourcePages: String = "",
+    val cognitiveLevel: String = ""
 )
 
 @Serializable
@@ -1012,7 +1094,9 @@ data class QuestionItem(
     val sourceType: QuestionSourceType = QuestionSourceType.LEGACY_UNKNOWN,
     val includedInLessonPassQuiz: Boolean = false,
     val linkedConceptId: String = "",
-    val conceptKeys: List<String> = emptyList()
+    val conceptKeys: List<String> = emptyList(),
+    val cognitiveLevel: String = "",
+    val rubricCriteria: List<RubricCriterion> = emptyList()
 )
 
 data class LessonConceptOption(

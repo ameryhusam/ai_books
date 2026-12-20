@@ -153,6 +153,8 @@ fun QuestionBankScreen(
     hasWorkspace: Boolean,
     onAddManualQuestion: (QuestionType, String, List<String>, String, String, QuestionDifficulty, String) -> Unit,
     onUpdateQuestion: (String, QuestionType, String, List<String>, String, String, QuestionDifficulty, String, Boolean) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    onAddManualQuestionWithBloom: ((QuestionType, String, List<String>, String, String, QuestionDifficulty, String, String, List<com.example.model.RubricCriterion>) -> Unit)? = null,
+    onUpdateQuestionWithBloom: ((String, QuestionType, String, List<String>, String, String, QuestionDifficulty, String, Boolean, String, List<com.example.model.RubricCriterion>) -> Unit)? = null,
     onToggleReviewed: (String, Boolean) -> Unit,
     onSetLessonPassQuizMembership: (String, Boolean) -> Unit = { _, _ -> },
     onIncludeAllEligiblePassQuiz: (LessonRef) -> Unit = {},
@@ -198,6 +200,7 @@ fun QuestionBankScreen(
     var searchQuery by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf<QuestionType?>(null) }
     var selectedDifficulty by remember { mutableStateOf<QuestionDifficulty?>(null) }
+    var selectedBloomId by remember { mutableStateOf("") }
     var selectedSourceFilter by remember { mutableStateOf(QuestionSourceFilter.ALL) }
     var onlyCurrentLesson by remember { mutableStateOf(false) }
     var onlyLessonPassQuiz by remember { mutableStateOf(false) }
@@ -264,6 +267,7 @@ fun QuestionBankScreen(
         searchQuery,
         selectedType,
         selectedDifficulty,
+        selectedBloomId,
         selectedSourceFilter,
         onlyCurrentLesson,
         onlyLessonPassQuiz,
@@ -293,12 +297,14 @@ fun QuestionBankScreen(
             val matchesHierarchyLesson = selectedHierarchyLessonKey.isBlank() || item.lessonKey == selectedHierarchyLessonKey
             val matchesType = selectedType == null || item.type == selectedType
             val matchesDiff = selectedDifficulty == null || item.difficulty == selectedDifficulty
+            val matchesBloom = selectedBloomId.isBlank() ||
+                com.example.model.BloomLevel.normalize(item.cognitiveLevel) == selectedBloomId
             val matchesSearch = q.isEmpty() ||
                 item.prompt.contains(q, ignoreCase = true) ||
                 item.lessonTitle.contains(q, ignoreCase = true) ||
                 item.conceptTag.contains(q, ignoreCase = true) ||
                 item.rationale.contains(q, ignoreCase = true)
-            matchesSource && matchesLesson && matchesPassQuiz && matchesSubject && matchesBook && matchesUnit && matchesHierarchyLesson && matchesType && matchesDiff && matchesSearch
+            matchesSource && matchesLesson && matchesPassQuiz && matchesSubject && matchesBook && matchesUnit && matchesHierarchyLesson && matchesType && matchesDiff && matchesBloom && matchesSearch
         }
     }
 
@@ -888,6 +894,32 @@ fun QuestionBankScreen(
                     }
                 }
 
+                item(key = "qb_bloom_distribution") {
+                    val scopedQuestions = remember(questions, onlyCurrentLesson, selectedLesson) {
+                        questions.filter { q ->
+                            q.sourceType != QuestionSourceType.INTERACTIVE_CHECKPOINT &&
+                                !q.id.startsWith("q-int-") &&
+                                (!onlyCurrentLesson || selectedLesson == null ||
+                                    (q.bookKey == selectedLesson.bookKey && q.unitKey == selectedLesson.unitKey && q.lessonKey == selectedLesson.lessonKey))
+                        }
+                    }
+                    val scopedObjectives = remember(learningObjectives, onlyCurrentLesson, selectedLesson) {
+                        if (onlyCurrentLesson && selectedLesson != null) {
+                            learningObjectives.filter {
+                                it.bookKey == selectedLesson.bookKey &&
+                                    it.unitKey == selectedLesson.unitKey &&
+                                    it.lessonKey == selectedLesson.lessonKey
+                            }
+                        } else learningObjectives
+                    }
+                    com.example.ui.components.BloomDistributionCard(
+                        questions = scopedQuestions,
+                        objectives = scopedObjectives,
+                        selectedBloomId = selectedBloomId,
+                        onSelectBloom = { selectedBloomId = it }
+                    )
+                }
+
                 if (filtered.isEmpty()) {
                     item(key = "qb_empty") {
                         EduPanel(modifier = Modifier.fillMaxWidth()) {
@@ -1230,7 +1262,7 @@ fun QuestionBankScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(obj.title, style = MaterialTheme.typography.titleSmall, color = EduInk)
                                             Text(
-                                                text = "$lessonTitle • ${CurriculumDisplayFormatter.cognitiveLevelLabel(obj.cognitiveLevel)} • أولوية: ${obj.priority}",
+                                                text = "$lessonTitle • ${CurriculumDisplayFormatter.cognitiveLevelLabel(obj.cognitiveLevel)} • أولوية: ${CurriculumDisplayFormatter.objectivePriorityLabel(obj.priority)}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = EduMuted
                                             )
@@ -1440,8 +1472,12 @@ fun QuestionBankScreen(
             dialogTitle = "إضافة سؤال جديد",
             initialConcept = selectedLesson?.title.orEmpty(),
             onDismiss = { showAddDialog = false },
-            onSave = { type, prompt, options, correctAnswer, rationale, diff, conceptTag, _ ->
-                onAddManualQuestion(type, prompt, options, correctAnswer, rationale, diff, conceptTag)
+            onSave = { type, prompt, options, correctAnswer, rationale, diff, conceptTag, _, cognitiveLevel, rubricCriteria ->
+                if (onAddManualQuestionWithBloom != null) {
+                    onAddManualQuestionWithBloom(type, prompt, options, correctAnswer, rationale, diff, conceptTag, cognitiveLevel, rubricCriteria)
+                } else {
+                    onAddManualQuestion(type, prompt, options, correctAnswer, rationale, diff, conceptTag)
+                }
                 showAddDialog = false
             }
         )
@@ -1458,11 +1494,17 @@ fun QuestionBankScreen(
             initialRationale = qToEdit.rationale,
             initialConcept = qToEdit.conceptTag.ifBlank { qToEdit.lessonTitle },
             initialReviewed = qToEdit.reviewed,
+            initialCognitiveLevel = qToEdit.cognitiveLevel,
+            initialRubricCriteria = qToEdit.rubricCriteria,
             showReviewedToggle = true,
             preserveSourceText = qToEdit.sourceType == QuestionSourceType.BOOK_EXTRACTED,
             onDismiss = { editingQuestion = null },
-            onSave = { type, prompt, options, correctAnswer, rationale, diff, conceptTag, reviewed ->
-                onUpdateQuestion(qToEdit.id, type, prompt, options, correctAnswer, rationale, diff, conceptTag, reviewed)
+            onSave = { type, prompt, options, correctAnswer, rationale, diff, conceptTag, reviewed, cognitiveLevel, rubricCriteria ->
+                if (onUpdateQuestionWithBloom != null) {
+                    onUpdateQuestionWithBloom(qToEdit.id, type, prompt, options, correctAnswer, rationale, diff, conceptTag, reviewed, cognitiveLevel, rubricCriteria)
+                } else {
+                    onUpdateQuestion(qToEdit.id, type, prompt, options, correctAnswer, rationale, diff, conceptTag, reviewed)
+                }
                 editingQuestion = null
             }
         )
@@ -1589,6 +1631,12 @@ private fun QuestionBankCard(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
+                }
+                if (item.cognitiveLevel.isNotBlank()) {
+                    com.example.ui.components.BloomLevelBadge(
+                        rawLevel = item.cognitiveLevel,
+                        modifier = Modifier.testTag("question_bloom_badge_${item.id}")
+                    )
                 }
                 val conceptLabel = ConceptMasteryEngine.effectiveConceptTag(item)
                 if (conceptLabel.isNotBlank()) {
@@ -1830,10 +1878,12 @@ private fun QuestionEditorDialog(
     initialRationale: String = "",
     initialConcept: String = "",
     initialReviewed: Boolean = false,
+    initialCognitiveLevel: String = "",
+    initialRubricCriteria: List<com.example.model.RubricCriterion> = emptyList(),
     showReviewedToggle: Boolean = false,
     preserveSourceText: Boolean = false,
     onDismiss: () -> Unit,
-    onSave: (QuestionType, String, List<String>, String, String, QuestionDifficulty, String, Boolean) -> Unit
+    onSave: (QuestionType, String, List<String>, String, String, QuestionDifficulty, String, Boolean, String, List<com.example.model.RubricCriterion>) -> Unit
 ) {
     var type by remember { mutableStateOf(initialType) }
     var difficulty by remember { mutableStateOf(initialDifficulty) }
@@ -1843,6 +1893,8 @@ private fun QuestionEditorDialog(
     var rationale by remember { mutableStateOf(initialRationale) }
     var conceptTag by remember { mutableStateOf(initialConcept) }
     var reviewed by remember { mutableStateOf(initialReviewed) }
+    var cognitiveLevel by remember { mutableStateOf(com.example.model.BloomLevel.normalize(initialCognitiveLevel)) }
+    var rubricCriteria by remember { mutableStateOf(initialRubricCriteria) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1872,6 +1924,19 @@ private fun QuestionEditorDialog(
                         EduPill(text = d.labelAr, active = difficulty == d, onClick = { difficulty = d })
                     }
                 }
+                EduOrderedFilterDropdown(
+                    label = "المستوى المعرفي (تصنيف بلوم — اختياري)",
+                    options = buildList {
+                        add(EduDropdownOption("", "غير محدد", testTag = "question_editor_bloom_none"))
+                        com.example.model.BloomLevel.entries.forEach { lvl ->
+                            add(EduDropdownOption(lvl.id, lvl.labelAr, testTag = "question_editor_bloom_${lvl.id}"))
+                        }
+                    },
+                    selectedValue = cognitiveLevel,
+                    onSelect = { cognitiveLevel = it },
+                    activeHighlight = cognitiveLevel.isNotBlank(),
+                    testTag = "question_editor_bloom_dropdown"
+                )
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
@@ -1925,6 +1990,11 @@ private fun QuestionEditorDialog(
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
+                com.example.ui.components.RubricCriteriaEditorSection(
+                    questionType = type,
+                    criteria = rubricCriteria,
+                    onCriteriaChange = { rubricCriteria = it }
+                )
                 if (showReviewedToggle) {
                     Row(
                         modifier = Modifier
@@ -1965,7 +2035,7 @@ private fun QuestionEditorDialog(
                         QuestionType.MATCHING -> rawLines.joinToString(";")
                         else -> correctAnswer.trim()
                     }
-                    onSave(type, if (preserveSourceText) initialPrompt else prompt, opts, finalAnswer, rationale, difficulty, conceptTag.trim(), reviewed)
+                    onSave(type, if (preserveSourceText) initialPrompt else prompt, opts, finalAnswer, rationale, difficulty, conceptTag.trim(), reviewed, cognitiveLevel, rubricCriteria)
                 }
             ) {
                 Text("حفظ", color = EduGreenDark, fontWeight = FontWeight.Bold)
@@ -2599,9 +2669,9 @@ private fun TeacherResponseReviewCard(
     val suggestedPoints = response.aiSuggestedPoints
     val hasSuggestion = suggestedPoints != null
     val canAcceptSuggestion = hasSuggestion && !response.aiRequiresManualReview
-    val supportsAiSuggestion = response.questionType in setOf(
-        QuestionType.FIND_ERROR,
-        QuestionType.CORRECT_ERROR
+    val supportsAiSuggestion = QuestionGradingEngine.supportsAiGradingSuggestion(
+        type = response.questionType,
+        hasCustomRubric = response.hasCustomRubric
     )
 
     EduPanel(
@@ -2635,10 +2705,17 @@ private fun TeacherResponseReviewCard(
             Text("الطالب: $learnerDisplayName", style = MaterialTheme.typography.labelSmall, color = EduMuted)
             Text("إجابة الطالب", style = MaterialTheme.typography.labelMedium, color = EduMuted)
             Text(response.learnerResponse.ifBlank { "لم يكتب الطالب إجابة." }, style = MaterialTheme.typography.bodyMedium, color = EduInk)
+            if (response.rubricCriteria.isNotEmpty()) {
+                com.example.ui.components.RubricCriteriaReadOnlyRow(criteria = response.rubricCriteria)
+            }
             if (!supportsAiSuggestion) {
                 Surface(shape = RoundedCornerShape(8.dp), color = EduBg) {
                     Text(
-                        text = "هذا السؤال يخضع للتصحيح اليدوي المباشر من المعلم (بدون اقتراح AI).",
+                        text = if (response.questionType == QuestionType.SHORT_ANSWER) {
+                            "هذا السؤال يخضع للتصحيح اليدوي حالياً. أضف سلم تقدير (Rubric) للسؤال من بنك الأسئلة لتفعيل اقتراح AI."
+                        } else {
+                            "هذا السؤال يخضع للتصحيح اليدوي المباشر من المعلم (بدون اقتراح AI)."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = EduMuted,
                         modifier = Modifier
@@ -2879,9 +2956,9 @@ private fun LearningObjectiveEditorDialog(
     initialTitle: String = "",
     initialDescription: String = "",
     initialIndicator: String = "",
-    initialLevel: String = "فهم وتطبيق",
+    initialLevel: String = "understand",
     initialEvidence: String = "",
-    initialPriority: String = "MEDIUM",
+    initialPriority: String = "CORE",
     isEditing: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (String, String, String, String, String, String, String) -> Unit
@@ -2890,23 +2967,10 @@ private fun LearningObjectiveEditorDialog(
     var title by remember { mutableStateOf(initialTitle) }
     var description by remember { mutableStateOf(initialDescription) }
     var indicator by remember { mutableStateOf(initialIndicator) }
-    var level by remember { mutableStateOf(initialLevel.ifBlank { "فهم وتطبيق" }) }
+    var level by remember { mutableStateOf(com.example.model.BloomLevel.normalizeOrDefault(initialLevel)) }
     var evidence by remember { mutableStateOf(initialEvidence) }
-    var priority by remember { mutableStateOf(initialPriority) }
+    var priority by remember { mutableStateOf(com.example.model.ObjectivePriority.normalize(initialPriority)) }
     var titleTouched by remember { mutableStateOf(false) }
-
-    val bloomLevels = remember(initialLevel) {
-        val base = listOf(
-            "تذكر",
-            "فهم",
-            "تطبيق",
-            "فهم وتطبيق",
-            "تحليل",
-            "تقويم",
-            "ابتكار"
-        )
-        if (initialLevel.isNotBlank() && initialLevel !in base) listOf(initialLevel) + base else base
-    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2957,9 +3021,9 @@ private fun LearningObjectiveEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 EduOrderedFilterDropdown(
-                    label = "المستوى المعرفي (تصنيف بلوم)",
-                    options = bloomLevels.map { lvl ->
-                        EduDropdownOption(lvl, lvl, testTag = "objective_bloom_$lvl")
+                    label = "المستوى المعرفي (تصنيف بلوم المعدّل)",
+                    options = com.example.model.BloomLevel.entries.map { lvl ->
+                        EduDropdownOption(lvl.id, lvl.labelAr, testTag = "objective_bloom_${lvl.id}")
                     },
                     selectedValue = level,
                     onSelect = { level = it },
@@ -2967,12 +3031,10 @@ private fun LearningObjectiveEditorDialog(
                 )
                 EduOrderedFilterDropdown(
                     label = "الأولوية",
-                    options = listOf(
-                        EduDropdownOption("HIGH", "مرتفعة (HIGH)"),
-                        EduDropdownOption("MEDIUM", "متوسطة (MEDIUM)"),
-                        EduDropdownOption("LOW", "منخفضة (LOW)")
-                    ),
-                    selectedValue = priority.uppercase(),
+                    options = com.example.model.ObjectivePriority.entries.map { p ->
+                        EduDropdownOption(p.id, p.labelAr, testTag = "objective_priority_${p.id.lowercase()}")
+                    },
+                    selectedValue = priority,
                     onSelect = { priority = it },
                     testTag = "objective_editor_priority_dropdown"
                 )

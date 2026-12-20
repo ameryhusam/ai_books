@@ -254,6 +254,9 @@ class FirestoreSyncRepository(
             val safePromptUsed = draft.promptUsed.take(100_000)
             val safeResponseSchemaJson = draft.responseSchemaJson.take(100_000)
             val safeSourceIndexSha256 = normalizeSha256(draft.sourceIndexSha256, "sourceIndexSha256")
+            val safeTargetLearnerId = if (draft.task == TaskType.REMEDIATION) {
+                draft.targetLearnerId.trim().take(96)
+            } else ""
 
             val docRef = requireFirestore().collection("users")
                 .document(uid)
@@ -276,6 +279,7 @@ class FirestoreSyncRepository(
                         "promptUsed" to safePromptUsed,
                         "responseSchemaJson" to safeResponseSchemaJson,
                         "sourceIndexSha256" to safeSourceIndexSha256,
+                        "targetLearnerId" to safeTargetLearnerId,
                         "status" to safeStatus,
                         "version" to safeVersion,
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -304,6 +308,7 @@ class FirestoreSyncRepository(
                         "promptUsed" to safePromptUsed,
                         "responseSchemaJson" to safeResponseSchemaJson,
                         "sourceIndexSha256" to safeSourceIndexSha256,
+                        "targetLearnerId" to safeTargetLearnerId,
                         "status" to safeStatus,
                         "version" to safeVersion,
                         "createdAt" to FieldValue.serverTimestamp(),

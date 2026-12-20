@@ -179,7 +179,8 @@ data class DraftEntity(
     @ColumnInfo(name = "source_pdf_hash", defaultValue = "''") val sourcePdfHash: String = "",
     @ColumnInfo(name = "prompt_used", defaultValue = "''") val promptUsed: String = "",
     @ColumnInfo(name = "response_schema_json", defaultValue = "''") val responseSchemaJson: String = "",
-    @ColumnInfo(name = "source_index_sha256", defaultValue = "''") val sourceIndexSha256: String = ""
+    @ColumnInfo(name = "source_index_sha256", defaultValue = "''") val sourceIndexSha256: String = "",
+    @ColumnInfo(name = "target_learner_id", defaultValue = "''") val targetLearnerId: String = ""
 )
 
 @Entity(
@@ -286,7 +287,9 @@ data class QuestionEntity(
     @ColumnInfo(name = "response_schema_json", defaultValue = "''") val responseSchemaJson: String = "",
     @ColumnInfo(name = "source_index_sha256", defaultValue = "''") val sourceIndexSha256: String = "",
     @ColumnInfo(name = "source_type", defaultValue = "'LEGACY_UNKNOWN'") val sourceType: String = "LEGACY_UNKNOWN",
-    @ColumnInfo(name = "included_in_lesson_pass_quiz", defaultValue = "0") val includedInLessonPassQuiz: Boolean = false
+    @ColumnInfo(name = "included_in_lesson_pass_quiz", defaultValue = "0") val includedInLessonPassQuiz: Boolean = false,
+    @ColumnInfo(name = "cognitive_level", defaultValue = "''") val cognitiveLevel: String = "",
+    @ColumnInfo(name = "rubric_json", defaultValue = "''") val rubricJson: String = ""
 )
 
 @Entity(
@@ -896,6 +899,7 @@ interface EduMiniDao {
           AND unit_key = :unitKey
           AND lesson_key = :lessonKey
           AND task = :task
+          AND target_learner_id = :targetLearnerId
         """
     )
     suspend fun getMaxDraftVersion(
@@ -904,7 +908,8 @@ interface EduMiniDao {
         bookKey: String,
         unitKey: String,
         lessonKey: String,
-        task: String
+        task: String,
+        targetLearnerId: String = ""
     ): Int
 
     @Query("UPDATE generation_drafts SET status = :status WHERE id = :draftId")
@@ -1103,7 +1108,9 @@ interface EduMiniDao {
             difficulty = :difficulty,
             concept_tag = :conceptTag,
             type = :type,
-            reviewed = :reviewed
+            reviewed = :reviewed,
+            cognitive_level = :cognitiveLevel,
+            rubric_json = :rubricJson
         WHERE id = :questionId
         """
     )
@@ -1116,7 +1123,9 @@ interface EduMiniDao {
         difficulty: String,
         conceptTag: String,
         type: String,
-        reviewed: Boolean
+        reviewed: Boolean,
+        cognitiveLevel: String = "",
+        rubricJson: String = ""
     )
 
     @Query("UPDATE questions SET concept_tag = :conceptTag WHERE id = :questionId")
@@ -1721,7 +1730,7 @@ interface EduMiniDao {
         UserAccountEntity::class,
         ParentStudentLinkEntity::class
     ],
-    version = 30,
+    version = 32,
     exportSchema = true
 )
 abstract class EduMiniDatabase : RoomDatabase() {
@@ -1965,6 +1974,25 @@ abstract class EduMiniDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_30_31 = object : Migration(30, 31) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE generation_drafts ADD COLUMN target_learner_id TEXT NOT NULL DEFAULT ''"
+                )
+            }
+        }
+
+        val MIGRATION_31_32 = object : Migration(31, 32) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE questions ADD COLUMN cognitive_level TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE questions ADD COLUMN rubric_json TEXT NOT NULL DEFAULT ''"
+                )
+            }
+        }
+
         @Volatile
         private var instance: EduMiniDatabase? = null
 
@@ -1975,7 +2003,7 @@ abstract class EduMiniDatabase : RoomDatabase() {
                     EduMiniDatabase::class.java,
                     "edu-mini-local.db"
                 )
-                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30)
+                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32)
                     .fallbackToDestructiveMigration(true)
                     .fallbackToDestructiveMigrationOnDowngrade(true)
                     .addCallback(CurriculumCatalogSeedCallback())

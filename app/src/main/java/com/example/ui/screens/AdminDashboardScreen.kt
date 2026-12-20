@@ -303,7 +303,7 @@ fun AdminDashboardScreen(
                         value = classQuery,
                         onValueChange = { classQuery = it },
                         placeholder = {
-                            Text("ابحث برمز الصف أو اسمه (مثل G04)...", style = MaterialTheme.typography.bodySmall)
+                            Text("ابحث باسم الصف الدراسي (مثل الصف الرابع)...", style = MaterialTheme.typography.bodySmall)
                         },
                         leadingIcon = {
                             Icon(Icons.Rounded.Search, contentDescription = null, tint = EduMuted)
@@ -950,7 +950,7 @@ private fun ClassroomCard(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = "حذف الصف ${classroom.gradeKey}",
+                    contentDescription = "حذف ${com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(classroom.gradeKey)}",
                     tint = EduRed,
                     modifier = Modifier.size(19.dp)
                 )
@@ -1217,18 +1217,19 @@ private fun AddClassroomDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (suggested.isNotEmpty()) {
-                    Text("اختيار سريع لرمز الصف:", style = MaterialTheme.typography.labelSmall, color = EduMuted)
+                    Text("اختيار سريع للصف الدراسي:", style = MaterialTheme.typography.labelSmall, color = EduMuted)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         suggested.take(6).forEach { code ->
+                            val gradeLabel = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(code)
                             EduPill(
-                                text = code,
+                                text = gradeLabel,
                                 active = normalized == code,
                                 onClick = {
                                     gradeKey = code
-                                    if (title.isBlank()) title = "الصف $code"
+                                    if (title.isBlank()) title = gradeLabel
                                 },
                                 testTag = "admin_quick_grade_$code"
                             )
@@ -1238,11 +1239,12 @@ private fun AddClassroomDialog(
                 OutlinedTextField(
                     value = gradeKey,
                     onValueChange = { gradeKey = it },
-                    label = { Text("رمز الصف / الفصل (مثل G05 أو G04-A)") },
+                    label = { Text("معرّف الصف / الفصل (يُعبّأ تلقائياً)") },
+                    placeholder = { Text("مثال: الصف الخامس الأساسي") },
                     singleLine = true,
                     isError = duplicateError,
                     supportingText = if (duplicateError) {
-                        { Text("هذا الرمز مستخدم مسبقاً", color = EduRed) }
+                        { Text("هذا الصف مُضاف مسبقاً", color = EduRed) }
                     } else null,
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(

@@ -41,8 +41,11 @@ data class ExamLaunchValidationResult(
 
 /**
  * Enforces strict separation between:
- * 1) Lesson pass quizzes: reviewed BOOK_EXTRACTED textbook questions ONLY.
- * 2) Formal timed exams: AI_GENERATED reviewed questions (by default), validated at both creation AND launch time.
+ * 1) Lesson pass quizzes: explicitly selected (`includedInLessonPassQuiz == true`) reviewed
+ *    MCQ / TRUE_FALSE non-checkpoint questions with a non-blank correctAnswer (via
+ *    [filterSelectedLessonPassQuizQuestions]).
+ * 2) Formal timed exams: AI_GENERATED reviewed questions (by default), validated at both
+ *    creation AND launch time.
  */
 object LessonQuizSourcePolicy {
 
@@ -93,6 +96,10 @@ object LessonQuizSourcePolicy {
         question.includedInLessonPassQuiz && isEligibleForLessonPassQuiz(question, targetLesson)
     }
 
+    @Deprecated(
+        message = "Replaced by filterSelectedLessonPassQuizQuestions which enforces explicit teacher selection with no fallback.",
+        replaceWith = ReplaceWith("filterSelectedLessonPassQuizQuestions(lessonQuestions)")
+    )
     fun resolveLessonPassQuizQuestions(
         lessonQuestions: List<QuestionItem>,
         linkedBookQuestionIds: List<String> = emptyList()

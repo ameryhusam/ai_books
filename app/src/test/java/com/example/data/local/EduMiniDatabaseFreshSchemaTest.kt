@@ -38,7 +38,20 @@ class EduMiniDatabaseFreshSchemaTest {
 
         try {
             val sqlite = database.openHelper.writableDatabase
-            assertEquals(30, sqlite.version)
+            assertEquals(32, sqlite.version)
+            val draftColumns = buildSet {
+                sqlite.query("PRAGMA table_info(generation_drafts)").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(1))
+                }
+            }
+            assertTrue(draftColumns.contains("target_learner_id"))
+            val bloomQuestionColumns = buildSet {
+                sqlite.query("PRAGMA table_info(questions)").use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(1))
+                }
+            }
+            assertTrue(bloomQuestionColumns.contains("cognitive_level"))
+            assertTrue(bloomQuestionColumns.contains("rubric_json"))
 
             val tables = buildSet {
                 sqlite.query(
@@ -782,6 +795,121 @@ class EduMiniDatabaseFreshSchemaTest {
                     }
                 }
                 assertEquals("Column mismatch on table $tableName after 22->30 chained migration", expectedColumns, actualColumns)
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migration30To31PreservesExistingDraftsWithDefaultEmptyTargetLearnerId() {
+        val dbName = "migration-30-31-test.db"
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(dbName)
+        val schemaDir = listOf(
+            java.io.File("schemas/com.example.data.local.EduMiniDatabase"),
+            java.io.File("app/schemas/com.example.data.local.EduMiniDatabase")
+        ).first { it.isDirectory }
+        val schema30Db = Json.parseToJsonElement(
+            java.io.File(schemaDir, "30.json").readText(Charsets.UTF_8)
+        ).jsonObject["database"]!!.jsonObject
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(30) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        schema30Db["entities"]!!.jsonArray.forEach { entityEl ->
+                            val entityObj = entityEl.jsonObject
+                            val tableName = entityObj["tableName"]!!.jsonPrimitive.content
+                            val createSql = entityObj["createSql"]!!.jsonPrimitive.content
+                                .replace("\${TABLE_NAME}", tableName)
+                            db.execSQL(createSql)
+                            entityObj["indices"]?.jsonArray?.forEach { idxEl ->
+                                val idxSql = idxEl.jsonObject["createSql"]!!.jsonPrimitive.content
+                                    .replace("\${TABLE_NAME}", tableName)
+                                db.execSQL(idxSql)
+                            }
+                        }
+                        db.execSQL(
+                            """
+                            INSERT INTO generation_drafts (id, workspace_id, grade_key, book_key, unit_key, lesson_key, task, title, provider, model, created_at, content, status, version)
+                            VALUES ('draft-30', 'ws-30', 'G07', 'SCI', 'u1', 'l1', 'explanation', 'شرح', 'GEMINI', 'gemini-2.5-flash', '2026-12-01T00:00:00Z', 'نص شرح قديم', 'PUBLISHED', 1)
+                            """.trimIndent()
+                        )
+                    }
+
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val db = helper.writableDatabase
+            EduMiniDatabase.MIGRATION_30_31.migrate(db)
+
+            db.query("SELECT id, content, status, target_learner_id FROM generation_drafts WHERE id = 'draft-30'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("draft-30", cursor.getString(0))
+                assertEquals("نص شرح قديم", cursor.getString(1))
+                assertEquals("PUBLISHED", cursor.getString(2))
+                assertEquals("", cursor.getString(3))
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migration31To32PreservesExistingQuestionsWithDefaultEmptyBloomAndRubric() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_31_32_test_${System.nanoTime()}.db"
+        val schemaJson = java.io.File("schemas/com.example.data.local.EduMiniDatabase/31.json").let { f ->
+            if (f.exists()) f.readText()
+            else java.io.File("app/schemas/com.example.data.local.EduMiniDatabase/31.json").readText()
+        }
+        val root = kotlinx.serialization.json.Json.parseToJsonElement(schemaJson).jsonObject
+        val entities = root["database"]!!.jsonObject["entities"]!!.jsonArray
+        val helper = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(
+            androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(31) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        entities.forEach { el ->
+                            val entityObj = el.jsonObject
+                            val tableName = entityObj["tableName"]!!.jsonPrimitive.content
+                            val createSql = entityObj["createSql"]!!.jsonPrimitive.content
+                                .replace("\${TABLE_NAME}", tableName)
+                            db.execSQL(createSql)
+                            entityObj["indices"]?.jsonArray?.forEach { idxEl ->
+                                val idxSql = idxEl.jsonObject["createSql"]!!.jsonPrimitive.content
+                                    .replace("\${TABLE_NAME}", tableName)
+                                db.execSQL(idxSql)
+                            }
+                        }
+                        db.execSQL(
+                            """
+                            INSERT INTO questions (id, workspace_id, grade_key, book_key, unit_key, lesson_key, lesson_title, type, prompt, options_json, correct_answer, rationale, difficulty, fingerprint, reviewed, created_at, concept_tag)
+                            VALUES ('q-31', 'ws-31', 'G07', 'SCI', 'u1', 'l1', 'الخلية', 'mcq', 'ما وحدة البناء؟', '["الخلية","الذرة"]', 'الخلية', 'تعريف', 'easy', 'fp-31', 1, '2026-12-01T00:00:00Z', 'الخلية')
+                            """.trimIndent()
+                        )
+                    }
+
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val db = helper.writableDatabase
+            EduMiniDatabase.MIGRATION_31_32.migrate(db)
+
+            db.query("SELECT id, prompt, cognitive_level, rubric_json FROM questions WHERE id = 'q-31'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("q-31", cursor.getString(0))
+                assertEquals("ما وحدة البناء؟", cursor.getString(1))
+                assertEquals("", cursor.getString(2))
+                assertEquals("", cursor.getString(3))
             }
         } finally {
             helper.close()

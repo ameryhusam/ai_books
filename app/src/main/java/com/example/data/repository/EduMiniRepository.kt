@@ -3094,17 +3094,20 @@ class EduMiniRepository(
         sourceText: String,
         status: DraftStatus = DraftStatus.DRAFT,
         generation: com.example.model.GeneratedResult? = null,
-        expectedLatestVersion: Int? = null
+        expectedLatestVersion: Int? = null,
+        targetLearnerId: String = ""
     ): DraftRecord {
         val persist = suspend {
             val canonicalWorkspaceId = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
+            val scopedTargetLearnerId = if (task == TaskType.REMEDIATION) targetLearnerId.trim() else ""
             val maxVer = dao.getMaxDraftVersion(
                 workspaceId = canonicalWorkspaceId,
                 legacyRootPath = lesson.rootPath,
                 bookKey = lesson.bookKey,
                 unitKey = lesson.unitKey,
                 lessonKey = lesson.lessonKey,
-                task = task.id
+                task = task.id,
+                targetLearnerId = scopedTargetLearnerId
             )
             if (expectedLatestVersion != null && maxVer != expectedLatestVersion) {
                 throw StaleDraftRevisionException(expectedLatestVersion, maxVer, task)
@@ -3141,7 +3144,8 @@ class EduMiniRepository(
                 sourcePdfHash = generation?.sourcePdfHash.orEmpty(),
                 promptUsed = generation?.promptUsed.orEmpty(),
                 responseSchemaJson = generation?.responseSchemaJson.orEmpty(),
-                sourceIndexSha256 = sourceIndexSha256
+                sourceIndexSha256 = sourceIndexSha256,
+                targetLearnerId = scopedTargetLearnerId
             )
             dao.insertDraft(
                 DraftEntity(
@@ -3169,7 +3173,8 @@ class EduMiniRepository(
                     sourcePdfHash = record.sourcePdfHash,
                     promptUsed = record.promptUsed,
                     responseSchemaJson = record.responseSchemaJson,
-                    sourceIndexSha256 = record.sourceIndexSha256
+                    sourceIndexSha256 = record.sourceIndexSha256,
+                    targetLearnerId = record.targetLearnerId
                 )
             )
             record
@@ -3209,7 +3214,8 @@ class EduMiniRepository(
                 sourcePdfHash = draft.sourcePdfHash,
                 promptUsed = draft.promptUsed,
                 responseSchemaJson = draft.responseSchemaJson,
-                sourceIndexSha256 = draft.sourceIndexSha256
+                sourceIndexSha256 = draft.sourceIndexSha256,
+                targetLearnerId = draft.targetLearnerId
             )
         )
     }
@@ -3271,7 +3277,8 @@ class EduMiniRepository(
                             sourcePdfHash = cloudDraft.sourcePdfHash,
                             promptUsed = cloudDraft.promptUsed,
                             responseSchemaJson = cloudDraft.responseSchemaJson,
-                            sourceIndexSha256 = cloudDraft.sourceIndexSha256
+                            sourceIndexSha256 = cloudDraft.sourceIndexSha256,
+                            targetLearnerId = cloudDraft.targetLearnerId
                         )
                     )
                     draftsImported++
@@ -4215,6 +4222,23 @@ class EduMiniRepository(
     fun observeLearningObjectivesForWorkspace(workspaceId: String): Flow<List<com.example.data.local.LearningObjectiveEntity>> =
         if (workspaceId.isBlank()) flowOf(emptyList()) else dao.observeLearningObjectivesForWorkspace(workspaceId)
 
+    suspend fun getLessonObjectivesSnapshot(
+        workspaceId: String,
+        lesson: LessonRef,
+        approvedOnly: Boolean = true
+    ): List<com.example.data.local.LearningObjectiveEntity> {
+        val canonicalWs = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
+        if (canonicalWs.isBlank()) return emptyList()
+        return dao.observeLearningObjectivesForLesson(
+            workspaceId = canonicalWs,
+            bookKey = lesson.bookKey,
+            unitKey = lesson.unitKey,
+            lessonKey = lesson.lessonKey
+        ).first().let { list ->
+            if (approvedOnly) list.filter { it.reviewStatus == "APPROVED" } else list
+        }
+    }
+
     suspend fun createLearningObjective(
         workspaceId: String,
         lesson: LessonRef,
@@ -4247,9 +4271,9 @@ class EduMiniRepository(
                 title = title.trim(),
                 description = description.trim(),
                 performanceIndicator = performanceIndicator.trim(),
-                cognitiveLevel = cognitiveLevel.trim().ifBlank { "فهم وتطبيق" },
+                cognitiveLevel = com.example.model.BloomLevel.normalizeOrDefault(cognitiveLevel),
                 sourceEvidence = sourceEvidence.trim().ifBlank { lesson.title },
-                priority = priority.trim().uppercase().ifBlank { "MEDIUM" },
+                priority = com.example.model.ObjectivePriority.normalize(priority),
                 reviewStatus = "APPROVED",
                 createdAt = now,
                 approvedAt = now,
@@ -4276,9 +4300,9 @@ class EduMiniRepository(
                 title = title.trim(),
                 description = description.trim(),
                 performanceIndicator = performanceIndicator.trim(),
-                cognitiveLevel = cognitiveLevel.trim().ifBlank { "فهم وتطبيق" },
+                cognitiveLevel = com.example.model.BloomLevel.normalizeOrDefault(cognitiveLevel),
                 sourceEvidence = sourceEvidence.trim(),
-                priority = priority.trim().uppercase().ifBlank { "MEDIUM" }
+                priority = com.example.model.ObjectivePriority.normalize(priority)
             ) == 1
         ) {
             "تعذر تحديث الهدف التعليمي."
@@ -4770,7 +4794,9 @@ class EduMiniRepository(
         correctAnswer: String,
         rationale: String,
         difficulty: QuestionDifficulty,
-        conceptTag: String = ""
+        conceptTag: String = "",
+        cognitiveLevel: String = "",
+        rubricCriteria: List<com.example.model.RubricCriterion> = emptyList()
     ): QuestionItem {
         val canonicalWs = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
         val indexSha = dao.getWorkspaceIndexForBook(canonicalWs, lesson.bookKey)?.indexSha256.orEmpty()
@@ -4794,7 +4820,9 @@ class EduMiniRepository(
             createdAt = Instant.now().toString(),
             conceptTag = conceptTag.trim().ifBlank { lesson.title },
             sourceIndexSha256 = indexSha,
-            sourceType = QuestionSourceType.MANUAL
+            sourceType = QuestionSourceType.MANUAL,
+            cognitiveLevel = com.example.model.BloomLevel.normalize(cognitiveLevel),
+            rubricCriteria = rubricCriteria
         )
         dao.insertQuestions(listOf(item.toEntity()))
         return item
@@ -4809,7 +4837,9 @@ class EduMiniRepository(
         rationale: String,
         difficulty: QuestionDifficulty,
         conceptTag: String,
-        reviewed: Boolean
+        reviewed: Boolean,
+        cognitiveLevel: String = "",
+        rubricCriteria: List<com.example.model.RubricCriterion> = emptyList()
     ) {
         val cleanOpts = options.map { it.trim() }.filter { it.isNotBlank() }
         dao.updateQuestionDetails(
@@ -4821,7 +4851,9 @@ class EduMiniRepository(
             difficulty = difficulty.id,
             conceptTag = conceptTag.trim(),
             type = type.id,
-            reviewed = reviewed
+            reviewed = reviewed,
+            cognitiveLevel = com.example.model.BloomLevel.normalize(cognitiveLevel),
+            rubricJson = if (rubricCriteria.isEmpty()) "" else json.encodeToString(rubricCriteria)
         )
     }
 
@@ -5228,7 +5260,8 @@ class EduMiniRepository(
                     sourcePdfHash = d.sourcePdfHash,
                     promptUsed = d.promptUsed,
                     responseSchemaJson = d.responseSchemaJson,
-                    sourceIndexSha256 = d.sourceIndexSha256
+                    sourceIndexSha256 = d.sourceIndexSha256,
+                    targetLearnerId = d.targetLearnerId
                 )
             )
         }
@@ -5260,7 +5293,9 @@ class EduMiniRepository(
                         responseSchemaJson = q.responseSchemaJson,
                         sourceIndexSha256 = q.sourceIndexSha256,
                         sourceType = q.sourceType,
-                        includedInLessonPassQuiz = q.includedInLessonPassQuiz
+                        includedInLessonPassQuiz = q.includedInLessonPassQuiz,
+                        cognitiveLevel = com.example.model.BloomLevel.normalize(q.cognitiveLevel),
+                        rubricJson = q.rubricJson
                     )
                 }
             )
@@ -5310,7 +5345,8 @@ class EduMiniRepository(
                     title = objective.title,
                     description = objective.description,
                     performanceIndicator = objective.performanceIndicator,
-                    cognitiveLevel = objective.cognitiveLevel,
+                    cognitiveLevel = com.example.model.BloomLevel.normalize(objective.cognitiveLevel)
+                        .ifBlank { objective.cognitiveLevel.trim() },
                     sourceEvidence = objective.sourceEvidence,
                     priority = objective.priority,
                     reviewStatus = objective.reviewStatus,
@@ -6166,7 +6202,8 @@ class EduMiniRepository(
         sourcePdfHash = sourcePdfHash,
         promptUsed = promptUsed,
         responseSchemaJson = responseSchemaJson,
-        sourceIndexSha256 = sourceIndexSha256
+        sourceIndexSha256 = sourceIndexSha256,
+        targetLearnerId = targetLearnerId
     )
 
     private fun LessonTextEntity.toModel() = LessonTextRecord(
@@ -6216,7 +6253,12 @@ class EduMiniRepository(
             responseSchemaJson = responseSchemaJson,
             sourceIndexSha256 = sourceIndexSha256,
             sourceType = QuestionSourceType.fromId(sourceType),
-            includedInLessonPassQuiz = includedInLessonPassQuiz
+            includedInLessonPassQuiz = includedInLessonPassQuiz,
+            cognitiveLevel = com.example.model.BloomLevel.normalize(cognitiveLevel),
+            rubricCriteria = runCatching {
+                if (rubricJson.isBlank()) emptyList()
+                else json.decodeFromString<List<com.example.model.RubricCriterion>>(rubricJson)
+            }.getOrDefault(emptyList())
         )
     }
 
@@ -6245,7 +6287,9 @@ class EduMiniRepository(
         responseSchemaJson = responseSchemaJson,
         sourceIndexSha256 = sourceIndexSha256,
         sourceType = sourceType.id,
-        includedInLessonPassQuiz = includedInLessonPassQuiz
+        includedInLessonPassQuiz = includedInLessonPassQuiz,
+        cognitiveLevel = com.example.model.BloomLevel.normalize(cognitiveLevel),
+        rubricJson = if (rubricCriteria.isEmpty()) "" else json.encodeToString(rubricCriteria)
     )
 
     private fun QuestionAttemptEntity.toModel() = QuestionAttemptRecord(

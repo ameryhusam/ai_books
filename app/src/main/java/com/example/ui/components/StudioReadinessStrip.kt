@@ -134,8 +134,7 @@ fun StudioLessonReadinessStrip(
             TaskType.WORKED_EXAMPLES to "أمثلة محلولة",
             TaskType.LESSON_REVIEW to "مراجعة وأخطاء",
             TaskType.DIFFICULTY_ADAPTER to "تكييف الصعوبة",
-            TaskType.ASSESSMENT to "التقييم",
-            TaskType.REMEDIATION to "العلاج والتقوية"
+            TaskType.ASSESSMENT to "التقييم"
         ).map { (taskType, shortLabel) ->
             resolveNode(taskType, shortLabel, lessonDrafts, lessonPackages, hasStoredLessonText)
         }
@@ -251,7 +250,8 @@ fun StudioLessonReadinessStrip(
             }
         }
 
-        AnimatedVisibility(visible = showExtendedStages || activeInExtended) {
+        val isRemediationActive = activeTask == TaskType.REMEDIATION
+        AnimatedVisibility(visible = showExtendedStages || activeInExtended || isRemediationActive) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(EduSpacing.xxs + 2.dp),
                 verticalArrangement = Arrangement.spacedBy(EduSpacing.xxs + 2.dp),
@@ -263,6 +263,38 @@ fun StudioLessonReadinessStrip(
                         isSelected = node.task == activeTask,
                         onClick = { onSelectTask(node.task) }
                     )
+                }
+                Surface(
+                    shape = RoundedCornerShape(EduRadii.sm),
+                    color = if (isRemediationActive) EduPurple.copy(alpha = 0.14f) else EduOrange.copy(alpha = 0.10f),
+                    border = BorderStroke(
+                        width = if (isRemediationActive) 1.5.dp else 1.dp,
+                        color = if (isRemediationActive) EduPurple else EduOrange.copy(alpha = 0.5f)
+                    ),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(EduRadii.sm))
+                        .minimumInteractiveComponentSize()
+                        .clickable { onSelectTask(TaskType.REMEDIATION) }
+                        .testTag("studio_readiness_chip_remediation")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.EditNote,
+                            contentDescription = "العلاج والتقوية: مخصّص حسب تقييم كل طالب",
+                            tint = if (isRemediationActive) EduPurple else EduInk,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "العلاج والتقوية • حسب تقييم كل طالب",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isRemediationActive) EduPurple else EduInk,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }

@@ -69,7 +69,8 @@ data class BackupDraftDto(
     val sourcePdfHash: String = "",
     val promptUsed: String = "",
     val responseSchemaJson: String = "",
-    val sourceIndexSha256: String = ""
+    val sourceIndexSha256: String = "",
+    val targetLearnerId: String = ""
 )
 
 @Serializable
@@ -98,7 +99,9 @@ data class BackupQuestionDto(
     val responseSchemaJson: String = "",
     val sourceIndexSha256: String = "",
     val sourceType: String = "LEGACY_UNKNOWN",
-    val includedInLessonPassQuiz: Boolean = false
+    val includedInLessonPassQuiz: Boolean = false,
+    val cognitiveLevel: String = "",
+    val rubricJson: String = ""
 )
 
 @Serializable
@@ -451,7 +454,7 @@ data class BackupCurriculumSubjectComponentDto(
 
 @Serializable
 data class EduMiniBackupBundle(
-    val formatVersion: String = "edu-mini-backup-1.6",
+    val formatVersion: String = "edu-mini-backup-1.7",
     val backupScope: String = "LOCAL_FULL",
     val exportedAt: String = "",
     val workspaceId: String = "",
@@ -851,6 +854,11 @@ object WorkspaceExporter {
                                 put("sourceIndexSha256", q.sourceIndexSha256)
                                 put("sourceType", q.sourceType.id)
                                 put("includedInLessonPassQuiz", q.includedInLessonPassQuiz)
+                                put("cognitiveLevel", q.cognitiveLevel)
+                                put(
+                                    "rubricJson",
+                                    if (q.rubricCriteria.isEmpty()) "" else json.encodeToString(q.rubricCriteria)
+                                )
                                 put("promptUsed", q.promptUsed)
                                 put("responseSchemaJson", q.responseSchemaJson)
                             })
@@ -1122,7 +1130,8 @@ object WorkspaceExporter {
                     sourcePdfHash = it.sourcePdfHash,
                     promptUsed = it.promptUsed,
                     responseSchemaJson = it.responseSchemaJson,
-                    sourceIndexSha256 = it.sourceIndexSha256
+                    sourceIndexSha256 = it.sourceIndexSha256,
+                    targetLearnerId = it.targetLearnerId
                 )
             },
             questions = questions.map {
@@ -1151,7 +1160,9 @@ object WorkspaceExporter {
                     responseSchemaJson = it.responseSchemaJson,
                     sourceIndexSha256 = it.sourceIndexSha256,
                     sourceType = it.sourceType,
-                    includedInLessonPassQuiz = it.includedInLessonPassQuiz
+                    includedInLessonPassQuiz = it.includedInLessonPassQuiz,
+                    cognitiveLevel = it.cognitiveLevel,
+                    rubricJson = it.rubricJson
                 )
             },
             questionAttempts = questionAttempts.map {

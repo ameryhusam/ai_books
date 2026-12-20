@@ -3,6 +3,7 @@ package com.example.data.repository
 import com.example.data.local.EduMiniDao
 import com.example.data.local.QuestionAttemptEntity
 import com.example.data.local.QuestionEntity
+import com.example.model.BloomLevel
 import com.example.model.ConceptMasterySummary
 import com.example.model.LearnerProfile
 import com.example.model.LessonRef
@@ -13,6 +14,7 @@ import com.example.model.QuestionItem
 import com.example.model.QuestionMasteryStats
 import com.example.model.QuestionType
 import com.example.model.QuestionSourceType
+import com.example.model.RubricCriterion
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -395,7 +397,12 @@ class QuestionBankService(
             responseSchemaJson = responseSchemaJson,
             sourceIndexSha256 = sourceIndexSha256,
             sourceType = QuestionSourceType.fromId(sourceType),
-            includedInLessonPassQuiz = includedInLessonPassQuiz
+            includedInLessonPassQuiz = includedInLessonPassQuiz,
+            cognitiveLevel = BloomLevel.normalize(cognitiveLevel),
+            rubricCriteria = runCatching {
+                if (rubricJson.isBlank()) emptyList()
+                else json.decodeFromString<List<RubricCriterion>>(rubricJson)
+            }.getOrDefault(emptyList())
         )
     }
 
@@ -424,7 +431,9 @@ class QuestionBankService(
         responseSchemaJson = responseSchemaJson,
         sourceIndexSha256 = sourceIndexSha256,
         sourceType = sourceType.id,
-        includedInLessonPassQuiz = includedInLessonPassQuiz
+        includedInLessonPassQuiz = includedInLessonPassQuiz,
+        cognitiveLevel = BloomLevel.normalize(cognitiveLevel),
+        rubricJson = if (rubricCriteria.isEmpty()) "" else json.encodeToString(rubricCriteria)
     )
 
     private fun QuestionAttemptEntity.toModel() = QuestionAttemptRecord(

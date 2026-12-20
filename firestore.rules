@@ -82,7 +82,12 @@ service cloud.firestore {
                'interactive_lesson',
                'educational_activities',
                'interactive', // legacy task identifier retained for existing cloud drafts
-               'questions'
+               'questions',
+               'lesson_text',
+               'concepts',
+               'assessment',
+               'remediation',
+               'learner_report'
              ] &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
              data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 100 &&
@@ -94,7 +99,8 @@ service cloud.firestore {
              (!('requestFingerprint' in data) || (data.requestFingerprint is string && (data.requestFingerprint == '' || data.requestFingerprint.matches('^[a-f0-9]{64}$')))) &&
              (!('contentHash' in data) || (data.contentHash is string && (data.contentHash == '' || data.contentHash.matches('^[a-f0-9]{64}$')))) &&
              (!('sourcePdfHash' in data) || (data.sourcePdfHash is string && (data.sourcePdfHash == '' || data.sourcePdfHash.matches('^[a-f0-9]{64}$')))) &&
-             data.status in ['DRAFT', 'APPROVED', 'ARCHIVED'] &&
+             (!('targetLearnerId' in data) || (data.targetLearnerId is string && data.targetLearnerId.size() <= 96)) &&
+             data.status in ['DRAFT', 'APPROVED', 'PUBLISHED', 'ARCHIVED'] &&
              data.version is int && data.version >= 1 && data.version <= 10000 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -183,7 +189,7 @@ service cloud.firestore {
                          'lessonKey', 'task', 'title', 'provider', 'model',
                          'content', 'templateId', 'templateVersion', 'responseSchemaHash',
                          'requestFingerprint', 'contentHash', 'sourcePdfHash',
-                         'status', 'version', 'createdAt', 'updatedAt'
+                         'targetLearnerId', 'status', 'version', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidCloudDraft(incoming());
 
@@ -197,7 +203,8 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'title', 'content', 'status', 'version', 'updatedAt',
                            'templateId', 'templateVersion', 'responseSchemaHash',
-                           'requestFingerprint', 'contentHash', 'sourcePdfHash'
+                           'requestFingerprint', 'contentHash', 'sourcePdfHash',
+                           'targetLearnerId'
                          ])
                        );
 

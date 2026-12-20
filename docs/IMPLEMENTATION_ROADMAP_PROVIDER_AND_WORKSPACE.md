@@ -8,7 +8,7 @@ Working branch: `feat/provider-isolation-local-workspace`.
 - Gemini and OpenAI are independent providers. Provider selection is explicit; failure in one provider never invokes the other.
 - Provider selection is explicit and isolated. The selected profile/model is the first candidate; configured same-provider fallbacks are allowed under bounded, observable rules: Gemini model fallback after three transient attempts and profile failover on quota/key exhaustion; OpenAI-compatible key/profile failover after bounded transient retries or immediately on quota/key errors. No cross-provider fallback.
 - OpenAI remains independently selectable/testable and owns its own model, key, retry, and error policy.
-- PDF splitting is paused and removed from active application flows. PDF reading, page rendering, OCR/text extraction, source attachment, and workspace indexing remain.
+- Legacy fixed-page PDF-slicing UI (`PdfBookSplitterDialog` / `createWorkspaceFromPdfSplits`) is retired. **Approved decision (2026-12-20)**: the book-to-images rendering pipeline (`PdfBookSplitter.splitApprovedBookFromDatabase` -> canonical page PNGs), PDF reading, OCR/text extraction, source attachment, and workspace indexing remain active and supported.
 - Local workspace is the source for discovering grade/subject/book/lesson metadata. No persistent lesson JSON snapshot is introduced in this work.
 
 ## Phase 0 — Baseline and dependency inventory (P0)
@@ -60,17 +60,17 @@ Validation limitations:
 
 
 **Current policy clarification (2026-11-27):** `AiGenerationService.execute(AiExecutionRequest)` is the task-neutral provider execution entry point. `generate(lesson, task, ...)` remains a compatibility adapter. The service returns raw provider content; feature layers own JSON/domain validation, mapping, persistence and UI delivery. Same-provider retries/failover follow the policy in this roadmap; cross-provider fallback is prohibited.
-## Phase 2 — Pause PDF splitting (P0)
+## Phase 2 — Book-to-images pipeline & legacy UI retirement (P0 — Approved)
 
-- Remove splitter entry points from active UI/navigation and repository workflows.
-- Remove dependency injection and constructor parameters only after all call sites/tests are migrated.
-- Keep PDF open/read, PDF page rendering, original-PDF attachment, OCR/text extraction, and source references.
-- Retain historical implementation in Git history; do not delete shared PDF utilities.
+- **Approved policy update (2026-12-20)**: Rely on splitting/rendering approved books into canonical page images (`PdfBookSplitter.splitApprovedBookFromDatabase` -> PNG pages per book/part in Room-indexed workspace storage).
+- Legacy fixed-page PDF-slicing UI (`PdfBookSplitterDialog`), `PdfSplitterUiState`, and `createWorkspaceFromPdfSplits()` remain retired so intake always flows through Room-first review and approval.
+- Keep PDF open/read, book-to-images rendering, original-PDF attachment, OCR/text extraction, and source references.
+- No Room migration is required for this policy decision.
 
 Exit criteria:
-- No active application call path invokes PDF splitting.
-- Existing PDF reading/attachment tests still pass.
-- No Room migration is needed solely for hiding/removing the feature.
+- No legacy fixed-page PDF-slicing UI entry point remains active.
+- Approved books convert reliably into canonical page images linked in Room.
+- Existing PDF reading, image rendering, and attachment tests pass.
 
 ## Phase 3 — Local workspace scanner and curriculum index (P1)
 

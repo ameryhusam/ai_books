@@ -412,3 +412,27 @@ test("Users collection: role lookup, default student creation, and privilege esc
   await assertFails(aliceDb.collection("users").doc(BOB_UID).get());
   await assertFails(aliceDb.collection("users").doc(BOB_UID).set(buildUserPayload(ALICE_UID)));
 });
+
+test("Remediation draft supports targetLearnerId and PUBLISHED status with length validation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const draftsRef = aliceDb.collection(`users/${ALICE_UID}/drafts`);
+
+  await assertSucceeds(
+    draftsRef.doc("rem_alice_1").set(
+      buildDraftPayload(ALICE_UID, {
+        task: "remediation",
+        targetLearnerId: "learner-alice-01",
+        status: "PUBLISHED",
+      })
+    )
+  );
+
+  await assertFails(
+    draftsRef.doc("rem_too_long").set(
+      buildDraftPayload(ALICE_UID, {
+        task: "remediation",
+        targetLearnerId: "x".repeat(97),
+      })
+    )
+  );
+});

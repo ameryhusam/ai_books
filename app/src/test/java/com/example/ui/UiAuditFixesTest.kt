@@ -324,12 +324,12 @@ class UiAuditFixesTest {
         composeRule.onNodeWithTag("objective_editor_title_input").performTextInput("يحسب الطالب الطاقة")
         composeRule.onNodeWithTag("objective_editor_level_dropdown").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("objective_bloom_تحليل").performClick()
+        composeRule.onNodeWithTag("objective_bloom_analyze").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("objective_editor_save_button").performClick()
         composeRule.waitForIdle()
 
-        assertEquals("تحليل", savedBloomLevel)
+        assertEquals("analyze", savedBloomLevel)
     }
 
     @Test

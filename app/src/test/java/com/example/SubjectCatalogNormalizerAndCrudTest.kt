@@ -154,7 +154,8 @@ class SubjectCatalogNormalizerAndCrudTest {
         val objList = repository.observeLearningObjectivesForWorkspace(workspaceId).first()
         assertEquals(1, objList.size)
         assertEquals("يحسب السرعة المتوسطة", objList.first().title)
-        assertEquals("MEDIUM", objList.first().priority)
+        assertEquals("CORE", objList.first().priority)
+        assertEquals("analyze", objList.first().cognitiveLevel)
 
         // Map question to concept then delete concept -> cleans mappings cleanly
         db.eduMiniDao().insertQuestions(

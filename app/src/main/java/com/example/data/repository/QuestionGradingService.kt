@@ -95,9 +95,15 @@ class QuestionGradingService(
             val byId = questions.associateBy { it.id }
             responses.mapNotNull { response ->
                 val question = byId[response.questionId] ?: return@mapNotNull null
+                val qType = QuestionType.fromId(question.type)
+                val hasCustomRubric = QuestionGradingEngine.parseCustomRubric(
+                    rubricJson = question.rubricJson,
+                    maxPoints = response.maxPoints,
+                    json = json
+                ).isNotEmpty()
                 QuestionResponseReviewRecord(
                     responseId = response.id, userId = response.userId, questionId = response.questionId,
-                    questionPrompt = question.prompt, questionType = QuestionType.fromId(question.type),
+                    questionPrompt = question.prompt, questionType = qType,
                     approvedAnswerKey = question.correctAnswer, approvedRationale = question.rationale,
                     learnerResponse = response.responseText, conceptTag = response.conceptTagSnapshot,
                     maxPoints = response.maxPoints, gradingStatus = ResponseGradingStatus.fromId(response.gradingStatus),
@@ -107,7 +113,14 @@ class QuestionGradingService(
                     aiSuggestedFeedback = runCatching { json.parseToJsonElement(response.aiSuggestionJson).jsonObject["feedback"]?.jsonPrimitive?.content.orEmpty() }.getOrDefault(""),
                     aiSuggestionConfidence = runCatching { json.parseToJsonElement(response.aiSuggestionJson).jsonObject["confidence"]?.jsonPrimitive?.doubleOrNull }.getOrNull(),
                     aiCriteria = runCatching { AiGradeSuggestion.parse(response.aiSuggestionJson, response.maxPoints).criteria }.getOrDefault(emptyList()),
-                    awardedPoints = response.awardedPoints, feedback = response.feedback, submittedAt = response.submittedAt
+                    awardedPoints = response.awardedPoints, feedback = response.feedback, submittedAt = response.submittedAt,
+                    rubricCriteria = QuestionGradingEngine.resolveRubric(
+                        rubricJson = question.rubricJson,
+                        type = qType,
+                        maxPoints = response.maxPoints,
+                        json = json
+                    ),
+                    hasCustomRubric = hasCustomRubric
                 )
             }
         }
@@ -273,17 +286,31 @@ class QuestionGradingService(
         require(modelId.isNotBlank())
         val question = dao.getQuestionById(response.questionId) ?: error("السؤال الأصلي غير موجود.")
         require(question.reviewed) { "لا يمكن طلب تصحيح AI لسؤال لم يعتمد المعلم إجابته النموذجية." }
-        require(question.type == QuestionType.FIND_ERROR.id || question.type == QuestionType.CORRECT_ERROR.id) {
-            "التصحيح بمساعدة AI متاح حالياً لأسئلة التحليل النصي فقط."
+        val qType = QuestionType.fromId(question.type)
+        val hasCustomRubric = QuestionGradingEngine.parseCustomRubric(
+            rubricJson = question.rubricJson,
+            maxPoints = response.maxPoints,
+            json = json
+        ).isNotEmpty()
+        require(QuestionGradingEngine.supportsAiGradingSuggestion(qType, hasCustomRubric)) {
+            if (qType == QuestionType.SHORT_ANSWER) {
+                "لتفعيل التصحيح بمساعدة AI لسؤال الإجابة القصيرة، أضف سلم تقدير (Rubric) معتمداً أولاً من بنك الأسئلة."
+            } else {
+                "التصحيح بمساعدة AI متاح حالياً لأسئلة التحليل النصي أو أسئلة الإجابة القصيرة المزوّدة بسلم تقدير معتمد."
+            }
         }
         val conceptEvidence = runCatching {
             json.decodeFromString<List<String>>(response.conceptIdsSnapshotJson).mapNotNull { dao.getConcept(it) }
                 .filter { it.reviewStatus == "APPROVED" }
                 .joinToString("\n") { "- " + it.title + ": " + it.description + ". الدليل: " + it.sourceEvidence }
         }.getOrDefault("")
-        val rubric = if (question.type == QuestionType.FIND_ERROR.id) {
-            "identify_error (0.4), explain_reason (0.3), provide_correction (0.3)"
-        } else "provide_correction (0.7), explain_reason (0.3)"
+        val activeRubric = QuestionGradingEngine.resolveRubric(
+            rubricJson = question.rubricJson,
+            type = qType,
+            maxPoints = response.maxPoints,
+            json = json
+        )
+        val rubric = QuestionGradingEngine.formatRubricForPrompt(activeRubric)
         val sanitizedQuestion = PromptPrivacySanitizer.sanitize(question.prompt, knownPersonNames)
         val sanitizedLearnerResponse = PromptPrivacySanitizer.sanitize(response.responseText, knownPersonNames)
         val input = mapOf(
@@ -317,14 +344,10 @@ class QuestionGradingService(
         } catch (error: Exception) {
             throw QuestionGradingOutputException(error.message ?: "صيغة استجابة التصحيح غير صالحة.")
         }
-        val expectedRubric = if (question.type == QuestionType.FIND_ERROR.id) {
-            mapOf("identify_error" to 0.4, "explain_reason" to 0.3, "provide_correction" to 0.3)
-        } else {
-            mapOf("provide_correction" to 0.7, "explain_reason" to 0.3)
-        }
+        val expectedRubric = activeRubric.associate { it.id to it.maxPoints }
         val actualRubric = parsed.criteria.associate { it.criterionId to it.maxPoints }
         if (actualRubric.keys != expectedRubric.keys || expectedRubric.any { (id, points) ->
-                kotlin.math.abs((actualRubric[id] ?: -1.0) - points) > 0.001
+                kotlin.math.abs((actualRubric[id] ?: -1.0) - points) > 0.005
             }
         ) {
             throw QuestionGradingOutputException("معايير التقييم التي أعادها AI لا تطابق سلم التصحيح المعتمد.")

@@ -34,7 +34,10 @@ import com.example.data.local.CurriculumCatalogSeedCallback
 import com.example.data.local.DraftEntity
 import com.example.data.local.EduMiniDatabase
 import com.example.data.local.LessonEntity
+import com.example.data.local.QuestionAttemptEntity
+import com.example.data.local.QuestionEntity
 import com.example.data.local.QuestionResponseEntity
+import com.example.data.local.UserAccountEntity
 import com.example.data.local.WorkspaceEntity
 import com.example.data.local.WorkspaceUnitEntity
 import com.example.data.packageimport.InteractivePackageImporter
@@ -50,9 +53,11 @@ import com.example.model.BookRef
 import com.example.model.ConceptMasterySummary
 import com.example.model.DraftRecord
 import com.example.model.DraftStatus
+import com.example.model.LearnerProfile
 import com.example.model.LearningProgressReport
 import com.example.model.LessonRef
 import com.example.model.MasteryStatus
+import com.example.model.QuestionAttemptRecord
 import com.example.model.QuestionDifficulty
 import com.example.model.QuestionItem
 import com.example.model.QuestionSourceType
@@ -396,6 +401,9 @@ class RemediationAndAuditFixesTest {
             previewText = "مفاهيم تحتاج تعزيزاً: حساب الكثافة (25%)"
         )
 
+        val alice = LearnerProfile(userId = "learner-alice", displayName = "أليس")
+        val bob = LearnerProfile(userId = "learner-bob", displayName = "باسم")
+        var currentTask by mutableStateOf(TaskType.REMEDIATION)
         composeRule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 EduMiniTheme {
@@ -412,7 +420,7 @@ class RemediationAndAuditFixesTest {
                                 )
                             ),
                             workspaceLessons = listOf(lesson),
-                            task = TaskType.REMEDIATION,
+                            task = currentTask,
                             questionCount = 5,
                             selectedQuestionTypeIds = listOf(QuestionType.MCQ.id),
                             questionLanguage = "ar",
@@ -423,7 +431,7 @@ class RemediationAndAuditFixesTest {
                             extraInstructions = "",
                             generatedResult = draft.content,
                             packageSourcePages = "",
-                            lessonDrafts = listOf(draft),
+                            lessonDrafts = listOf(draft.copy(targetLearnerId = alice.userId)),
                             lessonPackages = emptyList(),
                             isBusy = false,
                             activeDraftId = draft.id,
@@ -431,8 +439,11 @@ class RemediationAndAuditFixesTest {
                             remediationEvidenceSummary = summary,
                             includeAssessmentEvidenceForRemediation = includeEvidence,
                             onToggleIncludeAssessmentEvidenceForRemediation = { includeEvidence = !includeEvidence },
+                            availableLearners = listOf(alice, bob),
+                            activeLearner = alice,
+                            onSelectLearner = {},
                             onBackToLibrary = {},
-                            onSelectTask = {},
+                            onSelectTask = { currentTask = it },
                             onQuestionCountChange = {},
                             onQuestionTypesChange = {},
                             onQuestionLanguageChange = {},
@@ -460,22 +471,30 @@ class RemediationAndAuditFixesTest {
             }
         }
 
-        // Compose tab displays anonymized remediation evidence card + toggle + expandable preview
+        // Compose tab displays mandatory remediation evidence card, learner switcher, & preview
         composeRule.onNodeWithTag("studio_screen_scroll")
             .performScrollToNode(hasTestTag("studio_remediation_evidence_card"))
         composeRule.onNodeWithTag("studio_remediation_evidence_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("studio_remediation_evidence_mandatory_badge").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("studio_remediation_learner_dropdown").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("remediation_evidence_preview_toggle").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("remediation_evidence_preview_text").performScrollTo().assertIsDisplayed()
+
+        // Optional toggle appears for DIFFICULTY_ADAPTER (while REMEDIATION stays mandatory)
+        currentTask = TaskType.DIFFICULTY_ADAPTER
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("toggle_remediation_assessment_evidence").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertFalse(includeEvidence)
+        currentTask = TaskType.REMEDIATION
+        composeRule.waitForIdle()
 
         // No developer jargon shown in Studio UI
         composeRule.onAllNodesWithText("Firestore", substring = true).assertCountEquals(0)
         composeRule.onAllNodesWithText("Edu Studio", substring = true).assertCountEquals(0)
 
-        // Output tab exposes StudioPublishLifecycleBar and Publish CTA
+        // Output tab exposes StudioPublishLifecycleBar, per-learner draft badge, and Publish CTA
         composeRule.onNodeWithTag("studio_screen_scroll")
             .performScrollToNode(hasTestTag("studio_tab_output"))
         composeRule.onNodeWithTag("studio_tab_output").performClick()
@@ -488,23 +507,36 @@ class RemediationAndAuditFixesTest {
     }
 
     @Test
-    fun studentStudyDialogDisplaysPublishedRemediationAndEmptyQuizSafeguardBanner() {
+    fun studentStudyDialogDisplaysPublishedRemediationScopedToActiveLearnerAndHidesOthers() {
         val lesson = sampleLesson()
-        val remediationDraft = DraftRecord(
-            id = "pub-rem-1",
+        val aliceDraft = DraftRecord(
+            id = "pub-rem-alice",
             workspaceId = lesson.workspaceId,
             grade = lesson.grade,
             bookKey = lesson.bookKey,
             unitKey = lesson.unitKey,
             lessonKey = lesson.lessonKey,
             task = TaskType.REMEDIATION,
-            title = "خطة علاجية",
+            title = "خطة علاجية لأليس",
             provider = "GEMINI",
             model = "gemini-2.5-flash",
             createdAt = "2026-12-12",
             content = "شرح علاجي مبسط لمفهوم الكثافة",
             status = DraftStatus.PUBLISHED.id,
-            version = 2
+            version = 2,
+            targetLearnerId = LearnerProfile.DEFAULT_USER_ID
+        )
+        val bobDraft = aliceDraft.copy(
+            id = "pub-rem-bob",
+            title = "خطة علاجية لباسم",
+            content = "علاج خاص بمفهوم الحجم لطالب آخر",
+            targetLearnerId = "learner-bob"
+        )
+        val legacyUnscopedDraft = aliceDraft.copy(
+            id = "pub-rem-unscoped",
+            title = "خطة عامة قديمة",
+            content = "محتوى عام غير مرتبط بتقييم طالب",
+            targetLearnerId = ""
         )
 
         composeRule.setContent {
@@ -513,10 +545,11 @@ class RemediationAndAuditFixesTest {
                     Box(modifier = Modifier.width(420.dp).height(900.dp)) {
                         StudentStudyDialog(
                             lesson = lesson,
-                            drafts = listOf(remediationDraft),
+                            drafts = listOf(aliceDraft, bobDraft, legacyUnscopedDraft),
                             packages = emptyList(),
                             lessonQuestions = emptyList(),
                             isCompleted = false,
+                            activeLearnerId = LearnerProfile.DEFAULT_USER_ID,
                             showAdminShortcuts = false,
                             onSubmitLessonQuiz = { _, _ -> },
                             onDismiss = {}
@@ -529,17 +562,255 @@ class RemediationAndAuditFixesTest {
         // No "Studio" jargon in student study view
         composeRule.onAllNodesWithText("Studio", substring = true).assertCountEquals(0)
 
-        // Explanation & Remediation tab renders distinct remediation support card
+        // Explanation & Remediation tab renders ONLY active learner's remediation draft
         composeRule.onNodeWithTag("student_study_tab_2").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("student_study_remediation_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("مسار التقوية المخصّص لك", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("شرح علاجي مبسط لمفهوم الكثافة", substring = true).assertIsDisplayed()
+        composeRule.onAllNodesWithText("علاج خاص بمفهوم الحجم لطالب آخر", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("محتوى عام غير مرتبط بتقييم طالب", substring = true).assertCountEquals(0)
 
         // Quiz tab renders EmptyQuizSafeguardBanner alongside empty quiz card
         composeRule.onNodeWithTag("student_study_tab_3").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("student_study_empty_quiz_banner").assertIsDisplayed()
         composeRule.onNodeWithTag("lesson_quiz_empty_card").assertIsDisplayed()
+    }
+
+    @Test
+    fun mainViewModelBlocksRemediationWithoutAssessmentAndIsolatesPerStudentDrafts() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "rem-isolation-vm-test-${System.nanoTime()}.db"
+        val db = Room.databaseBuilder(context, EduMiniDatabase::class.java, dbName)
+            .addCallback(CurriculumCatalogSeedCallback())
+            .allowMainThreadQueries()
+            .build()
+        val repo = EduMiniRepository(
+            dao = db.eduMiniDao(),
+            providerStorage = ProviderStorage(context),
+            workspaceImporter = WorkspaceImporter(context),
+            aiGenerationService = AiGenerationService(),
+            pdfBookSplitter = PdfBookSplitter(context),
+            interactivePackageImporter = InteractivePackageImporter(context),
+            appContext = context,
+            roomDatabase = db,
+            curriculumCatalogDao = db.curriculumCatalogDao()
+        )
+        try {
+            val dao = db.eduMiniDao()
+            val lesson = sampleLesson()
+            dao.insertWorkspace(
+                WorkspaceEntity(
+                    workspaceId = lesson.workspaceId,
+                    gradeKey = lesson.grade,
+                    rootPath = lesson.rootPath,
+                    title = "الصف السابع",
+                    filesCount = 1,
+                    warningsJson = "[]",
+                    importedAt = 100L
+                )
+            )
+            dao.insertBooks(
+                listOf(
+                    BookEntity(
+                        workspaceId = lesson.workspaceId,
+                        bookKey = lesson.bookKey,
+                        editionKey = "2026",
+                        title = lesson.bookTitle,
+                        subjectKey = lesson.subjectKey,
+                        componentKey = null,
+                        relativePath = "sci.pdf",
+                        lessonsCount = 1
+                    )
+                )
+            )
+            dao.insertWorkspaceUnits(
+                listOf(
+                    WorkspaceUnitEntity(
+                        workspaceId = lesson.workspaceId,
+                        bookKey = lesson.bookKey,
+                        unitKey = lesson.unitKey,
+                        title = lesson.unitTitle,
+                        partKey = lesson.partKey,
+                        sortOrder = 1,
+                        sourceIndexPath = ""
+                    )
+                )
+            )
+            dao.insertLessons(
+                listOf(
+                    LessonEntity(
+                        workspaceId = lesson.workspaceId,
+                        grade = lesson.grade,
+                        rootPath = lesson.rootPath,
+                        bookKey = lesson.bookKey,
+                        bookTitle = lesson.bookTitle,
+                        subjectKey = lesson.subjectKey,
+                        componentKey = null,
+                        unitKey = lesson.unitKey,
+                        unitTitle = lesson.unitTitle,
+                        lessonKey = lesson.lessonKey,
+                        title = lesson.title,
+                        partKey = lesson.partKey,
+                        pageRange = null,
+                        pdfPageStart = 10,
+                        pdfPageEnd = 15,
+                        sortOrder = 1
+                    )
+                )
+            )
+            dao.insertQuestions(
+                listOf(
+                    QuestionEntity(
+                        id = "q-mass",
+                        workspaceId = lesson.workspaceId,
+                        gradeKey = lesson.grade,
+                        bookKey = lesson.bookKey,
+                        unitKey = lesson.unitKey,
+                        lessonKey = lesson.lessonKey,
+                        lessonTitle = lesson.title,
+                        type = QuestionType.MCQ.id,
+                        prompt = "ما تعريف الكتلة؟",
+                        optionsJson = "[\"مقدار المادة\",\"الحجم\"]",
+                        correctAnswer = "مقدار المادة",
+                        rationale = "الكتلة مقدار ما يحتويه الجسم من مادة",
+                        difficulty = QuestionDifficulty.EASY.id,
+                        sourcePages = "10",
+                        fingerprint = "fp-mass",
+                        reviewed = true,
+                        createdAt = "2026-12-12T00:00:00Z",
+                        conceptTag = "مفهوم الكتلة",
+                        sourceType = QuestionSourceType.AI_GENERATED.id
+                    ),
+                    QuestionEntity(
+                        id = "q-volume",
+                        workspaceId = lesson.workspaceId,
+                        gradeKey = lesson.grade,
+                        bookKey = lesson.bookKey,
+                        unitKey = lesson.unitKey,
+                        lessonKey = lesson.lessonKey,
+                        lessonTitle = lesson.title,
+                        type = QuestionType.MCQ.id,
+                        prompt = "ما وحدة الحجم؟",
+                        optionsJson = "[\"سم3\",\"كغم\"]",
+                        correctAnswer = "سم3",
+                        rationale = "الحجم يقاس بالسنتيمتر المكعب",
+                        difficulty = QuestionDifficulty.EASY.id,
+                        sourcePages = "11",
+                        fingerprint = "fp-vol",
+                        reviewed = true,
+                        createdAt = "2026-12-12T00:00:00Z",
+                        conceptTag = "قياس الحجم",
+                        sourceType = QuestionSourceType.AI_GENERATED.id
+                    )
+                )
+            )
+            dao.upsertUserAccount(
+                UserAccountEntity(
+                    userId = "learner-a",
+                    role = UserAccountEntity.ROLE_LEARNER,
+                    displayName = "الطالب الأول",
+                    enrolledGradeKey = "G07",
+                    createdAt = "2026-12-12T00:00:00Z",
+                    updatedAt = "2026-12-12T00:00:00Z"
+                )
+            )
+            dao.upsertUserAccount(
+                UserAccountEntity(
+                    userId = "learner-b",
+                    role = UserAccountEntity.ROLE_LEARNER,
+                    displayName = "الطالب الثاني",
+                    enrolledGradeKey = "G07",
+                    createdAt = "2026-12-12T00:00:00Z",
+                    updatedAt = "2026-12-12T00:00:00Z"
+                )
+            )
+            dao.insertQuestionAttempts(
+                listOf(
+                    QuestionAttemptEntity(
+                        id = "att-a-1",
+                        workspaceId = lesson.workspaceId,
+                        userId = "learner-a",
+                        questionId = "q-mass",
+                        conceptTag = "مفهوم الكتلة",
+                        selectedAnswer = "الحجم",
+                        isCorrect = false,
+                        sourceMode = "lesson_quiz",
+                        answeredAt = "2026-12-12T10:00:00Z"
+                    ),
+                    QuestionAttemptEntity(
+                        id = "att-b-1",
+                        workspaceId = lesson.workspaceId,
+                        userId = "learner-b",
+                        questionId = "q-volume",
+                        conceptTag = "قياس الحجم",
+                        selectedAnswer = "كغم",
+                        isCorrect = false,
+                        sourceMode = "lesson_quiz",
+                        answeredAt = "2026-12-12T10:05:00Z"
+                    )
+                )
+            )
+
+            // No-evidence learner cannot generate REMEDIATION
+            val vm = MainViewModel(
+                repository = repo,
+                firestoreSync = FirestoreSyncRepository(null),
+                currentUserId = "admin-1",
+                isCloudAuthenticated = false
+            )
+            vm.selectRole(UserRole.ADMIN)
+            vm.selectWorkspace(lesson.workspaceId)
+            vm.openLessonQuestionsInStudio(lesson, TaskType.REMEDIATION)
+            vm.updateSourceText("نص درس الكثافة المعتمد")
+            vm.addLearnerProfile("الطالب الجديد", "G07")
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            delay(100)
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+            vm.generateContent()
+            val alert = vm.uiState.value.alert
+            assertEquals("يتطلب نتائج تقييم المتعلّم", alert?.title)
+            assertFalse(vm.uiState.value.isGenerationModelPickerOpen)
+
+            // Different students persist independent v1 remediation drafts scoped by targetLearnerId
+            val draftA = repo.persistDraft(
+                workspaceId = lesson.workspaceId,
+                lesson = lesson,
+                task = TaskType.REMEDIATION,
+                providerLabel = "GEMINI",
+                model = "gemini-2.5-flash",
+                text = "تقوية الكتلة للطالب أ",
+                title = "تقوية الكتلة",
+                sourceText = "نص",
+                status = DraftStatus.PUBLISHED,
+                targetLearnerId = "learner-a"
+            )
+            val draftB = repo.persistDraft(
+                workspaceId = lesson.workspaceId,
+                lesson = lesson,
+                task = TaskType.REMEDIATION,
+                providerLabel = "GEMINI",
+                model = "gemini-2.5-flash",
+                text = "تقوية الحجم للطالب ب",
+                title = "تقوية الحجم",
+                sourceText = "نص",
+                status = DraftStatus.PUBLISHED,
+                targetLearnerId = "learner-b"
+            )
+            assertEquals(1, draftA.version)
+            assertEquals(1, draftB.version)
+            assertEquals("learner-a", draftA.targetLearnerId)
+            assertEquals("learner-b", draftB.targetLearnerId)
+
+            val storedDraftA = repo.getDraft(draftA.id)!!
+            val storedDraftB = repo.getDraft(draftB.id)!!
+            assertEquals("learner-a", storedDraftA.targetLearnerId)
+            assertEquals("learner-b", storedDraftB.targetLearnerId)
+        } finally {
+            db.close()
+            context.deleteDatabase(dbName)
+        }
     }
 }

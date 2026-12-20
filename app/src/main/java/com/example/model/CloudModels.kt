@@ -30,6 +30,7 @@ data class CloudDraft(
     val promptUsed: String = "",
     val responseSchemaJson: String = "",
     val sourceIndexSha256: String = "",
+    val targetLearnerId: String = "",
     val status: String = DraftStatus.DRAFT.id,
     val version: Long = 1L,
     @ServerTimestamp val createdAt: Timestamp? = null,

@@ -1,6 +1,8 @@
 package com.example.data.repository
 
 import com.example.model.QuestionType
+import com.example.model.RubricCriterion
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
@@ -165,6 +167,91 @@ object QuestionGradingEngine {
 
     fun isPassed(scorePercent: Int, passPercent: Int, pendingResponses: Int): Boolean =
         pendingResponses == 0 && scorePercent >= passPercent
+
+    /** Default rubric criteria matching existing analytical question contracts. */
+    fun defaultRubricFor(type: QuestionType, maxPoints: Double = 1.0): List<RubricCriterion> {
+        val safeMax = if (maxPoints.isFinite() && maxPoints > 0.0) maxPoints else 1.0
+        val base = when (type) {
+            QuestionType.FIND_ERROR -> listOf(
+                RubricCriterion("identify_error", "تحديد الخطأ بدقة", 0.4, "يُحدد موضع الخطأ في النص أو الحل."),
+                RubricCriterion("explain_reason", "تعليل سبب الخطأ", 0.3, "يشرح لماذا يُعد ذلك خطأً علمياً أو منهجياً."),
+                RubricCriterion("provide_correction", "تقديم التصحيح", 0.3, "يُقدّم الصياغة أو الحل الصحيح.")
+            )
+            QuestionType.CORRECT_ERROR -> listOf(
+                RubricCriterion("provide_correction", "تقديم التصحيح الصحيح", 0.7, "يكتب الحل أو العبارة المصحّحة بدقة."),
+                RubricCriterion("explain_reason", "تعليل التصحيح", 0.3, "يوضّح سبب إجراء التصحيح.")
+            )
+            QuestionType.SHORT_ANSWER -> listOf(
+                RubricCriterion("accuracy", "دقة الإجابة العلمية", 0.6, "تُعالج الإجابة الفكرة الأساسية بدقة."),
+                RubricCriterion("completeness", "الاكتمال والوضوح", 0.4, "تتضمن العناصر المطلوبة بصياغة واضحة.")
+            )
+            else -> emptyList()
+        }
+        return if (base.isEmpty() || kotlin.math.abs(safeMax - 1.0) < 0.001) base
+        else base.map { it.copy(maxPoints = it.maxPoints * safeMax) }
+    }
+
+    /**
+     * Parses a teacher-configured rubric JSON when valid and positive; returns emptyList()
+     * when blank, malformed, or invalid.
+     */
+    fun parseCustomRubric(
+        rubricJson: String,
+        maxPoints: Double = 1.0,
+        json: Json = Json { ignoreUnknownKeys = true }
+    ): List<RubricCriterion> {
+        val safeMax = if (maxPoints.isFinite() && maxPoints > 0.0) maxPoints else 1.0
+        val parsed = if (rubricJson.isBlank()) emptyList() else runCatching {
+            json.decodeFromString<List<RubricCriterion>>(rubricJson)
+        }.getOrDefault(emptyList())
+        val valid = parsed.filter {
+            it.id.isNotBlank() && it.title.isNotBlank() && it.maxPoints.isFinite() && it.maxPoints > 0.0
+        }.distinctBy { it.id.trim() }
+        if (valid.isEmpty()) return emptyList()
+        val total = valid.sumOf { it.maxPoints }
+        if (total <= 0.0 || !total.isFinite()) return emptyList()
+        return if (kotlin.math.abs(total - safeMax) <= 0.001) {
+            valid.map { it.copy(id = it.id.trim(), title = it.title.trim()) }
+        } else {
+            val scale = safeMax / total
+            valid.map {
+                it.copy(
+                    id = it.id.trim(),
+                    title = it.title.trim(),
+                    maxPoints = kotlin.math.round(it.maxPoints * scale * 1000.0) / 1000.0
+                )
+            }
+        }
+    }
+
+    /**
+     * Parses teacher-configured rubric JSON when valid and positive; falls back to
+     * defaultRubricFor(type, maxPoints) when blank, malformed, or invalid.
+     */
+    fun resolveRubric(
+        rubricJson: String,
+        type: QuestionType,
+        maxPoints: Double = 1.0,
+        json: Json = Json { ignoreUnknownKeys = true }
+    ): List<RubricCriterion> {
+        val safeMax = if (maxPoints.isFinite() && maxPoints > 0.0) maxPoints else 1.0
+        return parseCustomRubric(rubricJson, safeMax, json).ifEmpty {
+            defaultRubricFor(type, safeMax)
+        }
+    }
+
+    /**
+     * FIND_ERROR and CORRECT_ERROR always support AI rubric grading suggestions.
+     * SHORT_ANSWER supports AI suggestions only when a teacher explicitly configured a valid rubric;
+     * FILL_BLANK remains manual-only.
+     */
+    fun supportsAiGradingSuggestion(type: QuestionType, hasCustomRubric: Boolean): Boolean =
+        type == QuestionType.FIND_ERROR ||
+            type == QuestionType.CORRECT_ERROR ||
+            (type == QuestionType.SHORT_ANSWER && hasCustomRubric)
+
+    fun formatRubricForPrompt(criteria: List<RubricCriterion>): String =
+        criteria.joinToString(", ") { "${it.id} (${it.maxPoints}): ${it.title}" }
 }
 
 data class QuestionResponseReviewRecord(
@@ -188,7 +275,9 @@ data class QuestionResponseReviewRecord(
     val aiCriteria: List<RubricCriterionScore> = emptyList(),
     val awardedPoints: Double?,
     val feedback: String,
-    val submittedAt: String
+    val submittedAt: String,
+    val rubricCriteria: List<RubricCriterion> = emptyList(),
+    val hasCustomRubric: Boolean = false
 )
 
 data class StudentQuestionFeedbackRecord(

@@ -424,6 +424,68 @@ class QuestionGradingServiceTest {
         }
     }
 
+    @Test
+    fun shortAnswerWithCustomRubricSupportsAiSuggestion() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, EduMiniDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = database.eduMiniDao()
+            val rubricJson = """[{"id":"accuracy","title":"دقة التعريف","maxPoints":0.6,"description":"يذكر المعنى الأساسي"},{"id":"example","title":"مثال داعم","maxPoints":0.4,"description":"يقدم مثالاً صحيحاً"}]"""
+            val shortWithRubric = question("q-short-rubric", QuestionType.SHORT_ANSWER)
+            dao.insertQuestions(listOf(shortWithRubric.toEntity(rubricJson = rubricJson)))
+
+            val provider = ProviderConfig(
+                id = "provider-1",
+                provider = ProviderType.GEMINI,
+                label = "Gemini",
+                model = "test-model",
+                baseUrl = "",
+                apiKey = "test-key",
+                enabled = true,
+                createdAt = 1L
+            )
+            val service = QuestionGradingService(
+                dao = dao,
+                lessonPassPercentProvider = { 80 }
+            ) { _, _, _ ->
+                GeneratedResult(
+                    text = """{"suggestedPoints":0.8,"maxPoints":1.0,"confidence":0.9,"needsManualReview":false,"rationale":"تعريف دقيق مع مثال ناقص جزئياً.","feedback":"إجابة جيدة، وضّح المثال أكثر.","criteria":[{"id":"accuracy","title":"دقة التعريف","awardedPoints":0.6,"maxPoints":0.6,"rationale":"صحيح"},{"id":"example","title":"مثال داعم","awardedPoints":0.2,"maxPoints":0.4,"rationale":"جزئي"}]}""",
+                    providerLabel = "Gemini",
+                    model = "test-model",
+                    createdAt = "2026-12-20T12:00:00Z"
+                )
+            }
+
+            service.recordResponses(
+                workspaceId = "ws-1",
+                userId = "student-1",
+                questions = listOf(shortWithRubric),
+                answers = mapOf(shortWithRubric.id to "الطاقة هي القدرة على بذل شغل."),
+                sourceMode = "lesson_quiz",
+                attemptGroupId = "lg-short-rubric"
+            )
+
+            val pending = service.observePendingResponses("ws-1").first()
+            assertEquals(1, pending.size)
+            assertTrue(pending.first().hasCustomRubric)
+            assertEquals(2, pending.first().rubricCriteria.size)
+
+            val proposal = service.requestAiSuggestion(
+                responseId = "qr-lg-short-rubric-q-short-rubric",
+                providers = listOf(provider),
+                selectedProvider = ProviderType.GEMINI,
+                modelId = "test-model",
+                profileId = "provider-1"
+            )
+            assertEquals(0.8, proposal.suggestedPoints, 0.001)
+            assertEquals(listOf("accuracy", "example"), proposal.criteria.map { it.criterionId })
+        } finally {
+            database.close()
+        }
+    }
+
     private fun question(id: String, type: QuestionType) = QuestionItem(
         id = id,
         workspaceId = "ws-1",
@@ -442,7 +504,7 @@ class QuestionGradingServiceTest {
         reviewed = true
     )
 
-    private fun QuestionItem.toEntity() = QuestionEntity(
+    private fun QuestionItem.toEntity(rubricJson: String = "") = QuestionEntity(
         id = id,
         workspaceId = workspaceId,
         gradeKey = gradeKey,
@@ -460,6 +522,7 @@ class QuestionGradingServiceTest {
         fingerprint = id,
         reviewed = reviewed,
         createdAt = "2026-12-02T10:00:00Z",
-        conceptTag = conceptTag
+        conceptTag = conceptTag,
+        rubricJson = rubricJson
     )
 }

@@ -135,7 +135,14 @@ Run the focused and full commands in `docs/LOCAL_ANDROID_TESTING.md`. Before rel
 
 ## Issue #22 Phase 2 update (Schema 29 -> 30)
 
-- Room `EduMiniDatabase` is now at version `30` with `exportSchema = true` and exported schema snapshot `app/schemas/com.example.data.local.EduMiniDatabase/30.json`.
-- `MIGRATION_29_30` executes `ALTER TABLE questions ADD COLUMN included_in_lesson_pass_quiz INTEGER NOT NULL DEFAULT 0` non-destructively so existing questions and related tables remain intact and default to `false`.
-- See `docs/ISSUE_22_PHASE_2_LESSON_PASS_QUIZ_MEMBERSHIP.md` for full Phase 2 details (Phases 3–5 remain open).
+- Room `EduMiniDatabase` added `included_in_lesson_pass_quiz` in version `30` via `MIGRATION_29_30` (`ALTER TABLE questions ADD COLUMN included_in_lesson_pass_quiz INTEGER NOT NULL DEFAULT 0`) with `exportSchema = true` and snapshot `app/schemas/com.example.data.local.EduMiniDatabase/30.json`.
+- See `docs/ISSUE_22_PHASE_2_LESSON_PASS_QUIZ_MEMBERSHIP.md` for full Phase 2 details and verified production migration status.
+
+## Current state note (supersedes older sections above)
+
+- **Room database version**: `32` (`exportSchema = true`, snapshots `17, 19, 22, 26, 29, 30, 31, 32` exported under `app/schemas/com.example.data.local.EduMiniDatabase/`).
+- **Additional migrations after 30**: `MIGRATION_30_31` (`generation_drafts.target_learner_id`) and `MIGRATION_31_32` (`questions.cognitive_level`, `questions.rubric_json`).
+- **Backup format**: `edu-mini-backup-1.7` (superseding the historical `edu-mini-backup-1.2` note on line 59). Legacy backup import remains backward-compatible.
+- The historical statement "`exportSchema = false` remains unchanged" (line 111) is superseded by `exportSchema = true`.
+
 

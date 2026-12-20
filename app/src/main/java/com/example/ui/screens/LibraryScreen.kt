@@ -129,6 +129,7 @@ fun LibraryScreen(
     onBindDirectFolder: () -> Unit = {},
     onRefreshIndex: () -> Unit = {},
     onPickZip: () -> Unit = {},
+    onPickWorkspacePackageZip: () -> Unit = {},
     onPickImagesFolder: () -> Unit = {},
     onPickStandalonePdf: () -> Unit = {},
     onSelectWorkspace: (String) -> Unit,
@@ -341,6 +342,7 @@ fun LibraryScreen(
                             onSyncWorkspaceToCloud = onSyncWorkspaceToCloud,
                             onRefreshIndex = onRefreshIndex,
                             onPickZip = onPickZip,
+                            onPickWorkspacePackageZip = onPickWorkspacePackageZip,
                             onPickImagesFolder = onPickImagesFolder,
                             onExportBackupJson = onExportBackupJson,
                             onRestoreBackupJson = onRestoreBackupJson,
@@ -474,6 +476,7 @@ fun LibraryScreen(
                         onSyncWorkspaceToCloud = onSyncWorkspaceToCloud,
                         onRefreshIndex = onRefreshIndex,
                         onPickZip = onPickZip,
+                        onPickWorkspacePackageZip = onPickWorkspacePackageZip,
                         onPickImagesFolder = onPickImagesFolder,
                         onExportBackupJson = onExportBackupJson,
                         onRestoreBackupJson = onRestoreBackupJson,
@@ -644,7 +647,15 @@ private fun LibraryCommandHeader(
                                     gradeNamesByKey = curriculumGrades,
                                     fallbackTitle = it.title
                                 )
-                                "الصف المعروض: ${it.title} ($localizedGrade) • ${it.books.size} كتاب"
+                                val cleanTitle = it.title.trim()
+                                val displayTitle = when {
+                                    cleanTitle.isBlank() || cleanTitle.equals(it.gradeKey, ignoreCase = true) -> localizedGrade
+                                    cleanTitle.startsWith("${it.gradeKey} •", ignoreCase = true) ->
+                                        "$localizedGrade • ${cleanTitle.substringAfter("•").trim()}"
+                                    cleanTitle.contains(localizedGrade) -> cleanTitle
+                                    else -> "$localizedGrade • $cleanTitle"
+                                }
+                                "الصف المعروض: $displayTitle • ${it.books.size} كتاب"
                             } ?: "اربط مجلد صف أو استورد كتاب PDF لتجهيز الفهارس والدروس",
                             style = MaterialTheme.typography.bodySmall,
                             color = EduHeroSub,
@@ -675,6 +686,11 @@ private fun LibraryCommandHeader(
                     ) {
                         workspaces.forEach { ws ->
                             val active = ws.workspaceId == workspace?.workspaceId
+                            val pillLabel = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(
+                                gradeKey = ws.gradeKey,
+                                gradeNamesByKey = curriculumGrades,
+                                fallbackTitle = ws.title
+                            )
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = if (active) EduWhite else EduGreenDark.copy(alpha = 0.52f),
@@ -688,7 +704,7 @@ private fun LibraryCommandHeader(
                                     .testTag("ws_pill_${ws.workspaceId}")
                             ) {
                                 Text(
-                                    text = ws.title,
+                                    text = pillLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
                                     color = if (active) EduGreenDark else EduWhite,
@@ -966,6 +982,7 @@ private fun WorkspaceMaintenanceDrawer(
     onSyncWorkspaceToCloud: () -> Unit,
     onRefreshIndex: () -> Unit,
     onPickZip: () -> Unit,
+    onPickWorkspacePackageZip: () -> Unit,
     onPickImagesFolder: () -> Unit,
     onExportBackupJson: () -> Unit,
     onRestoreBackupJson: () -> Unit,
@@ -1046,43 +1063,46 @@ private fun WorkspaceMaintenanceDrawer(
             }
         }
 
-        if (workspace != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onToggleExpanded)
-                    .padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = null,
-                    tint = EduMuted,
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = if (expanded) "إخفاء أدوات مساحة العمل والنسخ الاحتياطي" else "أدوات مساحة العمل والنسخ الاحتياطي (${workspace.filesCount} ملف)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = EduMuted
-                )
-            }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onToggleExpanded)
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Tune,
+                contentDescription = null,
+                tint = EduMuted,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = when {
+                    workspace == null && expanded -> "إخفاء أدوات النسخ الاحتياطي ونقل الحزم"
+                    workspace == null -> "أدوات النسخ الاحتياطي واستعادة قاعدة البيانات / ZIP"
+                    expanded -> "إخفاء أدوات مساحة العمل والنسخ الاحتياطي"
+                    else -> "أدوات مساحة العمل والنسخ الاحتياطي (${workspace.filesCount} ملف)"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = EduMuted
+            )
         }
 
-        AnimatedVisibility(visible = expanded && workspace != null) {
-            if (workspace != null) {
-                val isDirectWorkspace = remember(workspace.workspaceId, workspace.rootPath) {
-                    workspace.workspaceId.startsWith("direct-") || UriIO.isContentUri(workspace.rootPath)
-                }
-                val diskLabel = remember(diskUsageBytes) {
-                    val mb = diskUsageBytes / (1024.0 * 1024.0)
-                    if (mb >= 1.0) String.format("%.1f MB", mb) else "${(diskUsageBytes / 1024L).coerceAtLeast(1L)} KB"
-                }
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (workspace != null) {
+                    val isDirectWorkspace = remember(workspace.workspaceId, workspace.rootPath) {
+                        workspace.workspaceId.startsWith("direct-") || UriIO.isContentUri(workspace.rootPath)
+                    }
+                    val diskLabel = remember(diskUsageBytes) {
+                        val mb = diskUsageBytes / (1024.0 * 1024.0)
+                        if (mb >= 1.0) String.format("%.1f MB", mb) else "${(diskUsageBytes / 1024L).coerceAtLeast(1L)} KB"
+                    }
                     Text(
                         text = if (isDirectWorkspace) {
                             "${workspace.title} • ربط مباشر محلي (بدون نسخ) • ${workspace.filesCount} ملف"
@@ -1143,13 +1163,66 @@ private fun WorkspaceMaintenanceDrawer(
                             )
                         }
                     }
+                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onPickWorkspacePackageZip,
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, EduGreen),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("import_workspace_package_zip_button")
                     ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileUpload,
+                            contentDescription = null,
+                            tint = EduGreenDark,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("استيراد حزمة ZIP", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
+                    }
+                    if (workspace != null) {
+                        OutlinedButton(
+                            onClick = onExportWorkspace,
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, EduGreen),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("export_workspace_zip_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FileDownload,
+                                contentDescription = null,
+                                tint = EduGreenDark,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "تصدير حزمة ZIP",
+                                color = EduGreenDark,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (workspace != null) {
                         OutlinedButton(
                             onClick = onExportBackupJson,
+                            enabled = !isBusy,
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, EduLine),
                             modifier = Modifier
@@ -1166,26 +1239,29 @@ private fun WorkspaceMaintenanceDrawer(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("نسخ احتياطي قاعدة البيانات", color = EduInk, style = MaterialTheme.typography.labelMedium)
                         }
-                        OutlinedButton(
-                            onClick = onRestoreBackupJson,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, EduLine),
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .testTag("restore_backup_json_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Restore,
-                                contentDescription = null,
-                                tint = EduGreenDark,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("استعادة قاعدة البيانات", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
-                        }
                     }
+                    OutlinedButton(
+                        onClick = onRestoreBackupJson,
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, EduLine),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("restore_backup_json_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Restore,
+                            contentDescription = null,
+                            tint = EduGreenDark,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("استعادة قاعدة البيانات", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
 
+                if (workspace != null) {
                     Text(
                         text = "استورد ZIP يحتوي صور كتاب واحد مسجل مسبقاً في Room، أو اختر مجلد الصور للكتاب المحدد. لا ينشئ هذا المسار كتاباً جديداً.",
                         style = MaterialTheme.typography.bodySmall,
@@ -1198,6 +1274,7 @@ private fun WorkspaceMaintenanceDrawer(
                     ) {
                         OutlinedButton(
                             onClick = onPickZip,
+                            enabled = !isBusy,
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, EduLine),
                             modifier = Modifier
@@ -1213,28 +1290,6 @@ private fun WorkspaceMaintenanceDrawer(
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text("استيراد صور ZIP", color = EduInk, style = MaterialTheme.typography.labelMedium)
-                        }
-                        OutlinedButton(
-                            onClick = onExportWorkspace,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, EduGreen),
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .testTag("export_workspace_zip_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FileDownload,
-                                contentDescription = null,
-                                tint = EduGreenDark,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = "تصدير صور الصفحات",
-                                color = EduGreenDark,
-                                style = MaterialTheme.typography.labelMedium
-                            )
                         }
                         OutlinedButton(
                             onClick = onRequestDeleteWorkspace,

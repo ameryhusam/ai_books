@@ -1021,6 +1021,15 @@ private fun AuthenticatedEduMiniContent(
                                                 (concept.attemptsCount > 0 && concept.accuracyPercent < 75))
                                         }.sortedBy { it.accuracyPercent }
                                     }
+                                    val studioApprovedObjectives = remember(workspaceLearningObjectives, state.selectedLesson) {
+                                        val lesson = state.selectedLesson ?: return@remember emptyList()
+                                        workspaceLearningObjectives.filter { obj ->
+                                            obj.bookKey == lesson.bookKey &&
+                                                obj.unitKey == lesson.unitKey &&
+                                                obj.lessonKey == lesson.lessonKey &&
+                                                obj.reviewStatus == "APPROVED"
+                                        }
+                                    }
                                     StudioScreen(
                                     selectedLesson = state.selectedLesson,
                                     allowedBookQuestionIds = workspaceQuestions.asSequence()
@@ -1052,6 +1061,7 @@ private fun AuthenticatedEduMiniContent(
                                     attachPdfPages = state.attachPdfPages,
                                     sourceAttachmentMode = state.lessonSourceAttachmentMode,
                                     approvedLessonConcepts = approvedLessonConcepts,
+                                    approvedLessonObjectives = studioApprovedObjectives,
                                     draftLessonConcepts = draftLessonConcepts,
                                     allowExperimentalDraftConceptsForQuestions = state.allowExperimentalDraftConceptsForQuestions,
                                     onToggleExperimentalDraftConceptsForQuestions = viewModel::toggleExperimentalDraftConceptsForQuestions,
@@ -1123,6 +1133,9 @@ private fun AuthenticatedEduMiniContent(
                                     remediationEvidenceSummary = remediationEvidenceSummary,
                                     includeAssessmentEvidenceForRemediation = state.includeAssessmentEvidenceForRemediation,
                                     onToggleIncludeAssessmentEvidenceForRemediation = viewModel::toggleIncludeAssessmentEvidenceForRemediation,
+                                    availableLearners = state.availableLearners,
+                                    activeLearner = state.activeLearner,
+                                    onSelectLearner = viewModel::selectLearnerProfile,
                                     onPickInteractivePackage = {
                                         packagePickerLauncher.launch(
                                             arrayOf(
@@ -1164,8 +1177,14 @@ private fun AuthenticatedEduMiniContent(
                                     questionStats = questionStats,
                                     selectedLesson = state.selectedLesson,
                                     hasWorkspace = state.workspace != null,
-                                    onAddManualQuestion = viewModel::addManualQuestion,
-                                    onUpdateQuestion = viewModel::updateQuestion,
+                                    onAddManualQuestion = { type, prompt, options, answer, rationale, diff, concept ->
+                                        viewModel.addManualQuestion(type, prompt, options, answer, rationale, diff, concept)
+                                    },
+                                    onUpdateQuestion = { id, type, prompt, options, answer, rationale, diff, concept, reviewed ->
+                                        viewModel.updateQuestion(id, type, prompt, options, answer, rationale, diff, concept, reviewed)
+                                    },
+                                    onAddManualQuestionWithBloom = viewModel::addManualQuestion,
+                                    onUpdateQuestionWithBloom = viewModel::updateQuestion,
                                     onToggleReviewed = viewModel::toggleQuestionReviewed,
                                     onSetLessonPassQuizMembership = viewModel::setQuestionIncludedInLessonPassQuiz,
                                     onIncludeAllEligiblePassQuiz = viewModel::includeAllEligiblePassQuestionsForLesson,
@@ -1456,6 +1475,7 @@ private fun AuthenticatedEduMiniContent(
                 gradedFeedback = learnerQuestionFeedback,
                 userQuestionResponses = learnerQuestionResponses,
                 lessonQuizPassPercent = state.lessonQuizPassPercent,
+                activeLearnerId = state.activeLearner.userId,
                 showAdminShortcuts = if (state.isCloudAuthenticated) {
                     state.authenticatedUserRole == UserRole.ADMIN
                 } else {

@@ -35,6 +35,10 @@ Status: **Phase 2 Implemented** (Issue #22 remains **OPEN**; Phases 3–5 are no
 - `QuestionBankPassQuizUiTest` (Group E): Robolectric Compose UI tests verifying empty state without auto-enabling on open, Room persistence on toggle, count/badge updates, and disabled toggles for ineligible questions.
 - Also fixed a pre-existing unit test compile error in `app/src/test/java/com/example/EduMiniCoreTest.kt` (`boundScience.workspace.errors` -> `bookKeys`).
 
-## Remaining Work (Deferred to Phases 3–5)
+## Status Update (Verified Against Disk — Room Schema 32)
 
-- Phase 3+: Switch student lesson-pass quiz resolution to `LessonQuizSourcePolicy.filterSelectedLessonPassQuizQuestions` with full student quiz UI empty/unready handling and end-to-end progression tests.
+- **Student & UI resolution migrated**: `LessonQuizSourcePolicy.filterSelectedLessonPassQuizQuestions` is wired into all production callers (`EduMiniRepository.kt:4525`, `QuestionBankScreen.kt`, `StudentStudyDialog.kt:218`, and `EduMiniApp.kt:1003`).
+- **Empty/unready UI state present**: `StudentLessonQuizTab` (`StudentStudyDialog.kt:1256–1320`) renders completed-empty, safeguard, and teacher shortcut states when no pass-quiz questions are selected.
+- **Legacy helper deprecated**: `LessonQuizSourcePolicy.resolveLessonPassQuizQuestions` has zero production callers and is now marked `@Deprecated`.
+- **Schema evolution**: `included_in_lesson_pass_quiz` (added in Schema 30 via `MIGRATION_29_30`) is preserved through `MIGRATION_30_31` (`generation_drafts.target_learner_id`) and `MIGRATION_31_32` (`questions.cognitive_level` and `questions.rubric_json`). Current Room version is **32** (`32.json` exported) and backup format is **`edu-mini-backup-1.7`**.
+

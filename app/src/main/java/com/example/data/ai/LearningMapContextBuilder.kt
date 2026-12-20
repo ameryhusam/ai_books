@@ -1,5 +1,8 @@
 package com.example.data.ai
 
+import com.example.data.local.LearningObjectiveEntity
+import com.example.model.BloomLevel
+import com.example.model.ObjectivePriority
 import com.example.model.TaskType
 
 /**
@@ -55,4 +58,26 @@ object LearningMapContextBuilder {
             }
         }
     }.trim()
+
+    fun formatApprovedObjectives(objectives: List<LearningObjectiveEntity>): String {
+        if (objectives.isEmpty()) return ""
+        return buildString {
+            append("الأهداف التعليمية المعتمدة من المعلم (مرجع ملزم — استخدم مفاتيح objectiveKey كما هي):\n")
+            objectives.forEach { obj ->
+                val bloomId = BloomLevel.normalize(obj.cognitiveLevel)
+                val bloomLabel = BloomLevel.fromIdOrNull(bloomId)?.labelAr ?: obj.cognitiveLevel.ifBlank { "غير محدد" }
+                val priorityId = ObjectivePriority.normalize(obj.priority)
+                append("- objectiveKey: ").append(obj.objectiveKey).append('\n')
+                append("  title: ").append(obj.title.trim()).append('\n')
+                append("  cognitiveLevel: ").append(bloomId.ifBlank { obj.cognitiveLevel }).append(" (").append(bloomLabel).append(")\n")
+                append("  priority: ").append(priorityId).append('\n')
+                if (obj.performanceIndicator.isNotBlank()) {
+                    append("  performanceIndicator: ").append(obj.performanceIndicator.trim()).append('\n')
+                }
+                if (obj.sourceEvidence.isNotBlank()) {
+                    append("  sourceEvidence: ").append(obj.sourceEvidence.trim()).append('\n')
+                }
+            }
+        }.trim()
+    }
 }

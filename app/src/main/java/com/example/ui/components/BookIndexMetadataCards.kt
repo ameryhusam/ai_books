@@ -761,7 +761,7 @@ fun SourceLayoutAndPartsCard(
                         IndexSourceLayout.MERGED_PARTS_FILE -> "تحقق المراجع من أن الملف مدمج ويحتوي الجزأين الأول والثاني معاً"
                         IndexSourceLayout.UNKNOWN -> "تحقق المراجع من بنية الملف والغلاف"
                     }
-                    onUpdateDraft { it.copy(sourceLayoutEvidence = autoEvidence) }
+                    onUpdateDraft { it.copy(sourceLayoutEvidence = autoEvidence, reviewerConfirmed = false) }
                 },
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
@@ -786,7 +786,7 @@ fun SourceLayoutAndPartsCard(
                                 IndexSourceLayout.MERGED_PARTS_FILE -> "$prefix أن الكتاب يضم الجزأين الأول والثاني معاً"
                                 IndexSourceLayout.UNKNOWN -> prefix
                             }
-                            onUpdateDraft { it.copy(sourceLayoutEvidence = built) }
+                            onUpdateDraft { it.copy(sourceLayoutEvidence = built, reviewerConfirmed = false) }
                         }
                 ) {
                     Text(
@@ -832,7 +832,7 @@ fun SourceLayoutAndPartsCard(
                         conflict.suggestedEvidenceFix?.let { fix ->
                             OutlinedButton(
                                 onClick = {
-                                    onUpdateDraft { it.copy(sourceLayoutEvidence = fix) }
+                                    onUpdateDraft { it.copy(sourceLayoutEvidence = fix, reviewerConfirmed = false) }
                                 },
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, EduOrange),

@@ -4006,7 +4006,7 @@ class EduMiniCoreTest {
         )
         val restored = WorkspaceExporter.parseFullBackup(raw)
 
-        assertEquals("edu-mini-backup-1.5", restored.formatVersion)
+        assertEquals("edu-mini-backup-1.7", restored.formatVersion)
         assertEquals(setOf("learner_default", "learner_a", "learner_b"), restored.learnerProfiles.map { it.userId }.toSet())
         assertEquals("learner_b", restored.activeLearnerId)
         assertEquals(setOf("learner_a", "learner_b"), restored.attempts.map { it.userId }.toSet())

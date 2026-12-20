@@ -94,6 +94,7 @@ import com.example.model.DraftRecord
 import com.example.model.DraftStatus
 import com.example.model.InteractivePackageRecord
 import com.example.model.InteractiveLessonSection
+import com.example.model.LearnerProfile
 import com.example.model.LessonConceptOption
 import com.example.model.QuestionSourceType
 import com.example.model.LessonQuizCompletionResult
@@ -138,6 +139,7 @@ fun StudentStudyDialog(
     gradedFeedback: List<StudentQuestionFeedbackRecord> = emptyList(),
     userQuestionResponses: List<QuestionResponseEntity> = emptyList(),
     lessonQuizPassPercent: Int = EduMiniRepository.LESSON_QUIZ_PASS_PERCENT,
+    activeLearnerId: String = LearnerProfile.DEFAULT_USER_ID,
     showAdminShortcuts: Boolean = false,
     onOpenGenerateQuestions: (() -> Unit)? = null,
     onSubmitLessonQuiz: (List<QuestionItem>, Map<String, String>) -> Unit,
@@ -181,10 +183,12 @@ fun StudentStudyDialog(
                 .thenByDescending { it.version }
         )
     }
-    val remediationDrafts = remember(drafts, visibleDraftStatuses) {
+    val remediationDrafts = remember(drafts, visibleDraftStatuses, activeLearnerId) {
         drafts.filter {
             it.status in visibleDraftStatuses &&
-                it.task == TaskType.REMEDIATION
+                it.task == TaskType.REMEDIATION &&
+                it.targetLearnerId.isNotBlank() &&
+                it.targetLearnerId == activeLearnerId
         }.sortedByDescending { it.version }
     }
     val visibleObjectives = remember(learningObjectives, showAdminShortcuts) {
@@ -2202,17 +2206,9 @@ private fun LessonStructureOverviewCard(
                                 modifier = Modifier.weight(1f)
                             )
                             if (obj.cognitiveLevel.isNotBlank()) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = EduWhite
-                                ) {
-                                    Text(
-                                        text = obj.cognitiveLevel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EduGreenDark,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
+                                com.example.ui.components.BloomLevelBadge(
+                                    rawLevel = obj.cognitiveLevel
+                                )
                             }
                         }
                         if (obj.performanceIndicator.isNotBlank()) {

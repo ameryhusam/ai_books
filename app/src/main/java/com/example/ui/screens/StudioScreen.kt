@@ -118,6 +118,7 @@ import com.example.data.ai.RemediationEvidenceSummary
 import com.example.model.BookRef
 import com.example.model.CloudDraft
 import com.example.model.ConceptMasterySummary
+import com.example.model.LearnerProfile
 import com.example.model.DraftRecord
 import com.example.model.DraftStatus
 import com.example.model.InteractivePackageRecord
@@ -205,6 +206,7 @@ fun StudioScreen(
     attachPdfPages: Boolean,
     sourceAttachmentMode: String = "workspace_images",
     approvedLessonConcepts: List<LessonConceptOption> = emptyList(),
+    approvedLessonObjectives: List<com.example.data.local.LearningObjectiveEntity> = emptyList(),
     draftLessonConcepts: List<LessonConceptOption> = emptyList(),
     allowExperimentalDraftConceptsForQuestions: Boolean = false,
     onToggleExperimentalDraftConceptsForQuestions: () -> Unit = {},
@@ -276,6 +278,9 @@ fun StudioScreen(
     remediationEvidenceSummary: RemediationEvidenceSummary = RemediationEvidenceSummary(),
     includeAssessmentEvidenceForRemediation: Boolean = true,
     onToggleIncludeAssessmentEvidenceForRemediation: () -> Unit = {},
+    availableLearners: List<LearnerProfile> = listOf(LearnerProfile.DEFAULT),
+    activeLearner: LearnerProfile = LearnerProfile.DEFAULT,
+    onSelectLearner: (String) -> Unit = {},
     passQuizQuestionsCount: Int = 0,
     eligibleUnlinkedPassQuizCount: Int = 0,
     reviewedQuestionsCountForLesson: Int = 0,
@@ -370,6 +375,7 @@ fun StudioScreen(
                     attachPdfPages = attachPdfPages,
                     sourceAttachmentMode = sourceAttachmentMode,
                     approvedLessonConcepts = approvedLessonConcepts,
+                    approvedLessonObjectives = approvedLessonObjectives,
                     draftLessonConcepts = draftLessonConcepts,
                     allowExperimentalDraftConceptsForQuestions = allowExperimentalDraftConceptsForQuestions,
                     onToggleExperimentalDraftConceptsForQuestions = onToggleExperimentalDraftConceptsForQuestions,
@@ -441,6 +447,9 @@ fun StudioScreen(
                     remediationEvidenceSummary = remediationEvidenceSummary,
                     includeAssessmentEvidenceForRemediation = includeAssessmentEvidenceForRemediation,
                     onToggleIncludeAssessmentEvidenceForRemediation = onToggleIncludeAssessmentEvidenceForRemediation,
+                    availableLearners = availableLearners,
+                    activeLearner = activeLearner,
+                    onSelectLearner = onSelectLearner,
                     passQuizQuestionsCount = passQuizQuestionsCount,
                     eligibleUnlinkedPassQuizCount = eligibleUnlinkedPassQuizCount,
                     reviewedQuestionsCountForLesson = reviewedQuestionsCountForLesson,
@@ -481,6 +490,7 @@ fun StudioScreen(
                     attachPdfPages = attachPdfPages,
                     sourceAttachmentMode = sourceAttachmentMode,
                     approvedLessonConcepts = approvedLessonConcepts,
+                    approvedLessonObjectives = approvedLessonObjectives,
                     draftLessonConcepts = draftLessonConcepts,
                     allowExperimentalDraftConceptsForQuestions = allowExperimentalDraftConceptsForQuestions,
                     onToggleExperimentalDraftConceptsForQuestions = onToggleExperimentalDraftConceptsForQuestions,
@@ -552,6 +562,9 @@ fun StudioScreen(
                     remediationEvidenceSummary = remediationEvidenceSummary,
                     includeAssessmentEvidenceForRemediation = includeAssessmentEvidenceForRemediation,
                     onToggleIncludeAssessmentEvidenceForRemediation = onToggleIncludeAssessmentEvidenceForRemediation,
+                    availableLearners = availableLearners,
+                    activeLearner = activeLearner,
+                    onSelectLearner = onSelectLearner,
                     passQuizQuestionsCount = passQuizQuestionsCount,
                     eligibleUnlinkedPassQuizCount = eligibleUnlinkedPassQuizCount,
                     reviewedQuestionsCountForLesson = reviewedQuestionsCountForLesson,
@@ -607,6 +620,7 @@ private fun StudioWorkbench(
     attachPdfPages: Boolean,
     sourceAttachmentMode: String = "workspace_images",
     approvedLessonConcepts: List<LessonConceptOption> = emptyList(),
+    approvedLessonObjectives: List<com.example.data.local.LearningObjectiveEntity> = emptyList(),
     draftLessonConcepts: List<LessonConceptOption> = emptyList(),
     allowExperimentalDraftConceptsForQuestions: Boolean = false,
     onToggleExperimentalDraftConceptsForQuestions: () -> Unit = {},
@@ -678,6 +692,9 @@ private fun StudioWorkbench(
     remediationEvidenceSummary: RemediationEvidenceSummary = RemediationEvidenceSummary(),
     includeAssessmentEvidenceForRemediation: Boolean = true,
     onToggleIncludeAssessmentEvidenceForRemediation: () -> Unit = {},
+    availableLearners: List<LearnerProfile> = listOf(LearnerProfile.DEFAULT),
+    activeLearner: LearnerProfile = LearnerProfile.DEFAULT,
+    onSelectLearner: (String) -> Unit = {},
     passQuizQuestionsCount: Int = 0,
     eligibleUnlinkedPassQuizCount: Int = 0,
     reviewedQuestionsCountForLesson: Int = 0,
@@ -1104,6 +1121,25 @@ private fun StudioWorkbench(
                         }
 
                         if (selectedLesson != null &&
+                            approvedLessonObjectives.isNotEmpty() &&
+                            studioTask in setOf(
+                                TaskType.QUESTIONS,
+                                TaskType.ASSESSMENT,
+                                TaskType.EDUCATIONAL_ACTIVITIES,
+                                TaskType.INTERACTIVE_LESSON,
+                                TaskType.EXPLANATION
+                            )
+                        ) {
+                            com.example.ui.components.StudioApprovedObjectivesBloomCard(
+                                objectives = approvedLessonObjectives,
+                                onManageObjectives = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectTask(TaskType.OBJECTIVES)
+                                }
+                            )
+                        }
+
+                        if (selectedLesson != null &&
                             studioTask in setOf(
                                 TaskType.QUESTIONS,
                                 TaskType.SOURCE_QUESTIONS,
@@ -1133,9 +1169,13 @@ private fun StudioWorkbench(
                             )
                         ) {
                             RemediationAssessmentEvidenceCard(
+                                activeTask = studioTask,
                                 summary = remediationEvidenceSummary,
-                                includeEvidence = includeAssessmentEvidenceForRemediation,
-                                onToggleIncludeEvidence = onToggleIncludeAssessmentEvidenceForRemediation
+                                includeEvidence = if (studioTask == TaskType.REMEDIATION) true else includeAssessmentEvidenceForRemediation,
+                                onToggleIncludeEvidence = onToggleIncludeAssessmentEvidenceForRemediation,
+                                availableLearners = availableLearners,
+                                activeLearner = activeLearner,
+                                onSelectLearner = onSelectLearner
                             )
                         }
 
@@ -2018,6 +2058,17 @@ private fun StudioWorkbench(
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = EduInk
                                             )
+                                            if (draft.task == TaskType.REMEDIATION && draft.targetLearnerId.isNotBlank()) {
+                                                val targetName = availableLearners
+                                                    .firstOrNull { it.userId == draft.targetLearnerId }
+                                                    ?.displayName ?: "متعلّم مخصّص"
+                                                Text(
+                                                    text = "مخصّص لـ: $targetName",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = EduPurple,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
                                             Text(
                                                 text = draft.content.take(90).replace('\n', ' '),
                                                 style = MaterialTheme.typography.bodySmall,
@@ -2462,19 +2513,25 @@ private fun StudioWorkbench(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RemediationAssessmentEvidenceCard(
+    activeTask: TaskType,
     summary: RemediationEvidenceSummary,
     includeEvidence: Boolean,
-    onToggleIncludeEvidence: () -> Unit
+    onToggleIncludeEvidence: () -> Unit,
+    availableLearners: List<LearnerProfile>,
+    activeLearner: LearnerProfile,
+    onSelectLearner: (String) -> Unit
 ) {
     var previewExpanded by remember { mutableStateOf(false) }
+    val isMandatoryForRemediation = activeTask == TaskType.REMEDIATION
+    val effectiveIncludeEvidence = if (isMandatoryForRemediation) true else includeEvidence
 
     EduPanel(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("studio_remediation_evidence_card"),
-        containerColor = if (includeEvidence && summary.hasEvidence) EduSecurityBg else EduFieldBg,
-        borderColor = if (includeEvidence && summary.hasEvidence) EduOrange.copy(alpha = 0.55f) else EduLine,
-        accentColor = if (includeEvidence) EduOrange else EduMuted
+        containerColor = if (effectiveIncludeEvidence && summary.hasEvidence) EduSecurityBg else EduFieldBg,
+        borderColor = if (effectiveIncludeEvidence && summary.hasEvidence) EduOrange.copy(alpha = 0.55f) else EduLine,
+        accentColor = if (effectiveIncludeEvidence) EduOrange else EduMuted
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2489,36 +2546,87 @@ private fun RemediationAssessmentEvidenceCard(
                 Icon(
                     imageVector = Icons.Rounded.Psychology,
                     contentDescription = null,
-                    tint = if (includeEvidence) EduSecurityText else EduMuted,
+                    tint = if (effectiveIncludeEvidence) EduSecurityText else EduMuted,
                     modifier = Modifier.size(18.dp)
                 )
                 Column {
                     Text(
-                        text = "أدلة التقييم المجهّلة لدعم العلاج",
+                        text = if (isMandatoryForRemediation) {
+                            "نتائج تقييم المتعلّم المجهّلة (أساس التقوية)"
+                        } else {
+                            "أدلة التقييم المجهّلة لدعم التخصيص"
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         color = EduInk,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (includeEvidence) {
-                            "مفعّل • تُحقن مؤشرات الأداء والأخطاء مع التوليد"
-                        } else {
-                            "متوقف • سيُبنى المحتوى على نص الدرس العام فقط"
+                        text = when {
+                            isMandatoryForRemediation -> "إلزامي • يُبنى درس التقوية حصرياً وفق أخطاء المتعلّم وتقييماته"
+                            effectiveIncludeEvidence -> "مفعّل • تُحقن مؤشرات الأداء والأخطاء مع التوليد"
+                            else -> "متوقف • سيُبنى المحتوى على نص الدرس العام فقط"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = EduMuted
                     )
                 }
             }
-            Switch(
-                checked = includeEvidence,
-                onCheckedChange = { onToggleIncludeEvidence() },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = EduWhite,
-                    checkedTrackColor = EduGreen
-                ),
-                modifier = Modifier.testTag("toggle_remediation_assessment_evidence")
-            )
+            if (isMandatoryForRemediation) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = EduMint,
+                    border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.6f)),
+                    modifier = Modifier.testTag("studio_remediation_evidence_mandatory_badge")
+                ) {
+                    Text(
+                        text = "إلزامي للتقوية",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EduGreenDark,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            } else {
+                Switch(
+                    checked = effectiveIncludeEvidence,
+                    onCheckedChange = { onToggleIncludeEvidence() },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = EduWhite,
+                        checkedTrackColor = EduGreen
+                    ),
+                    modifier = Modifier.testTag("toggle_remediation_assessment_evidence")
+                )
+            }
+        }
+
+        if (isMandatoryForRemediation && availableLearners.isNotEmpty()) {
+            val learnerOptions = remember(availableLearners) {
+                availableLearners.map { learner ->
+                    EduDropdownOption(
+                        value = learner.userId,
+                        label = learner.displayName,
+                        testTag = "studio_remediation_learner_${learner.userId}"
+                    )
+                }
+            }
+            if (availableLearners.size > 1) {
+                EduOrderedFilterDropdown(
+                    label = "المتعلّم المستهدف (تخصيص محلي لنتائج التقييم)",
+                    options = learnerOptions,
+                    selectedValue = activeLearner.userId,
+                    onSelect = onSelectLearner,
+                    activeHighlight = true,
+                    testTag = "studio_remediation_learner_dropdown"
+                )
+            } else {
+                Text(
+                    text = "المتعلّم المستهدف محلياً: ${activeLearner.displayName}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EduInk,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("studio_remediation_learner_label")
+                )
+            }
         }
 
         Surface(
@@ -2538,10 +2646,29 @@ private fun RemediationAssessmentEvidenceCard(
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text = "بيانات مجهّلة الهوية — بدون أسماء أو معرفات طلبة",
+                    text = "بيانات مجهّلة الهوية — بدون إرسال أسماء أو معرفات الطلبة لمزود الذكاء الاصطناعي",
                     style = MaterialTheme.typography.labelSmall,
                     color = EduSecurityText,
                     fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        if (isMandatoryForRemediation && !summary.hasEvidence) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = EduOrange.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("studio_remediation_missing_evidence_notice")
+            ) {
+                Text(
+                    text = "لا توجد نتائج تقييم أو أخطاء مسجّلة للمتعلّم «${activeLearner.displayName}» في هذا الدرس بعد؛ لا يمكن توليد درس تقوية عام بدون تقييم مسبق.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduInk,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(10.dp)
                 )
             }
         }
@@ -3364,7 +3491,7 @@ private fun StudioGenerationControlPanel(
                 testTag = "studio_mode_single_lesson"
             )
             EduPill(
-                text = "درس متكامل (15)",
+                text = "درس متكامل (14)",
                 active = mode == StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT,
                 onClick = { onModeChange(StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT) },
                 testTag = "studio_mode_single_lesson_full_content"
@@ -3997,7 +4124,7 @@ private fun StudioSingleLessonFullContentPanel(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "مسار التأليف المتكامل للدرس (15 مرحلة)",
+                    text = "مسار التأليف المتكامل للدرس (14 مرحلة)",
                     style = MaterialTheme.typography.titleMedium,
                     color = EduInk
                 )

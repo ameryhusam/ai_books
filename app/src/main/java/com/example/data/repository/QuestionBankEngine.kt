@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import com.example.model.AssessmentRecord
+import com.example.model.BloomLevel
 import com.example.model.LessonRef
 import com.example.model.QuestionContentPayload
 import com.example.model.SourceQuestionPayload
@@ -8,6 +9,7 @@ import com.example.model.QuestionDifficulty
 import com.example.model.QuestionItem
 import com.example.model.QuestionType
 import com.example.model.QuestionSourceType
+import com.example.model.RubricCriterion
 import com.example.data.ai.QuestionResponseContract
 import com.example.data.ai.TemplateOutputValidator
 import com.example.domain.progress.LearningProgressCalculator
@@ -200,6 +202,11 @@ object QuestionBankEngine {
                 append("**الإجابة:** ").append(question.correctAnswer).append("\n\n")
                 if (question.rationale.isNotBlank()) append("**التفسير:** ").append(question.rationale).append("\n\n")
                 append("**النوع:** ").append(question.type).append(" • **الصعوبة:** ").append(question.difficulty)
+                if (question.cognitiveLevel.isNotBlank()) {
+                    append(" • **مستوى بلوم:** ").append(
+                        com.example.domain.curriculum.CurriculumDisplayFormatter.cognitiveLevelLabel(question.cognitiveLevel)
+                    )
+                }
                 if (question.sourcePages.isNotBlank()) append(" • **الصفحة:** ").append(question.sourcePages)
                 append("\n\n---\n\n")
             }
@@ -313,6 +320,12 @@ object QuestionBankEngine {
                 }
                 QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER -> Unit
             }
+            val normalizedCognitive = if (payload.cognitiveLevel.isNotBlank()) {
+                BloomLevel.normalize(payload.cognitiveLevel).takeIf { it.isNotBlank() }
+                    ?: throw IllegalArgumentException(
+                        "مستوى بلوم المعرفي للسؤال رقم ${index + 1} غير صالح: '${payload.cognitiveLevel}'."
+                    )
+            } else ""
             payload.copy(
                 prompt = payload.prompt.trim(),
                 options = options,
@@ -321,7 +334,8 @@ object QuestionBankEngine {
                 conceptId = payload.conceptId.trim(),
                 conceptKeys = payload.conceptKeys.map { it.trim() }.filter { it.isNotBlank() }.distinct(),
                 rationale = payload.rationale.trim(),
-                sourcePages = payload.sourcePages.trim()
+                sourcePages = payload.sourcePages.trim(),
+                cognitiveLevel = normalizedCognitive
             )
         }
 
@@ -348,7 +362,8 @@ object QuestionBankEngine {
                 conceptTag = payload.conceptTag.ifBlank { lesson.title },
                 sourceType = QuestionSourceType.AI_GENERATED,
                 linkedConceptId = payload.conceptId,
-                conceptKeys = payload.conceptKeys
+                conceptKeys = payload.conceptKeys,
+                cognitiveLevel = payload.cognitiveLevel
             )
         }
         val expectedDistribution = QuestionResponseContract.expectedDistribution(expectedCount, selectedTypeIds)
@@ -472,6 +487,20 @@ object QuestionBankEngine {
                 ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank) }
                 ?.distinct()
                 .orEmpty()
+            val cognitiveLevel = BloomLevel.normalize(firstStr(obj, "cognitiveLevel", "bloomLevel"))
+            val rubricCriteria = runCatching {
+                val arrayElem = (obj["rubricCriteria"] as? JsonArray) ?: (obj["rubric"] as? JsonArray)
+                if (arrayElem != null) {
+                    json.decodeFromJsonElement<List<RubricCriterion>>(arrayElem)
+                } else {
+                    val rubricRaw = firstStr(obj, "rubricJson")
+                    if (rubricRaw.isNotBlank()) {
+                        json.decodeFromString<List<RubricCriterion>>(rubricRaw)
+                    } else {
+                        emptyList()
+                    }
+                }
+            }.getOrDefault(emptyList())
 
             QuestionItem(
                 id = parsedId,
@@ -500,7 +529,9 @@ object QuestionBankEngine {
                 sourceType = sourceType,
                 includedInLessonPassQuiz = includedInLessonPassQuiz,
                 linkedConceptId = conceptId,
-                conceptKeys = conceptKeys
+                conceptKeys = conceptKeys,
+                cognitiveLevel = cognitiveLevel,
+                rubricCriteria = rubricCriteria
             )
         }
     }

@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import com.example.data.local.LearningObjectiveEntity
+import com.example.model.BloomLevel
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -48,17 +49,24 @@ object LearningMapParser {
         require(payload.objectives.isNotEmpty()) { "لم يتضمن الناتج أي أهداف تعليمية." }
         val keys = payload.objectives.map { normalizeKey(it.key) }
         require(keys.distinct().size == keys.size) { "توجد مفاتيح أهداف مكررة في الناتج." }
-        payload.objectives.forEach { objective ->
+        return payload.objectives.map { objective ->
             require(normalizeKey(objective.key).isNotBlank()) { "يوجد هدف دون مفتاح ثابت." }
             require(objective.title.isNotBlank()) { "يوجد هدف دون عنوان." }
             require(objective.performanceIndicator.isNotBlank()) { "يجب تحديد مؤشر أداء قابل للملاحظة لكل هدف." }
-            require(objective.cognitiveLevel.isNotBlank()) { "يجب تحديد مستوى الأداء المعرفي لكل هدف." }
+            val normalizedLevel = BloomLevel.normalize(objective.cognitiveLevel)
+            require(normalizedLevel.isNotBlank()) {
+                "مستوى الأداء المعرفي غير صالح: '${objective.cognitiveLevel}'. يجب استخدام أحد مستويات تصنيف بلوم المعدّل (remember, understand, apply, analyze, evaluate, create)."
+            }
             require(objective.sourceEvidence.isNotBlank()) { "يجب إرفاق دليل من محتوى الدرس لكل هدف." }
-            require(objective.priority.uppercase() in setOf("CORE", "ENRICHMENT")) {
+            val normalizedPriority = objective.priority.trim().uppercase()
+            require(normalizedPriority in setOf("CORE", "ENRICHMENT")) {
                 "أولوية الهدف يجب أن تكون CORE أو ENRICHMENT."
             }
+            objective.copy(
+                cognitiveLevel = normalizedLevel,
+                priority = normalizedPriority
+            )
         }
-        return payload.objectives
     }
 
     fun parseConcepts(raw: String): List<LearningConceptPayload> {

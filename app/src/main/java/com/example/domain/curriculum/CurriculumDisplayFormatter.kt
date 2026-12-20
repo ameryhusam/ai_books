@@ -102,15 +102,17 @@ object CurriculumDisplayFormatter {
 
     fun cognitiveLevelLabel(rawLevel: String?): String {
         val clean = rawLevel?.trim().orEmpty()
-        if (clean.isBlank()) return "فهم وتطبيق"
-        return when (clean.lowercase()) {
-            "remember", "knowledge", "recall" -> "تذكّر"
-            "understand", "comprehension" -> "فهم"
-            "apply", "application" -> "تطبيق"
-            "analyze", "analyse", "analysis" -> "تحليل"
-            "evaluate", "evaluation" -> "تقويم"
-            "create", "synthesis" -> "إبداع"
+        if (clean.isBlank()) return "غير محدد"
+        com.example.model.BloomLevel.fromIdOrNull(clean)?.let { return it.labelAr }
+        val compact = clean.replace(" ", "")
+        return when {
+            compact.contains("فهموتطبيق") -> "فهم وتطبيق"
             else -> clean
         }
+    }
+
+    fun objectivePriorityLabel(rawPriority: String?): String {
+        val normalized = com.example.model.ObjectivePriority.normalize(rawPriority)
+        return com.example.model.ObjectivePriority.fromIdOrNull(normalized)?.labelAr ?: "أساسي"
     }
 }

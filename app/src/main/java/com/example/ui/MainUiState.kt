@@ -92,7 +92,7 @@ data class BookIndexReviewUiState(
 
 enum class StudioGenerationMode(val labelAr: String) {
     SINGLE_LESSON("محتوى درس واحد"),
-    SINGLE_LESSON_FULL_CONTENT("درس متكامل (15 مرحلة)"),
+    SINGLE_LESSON_FULL_CONTENT("درس متكامل (14 مرحلة)"),
     BULK_QUESTIONS("بنك أسئلة لجميع الدروس"),
     BULK_FULL_CONTENT("كامل محتويات المادة")
 }

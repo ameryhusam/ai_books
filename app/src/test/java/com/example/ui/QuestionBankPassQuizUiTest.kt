@@ -288,9 +288,11 @@ class QuestionBankPassQuizUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("qb_hierarchy_subject_SCI").performClick()
         composeRule.waitForIdle()
+        scrollListToTag("question_card_q_science")
         composeRule.onNodeWithTag("question_card_q_science").assertIsDisplayed()
         composeRule.onAllNodesWithTag("question_card_q_math").assertCountEquals(0)
 
+        scrollListToTag("qb_hierarchy_book_dropdown")
         composeRule.onNodeWithTag("qb_hierarchy_book_dropdown").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("qb_hierarchy_book_SCI").performClick()

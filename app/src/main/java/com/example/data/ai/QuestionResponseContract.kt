@@ -1,5 +1,6 @@
 package com.example.data.ai
 
+import com.example.model.BloomLevel
 import com.example.model.QuestionContentPayload
 import com.example.model.QuestionRequiredField
 import com.example.model.QuestionDifficulty
@@ -112,6 +113,9 @@ object QuestionResponseContract {
                                         }
                                         "difficulty" -> putJsonArray("enum") {
                                             allowedDifficultyIds.forEach { add(JsonPrimitive(it)) }
+                                        }
+                                        "cognitiveLevel" -> putJsonArray("enum") {
+                                            BloomLevel.canonicalIds.forEach { add(JsonPrimitive(it)) }
                                         }
                                     }
                                 }

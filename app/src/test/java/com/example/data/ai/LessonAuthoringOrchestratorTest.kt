@@ -19,6 +19,9 @@ class LessonAuthoringOrchestratorTest {
         assertTrue(plan.indexOf(TaskType.SOURCE_QUESTIONS) < plan.indexOf(TaskType.LESSON_REVIEW))
         assertTrue(plan.indexOf(TaskType.LESSON_REVIEW) < plan.indexOf(TaskType.QUESTIONS))
         assertTrue(plan.indexOf(TaskType.QUESTIONS) < plan.indexOf(TaskType.INTERACTIVE_LESSON))
+        assertTrue(plan.contains(TaskType.INTERACTIVE_LESSON))
+        org.junit.Assert.assertFalse(plan.contains(TaskType.REMEDIATION))
+        assertEquals(14, plan.size)
     }
 
     @Test

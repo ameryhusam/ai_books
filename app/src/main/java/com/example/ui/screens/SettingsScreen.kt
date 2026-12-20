@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.ButtonDefaults
@@ -73,7 +75,9 @@ import com.example.data.ai.AiModelDefinition
 import com.example.data.repository.EduMiniRepository
 import com.example.model.CloudDraft
 import com.example.model.GenerationRunRecord
+import com.example.model.LearnerProfile
 import com.example.model.LessonProgress
+import com.example.model.ParentProfile
 import com.example.model.PromptTemplateRecord
 import com.example.model.ProviderConfig
 import com.example.model.ProviderType
@@ -90,6 +94,8 @@ import com.example.ui.components.ApiKeyCard
 import com.example.ui.components.ApiKeyManagementHeaderAndForm
 import com.example.ui.components.ApiKeysEmptyStateCard
 import com.example.ui.components.EduPill
+import com.example.ui.components.SettingsBackupAndDataCard
+import com.example.ui.components.SettingsUsersManagementCard
 import com.example.ui.theme.EduGreen
 import com.example.ui.theme.EduGreenDark
 import com.example.ui.theme.EduHeroSub
@@ -127,9 +133,12 @@ fun SettingsScreen(
     promptTemplates: List<PromptTemplateRecord> = emptyList(),
     userEmail: String? = null,
     userDisplayName: String? = null,
+    isCloudAuthenticated: Boolean = false,
     cloudDraftsState: SyncUiState<List<CloudDraft>> = SyncUiState.Loading,
     cloudProgressState: SyncUiState<List<LessonProgress>> = SyncUiState.Loading,
     onSyncWorkspaceToCloud: () -> Unit = {},
+    onPullWorkspaceFromCloud: (() -> Unit)? = null,
+    onOpenGoogleAuth: (() -> Unit)? = null,
     onSignOut: () -> Unit = {},
     onBackToLibrary: () -> Unit,
     onSelectProviderType: (ProviderType) -> Unit,
@@ -148,6 +157,26 @@ fun SettingsScreen(
     onSavePromptTemplate: (String, TaskType, String, String, String, String?) -> Unit = { _, _, _, _, _, _ -> },
     onDeletePromptTemplate: (String) -> Unit = {},
     onUseTemplateInStudio: (PromptTemplateRecord) -> Unit = {},
+    availableLearners: List<LearnerProfile> = listOf(LearnerProfile.DEFAULT),
+    activeLearner: LearnerProfile = LearnerProfile.DEFAULT,
+    availableParents: List<ParentProfile> = listOf(ParentProfile.DEFAULT),
+    activeParent: ParentProfile = ParentProfile.DEFAULT,
+    parentLinksByParentId: Map<String, List<String>> = emptyMap(),
+    gradeNamesByKey: Map<String, String> = emptyMap(),
+    onAddLearner: (String, String?) -> Unit = { _, _ -> },
+    onSelectLearner: (String) -> Unit = {},
+    onUpdateLearnerGrade: (String, String?) -> Unit = { _, _ -> },
+    onDeleteLearner: (String) -> Unit = {},
+    onAddParent: (String) -> Unit = {},
+    onSelectParent: (String) -> Unit = {},
+    onDeleteParent: (String) -> Unit = {},
+    onToggleParentStudentLink: (String, String) -> Unit = { _, _ -> },
+    hasWorkspace: Boolean = false,
+    workspaceLabel: String? = null,
+    onExportBackupJson: () -> Unit = {},
+    onRestoreBackupJson: () -> Unit = {},
+    onExportWorkspaceZip: () -> Unit = {},
+    onImportWorkspacePackageZip: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showModelCatalogSubScreen by rememberSaveable { mutableStateOf(false) }
@@ -189,9 +218,12 @@ fun SettingsScreen(
                 promptTemplates = promptTemplates,
                 userEmail = userEmail,
                 userDisplayName = userDisplayName,
+                isCloudAuthenticated = isCloudAuthenticated,
                 cloudDraftsState = cloudDraftsState,
                 cloudProgressState = cloudProgressState,
                 onSyncWorkspaceToCloud = onSyncWorkspaceToCloud,
+                onPullWorkspaceFromCloud = onPullWorkspaceFromCloud,
+                onOpenGoogleAuth = onOpenGoogleAuth,
                 onSignOut = onSignOut,
                 onBackToLibrary = onBackToLibrary,
                 onSelectProviderType = onSelectProviderType,
@@ -209,7 +241,27 @@ fun SettingsScreen(
                 onClearRecentRuns = onClearRecentRuns,
                 onSavePromptTemplate = onSavePromptTemplate,
                 onDeletePromptTemplate = onDeletePromptTemplate,
-                onUseTemplateInStudio = onUseTemplateInStudio
+                onUseTemplateInStudio = onUseTemplateInStudio,
+                availableLearners = availableLearners,
+                activeLearner = activeLearner,
+                availableParents = availableParents,
+                activeParent = activeParent,
+                parentLinksByParentId = parentLinksByParentId,
+                gradeNamesByKey = gradeNamesByKey,
+                onAddLearner = onAddLearner,
+                onSelectLearner = onSelectLearner,
+                onUpdateLearnerGrade = onUpdateLearnerGrade,
+                onDeleteLearner = onDeleteLearner,
+                onAddParent = onAddParent,
+                onSelectParent = onSelectParent,
+                onDeleteParent = onDeleteParent,
+                onToggleParentStudentLink = onToggleParentStudentLink,
+                hasWorkspace = hasWorkspace,
+                workspaceLabel = workspaceLabel,
+                onExportBackupJson = onExportBackupJson,
+                onRestoreBackupJson = onRestoreBackupJson,
+                onExportWorkspaceZip = onExportWorkspaceZip,
+                onImportWorkspacePackageZip = onImportWorkspacePackageZip
             )
         }
     }
@@ -233,9 +285,12 @@ private fun SettingsHubContent(
     promptTemplates: List<PromptTemplateRecord>,
     userEmail: String?,
     userDisplayName: String?,
+    isCloudAuthenticated: Boolean,
     cloudDraftsState: SyncUiState<List<CloudDraft>>,
     cloudProgressState: SyncUiState<List<LessonProgress>>,
     onSyncWorkspaceToCloud: () -> Unit,
+    onPullWorkspaceFromCloud: (() -> Unit)?,
+    onOpenGoogleAuth: (() -> Unit)?,
     onSignOut: () -> Unit,
     onBackToLibrary: () -> Unit,
     onSelectProviderType: (ProviderType) -> Unit,
@@ -253,7 +308,27 @@ private fun SettingsHubContent(
     onClearRecentRuns: () -> Unit,
     onSavePromptTemplate: (String, TaskType, String, String, String, String?) -> Unit,
     onDeletePromptTemplate: (String) -> Unit,
-    onUseTemplateInStudio: (PromptTemplateRecord) -> Unit
+    onUseTemplateInStudio: (PromptTemplateRecord) -> Unit,
+    availableLearners: List<LearnerProfile>,
+    activeLearner: LearnerProfile,
+    availableParents: List<ParentProfile>,
+    activeParent: ParentProfile,
+    parentLinksByParentId: Map<String, List<String>>,
+    gradeNamesByKey: Map<String, String>,
+    onAddLearner: (String, String?) -> Unit,
+    onSelectLearner: (String) -> Unit,
+    onUpdateLearnerGrade: (String, String?) -> Unit,
+    onDeleteLearner: (String) -> Unit,
+    onAddParent: (String) -> Unit,
+    onSelectParent: (String) -> Unit,
+    onDeleteParent: (String) -> Unit,
+    onToggleParentStudentLink: (String, String) -> Unit,
+    hasWorkspace: Boolean,
+    workspaceLabel: String?,
+    onExportBackupJson: () -> Unit,
+    onRestoreBackupJson: () -> Unit,
+    onExportWorkspaceZip: () -> Unit,
+    onImportWorkspacePackageZip: () -> Unit
 ) {
     BackHandler(onBack = onBackToLibrary)
 
@@ -392,7 +467,11 @@ private fun SettingsHubContent(
             item(key = "cloud_sync_account") {
                 val hasCloudError = cloudDraftsState is SyncUiState.Error || cloudProgressState is SyncUiState.Error
                 val isCloudLoading = cloudDraftsState is SyncUiState.Loading || cloudProgressState is SyncUiState.Loading
-                AiSettingsCard(modifier = Modifier.fillMaxWidth()) {
+                AiSettingsCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cloud_sync_account")
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -430,33 +509,39 @@ private fun SettingsHubContent(
                                     color = colors.onSurface
                                 )
                                 Text(
-                                    text = listOfNotNull(
-                                        userDisplayName?.takeIf { it.isNotBlank() },
-                                        userEmail?.takeIf { it.isNotBlank() }
-                                    ).joinToString(" • ").ifBlank { "حساب Google موثّق" },
+                                    text = if (isCloudAuthenticated) {
+                                        listOfNotNull(
+                                            userDisplayName?.takeIf { it.isNotBlank() },
+                                            userEmail?.takeIf { it.isNotBlank() }
+                                        ).joinToString(" • ").ifBlank { "حساب Google موثّق" }
+                                    } else {
+                                        "الوضع المحلي نشط (سجّل بحساب Google لتفعيل المزامنة السحابية)"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant
                                 )
                             }
                         }
-                        TextButton(
-                            onClick = onSignOut,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("settings_sign_out_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                contentDescription = null,
-                                tint = colors.error,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.auth_sign_out_cta),
-                                color = colors.error,
-                                fontWeight = FontWeight.Bold
-                            )
+                        if (isCloudAuthenticated) {
+                            TextButton(
+                                onClick = onSignOut,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_sign_out_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                    contentDescription = null,
+                                    tint = colors.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.auth_sign_out_cta),
+                                    color = colors.error,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
 
@@ -476,24 +561,93 @@ private fun SettingsHubContent(
                         }
                     )
 
-                    OutlinedButton(
-                        onClick = onSyncWorkspaceToCloud,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, colors.primary),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.primary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("settings_sync_cloud_button")
-                    ) {
-                        Icon(Icons.Rounded.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.cloud_sync_now_cta),
-                            fontWeight = FontWeight.Bold
-                        )
+                    if (!isCloudAuthenticated && onOpenGoogleAuth != null) {
+                        OutlinedButton(
+                            onClick = onOpenGoogleAuth,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, colors.primary),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_google_sign_in_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "تسجيل الدخول بحساب Google للمزامنة",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = onSyncWorkspaceToCloud,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, colors.primary),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_sync_cloud_button")
+                        ) {
+                            Icon(Icons.Rounded.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.cloud_sync_now_cta),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (isCloudAuthenticated && onPullWorkspaceFromCloud != null) {
+                            OutlinedButton(
+                                onClick = onPullWorkspaceFromCloud,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, colors.secondary),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.secondary),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_pull_cloud_button")
+                            ) {
+                                Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "استيراد المسودات والتقدم من السحابة",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
+            }
+
+            item(key = "settings_users_management") {
+                SettingsUsersManagementCard(
+                    availableLearners = availableLearners,
+                    activeLearner = activeLearner,
+                    availableParents = availableParents,
+                    activeParent = activeParent,
+                    parentLinksByParentId = parentLinksByParentId,
+                    gradeNamesByKey = gradeNamesByKey,
+                    onAddLearner = onAddLearner,
+                    onSelectLearner = onSelectLearner,
+                    onUpdateLearnerGrade = onUpdateLearnerGrade,
+                    onDeleteLearner = onDeleteLearner,
+                    onAddParent = onAddParent,
+                    onSelectParent = onSelectParent,
+                    onDeleteParent = onDeleteParent,
+                    onToggleParentStudentLink = onToggleParentStudentLink
+                )
+            }
+
+            item(key = "settings_backup_management") {
+                SettingsBackupAndDataCard(
+                    hasWorkspace = hasWorkspace,
+                    workspaceLabel = workspaceLabel,
+                    onExportBackupJson = onExportBackupJson,
+                    onRestoreBackupJson = onRestoreBackupJson,
+                    onExportWorkspaceZip = onExportWorkspaceZip,
+                    onImportWorkspacePackageZip = onImportWorkspacePackageZip
+                )
             }
 
             item(key = "lesson_pass_threshold_section") {

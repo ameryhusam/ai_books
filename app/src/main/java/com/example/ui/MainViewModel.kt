@@ -610,7 +610,12 @@ class MainViewModel(
     val remediationEvidenceSummary: StateFlow<RemediationEvidenceSummary> =
         combine(
             _uiState.map { state ->
-                Triple(state.selectedLesson, knownPersonNamesForPrivacy(state), state.includeAssessmentEvidenceForRemediation)
+                listOf(
+                    state.selectedLesson,
+                    state.activeLearner.userId,
+                    knownPersonNamesForPrivacy(state),
+                    state.includeAssessmentEvidenceForRemediation
+                )
             }.distinctUntilChanged(),
             workspaceQuestions,
             conceptMasterySummaries,
@@ -618,8 +623,10 @@ class MainViewModel(
             combine(workspaceAssessments, workspaceAttempts, learnerQuestionResponses) { assessments, attempts, responses ->
                 Triple(assessments, attempts, responses)
             }
-        ) { stateTriple, questions, concepts, report, evalTriple ->
-            val (lesson, personNames, _) = stateTriple
+        ) { stateList, questions, concepts, report, evalTriple ->
+            val lesson = stateList[0] as LessonRef?
+            @Suppress("UNCHECKED_CAST")
+            val personNames = stateList[2] as List<String>
             if (lesson == null) {
                 RemediationEvidenceSummary()
             } else {
@@ -3601,11 +3608,11 @@ class MainViewModel(
             targetConceptTag = targetTag.takeIf { it.isNotBlank() }
         )
 
-        if (!builtEvidence.hasEvidence && lessonQuestions.isEmpty()) {
+        if (!builtEvidence.hasEvidence && (task == TaskType.REMEDIATION || lessonQuestions.isEmpty())) {
             _uiState.update {
                 it.copy(alert = AlertMessage(
-                    "لا توجد أدلة كافية",
-                    "لم نعثر على إجابات خاطئة أو نتائج تقييم لهذا المفهوم بعد."
+                    "لا توجد نتائج تقييم كافية",
+                    "درس التقوية يُبنى حصرياً على نتائج تقييم وأخطاء المتعلّم (${snapshot.activeLearner.displayName}) لهذا المفهوم."
                 ))
             }
             return
@@ -3727,7 +3734,8 @@ class MainViewModel(
                     title = "علاج المفهوم: $conceptTitle",
                     sourceText = effectiveSource,
                     status = DraftStatus.DRAFT,
-                    generation = output
+                    generation = output,
+                    targetLearnerId = if (task == TaskType.REMEDIATION) snapshot.activeLearner.userId else ""
                 )
                 _uiState.update { it.copy(generationProgressPercent = 98, generationStage = "حفظ مهمة التقوية والمسودة") }
                 if (isCloudAuthenticated) {
@@ -4238,6 +4246,11 @@ class MainViewModel(
         }
         viewModelScope.launch {
             val wsId = snapshot.workspace?.workspaceId.orEmpty()
+            val remediationLearnerId = if (snapshot.task == TaskType.REMEDIATION) {
+                lessonDrafts.value.firstOrNull { it.id == snapshot.activeDraftId }?.targetLearnerId
+                    ?.takeIf { it.isNotBlank() }
+                    ?: snapshot.activeLearner.userId
+            } else ""
             val savedDraft = repository.persistDraft(
                 workspaceId = wsId,
                 lesson = lesson,
@@ -4260,7 +4273,8 @@ class MainViewModel(
                     responseSchemaJson = snapshot.activeDraftResponseSchemaJson,
                     requestFingerprint = snapshot.activeDraftRequestFingerprint,
                     sourcePdfHash = snapshot.activeDraftSourcePdfHash
-                )
+                ),
+                targetLearnerId = remediationLearnerId
             )
             _uiState.update {
                 it.copy(
@@ -4491,6 +4505,60 @@ class MainViewModel(
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(alert = AlertMessage("تعذرت المزامنة", e.message ?: "حدث خطأ أثناء الاتصال بالسحابة"))
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun pullWorkspaceFromCloud() {
+        val ws = _uiState.value.workspace
+        if (ws == null) {
+            _uiState.update {
+                it.copy(alert = AlertMessage("لا توجد مساحة عمل", "اربط أو استورد مساحة عمل أولاً لاستيراد البيانات من السحابة."))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            try {
+                val draftsResult = firestoreSync.fetchDraftsSnapshot(currentUserId)
+                val progressResult = firestoreSync.fetchProgressSnapshot(currentUserId)
+                val firstError = draftsResult.exceptionOrNull() ?: progressResult.exceptionOrNull()
+                if (firstError != null) {
+                    _uiState.update {
+                        it.copy(
+                            alert = AlertMessage(
+                                "تعذر الاستيراد من السحابة",
+                                firstError.message ?: "تأكد من تسجيل الدخول بحساب Google والاتصال بالإنترنت."
+                            )
+                        )
+                    }
+                    return@launch
+                }
+                val drafts = draftsResult.getOrDefault(emptyList())
+                val progressList = progressResult.getOrDefault(emptyList())
+                val activeLearner = _uiState.value.activeLearner
+                val (draftsImported, progressImported) = repository.importCloudSnapshotIntoRoom(
+                    workspaceId = ws.workspaceId,
+                    drafts = drafts,
+                    progressList = progressList,
+                    defaultLearnerId = activeLearner.userId
+                )
+                _uiState.update {
+                    it.copy(
+                        alert = AlertMessage(
+                            "تم الاستيراد من السحابة",
+                            "تم استيراد $draftsImported مسودة و $progressImported سجل تقدم إلى مساحة العمل المحلية للملف «${activeLearner.displayName}»."
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(alert = AlertMessage("تعذر الاستيراد من السحابة", e.message ?: "حدث خطأ أثناء الاتصال بالسحابة"))
                 }
             } finally {
                 _uiState.update { it.copy(isBusy = false) }
@@ -4998,7 +5066,9 @@ class MainViewModel(
         correctAnswer: String,
         rationale: String,
         difficulty: QuestionDifficulty,
-        conceptTag: String = ""
+        conceptTag: String = "",
+        cognitiveLevel: String = "",
+        rubricCriteria: List<com.example.model.RubricCriterion> = emptyList()
     ) {
         val snapshot = _uiState.value
         val lesson = snapshot.selectedLesson ?: return
@@ -5012,7 +5082,9 @@ class MainViewModel(
                 correctAnswer = correctAnswer,
                 rationale = rationale,
                 difficulty = difficulty,
-                conceptTag = conceptTag
+                conceptTag = conceptTag,
+                cognitiveLevel = cognitiveLevel,
+                rubricCriteria = rubricCriteria
             )
         }
     }
@@ -5026,7 +5098,9 @@ class MainViewModel(
         rationale: String,
         difficulty: QuestionDifficulty,
         conceptTag: String,
-        reviewed: Boolean
+        reviewed: Boolean,
+        cognitiveLevel: String = "",
+        rubricCriteria: List<com.example.model.RubricCriterion> = emptyList()
     ) {
         viewModelScope.launch {
             repository.updateQuestion(
@@ -5038,7 +5112,9 @@ class MainViewModel(
                 rationale = rationale,
                 difficulty = difficulty,
                 conceptTag = conceptTag,
-                reviewed = reviewed
+                reviewed = reviewed,
+                cognitiveLevel = cognitiveLevel,
+                rubricCriteria = rubricCriteria
             )
             _uiState.update { it.copy(toastMessage = "تم تحديث السؤال والمفهوم المرتبط") }
         }
@@ -5112,7 +5188,7 @@ class MainViewModel(
             return ""
         }
         val state = _uiState.value
-        if (targetTask == TaskType.REMEDIATION && !state.includeAssessmentEvidenceForRemediation) {
+        if (targetTask != TaskType.REMEDIATION && !state.includeAssessmentEvidenceForRemediation) {
             return ""
         }
         val built = RemediationEvidenceBuilder.build(
@@ -6038,6 +6114,33 @@ class MainViewModel(
             }
             return
         }
+        if (snapshot.studioGenerationMode == StudioGenerationMode.SINGLE_LESSON &&
+            snapshot.task == TaskType.REMEDIATION &&
+            snapshot.studioGenerationOperation != StudioGenerationOperation.REVIEW
+        ) {
+            val targetLesson = snapshot.selectedLesson
+            val evidence = if (targetLesson != null) {
+                RemediationEvidenceBuilder.build(
+                    lesson = targetLesson,
+                    lessonQuestions = workspaceQuestions.value,
+                    conceptSummaries = conceptMasterySummaries.value,
+                    learningReport = learningProgressReport.value,
+                    assessments = workspaceAssessments.value,
+                    assessmentAttempts = workspaceAttempts.value,
+                    questionResponses = learnerQuestionResponses.value,
+                    knownPersonNames = knownPersonNamesForPrivacy(snapshot)
+                )
+            } else RemediationEvidenceSummary()
+            if (!evidence.hasEvidence) {
+                _uiState.update {
+                    it.copy(alert = AlertMessage(
+                        "يتطلب نتائج تقييم المتعلّم",
+                        "درس التقوية يُبنى حصرياً على نتائج تقييم وأخطاء المتعلّم (${snapshot.activeLearner.displayName}) في هذا الدرس، ولا يُولَّد بدون تقييم مسبق. أتمّ اختبار الدرس أو التقييم أولاً أو اختر متعلّماً لديه نتائج تقييم."
+                    ))
+                }
+                return
+            }
+        }
         val availableModels = snapshot.aiModelCatalog.filter {
             it.provider == snapshot.selectedProvider && it.isEnabled &&
                 it.supportsGenerateContent && it.lifecycleStatus != AiModelDefinition.STATUS_DEPRECATED
@@ -6210,7 +6313,13 @@ class MainViewModel(
                             it.content == snapshot.generatedResult
                     } ?: latestByTask[snapshot.task]?.takeIf { it.content == snapshot.generatedResult }
                 } else null
-                val objectiveContext = latestByTask[TaskType.OBJECTIVES]?.content.orEmpty()
+                val approvedRoomObjectives = repository.getLessonObjectivesSnapshot(
+                    workspaceId = snapshot.workspace?.workspaceId.orEmpty(),
+                    lesson = lesson,
+                    approvedOnly = true
+                )
+                val objectiveContext = LearningMapContextBuilder.formatApprovedObjectives(approvedRoomObjectives)
+                    .ifBlank { latestByTask[TaskType.OBJECTIVES]?.content.orEmpty() }
                 val conceptContext = latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
                 val contextTask = if (operation == StudioGenerationOperation.REVIEW) snapshot.task else effectiveTask
                 val approvedLessonConcepts = if (contextTask == TaskType.QUESTIONS) {
@@ -6335,6 +6444,16 @@ class MainViewModel(
                         generationStage = "تم استلام المحتوى؛ جارٍ حفظ المسودة والتحقق"
                     )
                 }
+                val remediationTargetLearnerId = if (effectiveTask == TaskType.REMEDIATION) {
+                    snapshot.activeLearner.userId
+                } else ""
+                val expectedLatestForTask = if (effectiveTask == TaskType.REMEDIATION) {
+                    lessonDrafts.filter {
+                        it.task == effectiveTask && it.targetLearnerId == remediationTargetLearnerId
+                    }.maxOfOrNull { it.version } ?: 0
+                } else {
+                    latestByTask[effectiveTask]?.version ?: 0
+                }
                 val draftSaveResult = runCatching {
                     repository.persistDraft(
                         workspaceId = wsId,
@@ -6347,7 +6466,8 @@ class MainViewModel(
                         sourceText = snapshot.sourceText,
                         status = DraftStatus.DRAFT,
                         generation = outputGeneration,
-                        expectedLatestVersion = latestByTask[effectiveTask]?.version ?: 0
+                        expectedLatestVersion = expectedLatestForTask,
+                        targetLearnerId = remediationTargetLearnerId
                     )
                 }.onFailure { if (it is CancellationException) throw it }
                 val persistedDraft = draftSaveResult.getOrNull()
@@ -6527,7 +6647,7 @@ class MainViewModel(
             StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT,
             StudioGenerationMode.BULK_FULL_CONTENT -> LessonAuthoringOrchestrator.fullLessonPlan()
             StudioGenerationMode.SINGLE_LESSON -> emptyList()
-        }
+        }.filterNot { it == TaskType.REMEDIATION }
         val operation = snapshot.studioGenerationOperation
         generationJob?.cancel()
         generationJob = viewModelScope.launch {
@@ -6537,7 +6657,7 @@ class MainViewModel(
                     bulkGenerationSummary = "",
                     generationProgressPercent = 0,
                     generationStage = if (isSingleLessonPipeline) {
-                        "تهيئة خط إنتاج الدرس (15 مرحلة): ${lessons.first().title}"
+                        "تهيئة خط إنتاج الدرس (14 مرحلة): ${lessons.first().title}"
                     } else {
                         "تهيئة دفعة " + lessons.size + " درساً"
                     }
@@ -6570,7 +6690,13 @@ class MainViewModel(
                     }
                     val sourceWasStored = source.isNotBlank()
                     var conceptContext = latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
-                    var objectiveContext = latestByTask[TaskType.OBJECTIVES]?.content.orEmpty()
+                    val approvedRoomObjectives = repository.getLessonObjectivesSnapshot(
+                        workspaceId = workspace.workspaceId,
+                        lesson = lesson,
+                        approvedOnly = true
+                    )
+                    var objectiveContext = LearningMapContextBuilder.formatApprovedObjectives(approvedRoomObjectives)
+                        .ifBlank { latestByTask[TaskType.OBJECTIVES]?.content.orEmpty() }
                     val approvedLessonConcepts = repository.getLessonConceptsSnapshot(
                         workspaceId = workspace.workspaceId,
                         lesson = lesson,
@@ -6808,7 +6934,7 @@ class MainViewModel(
                             title = when {
                                 failures.isNotEmpty() -> "اكتمل جزئياً"
                                 validationWarnings.isNotEmpty() -> "اكتمل مع ملاحظات مراجعة"
-                                isSingleLessonPipeline -> "اكتمل خط إنتاج الدرس (15 مرحلة)"
+                                isSingleLessonPipeline -> "اكتمل خط إنتاج الدرس (14 مرحلة)"
                                 else -> "اكتمل التوليد الجماعي"
                             },
                             message = detailMessage

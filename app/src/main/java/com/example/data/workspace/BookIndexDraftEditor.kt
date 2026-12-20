@@ -570,14 +570,19 @@ object BookIndexDraftEditor {
         val conflicts = mutableListOf<BookRegistrationConflict>()
         val evidence = draft.sourceLayoutEvidence.trim()
         val evidenceLower = evidence.lowercase()
+        val part1Regex = Regex("(?:^|[^a-z0-9])(p0?1|term[\\s_-]*1|sem(?:ester)?[\\s_-]*1|book[\\s_-]*1|part[\\s_-]*(?:1|one|i))(?=$|[^a-z0-9])", RegexOption.IGNORE_CASE)
+        val part2Regex = Regex("(?:^|[^a-z0-9])(p0?2|term[\\s_-]*2|sem(?:ester)?[\\s_-]*2|book[\\s_-]*2|part[\\s_-]*(?:2|two|ii))(?=$|[^a-z0-9])", RegexOption.IGNORE_CASE)
+        val mergedRegex = Regex("(?:^|[^a-z0-9])(both|merged|complete|full)(?=$|[^a-z0-9])", RegexOption.IGNORE_CASE)
+
         val mentionsPart1 = evidence.contains("الجزء الأول") || evidence.contains("الجزء الاول") ||
-            Regex("\\bp0?1\\b", RegexOption.IGNORE_CASE).containsMatchIn(evidenceLower) ||
-            Regex("\\bpart\\s*(1|one)\\b", RegexOption.IGNORE_CASE).containsMatchIn(evidenceLower)
-        val mentionsPart2 = evidence.contains("الجزء الثاني") ||
-            Regex("\\bp0?2\\b", RegexOption.IGNORE_CASE).containsMatchIn(evidenceLower) ||
-            Regex("\\bpart\\s*(2|two)\\b", RegexOption.IGNORE_CASE).containsMatchIn(evidenceLower)
+            evidence.contains("الجزء_الأول") || evidence.contains("الجزء_الاول") ||
+            evidence.contains("جزء1") || evidence.contains("جزء 1") ||
+            part1Regex.containsMatchIn(evidenceLower)
+        val mentionsPart2 = evidence.contains("الجزء الثاني") || evidence.contains("الجزء_الثاني") ||
+            evidence.contains("جزء2") || evidence.contains("جزء 2") ||
+            part2Regex.containsMatchIn(evidenceLower)
         val mentionsMerged = evidence.contains("الجزأين") || evidence.contains("مدمج") ||
-            evidence.contains("كامل") || Regex("\\bboth\\b", RegexOption.IGNORE_CASE).containsMatchIn(evidenceLower)
+            evidence.contains("كامل") || mergedRegex.containsMatchIn(evidenceLower)
 
         if (draft.sourceLayout == IndexSourceLayout.SINGLE_PART_FILE && evidence.isNotBlank()) {
             when (draft.partKey) {
@@ -603,26 +608,45 @@ object BookIndexDraftEditor {
             }
         }
 
+        if (draft.sourceLayout == IndexSourceLayout.SINGLE_PART_FILE && draft.partKey in setOf("P01", "P02")) {
+            val mismatchedUnits = draft.units.filter { unit ->
+                val normalizedUnitPart = unit.partKey?.trim()?.uppercase().orEmpty()
+                normalizedUnitPart.isNotEmpty() && normalizedUnitPart != draft.partKey
+            }
+            if (mismatchedUnits.isNotEmpty()) {
+                val selectedLabel = if (draft.partKey == "P01") "الجزء الأول" else "الجزء الثاني"
+                conflicts += BookRegistrationConflict(
+                    message = "تعارض في الوحدات: الملف مصنّف كجزء مستقل ($selectedLabel)، لكن هناك ${mismatchedUnits.size} وحدة مسندة إلى جزء مختلف.",
+                    suggestedEvidenceFix = null
+                )
+            }
+        }
+
         val fileSuggestion = suggestFromFileName(draft.sourceFileName)
-        if (fileSuggestion?.partKey != null && draft.partKey != null &&
-            fileSuggestion.partKey != draft.partKey
-        ) {
+        if (fileSuggestion?.partKey != null) {
             val fileLabel = when (fileSuggestion.partKey) {
                 "P01" -> "الجزء الأول"
                 "P02" -> "الجزء الثاني"
                 "BOTH" -> "الكتاب الكامل (الجزأين)"
                 else -> fileSuggestion.partKey
             }
-            val selectedLabel = when (draft.partKey) {
-                "P01" -> "الجزء الأول"
-                "P02" -> "الجزء الثاني"
-                "BOTH" -> "الكتاب الكامل (الجزأين)"
-                else -> draft.partKey
+            if (draft.sourceLayout == IndexSourceLayout.UNKNOWN || draft.partKey.isNullOrBlank()) {
+                conflicts += BookRegistrationConflict(
+                    message = "تنبيه: اسم الملف (${draft.sourceFileName}) يشير إلى «$fileLabel»، بينما بنية الملف لم تُحدد بعد.",
+                    suggestedEvidenceFix = null
+                )
+            } else if (fileSuggestion.partKey != draft.partKey) {
+                val selectedLabel = when (draft.partKey) {
+                    "P01" -> "الجزء الأول"
+                    "P02" -> "الجزء الثاني"
+                    "BOTH" -> "الكتاب الكامل (الجزأين)"
+                    else -> draft.partKey
+                }
+                conflicts += BookRegistrationConflict(
+                    message = "تنبيه: اسم الملف (${draft.sourceFileName}) يشير إلى «$fileLabel»، بينما الاختيار الحالي هو «$selectedLabel». تأكد من صفحة الغلاف قبل الحفظ.",
+                    suggestedEvidenceFix = null
+                )
             }
-            conflicts += BookRegistrationConflict(
-                message = "تنبيه: اسم الملف (${draft.sourceFileName}) يشير إلى «$fileLabel»، بينما الاختيار الحالي هو «$selectedLabel». تأكد من صفحة الغلاف قبل الحفظ.",
-                suggestedEvidenceFix = null
-            )
         }
         return conflicts
     }
