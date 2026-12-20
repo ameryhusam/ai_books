@@ -1037,7 +1037,7 @@ private fun WorkspaceMaintenanceDrawer(
                         color = EduInk
                     )
                     Text(
-                        text = cloudStatusText,
+                        text = "$cloudStatusText • الخيارات الكاملة في الإعدادات",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (cloudDraftsState is SyncUiState.Error) EduRed else EduMuted
                     )

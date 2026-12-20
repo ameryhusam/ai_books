@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.ui.theme.EduBreakpoints
 import androidx.compose.material.icons.Icons
@@ -820,6 +821,7 @@ private fun AuthenticatedEduMiniContent(
                                         assessments = workspaceAssessments,
                                         assessmentAttempts = workspaceAttempts,
                                         workspaceQuestions = workspaceQuestions,
+                                        gradedFeedback = learnerQuestionFeedback,
                                         bookmarkedLessons = bookmarkedLessons,
                                         bookCoversByKey = bookCoversByKey,
                                         workspaceRootPath = state.workspace?.rootPath,
@@ -900,6 +902,7 @@ private fun AuthenticatedEduMiniContent(
                                     lessonQuizPassPercent = state.lessonQuizPassPercent,
                                     onSelectBook = viewModel::selectDashboardBookFilter,
                                     onOpenStudentStudy = viewModel::openStudentStudy,
+                                    onOpenGlobalSearch = viewModel::openGlobalSearch,
                                     onSignOut = onSignOut,
                                     onSwitchToRoleEntry = viewModel::switchToRoleEntry
                                 )
@@ -942,6 +945,7 @@ private fun AuthenticatedEduMiniContent(
                                     questionConceptMappings = workspaceQuestionConceptMappings,
                                     assessments = workspaceAssessments,
                                     assessmentAttempts = workspaceAttempts,
+                                    gradedFeedback = learnerQuestionFeedback,
                                     onRecordAssessmentAttempt = viewModel::recordAssessmentAttempt,
                                     selectedTab = state.learnerAssessmentsTab,
                                     onSelectTab = viewModel::selectLearnerAssessmentsTab,
@@ -1721,6 +1725,7 @@ private fun AuthenticatedEduMiniContent(
             exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 84.dp)
         ) {
             state.toastMessage?.let { msg ->
@@ -1977,6 +1982,7 @@ private fun EduTopBar(
                 color = if (isAdmin || isParent) EduLilac else EduMint,
                 border = BorderStroke(1.dp, if (isAdmin || isParent) EduPurple.copy(alpha = 0.4f) else EduGreen.copy(alpha = 0.4f)),
                 modifier = Modifier
+                    .widthIn(max = 170.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .minimumInteractiveComponentSize()
                     .then(
@@ -2204,7 +2210,9 @@ internal fun EduBottomNavigationBar(
                     label = {
                         Text(
                             text = stringResource(R.string.nav_admin_dashboard),
-                            style = MaterialTheme.typography.labelSmall
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     colors = navColors,
@@ -2226,7 +2234,9 @@ internal fun EduBottomNavigationBar(
                     label = {
                         Text(
                             text = stringResource(R.string.nav_library),
-                            style = MaterialTheme.typography.labelSmall
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     colors = navColors,
@@ -2248,7 +2258,9 @@ internal fun EduBottomNavigationBar(
                     label = {
                         Text(
                             text = stringResource(R.string.nav_studio),
-                            style = MaterialTheme.typography.labelSmall
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     colors = navColors,
@@ -2270,7 +2282,9 @@ internal fun EduBottomNavigationBar(
                     label = {
                         Text(
                             text = stringResource(R.string.nav_quiz_bank),
-                            style = MaterialTheme.typography.labelSmall
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     colors = navColors,
@@ -2292,7 +2306,9 @@ internal fun EduBottomNavigationBar(
                     label = {
                         Text(
                             text = stringResource(R.string.nav_settings),
-                            style = MaterialTheme.typography.labelSmall
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     colors = navColors,
@@ -2431,7 +2447,13 @@ internal fun EduNavigationRail(
                         contentDescription = stringResource(R.string.nav_admin_dashboard)
                     )
                 },
-                label = { Text(stringResource(R.string.nav_admin_dashboard)) },
+                label = {
+                    Text(
+                        text = stringResource(R.string.nav_admin_dashboard),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 colors = railColors,
                 modifier = Modifier.testTag("rail_admin_dashboard")
             )
@@ -2448,7 +2470,13 @@ internal fun EduNavigationRail(
                         contentDescription = stringResource(R.string.nav_library)
                     )
                 },
-                label = { Text(stringResource(R.string.nav_library)) },
+                label = {
+                    Text(
+                        text = stringResource(R.string.nav_library),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 colors = railColors,
                 modifier = Modifier.testTag("rail_library")
             )
@@ -2465,7 +2493,13 @@ internal fun EduNavigationRail(
                         contentDescription = stringResource(R.string.nav_studio)
                     )
                 },
-                label = { Text(stringResource(R.string.nav_studio)) },
+                label = {
+                    Text(
+                        text = stringResource(R.string.nav_studio),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 colors = railColors,
                 modifier = Modifier.testTag("rail_studio")
             )
@@ -2482,7 +2516,13 @@ internal fun EduNavigationRail(
                         contentDescription = stringResource(R.string.nav_quiz_bank)
                     )
                 },
-                label = { Text(stringResource(R.string.nav_quiz_bank)) },
+                label = {
+                    Text(
+                        text = stringResource(R.string.nav_quiz_bank),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 colors = railColors,
                 modifier = Modifier.testTag("rail_quiz_bank")
             )
@@ -2499,7 +2539,13 @@ internal fun EduNavigationRail(
                         contentDescription = stringResource(R.string.nav_settings)
                     )
                 },
-                label = { Text(stringResource(R.string.nav_settings)) },
+                label = {
+                    Text(
+                        text = stringResource(R.string.nav_settings),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 colors = railColors,
                 modifier = Modifier.testTag("rail_settings")
             )

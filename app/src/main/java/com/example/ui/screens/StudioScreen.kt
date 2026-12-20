@@ -173,6 +173,7 @@ import com.example.ui.theme.EduSecurityText
 import com.example.ui.theme.EduWhite
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.WarningAmber
 import com.example.domain.curriculum.CurriculumDisplayFormatter
 import com.example.domain.curriculum.SubjectCatalogNormalizer
 import com.example.model.TaskCategory
@@ -293,7 +294,7 @@ fun StudioScreen(
     eligibleUnlinkedPassQuizCount: Int = 0,
     reviewedQuestionsCountForLesson: Int = 0,
     weakLessonConcepts: List<ConceptMasterySummary> = emptyList(),
-    lessonQuizPassPercent: Int = 70,
+    lessonQuizPassPercent: Int = com.example.data.repository.EduMiniRepository.LESSON_QUIZ_PASS_PERCENT,
     onLinkPassQuizQuestions: () -> Unit = {},
     onOpenPassQuizBank: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -707,7 +708,7 @@ private fun StudioWorkbench(
     eligibleUnlinkedPassQuizCount: Int = 0,
     reviewedQuestionsCountForLesson: Int = 0,
     weakLessonConcepts: List<ConceptMasterySummary> = emptyList(),
-    lessonQuizPassPercent: Int = 70,
+    lessonQuizPassPercent: Int = com.example.data.repository.EduMiniRepository.LESSON_QUIZ_PASS_PERCENT,
     onLinkPassQuizQuestions: () -> Unit = {},
     onOpenPassQuizBank: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -715,7 +716,7 @@ private fun StudioWorkbench(
     val clipboard = LocalClipboard.current
     val clipboardScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    var workbenchTab by remember { mutableIntStateOf(0) } // 0: Compose, 1: Output & Drafts, 2: Source & Packages
+    var workbenchTab by rememberSaveable { mutableIntStateOf(0) } // 0: Compose, 1: Output & Drafts, 2: Source & Packages
     val studioTask = if (studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS) TaskType.QUESTIONS else task
     var formattedEditMode by remember(studioTask) { mutableStateOf(false) }
     val context = LocalContext.current
@@ -1030,8 +1031,12 @@ private fun StudioWorkbench(
                                 }
                             }
 
+                            val draftCountsByTask = remember(lessonDrafts) {
+                                lessonDrafts.groupingBy { it.task }.eachCount()
+                            }
                             EduGroupedTaskSelector(
                                 selectedTask = task,
+                                draftCountsByTask = draftCountsByTask,
                                 onSelectTask = { item ->
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSelectTask(item)
@@ -1308,8 +1313,35 @@ private fun StudioWorkbench(
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = EduMuted,
-                                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
+                                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp)
                                     )
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = EduSecurityBg,
+                                        border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                            .testTag("studio_pdf_privacy_notice_banner")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.WarningAmber,
+                                                contentDescription = null,
+                                                tint = EduSecurityText,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.studio_pdf_privacy_notice),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = EduSecurityText
+                                            )
+                                        }
+                                    }
                                 }
                             }
 

@@ -57,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -133,9 +134,12 @@ fun AdminDashboardScreen(
     gradeNamesByKey: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
-    var classQuery by remember { mutableStateOf("") }
-    var studentFilter by remember { mutableStateOf(StudentRosterFilter.ALL) }
-    var filterGradeKey by remember { mutableStateOf("") }
+    var classQuery by rememberSaveable { mutableStateOf("") }
+    var studentFilterName by rememberSaveable { mutableStateOf(StudentRosterFilter.ALL.name) }
+    val studentFilter = remember(studentFilterName) {
+        runCatching { StudentRosterFilter.valueOf(studentFilterName) }.getOrDefault(StudentRosterFilter.ALL)
+    }
+    var filterGradeKey by rememberSaveable { mutableStateOf("") }
 
     var showAddClassDialog by remember { mutableStateOf(false) }
     var showAddStudentDialog by remember { mutableStateOf(false) }
@@ -520,10 +524,10 @@ fun AdminDashboardScreen(
                     selectedValue = rosterFilterValue,
                     onSelect = { selected ->
                         when {
-                            selected == "ALL" -> studentFilter = StudentRosterFilter.ALL
-                            selected == "UNASSIGNED" -> studentFilter = StudentRosterFilter.UNASSIGNED
+                            selected == "ALL" -> studentFilterName = StudentRosterFilter.ALL.name
+                            selected == "UNASSIGNED" -> studentFilterName = StudentRosterFilter.UNASSIGNED.name
                             selected.startsWith("CLASS:") -> {
-                                studentFilter = StudentRosterFilter.BY_CLASS
+                                studentFilterName = StudentRosterFilter.BY_CLASS.name
                                 filterGradeKey = selected.removePrefix("CLASS:")
                             }
                         }

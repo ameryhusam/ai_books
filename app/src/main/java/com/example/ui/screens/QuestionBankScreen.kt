@@ -69,6 +69,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -196,21 +197,33 @@ fun QuestionBankScreen(
     gradeNamesByKey: Map<String, String> = emptyMap(),
     subjectNamesByKey: Map<String, String> = emptyMap()
 ) {
-    var activeTab by remember { mutableIntStateOf(0) } // 0: Questions, 1: Assessments
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedType by remember { mutableStateOf<QuestionType?>(null) }
-    var selectedDifficulty by remember { mutableStateOf<QuestionDifficulty?>(null) }
-    var selectedBloomId by remember { mutableStateOf("") }
-    var selectedSourceFilter by remember { mutableStateOf(QuestionSourceFilter.ALL) }
-    var onlyCurrentLesson by remember { mutableStateOf(false) }
-    var onlyLessonPassQuiz by remember { mutableStateOf(false) }
-    var selectedAssessmentKindFilter by remember { mutableStateOf<AssessmentKind?>(null) }
-    var conceptTaskFilter by remember { mutableStateOf("ALL") } // ALL, OBJECTIVES, CONCEPTS
-    var conceptStatusFilter by remember { mutableStateOf("ALL") } // ALL, APPROVED, DRAFT
-    var selectedSubjectKey by remember(workspace?.workspaceId) { mutableStateOf("") }
-    var selectedBookKey by remember(workspace?.workspaceId) { mutableStateOf("") }
-    var selectedUnitKey by remember(workspace?.workspaceId) { mutableStateOf("") }
-    var selectedHierarchyLessonKey by remember(workspace?.workspaceId) { mutableStateOf("") }
+    var activeTab by rememberSaveable { mutableIntStateOf(0) } // 0: Questions, 1: Assessments
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedTypeName by rememberSaveable { mutableStateOf("") }
+    val selectedType = remember(selectedTypeName) {
+        selectedTypeName.takeIf { it.isNotBlank() }?.let { name -> QuestionType.entries.firstOrNull { it.name == name } }
+    }
+    var selectedDifficultyName by rememberSaveable { mutableStateOf("") }
+    val selectedDifficulty = remember(selectedDifficultyName) {
+        selectedDifficultyName.takeIf { it.isNotBlank() }?.let { name -> QuestionDifficulty.entries.firstOrNull { it.name == name } }
+    }
+    var selectedBloomId by rememberSaveable { mutableStateOf("") }
+    var selectedSourceFilterName by rememberSaveable { mutableStateOf(QuestionSourceFilter.ALL.name) }
+    val selectedSourceFilter = remember(selectedSourceFilterName) {
+        runCatching { QuestionSourceFilter.valueOf(selectedSourceFilterName) }.getOrDefault(QuestionSourceFilter.ALL)
+    }
+    var onlyCurrentLesson by rememberSaveable { mutableStateOf(false) }
+    var onlyLessonPassQuiz by rememberSaveable { mutableStateOf(false) }
+    var selectedAssessmentKindFilterName by rememberSaveable { mutableStateOf("") }
+    val selectedAssessmentKindFilter = remember(selectedAssessmentKindFilterName) {
+        selectedAssessmentKindFilterName.takeIf { it.isNotBlank() }?.let { name -> AssessmentKind.entries.firstOrNull { it.name == name } }
+    }
+    var conceptTaskFilter by rememberSaveable { mutableStateOf("ALL") } // ALL, OBJECTIVES, CONCEPTS
+    var conceptStatusFilter by rememberSaveable { mutableStateOf("ALL") } // ALL, APPROVED, DRAFT
+    var selectedSubjectKey by rememberSaveable(workspace?.workspaceId) { mutableStateOf("") }
+    var selectedBookKey by rememberSaveable(workspace?.workspaceId) { mutableStateOf("") }
+    var selectedUnitKey by rememberSaveable(workspace?.workspaceId) { mutableStateOf("") }
+    var selectedHierarchyLessonKey by rememberSaveable(workspace?.workspaceId) { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingQuestion by remember { mutableStateOf<QuestionItem?>(null) }
     var showQuizDialog by remember { mutableStateOf(false) }
@@ -420,41 +433,73 @@ fun QuestionBankScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            if (canGradeResponses && pendingResponses.isNotEmpty() && activeTab != 2) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = EduOrange.copy(alpha = 0.22f),
+                                    border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.7f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { activeTab = 2 }
+                                        .testTag("qb_pending_grading_alert")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "لديك ${pendingResponses.size} إجابة بانتظار التصحيح اليدوي",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = EduWhite,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = "فتح المراجعة ←",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EduYellow,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+                            }
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                            EduPill(
-                                text = "بنك الأسئلة (${questions.size})",
-                                active = activeTab == 0,
-                                onClick = { activeTab = 0 },
-                                testTag = "qb_tab_questions"
-                            )
-                            EduPill(
-                                text = "التقييمات المؤقتة (${assessments.size})",
-                                active = activeTab == 1,
-                                onClick = { activeTab = 1 },
-                                testTag = "qb_tab_assessments"
-                            )
-                            if (canGradeResponses) {
                                 EduPill(
-                                    text = "مراجعة الإجابات (${pendingResponses.size})",
-                                    active = activeTab == 2,
-                                    onClick = { activeTab = 2 },
-                                    testTag = "qb_tab_grading"
+                                    text = "الأسئلة (${questions.size})",
+                                    active = activeTab == 0,
+                                    onClick = { activeTab = 0 },
+                                    testTag = "qb_tab_questions"
                                 )
-                            }
-                            if (canManageConcepts) {
                                 EduPill(
-                                    text = "المفاهيم والأهداف (${learningObjectives.size + concepts.size})",
-                                    active = activeTab == 3,
-                                    onClick = { activeTab = 3 },
-                                    testTag = "qb_tab_concepts"
+                                    text = "التقييمات (${assessments.size})",
+                                    active = activeTab == 1,
+                                    onClick = { activeTab = 1 },
+                                    testTag = "qb_tab_assessments"
                                 )
+                                if (canGradeResponses) {
+                                    EduPill(
+                                        text = "التصحيح (${pendingResponses.size})",
+                                        active = activeTab == 2,
+                                        onClick = { activeTab = 2 },
+                                        testTag = "qb_tab_grading"
+                                    )
+                                }
+                                if (canManageConcepts) {
+                                    EduPill(
+                                        text = "المفاهيم (${learningObjectives.size + concepts.size})",
+                                        active = activeTab == 3,
+                                        onClick = { activeTab = 3 },
+                                        testTag = "qb_tab_concepts"
+                                    )
+                                }
                             }
-                        }
                         if (activeTab == 0) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -637,7 +682,7 @@ fun QuestionBankScreen(
                                     )
                                 },
                                 selectedValue = selectedSourceFilter,
-                                onSelect = { selectedSourceFilter = it },
+                                onSelect = { selectedSourceFilterName = it.name },
                                 activeHighlight = selectedSourceFilter != QuestionSourceFilter.ALL,
                                 modifier = Modifier.weight(1f),
                                 testTag = "qb_source_filter_dropdown"
@@ -683,7 +728,7 @@ fun QuestionBankScreen(
                                 label = "نوع السؤال",
                                 options = typeOptions,
                                 selectedValue = selectedType,
-                                onSelect = { selectedType = it },
+                                onSelect = { selectedTypeName = it?.name.orEmpty() },
                                 activeHighlight = selectedType != null,
                                 modifier = Modifier.weight(1f),
                                 testTag = "qb_type_filter_dropdown"
@@ -698,7 +743,7 @@ fun QuestionBankScreen(
                                 label = "مستوى الصعوبة",
                                 options = diffOptions,
                                 selectedValue = selectedDifficulty,
-                                onSelect = { selectedDifficulty = it },
+                                onSelect = { selectedDifficultyName = it?.name.orEmpty() },
                                 activeHighlight = selectedDifficulty != null,
                                 modifier = Modifier.weight(1f),
                                 testTag = "qb_difficulty_filter_dropdown"
@@ -996,7 +1041,7 @@ fun QuestionBankScreen(
                             label = "تصفية التقييمات حسب النوع",
                             options = kindOptions,
                             selectedValue = selectedAssessmentKindFilter,
-                            onSelect = { selectedAssessmentKindFilter = it },
+                            onSelect = { selectedAssessmentKindFilterName = it?.name.orEmpty() },
                             activeHighlight = selectedAssessmentKindFilter != null,
                             testTag = "qb_assessment_kind_dropdown"
                         )

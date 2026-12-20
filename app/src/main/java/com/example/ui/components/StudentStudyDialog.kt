@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -68,6 +67,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -244,7 +244,7 @@ fun StudentStudyDialog(
         }
     }
     // Without a PDF, start directly in the published interactive lesson when available.
-    var activeTab by remember(lesson.lessonKey, lesson.bookKey, lesson.unitKey, lessonImagePaths, hasInteractive) {
+    var activeTab by rememberSaveable(lesson.lessonKey, lesson.bookKey, lesson.unitKey, lessonImagePaths.size, hasInteractive) {
         mutableIntStateOf(initialStudentStudyTab(hasPdf = lessonImagePaths.isNotEmpty()))
     }
     var showPagesAlongsideInteractive by remember(lesson.lessonKey, lesson.bookKey, lesson.unitKey, lessonImagePaths) {
@@ -451,7 +451,7 @@ fun StudentStudyDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -470,7 +470,7 @@ fun StudentStudyDialog(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (isQuizMode) EduPurple else EduGreenDark,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -541,7 +541,7 @@ fun StudentStudyDialog(
                                     ) {
                                         Icon(Icons.Rounded.Quiz, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(5.dp))
-                                        Text("إنهاء القراءة ← الاختبار", fontWeight = FontWeight.Bold)
+                                        Text("اختبار الاجتياز", fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -591,7 +591,7 @@ fun StudentStudyDialog(
                                                 .minimumInteractiveComponentSize()
                                                 .testTag("study_interactive_to_quiz_button")
                                         ) {
-                                            Text("اختبار الدرس", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            Text("اختبار الاجتياز", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                         }
                                     }
 
@@ -943,15 +943,36 @@ fun StudentStudyDialog(
                                             }
                                         } else {
                                             EduPanel(modifier = Modifier.fillMaxWidth()) {
-                                                Text(
-                                                    text = if (showAdminShortcuts) {
-                                                        "لا يوجد درس تفاعلي منشور أو معتمد لهذا الدرس بعد. يمكنك نشره من الاستوديو."
-                                                    } else {
-                                                        "الدرس التفاعلي لهذا الدرس غير منشور بعد. تصفح الشرح والملخص أو راجع معلمك."
-                                                    },
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = EduMuted
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.AutoAwesome,
+                                                        contentDescription = null,
+                                                        tint = EduMuted,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                    Text(
+                                                        text = if (showAdminShortcuts) {
+                                                            "لا يوجد درس تفاعلي منشور أو معتمد لهذا الدرس بعد. يمكنك نشره من الاستوديو."
+                                                        } else {
+                                                            "الدرس التفاعلي لهذا الدرس غير منشور بعد. تصفح الشرح والملخص أو راجع معلمك."
+                                                        },
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = EduMuted
+                                                    )
+                                                }
+                                                if (supportMaterialsCount > 0) {
+                                                    OutlinedButton(
+                                                        onClick = { activeTab = 2 },
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        border = BorderStroke(1.dp, EduGreen),
+                                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                                    ) {
+                                                        Text("الانتقال إلى الشرح والتقوية", color = EduGreenDark, fontWeight = FontWeight.Bold)
+                                                    }
+                                                }
                                             }
                                         }
                                     }

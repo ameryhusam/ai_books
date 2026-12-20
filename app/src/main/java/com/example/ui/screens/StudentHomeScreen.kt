@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoGraph
+import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Route
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.repository.StudentQuestionFeedbackRecord
 import com.example.domain.curriculum.CurriculumDisplayFormatter
 import com.example.domain.progress.LearningProgressCalculator
 import com.example.domain.quiz.LessonQuizSourcePolicy
@@ -73,6 +75,8 @@ import com.example.ui.theme.EduMint
 import com.example.ui.theme.EduMuted
 import com.example.ui.theme.EduOrange
 import com.example.ui.theme.EduPurple
+import com.example.ui.theme.EduSecurityBg
+import com.example.ui.theme.EduSecurityText
 import com.example.ui.theme.EduSpacing
 import com.example.ui.theme.EduWhite
 
@@ -88,6 +92,7 @@ fun StudentHomeScreen(
     assessments: List<AssessmentRecord> = emptyList(),
     assessmentAttempts: List<AssessmentAttemptRecord> = emptyList(),
     workspaceQuestions: List<QuestionItem> = emptyList(),
+    gradedFeedback: List<StudentQuestionFeedbackRecord> = emptyList(),
     bookmarkedLessons: List<LessonRef> = emptyList(),
     bookCoversByKey: Map<String, String?> = emptyMap(),
     workspaceRootPath: String? = null,
@@ -147,6 +152,9 @@ fun StudentHomeScreen(
     val pendingAssessmentsCount = remember(launchableAssessments, passedAssessmentIds) {
         launchableAssessments.count { it.id !in passedAssessmentIds }
     }
+    val teacherFeedbackNotes = remember(gradedFeedback) {
+        gradedFeedback.filter { it.feedback.isNotBlank() }
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -171,6 +179,7 @@ fun StudentHomeScreen(
                     isLearner = true,
                     compact = true,
                     gradeLabel = localizedGradeLabel,
+                    showSearchButton = false,
                     onOpenGlobalSearch = onOpenGlobalSearch
                 )
             }
@@ -220,7 +229,7 @@ fun StudentHomeScreen(
                     }
                 }
 
-                if (launchableAssessments.isNotEmpty() || summary.weakConcepts.isNotEmpty()) {
+                if (launchableAssessments.isNotEmpty() || summary.weakConcepts.isNotEmpty() || teacherFeedbackNotes.isNotEmpty()) {
                     item(key = "student_home_cross_links") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (launchableAssessments.isNotEmpty()) {
@@ -295,8 +304,8 @@ fun StudentHomeScreen(
                                         .fillMaxWidth()
                                         .testTag("student_home_reinforcement_link_card"),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                    containerColor = EduOrange.copy(alpha = 0.08f),
-                                    borderColor = EduOrange.copy(alpha = 0.45f),
+                                    containerColor = EduSecurityBg,
+                                    borderColor = EduOrange.copy(alpha = 0.55f),
                                     accentColor = EduOrange
                                 ) {
                                     Row(
@@ -306,14 +315,14 @@ fun StudentHomeScreen(
                                     ) {
                                         Surface(
                                             shape = CircleShape,
-                                            color = EduOrange.copy(alpha = 0.16f),
+                                            color = EduOrange.copy(alpha = 0.2f),
                                             modifier = Modifier.size(38.dp)
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Psychology,
                                                     contentDescription = null,
-                                                    tint = EduOrange,
+                                                    tint = EduSecurityText,
                                                     modifier = Modifier.size(20.dp)
                                                 )
                                             }
@@ -328,7 +337,7 @@ fun StudentHomeScreen(
                                             Text(
                                                 text = summary.weakConcepts.take(2).joinToString(" • ") { it.conceptTag },
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = EduMuted,
+                                                color = EduSecurityText,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -336,13 +345,72 @@ fun StudentHomeScreen(
                                         OutlinedButton(
                                             onClick = { onOpenAssessments(StudentAssessmentsTab.CONCEPTS) },
                                             shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, EduOrange),
+                                            border = BorderStroke(1.dp, EduSecurityText.copy(alpha = 0.7f)),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
                                                 .testTag("student_home_open_reinforcement_button")
                                         ) {
-                                            Text("التقوية", style = MaterialTheme.typography.labelMedium, color = EduOrange, fontWeight = FontWeight.Bold)
+                                            Text("التقوية", style = MaterialTheme.typography.labelMedium, color = EduSecurityText, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (teacherFeedbackNotes.isNotEmpty()) {
+                                EduPanel(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("student_home_feedback_link_card"),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    containerColor = EduMint.copy(alpha = 0.45f),
+                                    borderColor = EduGreen.copy(alpha = 0.45f),
+                                    accentColor = EduGreen
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = EduGreen.copy(alpha = 0.16f),
+                                            modifier = Modifier.size(38.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.RateReview,
+                                                    contentDescription = null,
+                                                    tint = EduGreenDark,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "لديك ${teacherFeedbackNotes.size} ملاحظة تصحيح من المعلم",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = EduInk,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = teacherFeedbackNotes.first().feedback,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = EduGreenDark,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onOpenAssessments(StudentAssessmentsTab.RESULTS) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, EduGreenDark),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("student_home_open_feedback_button")
+                                        ) {
+                                            Text("عرض", style = MaterialTheme.typography.labelMedium, color = EduGreenDark, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }

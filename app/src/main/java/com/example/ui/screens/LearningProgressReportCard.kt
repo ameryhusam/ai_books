@@ -22,6 +22,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -124,11 +125,44 @@ fun LearningProgressReportCard(
                     modifier = Modifier.weight(1f)
                 )
             }
+            if (report.weeklyAssessments.isNotEmpty()) {
+                Text(
+                    text = "تطوّر نتائجك الأسبوعية",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = EduInk,
+                    fontWeight = FontWeight.Bold
+                )
+                report.weeklyAssessments.takeLast(6).forEach { week ->
+                    WeeklyScoreRow(week)
+                }
+            }
             Text(
                 text = "تذكّر: التعلّم يثبت بالمراجعة والتطبيق، وليس بسرعة إنهاء الدروس فقط.",
                 style = MaterialTheme.typography.bodySmall,
                 color = EduMuted
             )
+            OutlinedButton(
+                onClick = onExport,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, EduGreenDark.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("learner_export_report_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FileDownload,
+                    contentDescription = null,
+                    tint = EduGreenDark,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "حفظ ملخص تقدّمي",
+                    color = EduGreenDark,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 ReportMetric("المحاولة الأولى", report.firstTryAccuracyPercent?.let { "$it%" } ?: "غير متاح", EduBlue, Modifier.weight(1f))

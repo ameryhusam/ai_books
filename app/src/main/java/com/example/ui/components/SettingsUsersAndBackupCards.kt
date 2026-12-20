@@ -142,7 +142,7 @@ fun SettingsUsersManagementCard(
                         color = colors.onSurface
                     )
                     Text(
-                        text = "الطلاب: ${availableLearners.size} • أولياء الأمور: ${availableParents.size}",
+                        text = "الطلاب: ${availableLearners.size} • أولياء الأمور: ${availableParents.size} • الإدارة الكاملة للصفوف في لوحة الإدارة",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant
                     )

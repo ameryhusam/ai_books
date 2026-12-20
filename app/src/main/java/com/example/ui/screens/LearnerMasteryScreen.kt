@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Quiz
+import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -43,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ConceptEntity
 import com.example.data.local.QuestionConceptEntity
+import com.example.data.repository.StudentQuestionFeedbackRecord
 import com.example.domain.curriculum.CurriculumDisplayFormatter
 import com.example.domain.curriculum.SubjectCatalogNormalizer
 import com.example.domain.quiz.LessonQuizSourcePolicy
@@ -93,6 +97,8 @@ import com.example.ui.theme.EduMuted
 import com.example.ui.theme.EduOrange
 import com.example.ui.theme.EduPurple
 import com.example.ui.theme.EduRed
+import com.example.ui.theme.EduSecurityBg
+import com.example.ui.theme.EduSecurityText
 import com.example.ui.theme.EduWhite
 import com.example.ui.theme.EduYellow
 
@@ -133,6 +139,7 @@ fun LearnerMasteryScreen(
     questionConceptMappings: List<QuestionConceptEntity> = emptyList(),
     assessments: List<AssessmentRecord> = emptyList(),
     assessmentAttempts: List<AssessmentAttemptRecord> = emptyList(),
+    gradedFeedback: List<StudentQuestionFeedbackRecord> = emptyList(),
     onRecordAssessmentAttempt: (
         assessment: AssessmentRecord,
         examQuestions: List<QuestionItem>,
@@ -566,19 +573,13 @@ fun LearnerMasteryScreen(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .clip(pillShape)
+                                    .clickable { selectTab(tab) }
+                                    .testTag(tag)
                             ) {
-                                OutlinedButton(
-                                    onClick = { selectTab(tab) },
-                                    border = null,
-                                    shape = pillShape,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = Color.Transparent,
-                                        contentColor = if (isSelected) EduWhite else EduInk
-                                    ),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag(tag)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
                                         imageVector = icon,
@@ -586,10 +587,10 @@ fun LearnerMasteryScreen(
                                         tint = if (isSelected) EduYellow else EduGreenDark,
                                         modifier = Modifier.size(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = label,
                                         style = MaterialTheme.typography.labelLarge,
+                                        color = if (isSelected) EduWhite else EduInk,
                                         fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
                                         maxLines = 1
                                     )
@@ -949,6 +950,13 @@ fun LearnerMasteryScreen(
                         )
                     }
 
+                    val feedbackNotes = gradedFeedback.filter { it.feedback.isNotBlank() }
+                    if (feedbackNotes.isNotEmpty()) {
+                        item(key = "mastery_teacher_feedback_card") {
+                            TeacherFeedbackHighlightsCard(feedbackNotes = feedbackNotes)
+                        }
+                    }
+
                     item(key = "mastery_attempts_history_card") {
                         AssessmentAttemptsHistoryCard(
                             attempts = sortedAttempts,
@@ -1178,12 +1186,95 @@ private fun ConceptMasteryRowCard(
     }
 }
 
+@Composable
+private fun TeacherFeedbackHighlightsCard(
+    feedbackNotes: List<StudentQuestionFeedbackRecord>
+) {
+    EduPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("mastery_teacher_feedback_card"),
+        borderColor = EduGreen.copy(alpha = 0.45f),
+        containerColor = EduWhite,
+        accentColor = EduGreen
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.RateReview,
+                contentDescription = null,
+                tint = EduGreenDark,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = "ملاحظات المعلم على إجاباتك (${feedbackNotes.size})",
+                style = MaterialTheme.typography.titleMedium,
+                color = EduInk,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            feedbackNotes.take(8).forEach { note ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = EduMint.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = note.questionPrompt,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = EduInk,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = EduWhite
+                            ) {
+                                Text(
+                                    text = "${note.awardedPoints}/${note.maxPoints}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EduGreenDark,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = note.feedback,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduGreenDark
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AssessmentAttemptsHistoryCard(
     attempts: List<AssessmentAttemptRecord>,
     assessmentsById: Map<String, AssessmentRecord>
 ) {
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val visibleAttempts = if (showAll) attempts else attempts.take(15)
     EduPanel(
         modifier = Modifier
             .fillMaxWidth()
@@ -1211,14 +1302,25 @@ private fun AssessmentAttemptsHistoryCard(
         }
 
         if (attempts.isEmpty()) {
-            Text(
-                text = "لم تُسجَّل محاولات اختبارات موقوتة بعد. ستظهر هنا نتائجك التفصيلية فور إتمام أول اختبار.",
-                style = MaterialTheme.typography.bodySmall,
-                color = EduMuted
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Quiz,
+                    contentDescription = null,
+                    tint = EduMuted,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "لم تُسجَّل محاولات اختبارات موقوتة بعد. ستظهر هنا نتائجك التفصيلية فور إتمام أول اختبار.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduMuted
+                )
+            }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                attempts.take(15).forEach { attempt ->
+                visibleAttempts.forEach { attempt ->
                     val title = attempt.assessmentTitle.ifBlank {
                         assessmentsById[attempt.assessmentId]?.title ?: "تقييم"
                     }
@@ -1234,12 +1336,12 @@ private fun AssessmentAttemptsHistoryCard(
                     val statusColor = when {
                         isPendingReview -> EduPurple
                         attempt.passed -> EduGreenDark
-                        else -> EduOrange
+                        else -> EduSecurityText
                     }
                     val statusBg = when {
                         isPendingReview -> EduLilac
                         attempt.passed -> EduMint
-                        else -> EduOrange.copy(alpha = 0.16f)
+                        else -> EduSecurityBg
                     }
 
                     Surface(
@@ -1305,6 +1407,22 @@ private fun AssessmentAttemptsHistoryCard(
                                 )
                             }
                         }
+                    }
+                }
+                if (attempts.size > 15) {
+                    TextButton(
+                        onClick = { showAll = !showAll },
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .minimumInteractiveComponentSize()
+                            .testTag("mastery_attempts_toggle_all")
+                    ) {
+                        Text(
+                            text = if (showAll) "عرض أحدث 15 محاولة فقط" else "عرض جميع المحاولات (${attempts.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = EduPurple,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

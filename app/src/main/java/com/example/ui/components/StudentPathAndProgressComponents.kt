@@ -126,6 +126,7 @@ fun DashboardHeroCard(
     isLearner: Boolean,
     compact: Boolean = false,
     gradeLabel: String? = null,
+    showSearchButton: Boolean = true,
     onOpenGlobalSearch: () -> Unit
 ) {
     val animatedCompletion by animateFloatAsState(
@@ -276,7 +277,7 @@ fun DashboardHeroCard(
                                     }
                                 }
                             }
-                            if (compact && summary.hasWorkspace) {
+                            if (compact && summary.hasWorkspace && showSearchButton) {
                                 IconButton(
                                     onClick = onOpenGlobalSearch,
                                     modifier = Modifier
@@ -339,7 +340,9 @@ fun DashboardHeroCard(
                         Text(
                             text = "${summary.pointsIntoLevel}/${summary.pointsPerLevel} XP للمستوى ${summary.level + 1}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = EduYellow
+                            color = EduYellow,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 } else {
@@ -378,7 +381,7 @@ fun DashboardHeroCard(
                     }
                 }
 
-                if (summary.hasWorkspace && !compact) {
+                if (summary.hasWorkspace && !compact && showSearchButton) {
                     OutlinedButton(
                         onClick = onOpenGlobalSearch,
                         shape = RoundedCornerShape(12.dp),
@@ -1584,42 +1587,47 @@ private fun ZigzagStageMedallion(
         isCurrentActive -> EduPurple
         else -> EduLine
     }
-    Surface(
-        shape = CircleShape,
-        color = when {
-            isCompleted -> EduGreen
-            isCurrentActive -> EduPurple
-            else -> EduFieldBg
-        },
-        border = BorderStroke(if (isCurrentActive) 3.dp else 2.dp, ringColor),
-        shadowElevation = if (isCurrentActive) 5.dp else if (isCompleted) 2.dp else 0.dp,
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .size(36.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick)
             .testTag(if (isLocked) "path_stage_lock_$lessonKey" else "path_stage_badge_$lessonKey")
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            when {
-                isCompleted -> Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = "المرحلة $stepNumber مكتملة",
-                    tint = EduWhite,
-                    modifier = Modifier.size(20.dp)
-                )
-                isLocked -> Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = "المرحلة $stepNumber مقفلة",
-                    tint = EduMuted,
-                    modifier = Modifier.size(18.dp)
-                )
-                else -> Text(
-                    text = stepNumber.toString(),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (isCurrentActive) EduWhite else nodeColor
-                )
+        Surface(
+            shape = CircleShape,
+            color = when {
+                isCompleted -> EduGreen
+                isCurrentActive -> EduPurple
+                else -> EduFieldBg
+            },
+            border = BorderStroke(if (isCurrentActive) 3.dp else 2.dp, ringColor),
+            shadowElevation = if (isCurrentActive) 5.dp else if (isCompleted) 2.dp else 0.dp,
+            modifier = Modifier.size(36.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                when {
+                    isCompleted -> Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "المرحلة $stepNumber مكتملة",
+                        tint = EduWhite,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    isLocked -> Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "المرحلة $stepNumber مقفلة",
+                        tint = EduMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    else -> Text(
+                        text = stepNumber.toString(),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (isCurrentActive) EduWhite else nodeColor
+                    )
+                }
             }
         }
     }

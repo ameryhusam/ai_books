@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +17,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,9 +67,13 @@ import com.example.ui.components.UnitPathHeaderCard
 import com.example.ui.components.UnitStatusSummaryStrip
 import com.example.ui.theme.EduGreenDark
 import com.example.ui.theme.EduInk
+import com.example.ui.theme.EduLilac
 import com.example.ui.theme.EduLine
 import com.example.ui.theme.EduMint
 import com.example.ui.theme.EduMuted
+import com.example.ui.theme.EduPurple
+import com.example.ui.theme.EduSecurityBg
+import com.example.ui.theme.EduSecurityText
 import com.example.ui.theme.EduSpacing
 import com.example.ui.theme.EduWhite
 
@@ -268,6 +275,67 @@ fun StudentPathScreen(
                                     fontWeight = FontWeight.ExtraBold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                 )
+                            }
+                        }
+
+                        if (summary.currentStreakDays > 0 || learnerDisplaySummary.badges.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.testTag("student_path_gamification_summary_strip")
+                            ) {
+                                if (summary.currentStreakDays > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = EduSecurityBg,
+                                        border = BorderStroke(1.dp, EduSecurityText.copy(alpha = 0.25f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.LocalFireDepartment,
+                                                contentDescription = null,
+                                                tint = EduSecurityText,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = "سلسلة ${summary.currentStreakDays} يوم",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduSecurityText,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                                if (learnerDisplaySummary.badges.isNotEmpty()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = EduLilac,
+                                        border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.25f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.EmojiEvents,
+                                                contentDescription = null,
+                                                tint = EduPurple,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = "الشارات ${learnerDisplaySummary.unlockedBadgesCount}/${learnerDisplaySummary.badges.size}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduPurple,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
 

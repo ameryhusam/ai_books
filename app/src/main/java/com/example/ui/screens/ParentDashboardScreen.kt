@@ -41,6 +41,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +87,13 @@ import com.example.ui.theme.EduWhite
  * strengths, support areas, and educational recommendations.
  * Never exposes full lesson texts, explanations, drafts, or PDF contents.
  */
+private enum class ParentDashboardSection(val labelAr: String, val tagSuffix: String) {
+    ALL("الكل", "all"),
+    SUMMARY("الملخص والتوصيات", "summary"),
+    SUBJECTS("المواد", "subjects"),
+    EXAMS("الامتحانات", "exams")
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ParentDashboardScreen(
@@ -93,6 +105,11 @@ fun ParentDashboardScreen(
     gradeNamesByKey: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
+    var activeSectionName by rememberSaveable { mutableStateOf(ParentDashboardSection.ALL.name) }
+    val activeSection = remember(activeSectionName) {
+        runCatching { ParentDashboardSection.valueOf(activeSectionName) }.getOrDefault(ParentDashboardSection.ALL)
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -234,62 +251,167 @@ fun ParentDashboardScreen(
                     }
                 }
             } else {
-                item(key = "parent_kpi_grid") {
-                    ParentKpiGrid(summary = summary)
-                }
-
-                item(key = "parent_proctoring_summary") {
-                    ParentProctoringCard(proctoring = summary.proctoringSummary)
-                }
-
-                item(key = "parent_subjects_header") {
-                    Text(
-                        text = "مستوى التقدم حسب المادة (${summary.subjectSummaries.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = EduInk,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-
-                if (summary.subjectSummaries.isEmpty()) {
-                    item(key = "parent_subjects_empty") {
-                        EduPanel(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "لم تُفهرس مواد دراسية في هذا الصف بعد.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = EduMuted
-                            )
+                item(key = "parent_section_tabs") {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("parent_section_tabs"),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ParentDashboardSection.entries.forEach { section ->
+                            val selected = activeSection == section
+                            val label = when (section) {
+                                ParentDashboardSection.SUBJECTS -> "${section.labelAr} (${summary.subjectSummaries.size})"
+                                ParentDashboardSection.EXAMS -> {
+                                    val flags = summary.proctoringSummary.flaggedExamsCount
+                                    if (flags > 0) "${section.labelAr} ($flags تنبيه)" else section.labelAr
+                                }
+                                else -> section.labelAr
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = if (selected) EduGreenDark else EduWhite,
+                                border = BorderStroke(1.dp, if (selected) EduGreenDark else EduLine),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { activeSectionName = section.name }
+                                    .testTag("parent_section_tab_${section.tagSuffix}")
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) EduWhite else EduInk,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
                         }
                     }
-                } else {
-                    item(key = "parent_subjects_grid") {
-                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                            val isTablet = maxWidth >= EduBreakpoints.TabletMinWidth
-                            if (isTablet) {
-                                val rows = summary.subjectSummaries.chunked(2)
-                                Column(verticalArrangement = Arrangement.spacedBy(EduSpacing.sm)) {
-                                    rows.forEach { pair ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(EduSpacing.sm)
-                                        ) {
-                                            pair.forEach { subject ->
-                                                ParentSubjectCard(
-                                                    subject = subject,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                            if (pair.size == 1) {
-                                                Spacer(modifier = Modifier.weight(1f))
+                }
+
+                val flaggedCount = summary.proctoringSummary.flaggedExamsCount
+                val supportCount = summary.supportAreas.size
+                if ((flaggedCount > 0 || supportCount > 0) && activeSection == ParentDashboardSection.ALL) {
+                    item(key = "parent_attention_banner") {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (flaggedCount > 0) EduRed.copy(alpha = 0.08f) else EduOrange.copy(alpha = 0.10f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (flaggedCount > 0) EduRed.copy(alpha = 0.35f) else EduOrange.copy(alpha = 0.4f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    activeSectionName = if (flaggedCount > 0) {
+                                        ParentDashboardSection.EXAMS.name
+                                    } else {
+                                        ParentDashboardSection.SUMMARY.name
+                                    }
+                                }
+                                .testTag("parent_attention_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = if (flaggedCount > 0) EduRed else EduOrange,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = buildString {
+                                        if (flaggedCount > 0) append("$flaggedCount تنبيه في الامتحانات المراقبة")
+                                        if (flaggedCount > 0 && supportCount > 0) append(" • ")
+                                        if (supportCount > 0) append("$supportCount جانب يحتاج متابعة")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EduInk,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "عرض ←",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (flaggedCount > 0) EduRed else EduOrange
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (activeSection == ParentDashboardSection.ALL || activeSection == ParentDashboardSection.SUMMARY) {
+                    item(key = "parent_kpi_grid") {
+                        ParentKpiGrid(summary = summary)
+                    }
+                }
+
+                if (activeSection == ParentDashboardSection.ALL || activeSection == ParentDashboardSection.EXAMS) {
+                    item(key = "parent_proctoring_summary") {
+                        ParentProctoringCard(proctoring = summary.proctoringSummary)
+                    }
+                }
+
+                if (activeSection == ParentDashboardSection.ALL || activeSection == ParentDashboardSection.SUBJECTS) {
+                    item(key = "parent_subjects_header") {
+                        Text(
+                            text = "مستوى التقدم حسب المادة (${summary.subjectSummaries.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = EduInk,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+
+                    if (summary.subjectSummaries.isEmpty()) {
+                        item(key = "parent_subjects_empty") {
+                            EduPanel(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "لم تُفهرس مواد دراسية في هذا الصف بعد.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EduMuted
+                                )
+                            }
+                        }
+                    } else {
+                        item(key = "parent_subjects_grid") {
+                            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                val isTablet = maxWidth >= EduBreakpoints.TabletMinWidth
+                                if (isTablet) {
+                                    val rows = summary.subjectSummaries.chunked(2)
+                                    Column(verticalArrangement = Arrangement.spacedBy(EduSpacing.sm)) {
+                                        rows.forEach { pair ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(EduSpacing.sm)
+                                            ) {
+                                                pair.forEach { subject ->
+                                                    ParentSubjectCard(
+                                                        subject = subject,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
+                                                if (pair.size == 1) {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
                                             }
                                         }
                                     }
-                                }
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(EduSpacing.sm)) {
-                                    summary.subjectSummaries.forEach { subject ->
-                                        ParentSubjectCard(subject = subject)
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(EduSpacing.sm)) {
+                                        summary.subjectSummaries.forEach { subject ->
+                                            ParentSubjectCard(subject = subject)
+                                        }
                                     }
                                 }
                             }
@@ -297,40 +419,42 @@ fun ParentDashboardScreen(
                     }
                 }
 
-                item(key = "parent_strengths") {
-                    ParentInsightListCard(
-                        title = "نقاط القوة والتميز",
-                        emptyText = "ستظهر نقاط القوة هنا تلقائياً بعد إكمال الطالب للاختبارات والدروس.",
-                        items = summary.strengths,
-                        icon = Icons.Rounded.Star,
-                        accentColor = EduGreenDark,
-                        containerColor = EduMint.copy(alpha = 0.25f),
-                        testTag = "parent_strengths_card"
-                    )
-                }
+                if (activeSection == ParentDashboardSection.ALL || activeSection == ParentDashboardSection.SUMMARY) {
+                    item(key = "parent_strengths") {
+                        ParentInsightListCard(
+                            title = "نقاط القوة والتميز",
+                            emptyText = "ستظهر نقاط القوة هنا تلقائياً بعد إكمال الطالب للاختبارات والدروس.",
+                            items = summary.strengths,
+                            icon = Icons.Rounded.Star,
+                            accentColor = EduGreenDark,
+                            containerColor = EduMint.copy(alpha = 0.25f),
+                            testTag = "parent_strengths_card"
+                        )
+                    }
 
-                item(key = "parent_support_areas") {
-                    ParentInsightListCard(
-                        title = "جوانب تحتاج إلى متابعة",
-                        emptyText = "لا توجد ملاحظات تعثّر حالياً؛ استمر في المتابعة الدورية.",
-                        items = summary.supportAreas,
-                        icon = Icons.Rounded.WarningAmber,
-                        accentColor = EduOrange,
-                        containerColor = EduOrange.copy(alpha = 0.08f),
-                        testTag = "parent_support_areas_card"
-                    )
-                }
+                    item(key = "parent_support_areas") {
+                        ParentInsightListCard(
+                            title = "جوانب تحتاج إلى متابعة",
+                            emptyText = "لا توجد ملاحظات تعثّر حالياً؛ استمر في المتابعة الدورية.",
+                            items = summary.supportAreas,
+                            icon = Icons.Rounded.WarningAmber,
+                            accentColor = EduOrange,
+                            containerColor = EduOrange.copy(alpha = 0.08f),
+                            testTag = "parent_support_areas_card"
+                        )
+                    }
 
-                item(key = "parent_recommendations") {
-                    ParentInsightListCard(
-                        title = "توصيات لولي الأمر",
-                        emptyText = "شجّع الطالب على الاستمرار في خطة المذاكرة الأسبوعية.",
-                        items = summary.recommendations,
-                        icon = Icons.Rounded.Lightbulb,
-                        accentColor = EduPurple,
-                        containerColor = EduLilac.copy(alpha = 0.4f),
-                        testTag = "parent_recommendations_card"
-                    )
+                    item(key = "parent_recommendations") {
+                        ParentInsightListCard(
+                            title = "توصيات لولي الأمر",
+                            emptyText = "شجّع الطالب على الاستمرار في خطة المذاكرة الأسبوعية.",
+                            items = summary.recommendations,
+                            icon = Icons.Rounded.Lightbulb,
+                            accentColor = EduPurple,
+                            containerColor = EduLilac.copy(alpha = 0.4f),
+                            testTag = "parent_recommendations_card"
+                        )
+                    }
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -230,9 +231,19 @@ fun EduGroupedTaskSelector(
     selectedTask: TaskType,
     onSelectTask: (TaskType) -> Unit,
     modifier: Modifier = Modifier,
-    dropdownTestTag: String = "studio_task_category_dropdown"
+    dropdownTestTag: String = "studio_task_category_dropdown",
+    draftCountsByTask: Map<TaskType, Int> = emptyMap()
 ) {
     var selectedCategoryFilter by rememberSaveable { mutableStateOf<String>("ALL") }
+    var collapsedCategoryIdsRaw by rememberSaveable { mutableStateOf("") }
+    val collapsedCategoryIds = remember(collapsedCategoryIdsRaw) {
+        collapsedCategoryIdsRaw.split(',').filter { it.isNotBlank() }.toSet()
+    }
+    fun toggleCategoryCollapsed(categoryId: String) {
+        val next = collapsedCategoryIds.toMutableSet()
+        if (!next.add(categoryId)) next.remove(categoryId)
+        collapsedCategoryIdsRaw = next.joinToString(",")
+    }
     val grouped = remember { TaskType.groupedByCategory() }
     val categoryOptions = remember(grouped) {
         buildList {
@@ -281,7 +292,68 @@ fun EduGroupedTaskSelector(
             testTag = dropdownTestTag
         )
 
+        if (selectedCategoryFilter == "ALL") {
+            val coreTasks = remember {
+                listOf(
+                    TaskType.LESSON_TEXT,
+                    TaskType.INTERACTIVE_LESSON,
+                    TaskType.EXPLANATION,
+                    TaskType.QUESTIONS,
+                    TaskType.REMEDIATION
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("studio_quick_core_tasks"),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "اختصار للمهام الأساسية:",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = EduMuted
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    coreTasks.forEach { coreTask ->
+                        val active = coreTask == selectedTask
+                        Surface(
+                            modifier = Modifier
+                                .testTag("quick_task_pill_${coreTask.id}")
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(EduRadii.pill))
+                                .clickable { onSelectTask(coreTask) },
+                            shape = RoundedCornerShape(EduRadii.pill),
+                            color = if (active) EduBlue else EduFieldBg,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (active) EduBlue else EduLine
+                            )
+                        ) {
+                            Text(
+                                text = (draftCountsByTask[coreTask] ?: 0).let { count ->
+                                    if (count > 0) "${coreTask.labelAr} ($count)" else coreTask.labelAr
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                color = if (active) Color.White else EduInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         visibleCategories.forEach { (category, tasks) ->
+            val isCollapsed = selectedCategoryFilter == "ALL" && category.id in collapsedCategoryIds
+            val groupDraftTotal = tasks.sumOf { draftCountsByTask[it] ?: 0 }
             EduPanel(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -291,7 +363,14 @@ fun EduGroupedTaskSelector(
                 contentPadding = PaddingValues(10.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = selectedCategoryFilter == "ALL") {
+                            toggleCategoryCollapsed(category.id)
+                        }
+                        .testTag("task_category_toggle_${category.id}"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -316,52 +395,69 @@ fun EduGroupedTaskSelector(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    if (groupDraftTotal > 0) {
+                        EduStatusBadge(
+                            label = "$groupDraftTotal مسودة",
+                            tone = com.example.ui.theme.EduStatusTone.SUCCESS
+                        )
+                    }
                     EduStatusBadge(
                         label = "${tasks.size}",
                         tone = if (selectedTask.category == category) com.example.ui.theme.EduStatusTone.INFO else com.example.ui.theme.EduStatusTone.NEUTRAL
                     )
+                    if (selectedCategoryFilter == "ALL") {
+                        Icon(
+                            imageVector = if (isCollapsed) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = if (isCollapsed) "توسيع ${category.labelAr}" else "طي ${category.labelAr}",
+                            tint = EduMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    tasks.forEach { task ->
-                        val active = task == selectedTask
-                        Surface(
-                            modifier = Modifier
-                                .testTag("task_pill_${task.id}")
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(EduRadii.pill))
-                                .clickable { onSelectTask(task) },
-                            shape = RoundedCornerShape(EduRadii.pill),
-                            color = if (active) EduBlue else EduWhite,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (active) EduBlue else EduLine
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                AnimatedVisibility(visible = !isCollapsed) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        tasks.forEach { task ->
+                            val active = task == selectedTask
+                            val draftCount = draftCountsByTask[task] ?: 0
+                            Surface(
+                                modifier = Modifier
+                                    .testTag("task_pill_${task.id}")
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(EduRadii.pill))
+                                    .clickable { onSelectTask(task) },
+                                shape = RoundedCornerShape(EduRadii.pill),
+                                color = if (active) EduBlue else EduWhite,
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (active) EduBlue else EduLine
+                                )
                             ) {
-                                if (active) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FactCheck,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(15.dp)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (active) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.FactCheck,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = if (draftCount > 0) "${task.labelAr} ($draftCount)" else task.labelAr,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        color = if (active) Color.White else EduInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Text(
-                                    text = task.labelAr,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                    color = if (active) Color.White else EduInk,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }

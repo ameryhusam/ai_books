@@ -110,6 +110,7 @@ fun StudentContentScreen(
     lessonQuizPassPercent: Int = EduMiniRepository.LESSON_QUIZ_PASS_PERCENT,
     onSelectBook: (String) -> Unit = {},
     onOpenStudentStudy: (LessonRef) -> Unit = {},
+    onOpenGlobalSearch: (() -> Unit)? = null,
     onSignOut: () -> Unit = {},
     onSwitchToRoleEntry: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -282,7 +283,8 @@ fun StudentContentScreen(
                                 ContentCatalogHeaderPanel(
                                     booksCount = summary.bookProgress.size,
                                     searchQuery = searchQuery,
-                                    onSearchChange = { searchQuery = it }
+                                    onSearchChange = { searchQuery = it },
+                                    onOpenGlobalSearch = onOpenGlobalSearch
                                 )
                             }
                             if (subjects.size > 1) {
@@ -421,7 +423,8 @@ fun StudentContentScreen(
                             ContentCatalogHeaderPanel(
                                 booksCount = summary.bookProgress.size,
                                 searchQuery = searchQuery,
-                                onSearchChange = { searchQuery = it }
+                                onSearchChange = { searchQuery = it },
+                                onOpenGlobalSearch = onOpenGlobalSearch
                             )
                         }
 
@@ -507,7 +510,8 @@ fun StudentContentScreen(
 private fun ContentCatalogHeaderPanel(
     booksCount: Int,
     searchQuery: String,
-    onSearchChange: (String) -> Unit
+    onSearchChange: (String) -> Unit,
+    onOpenGlobalSearch: (() -> Unit)? = null
 ) {
     EduPanel(
         modifier = Modifier.fillMaxWidth(),
@@ -544,7 +548,7 @@ private fun ContentCatalogHeaderPanel(
             value = searchQuery,
             onValueChange = onSearchChange,
             singleLine = true,
-            placeholder = { Text("ابحث عن درس أو وحدة داخل الكتاب...") },
+            placeholder = { Text("تصفية دروس الكتاب المحدد...") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = EduMuted) },
             trailingIcon = {
                 if (searchQuery.isNotBlank()) {
@@ -567,6 +571,29 @@ private fun ContentCatalogHeaderPanel(
                 .fillMaxWidth()
                 .testTag("student_content_search_input")
         )
+        if (onOpenGlobalSearch != null) {
+            TextButton(
+                onClick = onOpenGlobalSearch,
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("student_content_open_global_search_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = EduPurple,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "البحث في جميع الكتب والمواد والأسئلة",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EduPurple,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
     }
 }
 
@@ -903,11 +930,22 @@ private fun EmptyFilteredContentCard(
     onResetSearch: () -> Unit
 ) {
     EduPanel(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = if (hasSearchQuery) "لا توجد دروس مطابقة لعبارة البحث." else "لا توجد وحدات منشورة في هذا الكتاب بعد.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = EduMuted
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = if (hasSearchQuery) Icons.Rounded.Search else Icons.AutoMirrored.Rounded.MenuBook,
+                contentDescription = null,
+                tint = EduMuted,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = if (hasSearchQuery) "لا توجد دروس مطابقة لعبارة البحث في هذا الكتاب." else "لا توجد وحدات منشورة في هذا الكتاب بعد.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = EduMuted
+            )
+        }
         if (hasSearchQuery) {
             TextButton(
                 onClick = onResetSearch,
