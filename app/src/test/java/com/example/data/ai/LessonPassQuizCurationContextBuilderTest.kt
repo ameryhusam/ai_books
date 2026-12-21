@@ -250,7 +250,7 @@ class LessonPassQuizCurationContextBuilderTest {
                   "options": ["المتر", "الثانية"],
                   "correctAnswer": "المتر",
                   "sourcePages": "12",
-                  "sourceCategory": "book_question"
+                  "sourceCategory": "self_test"
                 }
               ]
             }
@@ -264,6 +264,7 @@ class LessonPassQuizCurationContextBuilderTest {
 
         assertEquals(setOf("question:q-existing"), result.eligibleQuestionRefs)
         assertTrue(result.pendingReviewRefs.isEmpty())
+        assertTrue(result.promptContext.contains("اختبر نفسك"))
     }
 
     private fun sampleQuestion(
