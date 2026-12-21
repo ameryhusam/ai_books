@@ -99,7 +99,12 @@ object InteractiveLessonParser {
             val recommended = stringList(item["recommendedQuestionRefs"]) ?: return null
             val pending = stringList(item["pendingReviewRefs"]) ?: return null
             val coverage = stringList(item["coverageNotes"]) ?: return null
-            if (recommended.any { it.isBlank() } || pending.any { it.isBlank() } || coverage.any { it.isBlank() }) return null
+            val selectionRationale = string(item, "selectionRationale")
+            if (recommended.any { it.isBlank() } ||
+                pending.any { it.isBlank() } ||
+                coverage.any { it.isBlank() } ||
+                selectionRationale.isBlank()
+            ) return null
             if (recommended.distinct().size != recommended.size || pending.distinct().size != pending.size) return null
             if (recommended.toSet().intersect(pending.toSet()).isNotEmpty()) return null
             if (recommended.size > 60 || pending.size > 60 || coverage.size > 20) return null
@@ -115,7 +120,7 @@ object InteractiveLessonParser {
             LessonPassQuizProposal(
                 recommendedQuestionRefs = recommended,
                 pendingReviewRefs = pending,
-                selectionRationale = string(item, "selectionRationale"),
+                selectionRationale = selectionRationale,
                 coverageNotes = coverage
             )
         }
