@@ -148,21 +148,21 @@ object InteractiveLessonParser {
                 append("\n")
             }
             if (model.summary.isNotBlank()) append("## ملخص الدرس\n\n").append(model.summary).append("\n\n")
-            if (model.bookQuestionIds.isNotEmpty()) append("**أسئلة الكتاب المرتبطة:** ").append(model.bookQuestionIds.size).append(" سؤالاً من بنك الأسئلة.\\n\\n")
+            if (model.bookQuestionIds.isNotEmpty()) append("**أسئلة الكتاب المرتبطة:** ").append(model.bookQuestionIds.size).append(" سؤالاً من بنك الأسئلة.\n\n")
             model.lessonPassQuizProposal?.let { proposal ->
-                append("## اقتراح أسئلة اختبار اجتياز الدرس\\n\\n")
+                append("## اقتراح أسئلة اختبار اجتياز الدرس\n\n")
                 append("**أسئلة قائمة مؤهلة حالياً يقترحها الذكاء الاصطناعي:** ")
-                    .append(proposal.recommendedQuestionRefs.size).append("\\n\\n")
+                    .append(proposal.recommendedQuestionRefs.size).append("\n\n")
                 append("**أسئلة تحتاج مراجعة قبل إمكان استخدامها:** ")
-                    .append(proposal.pendingReviewRefs.size).append("\\n\\n")
+                    .append(proposal.pendingReviewRefs.size).append("\n\n")
                 if (proposal.selectionRationale.isNotBlank()) {
-                    append("**مبررات الترشيح:** ").append(proposal.selectionRationale).append("\\n\\n")
+                    append("**مبررات الترشيح:** ").append(proposal.selectionRationale).append("\n\n")
                 }
                 if (proposal.coverageNotes.isNotEmpty()) {
-                    append("**ملاحظات التغطية:**\\n")
-                    proposal.coverageNotes.forEach { append("- ").append(it).append("\\n") }
+                    append("**ملاحظات التغطية:**\n")
+                    proposal.coverageNotes.forEach { append("- ").append(it).append("\n") }
                 }
-                append("\\nتنبيه: هذا اقتراح فقط؛ لا يضيف الأسئلة إلى اختبار الاجتياز ولا يعتمدها.")
+                append("\nتنبيه: هذا اقتراح فقط؛ لا يضيف الأسئلة إلى اختبار الاجتياز ولا يعتمدها.")
             }
         }.trim()
     }
