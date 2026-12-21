@@ -6762,6 +6762,7 @@ class MainViewModel(
                         source = snapshot.sourceText.trim()
                     }
                     val sourceWasStored = source.isNotBlank()
+                    var lessonPdfAttachmentAttempted = sourceWasStored
                     var conceptContext = latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
                     var sourceQuestionsDraftContent = latestByTask[TaskType.SOURCE_QUESTIONS]?.content.orEmpty()
                     var generatedQuestionsDraftContent = latestByTask[TaskType.QUESTIONS]?.content.orEmpty()
@@ -6891,7 +6892,10 @@ class MainViewModel(
                                 }
                             }
                         }
-                        val requestAttachPdf = sourceForRequest.isBlank() && lessonPageRange != null
+                        val requestAttachPdf = sourceForRequest.isBlank() &&
+                            lessonPageRange != null &&
+                            !lessonPdfAttachmentAttempted
+                        if (requestAttachPdf) lessonPdfAttachmentAttempted = true
                         try {
                             val output = repository.generateContent(
                                 workspaceId = workspace.workspaceId,
@@ -6989,7 +6993,14 @@ class MainViewModel(
                                 }
                             }
                             if (originalTask == TaskType.LESSON_TEXT && operation != StudioGenerationOperation.REVIEW) {
-                                source = repository.extractLessonTextFromOutput(output.text)
+                                val extractedLessonText = repository.extractLessonTextFromOutput(output.text)
+                                if (extractedLessonText.isNotBlank()) {
+                                    source = extractedLessonText
+                                } else if (source.isBlank()) {
+                                    failures += lesson.title +
+                                        ": تعذر استخراج نص الدرس من الاستجابة؛ أوقفت المراحل التابعة لتجنب إعادة إرسال صور الصفحات."
+                                    break
+                                }
                             }
                             if (originalTask == TaskType.SOURCE_QUESTIONS && operation != StudioGenerationOperation.REVIEW) {
                                 sourceQuestionsDraftContent = output.text
