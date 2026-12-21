@@ -6474,7 +6474,8 @@ class MainViewModel(
                         rawText = out.text,
                         allowedBookQuestionIds = allowedBookQuestionIds,
                         allowedPassQuizQuestionRefs = passQuizCandidateContext.eligibleQuestionRefs,
-                        allowedPendingPassQuizRefs = passQuizCandidateContext.pendingReviewRefs
+                        allowedPendingPassQuizRefs = passQuizCandidateContext.pendingReviewRefs,
+                        requirePassQuizProposal = true
                     )
                 } else null
                 val questionCoverageReport = if (effectiveTask == TaskType.QUESTIONS) {
@@ -6943,7 +6944,8 @@ class MainViewModel(
                                     rawText = outputText,
                                     allowedBookQuestionIds = passQuizCandidateContext.approvedBookQuestionIds,
                                     allowedPassQuizQuestionRefs = passQuizCandidateContext.eligibleQuestionRefs,
-                                    allowedPendingPassQuizRefs = passQuizCandidateContext.pendingReviewRefs
+                                    allowedPendingPassQuizRefs = passQuizCandidateContext.pendingReviewRefs,
+                                    requirePassQuizProposal = true
                                 )
                             } else null
                             if (originalTask == TaskType.INTERACTIVE_LESSON && interactiveLessonParsed == null) {
