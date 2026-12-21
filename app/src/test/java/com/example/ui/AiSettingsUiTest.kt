@@ -120,6 +120,17 @@ class AiSettingsUiTest {
         composeRule.onNodeWithTag(tag).performScrollTo()
     }
 
+    private fun openSettingsGroup(groupTag: String) {
+        scrollSettingsToTag(groupTag)
+        composeRule.onNodeWithTag(groupTag).performClick()
+        composeRule.waitForIdle()
+    }
+
+    private fun returnToSettingsHub() {
+        composeRule.onNodeWithTag("settings_subscreen_back_button").performClick()
+        composeRule.waitForIdle()
+    }
+
     private fun scrollCatalogToTag(tag: String) {
         composeRule.onNodeWithTag("catalog_lazy_list")
             .performScrollToNode(hasTestTag(tag))
@@ -191,6 +202,7 @@ class AiSettingsUiTest {
         }
         composeRule.waitForIdle()
 
+        openSettingsGroup("settings_group_ai_providers")
         scrollSettingsToDescendantTag("default_provider_gemini")
         composeRule.onNodeWithTag("default_provider_gemini").assertIsDisplayed()
         composeRule.onNodeWithTag("default_provider_openai-compatible").assertIsDisplayed()
@@ -265,9 +277,7 @@ class AiSettingsUiTest {
         }
         composeRule.waitForIdle()
 
-        scrollSettingsToDescendantTag("open_ai_model_catalog_button")
-        composeRule.onNodeWithTag("open_ai_model_catalog_button").performClick()
-        composeRule.waitForIdle()
+        openSettingsGroup("settings_group_ai_catalog")
 
         composeRule.onNodeWithTag("ai_model_catalog_screen").assertIsDisplayed()
         scrollCatalogToTag("default_model_selector_card")
@@ -328,12 +338,15 @@ class AiSettingsUiTest {
         }
         composeRule.waitForIdle()
 
+        openSettingsGroup("settings_group_ai_providers")
         scrollSettingsToDescendantTag("default_provider_gemini")
         composeRule.onNodeWithTag("default_provider_gemini").assertIsDisplayed()
         scrollSettingsToDescendantTag("ai_catalog_empty_summary")
         composeRule.onNodeWithTag("ai_catalog_empty_summary").assertIsDisplayed()
         scrollSettingsToDescendantTag("open_ai_model_catalog_button")
         composeRule.onNodeWithTag("open_ai_model_catalog_button").assertIsDisplayed()
+        returnToSettingsHub()
+        openSettingsGroup("settings_group_recent_runs")
         scrollSettingsToTag("recent_runs_section")
         composeRule.onNodeWithTag("recent_runs_section").assertIsDisplayed()
     }
@@ -371,6 +384,7 @@ class AiSettingsUiTest {
         }
         composeRule.waitForIdle()
 
+        openSettingsGroup("settings_group_learning")
         scrollSettingsToTag("lesson_pass_percent_card")
         composeRule.onNodeWithTag("lesson_pass_percent_value").assertTextContains("90%")
 

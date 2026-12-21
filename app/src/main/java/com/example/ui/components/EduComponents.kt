@@ -187,11 +187,10 @@ fun EduPill(
 ) {
     val shape = RoundedCornerShape(EduRadii.pill)
     Surface(
+        onClick = onClick,
         modifier = modifier
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            .minimumInteractiveComponentSize()
-            .clip(shape)
-            .clickable(onClick = onClick),
+            .minimumInteractiveComponentSize(),
         shape = shape,
         color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
         border = BorderStroke(

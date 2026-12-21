@@ -1,5 +1,6 @@
 package com.example.domain.progress
 
+import com.example.data.repository.ConceptMasteryEngine
 import com.example.model.AssessmentAttemptRecord
 import com.example.model.ConceptMasterySummary
 import com.example.model.DashboardSummary
@@ -19,6 +20,10 @@ import com.example.model.QuestionItem
  */
 object ParentProgressAnalyzer {
 
+    const val EXCELLENT_COMPLETION_PERCENT = 80
+    const val EXCELLENT_ACCURACY_PERCENT = 75
+    const val NEEDS_ATTENTION_ACCURACY_PERCENT = 65
+
     fun analyze(
         learner: LearnerProfile,
         dashboardSummary: DashboardSummary,
@@ -29,10 +34,17 @@ object ParentProgressAnalyzer {
         assessmentAttempts: List<AssessmentAttemptRecord>
     ): ParentProgressSummary {
         val questionById = questions.associateBy { it.id }
-        val attemptsByBook = questionAttempts.groupBy { attempt ->
-            questionById[attempt.questionId]?.bookKey.orEmpty()
-        }
-        val conceptsByBookTitle = conceptSummaries.groupBy { it.bookTitle.orEmpty().trim() }
+        val attemptsByBook = questionAttempts
+            .filterNot { ConceptMasteryEngine.isStudioPreview(it.sourceMode) }
+            .groupBy { attempt ->
+                questionById[attempt.questionId]?.bookKey.orEmpty()
+            }
+        val conceptsByBookKey = conceptSummaries
+            .filter { !it.bookKey.isNullOrBlank() }
+            .groupBy { it.bookKey.orEmpty().trim() }
+        val conceptsByBookTitleFallback = conceptSummaries
+            .filter { it.bookKey.isNullOrBlank() }
+            .groupBy { it.bookTitle.orEmpty().trim() }
 
         val subjectSummaries = dashboardSummary.bookProgress.map { bp ->
             val bookAttempts = attemptsByBook[bp.book.bookKey].orEmpty()
@@ -40,15 +52,17 @@ object ParentProgressAnalyzer {
                 null
             } else {
                 val correct = bookAttempts.count { it.isCorrect }
-                ((correct * 100f) / bookAttempts.size).toInt().coerceIn(0, 100)
+                LearningProgressCalculator.calculateCompletionPercent(correct, bookAttempts.size)
             }
-            val scopedConcepts = conceptsByBookTitle[bp.book.title.trim()].orEmpty()
+            val scopedConcepts = (conceptsByBookKey[bp.book.bookKey.trim()].orEmpty() +
+                conceptsByBookTitleFallback[bp.book.title.trim()].orEmpty())
             val masteredCount = scopedConcepts.count { it.status == MasteryStatus.MASTERED }
             val weakCount = scopedConcepts.count { it.status == MasteryStatus.NEEDS_REINFORCEMENT }
             val statusLabel = when {
                 bp.totalLessons == 0 -> "بانتظار الدروس"
-                bp.completionPercent >= 80 && (accuracy == null || accuracy >= 75) -> "متفوق"
-                weakCount > 0 || (accuracy != null && accuracy < 60) -> "يحتاج متابعة"
+                bp.completionPercent >= EXCELLENT_COMPLETION_PERCENT &&
+                    (accuracy == null || accuracy >= EXCELLENT_ACCURACY_PERCENT) -> "متفوق"
+                weakCount > 0 || (accuracy != null && accuracy < NEEDS_ATTENTION_ACCURACY_PERCENT) -> "يحتاج متابعة"
                 bp.completedLessons > 0 || bookAttempts.isNotEmpty() -> "تقدم منتظم"
                 else -> "لم يبدأ بعد"
             }
@@ -112,7 +126,7 @@ object ParentProgressAnalyzer {
                     add("${bookPrefix}مفهوم «${c.conceptTag}» يحتاج مراجعة (${c.accuracyPercent}%)")
                 }
             subjectSummaries
-                .filter { it.quizAccuracyPercent != null && it.quizAccuracyPercent < 65 }
+                .filter { it.quizAccuracyPercent != null && it.quizAccuracyPercent < NEEDS_ATTENTION_ACCURACY_PERCENT }
                 .forEach { subj ->
                     add("مادة ${subj.book.title}: معدل دقة الاختبارات ${subj.quizAccuracyPercent}% أقل من الحد المستهدف")
                 }

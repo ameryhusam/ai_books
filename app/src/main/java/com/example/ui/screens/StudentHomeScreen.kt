@@ -168,10 +168,10 @@ fun StudentHomeScreen(
             contentPadding = PaddingValues(
                 start = EduSpacing.md,
                 end = EduSpacing.md,
-                top = 8.dp,
+                top = EduSpacing.md,
                 bottom = EduSpacing.xxl
             ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(EduSpacing.md)
         ) {
             item(key = "student_home_hero") {
                 DashboardHeroCard(

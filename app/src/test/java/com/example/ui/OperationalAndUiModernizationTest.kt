@@ -409,6 +409,8 @@ class OperationalAndUiModernizationTest {
     @Test
     fun adminDashboardDisplaysLocalizedGradeNames() {
         val learner = LearnerProfile(userId = "l_4", displayName = "سالم", enrolledGradeKey = "G04")
+        var searchOpened = false
+        var reportExported = false
         composeRule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 EduMiniTheme {
@@ -425,12 +427,22 @@ class OperationalAndUiModernizationTest {
                             onAddLearner = { _, _ -> },
                             onUpdateLearnerGrade = { _, _ -> },
                             onDeleteLearner = {},
-                            gradeNamesByKey = mapOf("G04" to "الصف الرابع الأساسي")
+                            gradeNamesByKey = mapOf("G04" to "الصف الرابع الأساسي"),
+                            onOpenGlobalSearch = { searchOpened = true },
+                            onExportLearningReport = { reportExported = true }
                         )
                     }
                 }
             }
         }
+        composeRule.onNodeWithTag("admin_global_search_button").performClick()
+        composeRule.onNodeWithTag("admin_export_report_button").performClick()
+        assertTrue(searchOpened)
+        assertTrue(reportExported)
+        composeRule.onNodeWithTag("admin_dashboard_list")
+            .performScrollToNode(hasTestTag("admin_tabs_bar"))
+        composeRule.onNodeWithTag("admin_tab_students").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("admin_dashboard_list")
             .performScrollToNode(hasTestTag("admin_dashboard_student_card_l_4"))
         composeRule.onNodeWithText("الصف المسجّل: الصف الرابع الأساسي").assertIsDisplayed()
@@ -458,6 +470,7 @@ class OperationalAndUiModernizationTest {
                 ParentSubjectSummary(book, 1, 2, 50, 1, 80, 1, 0, "تقدم منتظم")
             )
         )
+        var reportExported = false
         composeRule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 EduMiniTheme {
@@ -468,12 +481,15 @@ class OperationalAndUiModernizationTest {
                             onSelectLearner = {},
                             activeParentName = "أحمد",
                             isExplicitlyLinked = true,
-                            gradeNamesByKey = mapOf("G04" to "الصف الرابع الأساسي")
+                            gradeNamesByKey = mapOf("G04" to "الصف الرابع الأساسي"),
+                            onExportLearningReport = { reportExported = true }
                         )
                     }
                 }
             }
         }
         composeRule.onNodeWithText("مرتبط رسمياً • الصف الرابع الأساسي • 1/2 درس").assertIsDisplayed()
+        composeRule.onNodeWithTag("parent_export_report_button").performClick()
+        assertTrue(reportExported)
     }
 }

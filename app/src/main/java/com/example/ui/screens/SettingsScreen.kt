@@ -30,10 +30,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
@@ -44,8 +46,12 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -112,6 +118,17 @@ import com.example.ui.theme.EduWhite
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
+private enum class SettingsSubScreen(val titleAr: String) {
+    HUB("الإعدادات"),
+    CLOUD_SYNC("الحساب والمزامنة السحابية"),
+    LEARNING("معايير اجتياز الدرس والتصحيح"),
+    BACKUP("النسخ الاحتياطي والاستعادة"),
+    USERS("إدارة الطلاب وأولياء الأمور"),
+    AI_PROVIDERS("المزود ومفاتيح الاتصال"),
+    PROMPT_TEMPLATES("قوالب الأوامر والـ Schemas"),
+    RECENT_RUNS("سجل التشغيلات الأخيرة")
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -141,6 +158,7 @@ fun SettingsScreen(
     onOpenGoogleAuth: (() -> Unit)? = null,
     onSignOut: () -> Unit = {},
     onBackToLibrary: () -> Unit,
+    onOpenAdminUsers: (() -> Unit)? = null,
     onSelectProviderType: (ProviderType) -> Unit,
     onBaseUrlChange: (String) -> Unit,
     onApiKeyChange: (String) -> Unit,
@@ -226,6 +244,7 @@ fun SettingsScreen(
                 onOpenGoogleAuth = onOpenGoogleAuth,
                 onSignOut = onSignOut,
                 onBackToLibrary = onBackToLibrary,
+                onOpenAdminUsers = onOpenAdminUsers,
                 onSelectProviderType = onSelectProviderType,
                 onBaseUrlChange = onBaseUrlChange,
                 onApiKeyChange = onApiKeyChange,
@@ -293,6 +312,7 @@ private fun SettingsHubContent(
     onOpenGoogleAuth: (() -> Unit)?,
     onSignOut: () -> Unit,
     onBackToLibrary: () -> Unit,
+    onOpenAdminUsers: (() -> Unit)?,
     onSelectProviderType: (ProviderType) -> Unit,
     onBaseUrlChange: (String) -> Unit,
     onApiKeyChange: (String) -> Unit,
@@ -330,11 +350,18 @@ private fun SettingsHubContent(
     onExportWorkspaceZip: () -> Unit,
     onImportWorkspacePackageZip: () -> Unit
 ) {
-    BackHandler(onBack = onBackToLibrary)
+    var activeSubScreenName by rememberSaveable { mutableStateOf(SettingsSubScreen.HUB.name) }
+    val activeSubScreen = remember(activeSubScreenName) {
+        runCatching { SettingsSubScreen.valueOf(activeSubScreenName) }.getOrDefault(SettingsSubScreen.HUB)
+    }
+
+    BackHandler(enabled = activeSubScreen != SettingsSubScreen.HUB) {
+        activeSubScreenName = SettingsSubScreen.HUB.name
+    }
 
     val colors = MaterialTheme.colorScheme
-    var templatesExpanded by rememberSaveable { mutableStateOf(false) }
-    var runsExpanded by rememberSaveable { mutableStateOf(false) }
+    var templatesExpanded by rememberSaveable { mutableStateOf(true) }
+    var runsExpanded by rememberSaveable { mutableStateOf(true) }
     var apiKeyFilter by rememberSaveable { mutableStateOf("ALL") }
     var isAddApiKeyExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -368,39 +395,53 @@ private fun SettingsHubContent(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .widthIn(max = 1000.dp)
                 .fillMaxSize()
-                .testTag("settings_lazy_list"),
-            contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item(key = "settings_back") {
-                Row(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onBackToLibrary)
-                        .padding(horizontal = 4.dp, vertical = 6.dp)
-                        .testTag("settings_back_button"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+            if (activeSubScreen != SettingsSubScreen.HUB) {
+                Surface(
+                    color = colors.surface,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = null,
-                        tint = colors.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.nav_library),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.primary
-                    )
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clickable { activeSubScreenName = SettingsSubScreen.HUB.name }
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .testTag("settings_subscreen_back_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "العودة للإعدادات",
+                                tint = colors.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = activeSubScreen.titleAr,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.onSurface,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        HorizontalDivider(color = colors.outlineVariant)
+                    }
                 }
             }
-
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .testTag("settings_lazy_list"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (activeSubScreen == SettingsSubScreen.HUB) {
             item(key = "settings_hero") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -464,6 +505,97 @@ private fun SettingsHubContent(
                 }
             }
 
+            item(key = "settings_group_account") {
+                val accountSubtitle = if (isCloudAuthenticated) {
+                    userEmail?.takeIf { it.isNotBlank() } ?: "متصل بحساب Google"
+                } else {
+                    "الوضع المحلي نشط — سجّل الدخول للمزامنة"
+                }
+                SettingsGroupContainer(title = "الحساب والمزامنة") {
+                    SettingsGroupRow(
+                        icon = if (isCloudAuthenticated) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                        title = stringResource(R.string.cloud_sync_heading),
+                        subtitle = accountSubtitle,
+                        onClick = { activeSubScreenName = SettingsSubScreen.CLOUD_SYNC.name },
+                        testTag = "settings_group_cloud_sync"
+                    )
+                }
+            }
+
+            item(key = "settings_group_learning_data") {
+                SettingsGroupContainer(title = "التعلم والبيانات") {
+                    SettingsGroupRow(
+                        icon = Icons.Rounded.CheckCircle,
+                        title = "معايير اجتياز الدرس",
+                        subtitle = "النسبة المعتمدة حالياً: ${lessonQuizPassPercent}%",
+                        onClick = { activeSubScreenName = SettingsSubScreen.LEARNING.name },
+                        testTag = "settings_group_learning"
+                    )
+                    HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingsGroupRow(
+                        icon = Icons.Rounded.Backup,
+                        title = "النسخ الاحتياطي والبيانات",
+                        subtitle = "تصدير واستعادة JSON وحزم ZIP",
+                        onClick = { activeSubScreenName = SettingsSubScreen.BACKUP.name },
+                        testTag = "settings_group_backup"
+                    )
+                    HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingsGroupRow(
+                        icon = Icons.Rounded.People,
+                        title = "الطلاب وأولياء الأمور",
+                        subtitle = if (onOpenAdminUsers != null) {
+                            "${availableLearners.size} طالب • ${availableParents.size} ولي أمر (الانتقال للوحة الإدارة)"
+                        } else {
+                            "${availableLearners.size} طالب • ${availableParents.size} ولي أمر"
+                        },
+                        onClick = {
+                            if (onOpenAdminUsers != null) onOpenAdminUsers()
+                            else activeSubScreenName = SettingsSubScreen.USERS.name
+                        },
+                        testTag = "settings_group_users"
+                    )
+                }
+            }
+
+            item(key = "settings_group_ai") {
+                SettingsGroupContainer(title = "الذكاء الاصطناعي والمطور") {
+                    SettingsGroupRow(
+                        icon = Icons.Rounded.Tune,
+                        title = "كتالوج النماذج الذكية",
+                        subtitle = "الافتراضي: ${activeProviderDefaultModel?.displayName ?: "غير محدد"}",
+                        onClick = onOpenModelCatalog,
+                        testTag = "settings_group_ai_catalog"
+                    )
+                    HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingsGroupRow(
+                        icon = Icons.Rounded.VpnKey,
+                        title = "المزود ومفاتيح الاتصال (API Keys)",
+                        subtitle = "${selectedProvider.displayName} • $activeKeysForSelected مفاتيح فعّالة",
+                        onClick = { activeSubScreenName = SettingsSubScreen.AI_PROVIDERS.name },
+                        testTag = "settings_group_ai_providers"
+                    )
+                    HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingsGroupRow(
+                        icon = Icons.Rounded.Description,
+                        title = "قوالب التعليمات والـ Schemas",
+                        subtitle = "${promptTemplates.size} قالب محفوظ",
+                        onClick = { activeSubScreenName = SettingsSubScreen.PROMPT_TEMPLATES.name },
+                        testTag = "settings_group_prompt_templates"
+                    )
+                    HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingsGroupRow(
+                        icon = Icons.Rounded.History,
+                        title = "سجل التشغيلات الأخيرة",
+                        subtitle = "${recentRuns.size} عملية مسجلة",
+                        onClick = { activeSubScreenName = SettingsSubScreen.RECENT_RUNS.name },
+                        testTag = "settings_group_recent_runs"
+                    )
+                }
+            }
+
+            } // End HUB
+
+            if (activeSubScreen == SettingsSubScreen.CLOUD_SYNC) {
             item(key = "cloud_sync_account") {
                 val hasCloudError = cloudDraftsState is SyncUiState.Error || cloudProgressState is SyncUiState.Error
                 val isCloudLoading = cloudDraftsState is SyncUiState.Loading || cloudProgressState is SyncUiState.Loading
@@ -619,7 +751,9 @@ private fun SettingsHubContent(
                     }
                 }
             }
+            } // End CLOUD_SYNC
 
+            if (activeSubScreen == SettingsSubScreen.USERS) {
             item(key = "settings_users_management") {
                 SettingsUsersManagementCard(
                     availableLearners = availableLearners,
@@ -638,7 +772,9 @@ private fun SettingsHubContent(
                     onToggleParentStudentLink = onToggleParentStudentLink
                 )
             }
+            } // End USERS
 
+            if (activeSubScreen == SettingsSubScreen.BACKUP) {
             item(key = "settings_backup_management") {
                 SettingsBackupAndDataCard(
                     hasWorkspace = hasWorkspace,
@@ -649,7 +785,9 @@ private fun SettingsHubContent(
                     onImportWorkspacePackageZip = onImportWorkspacePackageZip
                 )
             }
+            } // End BACKUP
 
+            if (activeSubScreen == SettingsSubScreen.LEARNING) {
             item(key = "lesson_pass_threshold_section") {
                 val presets = listOf(70, 80, 90, 100)
                 AiSettingsCard(
@@ -815,7 +953,9 @@ private fun SettingsHubContent(
                     }
                 }
             }
+            } // End LEARNING
 
+            if (activeSubScreen == SettingsSubScreen.AI_PROVIDERS) {
             item(key = "default_provider_section") {
                 AiProviderHeroSelector(
                     selectedProvider = selectedProvider,
@@ -886,7 +1026,9 @@ private fun SettingsHubContent(
                     )
                 }
             }
+            } // End AI_PROVIDERS
 
+            if (activeSubScreen == SettingsSubScreen.PROMPT_TEMPLATES) {
             item(key = "prompt_templates_section") {
                 AiSettingsCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -1166,7 +1308,9 @@ private fun SettingsHubContent(
                     }
                 }
             }
+            } // End PROMPT_TEMPLATES
 
+            if (activeSubScreen == SettingsSubScreen.RECENT_RUNS) {
             item(key = "recent_runs_section") {
                 AiSettingsCard(
                     modifier = Modifier
@@ -1256,7 +1400,9 @@ private fun SettingsHubContent(
                     }
                 }
             }
+            } // End RECENT_RUNS
 
+            if (activeSubScreen == SettingsSubScreen.HUB || activeSubScreen == SettingsSubScreen.AI_PROVIDERS) {
             item(key = "security_note") {
                 AiSettingsCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -1281,7 +1427,89 @@ private fun SettingsHubContent(
                     }
                 }
             }
+            }
         }
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroupContainer(
+    title: String,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.primary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(content = content)
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroupRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = colors.primaryContainer,
+            modifier = Modifier.size(36.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = colors.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onSurface,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 

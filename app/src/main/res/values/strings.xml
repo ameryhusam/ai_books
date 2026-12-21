@@ -11,7 +11,7 @@
     <string name="nav_library">المكتبة</string>
     <string name="nav_studio">الاستوديو</string>
     <string name="nav_quiz_bank">بنك الأسئلة</string>
-    <string name="quiz_bank_title">بنك الأسئلة والتقييم الذاتي</string>
+    <string name="quiz_bank_title">بنك الأسئلة والتقييمات</string>
     <string name="nav_settings">الإعدادات</string>
     <string name="library_tree_heading">شجرة الكتب والوحدات والدروس</string>
     <string name="admin_content_progress_heading">تقدم إنجاز وتوليد محتويات الكتب</string>

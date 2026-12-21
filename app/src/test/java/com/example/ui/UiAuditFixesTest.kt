@@ -155,6 +155,11 @@ class UiAuditFixesTest {
         }
 
         composeRule.onNodeWithTag("settings_lazy_list")
+            .performScrollToNode(hasTestTag("settings_group_ai_providers"))
+        composeRule.onNodeWithTag("settings_group_ai_providers").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_lazy_list")
             .performScrollToNode(hasAnyDescendant(hasTestTag("open_add_api_key_button")))
         composeRule.onNodeWithTag("open_add_api_key_button").performScrollTo().performClick()
         composeRule.waitForIdle()

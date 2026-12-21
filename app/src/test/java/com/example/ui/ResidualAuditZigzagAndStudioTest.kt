@@ -167,6 +167,8 @@ class ResidualAuditZigzagAndStudioTest {
             }
         }
 
+        composeRule.onNodeWithTag("admin_tab_parents").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("admin_dashboard_list")
             .performScrollToNode(hasTestTag("admin_parent_card_parent_2"))
         composeRule.onNodeWithText("يوسف علي • الرابع الابتدائي").assertIsDisplayed()

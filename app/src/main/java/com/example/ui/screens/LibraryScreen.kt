@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -126,6 +128,7 @@ fun LibraryScreen(
     cloudDraftsState: SyncUiState<List<CloudDraft>> = SyncUiState.Loading,
     cloudProgressState: SyncUiState<List<LessonProgress>> = SyncUiState.Loading,
     onSyncWorkspaceToCloud: () -> Unit = {},
+    onPullWorkspaceFromCloud: (() -> Unit)? = null,
     onBindDirectFolder: () -> Unit = {},
     onRefreshIndex: () -> Unit = {},
     onPickZip: () -> Unit = {},
@@ -217,8 +220,8 @@ fun LibraryScreen(
                 modifier = Modifier
                     .widthIn(max = 1200.dp)
                     .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 LazyColumn(
                     modifier = Modifier
@@ -226,7 +229,7 @@ fun LibraryScreen(
                         .fillMaxHeight()
                         .testTag("library_screen_scroll"),
                     contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     item(key = "library_command_header") {
                         LibraryCommandHeader(
@@ -295,7 +298,7 @@ fun LibraryScreen(
                         .fillMaxHeight()
                         .testTag("library_secondary_pane"),
                     contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     item(key = "pdf_textbook_picker") {
                         LocalPdfTextbookPickerCard(
@@ -344,6 +347,7 @@ fun LibraryScreen(
                             expanded = toolsExpanded,
                             onToggleExpanded = { toolsExpanded = !toolsExpanded },
                             onSyncWorkspaceToCloud = onSyncWorkspaceToCloud,
+                            onPullWorkspaceFromCloud = onPullWorkspaceFromCloud,
                             onRefreshIndex = onRefreshIndex,
                             onPickZip = onPickZip,
                             onPickWorkspacePackageZip = onPickWorkspacePackageZip,
@@ -362,8 +366,8 @@ fun LibraryScreen(
                     .widthIn(max = 1000.dp)
                     .fillMaxSize()
                     .testTag("library_screen_scroll"),
-                contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item(key = "library_command_header") {
                     LibraryCommandHeader(
@@ -478,6 +482,7 @@ fun LibraryScreen(
                         expanded = toolsExpanded,
                         onToggleExpanded = { toolsExpanded = !toolsExpanded },
                         onSyncWorkspaceToCloud = onSyncWorkspaceToCloud,
+                        onPullWorkspaceFromCloud = onPullWorkspaceFromCloud,
                         onRefreshIndex = onRefreshIndex,
                         onPickZip = onPickZip,
                         onPickWorkspacePackageZip = onPickWorkspacePackageZip,
@@ -992,6 +997,7 @@ private fun WorkspaceMaintenanceDrawer(
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     onSyncWorkspaceToCloud: () -> Unit,
+    onPullWorkspaceFromCloud: (() -> Unit)? = null,
     onRefreshIndex: () -> Unit,
     onPickZip: () -> Unit,
     onPickWorkspacePackageZip: () -> Unit,
@@ -1059,6 +1065,23 @@ private fun WorkspaceMaintenanceDrawer(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("مزامنة", color = EduGreenDark, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (onPullWorkspaceFromCloud != null) {
+                    TextButton(
+                        onClick = onPullWorkspaceFromCloud,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("library_pull_cloud_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileDownload,
+                            contentDescription = "سحب من السحابة",
+                            tint = EduGreenDark,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("سحب", color = EduGreenDark, fontWeight = FontWeight.Bold)
                     }
                 }
                 IconButton(
@@ -1362,11 +1385,13 @@ private fun LibraryKpisRow(
     curriculumGrades: Map<String, String> = emptyMap(),
     workspaceTitle: String? = null
 ) {
+    // M3 8dp grid: equal-height KPI cards using IntrinsicSize.Max and 12.dp gap
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Max)
             .testTag("library_kpi_row"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         LibraryKpiCard(
             value = booksCount.toString(),
@@ -1384,6 +1409,7 @@ private fun LibraryKpisRow(
             },
             modifier = Modifier
                 .weight(1f)
+                .fillMaxHeight()
                 .testTag("library_kpi_books")
         )
         LibraryKpiCard(
@@ -1392,6 +1418,7 @@ private fun LibraryKpisRow(
             sublabel = "$imageReadyLessonsCount بنطاق صور",
             modifier = Modifier
                 .weight(1f)
+                .fillMaxHeight()
                 .testTag("library_kpi_lessons")
         )
         LibraryKpiCard(
@@ -1400,6 +1427,7 @@ private fun LibraryKpisRow(
             sublabel = if (booksCount > 0) "$readyBooksCount/$booksCount مكتمل" else "بانتظار كتاب",
             modifier = Modifier
                 .weight(1f)
+                .fillMaxHeight()
                 .testTag("library_kpi_readiness")
         )
     }
@@ -1483,39 +1511,48 @@ private fun LibraryKpiCard(
     sublabel: String,
     modifier: Modifier = Modifier
 ) {
+    // Unified min height (110.dp), 16.dp internal padding, and aligned text baselines
     EduPanel(
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
+        modifier = modifier.heightIn(min = 110.dp),
+        contentPadding = PaddingValues(16.dp)
     ) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontWeight = FontWeight.ExtraBold
-            ),
-            color = EduGreen,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = EduInk,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Text(
-            text = sublabel,
-            style = MaterialTheme.typography.bodySmall,
-            color = EduMuted,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.ExtraBold
+                ),
+                color = EduGreen,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = EduInk,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = sublabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = EduMuted,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }

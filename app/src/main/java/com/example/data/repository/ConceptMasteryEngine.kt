@@ -20,6 +20,39 @@ import com.example.domain.progress.LearningProgressCalculator
  */
 object ConceptMasteryEngine {
 
+    const val MASTERY_RECOVERY_MIN_ACCURACY_PERCENT = 80
+    const val MASTERY_RECOVERY_MIN_RECENT_CORRECT = 2
+
+    fun isStudioPreview(sourceMode: String): Boolean =
+        sourceMode.equals("studio_preview", ignoreCase = true)
+
+    fun isPracticeOnly(sourceMode: String): Boolean =
+        isStudioPreview(sourceMode) ||
+            sourceMode.equals("reinforcement", ignoreCase = true) ||
+            sourceMode.equals("bank_quiz", ignoreCase = true)
+
+    private fun trailingCorrectStreak(outcomes: List<Pair<String, Boolean>>): Int {
+        var streak = 0
+        for ((_, isCorrect) in outcomes.sortedBy { it.first }.asReversed()) {
+            if (isCorrect) streak++ else break
+        }
+        return streak
+    }
+
+    private fun resolveConceptStatus(
+        total: Int,
+        correct: Int,
+        wrong: Int,
+        accuracyPercent: Int,
+        orderedOutcomes: List<Pair<String, Boolean>>
+    ): MasteryStatus = when {
+        total == 0 -> MasteryStatus.UNSEEN
+        wrong == 0 && correct >= 1 -> MasteryStatus.MASTERED
+        accuracyPercent >= MASTERY_RECOVERY_MIN_ACCURACY_PERCENT &&
+            trailingCorrectStreak(orderedOutcomes) >= MASTERY_RECOVERY_MIN_RECENT_CORRECT -> MasteryStatus.MASTERED
+        else -> MasteryStatus.NEEDS_REINFORCEMENT
+    }
+
     fun effectiveConceptTag(question: QuestionItem): String {
         return question.conceptTag.trim().ifBlank {
             question.lessonTitle.trim().ifBlank { question.lessonKey }
@@ -31,7 +64,7 @@ object ConceptMasteryEngine {
         attempts: List<QuestionAttemptRecord>
     ): Map<String, QuestionMasteryStats> {
         val grouped = attempts
-            .filterNot { it.sourceMode.equals("studio_preview", ignoreCase = true) }
+            .filterNot { isStudioPreview(it.sourceMode) }
             .sortedBy { it.answeredAt }
             .groupBy { it.questionId }
 
@@ -65,9 +98,7 @@ object ConceptMasteryEngine {
     ): List<ConceptMasterySummary> {
         if (questions.isEmpty()) return emptyList()
         val questionById = questions.associateBy { it.id }
-        val learnerAttempts = attempts.filterNot {
-            it.sourceMode.equals("studio_preview", ignoreCase = true)
-        }
+        val learnerAttempts = attempts.filterNot { isStudioPreview(it.sourceMode) }
         val attemptsByConcept = learnerAttempts.groupBy { att ->
             att.conceptTag.trim().ifBlank {
                 questionById[att.questionId]?.let { effectiveConceptTag(it) } ?: att.questionId
@@ -86,11 +117,13 @@ object ConceptMasteryEngine {
             val total = relevantAttempts.size
             val accuracy = if (total == 0) 0 else LearningProgressCalculator.calculateCompletionPercent(correct, total)
 
-            val status = when {
-                total == 0 -> MasteryStatus.UNSEEN
-                wrong == 0 && correct >= 1 -> MasteryStatus.MASTERED
-                else -> MasteryStatus.NEEDS_REINFORCEMENT
-            }
+            val status = resolveConceptStatus(
+                total = total,
+                correct = correct,
+                wrong = wrong,
+                accuracyPercent = accuracy,
+                orderedOutcomes = relevantAttempts.map { it.answeredAt to it.isCorrect }
+            )
 
             val rep = qList.first()
             ConceptMasterySummary(
@@ -174,7 +207,8 @@ object ConceptMasteryEngine {
             val questionIds = (mappedIds + attemptedIds).toSet()
             if (questionIds.isEmpty()) return@mapNotNull null
             val relevantResponses = evidence.responses.filter { response ->
-                concept.id in approvedResponseConceptIds[response.id].orEmpty() &&
+                !isStudioPreview(response.sourceMode) &&
+                    concept.id in approvedResponseConceptIds[response.id].orEmpty() &&
                     response.gradingStatus in setOf(
                         ResponseGradingStatus.GRADED_AUTO.id,
                         ResponseGradingStatus.GRADED_MANUAL.id,
@@ -183,7 +217,9 @@ object ConceptMasteryEngine {
             }
             // Preserve pre-normalization history for questions newly linked to a canonical concept.
             val legacyMappedAttempts = attempts.filter {
-                it.questionId in mappedIds && it.id !in responseAttemptIds
+                !isStudioPreview(it.sourceMode) &&
+                    it.questionId in mappedIds &&
+                    it.id !in responseAttemptIds
             }
             val correct = relevantResponses.count { (it.awardedPoints ?: 0.0) >= it.maxPoints } +
                 legacyMappedAttempts.count { it.isCorrect }
@@ -194,12 +230,17 @@ object ConceptMasteryEngine {
                 legacyMappedAttempts.count { it.isCorrect }.toDouble()
             val maximum = relevantResponses.sumOf { it.maxPoints } + legacyMappedAttempts.size.toDouble()
             val accuracy = if (total == 0 || maximum <= 0.0) 0 else
-                ((awarded / maximum) * 100.0).toInt().coerceIn(0, 100)
-            val status = when {
-                total == 0 -> MasteryStatus.UNSEEN
-                wrong == 0 && correct > 0 -> MasteryStatus.MASTERED
-                else -> MasteryStatus.NEEDS_REINFORCEMENT
-            }
+                kotlin.math.round((awarded / maximum) * 100.0).toInt().coerceIn(0, 100)
+            val outcomes = relevantResponses.map {
+                it.submittedAt to ((it.awardedPoints ?: 0.0) >= it.maxPoints)
+            } + legacyMappedAttempts.map { it.answeredAt to it.isCorrect }
+            val status = resolveConceptStatus(
+                total = total,
+                correct = correct,
+                wrong = wrong,
+                accuracyPercent = accuracy,
+                orderedOutcomes = outcomes
+            )
             val representative = questionIds.firstNotNullOfOrNull { questionById[it] }
             ConceptMasterySummary(
                 conceptTag = concept.title,
@@ -230,13 +271,39 @@ object ConceptMasteryEngine {
     fun selectReinforcementQuestions(
         questions: List<QuestionItem>,
         attempts: List<QuestionAttemptRecord>,
-        targetConceptTag: String? = null
+        targetConceptTag: String? = null,
+        approvedConcepts: List<ConceptEntity> = emptyList(),
+        questionConceptMappings: List<QuestionConceptEntity> = emptyList()
     ): List<QuestionItem> {
         // Unreviewed AI-generated questions must not enter learner practice automatically.
         val approvedQuestions = questions.filter { it.reviewed }
         val statsByQ = computeQuestionStats(approvedQuestions, attempts)
         val filtered = if (!targetConceptTag.isNullOrBlank()) {
-            approvedQuestions.filter { effectiveConceptTag(it).equals(targetConceptTag.trim(), ignoreCase = true) }
+            val needle = targetConceptTag.trim()
+            val matchingConceptIds = approvedConcepts
+                .filter {
+                    it.reviewStatus == "APPROVED" && (
+                        it.title.trim().equals(needle, ignoreCase = true) ||
+                            it.conceptKey.trim().equals(needle, ignoreCase = true) ||
+                            it.id.equals(needle, ignoreCase = true)
+                        )
+                }
+                .map { it.id }
+                .toSet()
+            val mappedQuestionIds = if (matchingConceptIds.isNotEmpty()) {
+                questionConceptMappings
+                    .filter { it.conceptId in matchingConceptIds }
+                    .map { it.questionId }
+                    .toSet()
+            } else emptySet()
+            val canonicalMatches = if (mappedQuestionIds.isNotEmpty()) {
+                approvedQuestions.filter { it.id in mappedQuestionIds }
+            } else emptyList()
+            if (canonicalMatches.isNotEmpty()) {
+                canonicalMatches
+            } else {
+                approvedQuestions.filter { effectiveConceptTag(it).equals(needle, ignoreCase = true) }
+            }
         } else {
             approvedQuestions
         }

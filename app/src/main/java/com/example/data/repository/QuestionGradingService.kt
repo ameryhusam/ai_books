@@ -432,6 +432,8 @@ class QuestionGradingService(
                 it.bookKey == question.bookKey && it.unitKey == question.unitKey && it.lessonKey == question.lessonKey
             }
         if (existing?.completed == true) return
+        val bonusPoints = responses.count { (it.awardedPoints ?: 0.0) >= it.maxPoints } * 5
+        val existingPoints = existing?.pointsEarned?.coerceAtLeast(0) ?: 0
         dao.upsertLessonProgress(
             LessonProgressEntity(
                 workspaceId = responses.first().workspaceId,
@@ -439,7 +441,7 @@ class QuestionGradingService(
                 unitKey = question.unitKey,
                 lessonKey = question.lessonKey,
                 completed = true,
-                pointsEarned = 50 + responses.count { (it.awardedPoints ?: 0.0) >= it.maxPoints } * 5,
+                pointsEarned = existingPoints + EduMiniRepository.POINTS_LESSON_COMPLETED + bonusPoints,
                 completedAt = Instant.now().toString(),
                 userId = responses.first().userId
             )

@@ -130,6 +130,7 @@ fun LocalPdfTextbookPickerCard(
             border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
             tonalElevation = 1.dp
         ) {
+            // Wide action card: 16.dp internal padding, 40.dp icon badge, maxLines = 2 to avoid truncation
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -142,18 +143,18 @@ fun LocalPdfTextbookPickerCard(
                         )
                     )
                     .clickable(enabled = !isBusy, onClick = triggerPicker)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 PickerIconBadge(
                     isLearner = isLearner,
                     hasActiveAiProvider = hasActiveAiProvider,
-                    sizeDp = 46
+                    sizeDp = 40
                 )
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = stringResource(
@@ -163,7 +164,7 @@ fun LocalPdfTextbookPickerCard(
                         style = MaterialTheme.typography.titleSmall,
                         color = EduInk,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
@@ -173,7 +174,7 @@ fun LocalPdfTextbookPickerCard(
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = EduMuted,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

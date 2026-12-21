@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FamilyRestroom
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Person
@@ -34,9 +35,14 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -54,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.LearnerProfile
@@ -94,7 +101,7 @@ private enum class ParentDashboardSection(val labelAr: String, val tagSuffix: St
     EXAMS("الامتحانات", "exams")
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ParentDashboardScreen(
     summary: ParentProgressSummary,
@@ -103,6 +110,7 @@ fun ParentDashboardScreen(
     activeParentName: String? = null,
     isExplicitlyLinked: Boolean = false,
     gradeNamesByKey: Map<String, String> = emptyMap(),
+    onExportLearningReport: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var activeSectionName by rememberSaveable { mutableStateOf(ParentDashboardSection.ALL.name) }
@@ -120,8 +128,8 @@ fun ParentDashboardScreen(
             modifier = Modifier
                 .widthIn(max = 980.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = EduSpacing.md, vertical = EduSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(EduSpacing.md)
         ) {
             item(key = "parent_hero") {
                 ParentHeroCard(
@@ -129,7 +137,8 @@ fun ParentDashboardScreen(
                     activeParentName = activeParentName,
                     isExplicitlyLinked = isExplicitlyLinked,
                     hasAuthorizedStudents = availableLearners.isNotEmpty(),
-                    gradeNamesByKey = gradeNamesByKey
+                    gradeNamesByKey = gradeNamesByKey,
+                    onExportLearningReport = onExportLearningReport
                 )
             }
 
@@ -194,7 +203,7 @@ fun ParentDashboardScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -202,12 +211,14 @@ fun ParentDashboardScreen(
                             imageVector = Icons.Rounded.VerifiedUser,
                             contentDescription = null,
                             tint = EduGreenDark,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "تعرض هذه الشاشة مؤشرات الإنجاز ونقاط القوة والتوصيات التربوية لكل مادة دون عرض نصوص الدروس الكاملة.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EduInk
+                            text = "عرض ملخّص فقط للإنجاز ونقاط القوة دون نصوص الدروس الكاملة.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduInk,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -222,71 +233,124 @@ fun ParentDashboardScreen(
                         borderColor = EduOrange.copy(alpha = 0.5f),
                         containerColor = EduOrange.copy(alpha = 0.08f)
                     ) {
-                        Text(
-                            text = "لا يوجد طلاب مرتبطون بحساب ولي الأمر حالياً",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = EduInk,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "اطلب من مدير المدرسة أو المعلم ربط ملف الطالب بحساب «${activeParentName ?: "ولي الأمر"}» من قسم إدارة أولياء الأمور والربط بالطلاب.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EduMuted
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(EduSpacing.sm)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = EduOrange.copy(alpha = 0.16f),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FamilyRestroom,
+                                        contentDescription = null,
+                                        tint = EduOrange,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "لا يوجد طلاب مرتبطون بحساب ولي الأمر حالياً",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = EduInk,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "اطلب من مدير المدرسة أو المعلم ربط ملف الطالب بحساب «${activeParentName ?: "ولي الأمر"}» من قسم إدارة أولياء الأمور والربط بالطلاب.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduMuted,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
             } else if (!summary.hasWorkspace) {
                 item(key = "parent_empty_workspace") {
                     EduPanel(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "لا توجد بيانات صف دراسي مرتبطة لهذا الطالب حالياً.",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = EduInk
-                        )
-                        Text(
-                            text = "اطلب من مدير المدرسة أو المعلم ربط مجلد الصف وتعيين الطالب «${summary.learner.displayName}» لصفّه الدراسي.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EduMuted
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(EduSpacing.sm)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = EduMint,
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Person,
+                                        contentDescription = null,
+                                        tint = EduGreenDark,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "لا توجد بيانات صف دراسي مرتبطة لهذا الطالب حالياً.",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = EduInk,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "اطلب من مدير المدرسة أو المعلم ربط مجلد الصف وتعيين الطالب «${summary.learner.displayName}» لصفّه الدراسي.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EduMuted,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
             } else {
+                // M3 SingleChoiceSegmentedButtonRow: equal-width tabs preventing orphan wrapping
                 item(key = "parent_section_tabs") {
-                    FlowRow(
+                    val sections = ParentDashboardSection.entries
+                    SingleChoiceSegmentedButtonRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("parent_section_tabs"),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .testTag("parent_section_tabs")
                     ) {
-                        ParentDashboardSection.entries.forEach { section ->
+                        sections.forEachIndexed { index, section ->
                             val selected = activeSection == section
                             val label = when (section) {
+                                ParentDashboardSection.SUMMARY -> "الملخص"
                                 ParentDashboardSection.SUBJECTS -> "${section.labelAr} (${summary.subjectSummaries.size})"
                                 ParentDashboardSection.EXAMS -> {
                                     val flags = summary.proctoringSummary.flaggedExamsCount
-                                    if (flags > 0) "${section.labelAr} ($flags تنبيه)" else section.labelAr
+                                    if (flags > 0) "${section.labelAr} ($flags)" else section.labelAr
                                 }
                                 else -> section.labelAr
                             }
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = if (selected) EduGreenDark else EduWhite,
-                                border = BorderStroke(1.dp, if (selected) EduGreenDark else EduLine),
+                            SegmentedButton(
+                                selected = selected,
+                                onClick = { activeSectionName = section.name },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = sections.size
+                                ),
+                                icon = {},
+                                colors = SegmentedButtonDefaults.colors(
+                                    activeContainerColor = EduGreenDark,
+                                    activeContentColor = EduWhite,
+                                    inactiveContainerColor = EduWhite,
+                                    inactiveContentColor = EduInk
+                                ),
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
+                                    .weight(1f)
                                     .minimumInteractiveComponentSize()
-                                    .clickable { activeSectionName = section.name }
                                     .testTag("parent_section_tab_${section.tagSuffix}")
                             ) {
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) EduWhite else EduInk,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -467,7 +531,8 @@ private fun ParentHeroCard(
     activeParentName: String? = null,
     isExplicitlyLinked: Boolean = false,
     hasAuthorizedStudents: Boolean = true,
-    gradeNamesByKey: Map<String, String> = emptyMap()
+    gradeNamesByKey: Map<String, String> = emptyMap(),
+    onExportLearningReport: (() -> Unit)? = null
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -513,20 +578,42 @@ private fun ParentHeroCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FamilyRestroom,
-                            contentDescription = null,
-                            tint = EduHeroKicker,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = if (!activeParentName.isNullOrBlank()) "لوحة $activeParentName" else "لوحة متابعة ولي الأمر",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = EduHeroKicker
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FamilyRestroom,
+                                contentDescription = null,
+                                tint = EduHeroKicker,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (!activeParentName.isNullOrBlank()) "لوحة $activeParentName" else "لوحة متابعة ولي الأمر",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EduHeroKicker
+                            )
+                        }
+                        if (hasAuthorizedStudents && onExportLearningReport != null) {
+                            IconButton(
+                                onClick = onExportLearningReport,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("parent_export_report_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FileDownload,
+                                    contentDescription = "تصدير تقرير المتابعة",
+                                    tint = EduWhite,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
                     Text(
                         text = if (hasAuthorizedStudents) summary.learner.displayName else (activeParentName ?: "ولي الأمر"),

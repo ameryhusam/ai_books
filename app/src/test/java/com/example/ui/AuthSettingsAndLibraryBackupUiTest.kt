@@ -187,10 +187,20 @@ class AuthSettingsAndLibraryBackupUiTest {
         }
 
         composeRule.onNodeWithTag("settings_lazy_list")
+            .performScrollToNode(hasTestTag("settings_group_cloud_sync"))
+        composeRule.onNodeWithTag("settings_group_cloud_sync").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_lazy_list")
             .performScrollToNode(hasTestTag("cloud_sync_account"))
         composeRule.onNodeWithTag("settings_google_sign_in_button").performScrollTo().performClick()
         assertTrue(googleAuthOpened)
 
+        composeRule.onNodeWithTag("settings_subscreen_back_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_lazy_list")
+            .performScrollToNode(hasTestTag("settings_group_users"))
+        composeRule.onNodeWithTag("settings_group_users").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_lazy_list")
             .performScrollToNode(hasTestTag("settings_users_management_card"))
         composeRule.onNodeWithTag("settings_add_learner_button").performScrollTo().performClick()
@@ -198,6 +208,12 @@ class AuthSettingsAndLibraryBackupUiTest {
         composeRule.onNodeWithTag("settings_confirm_add_learner_button").performClick()
         assertEquals("ليلى", learnerAdded?.first)
 
+        composeRule.onNodeWithTag("settings_subscreen_back_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_lazy_list")
+            .performScrollToNode(hasTestTag("settings_group_backup"))
+        composeRule.onNodeWithTag("settings_group_backup").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_lazy_list")
             .performScrollToNode(hasTestTag("settings_backup_management_card"))
         composeRule.onNodeWithTag("settings_export_backup_json_button").performScrollTo().performClick()
@@ -239,6 +255,10 @@ class AuthSettingsAndLibraryBackupUiTest {
         }
 
         composeRule.onNodeWithTag("settings_lazy_list")
+            .performScrollToNode(hasTestTag("settings_group_cloud_sync"))
+        composeRule.onNodeWithTag("settings_group_cloud_sync").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_lazy_list")
             .performScrollToNode(hasTestTag("cloud_sync_account"))
         composeRule.onNodeWithTag("settings_pull_cloud_button").performScrollTo().performClick()
         assertTrue(cloudPulled)
@@ -251,6 +271,7 @@ class AuthSettingsAndLibraryBackupUiTest {
         var backupExported = false
         var backupRestored = false
         var imageZipPicked = false
+        var cloudPulled = false
 
         val workspace = ImportedWorkspace(
             workspaceId = "ws-g04",
@@ -292,7 +313,8 @@ class AuthSettingsAndLibraryBackupUiTest {
                         onPickWorkspacePackageZip = { zipPackagePicked = true },
                         onExportWorkspace = { workspaceExported = true },
                         onExportBackupJson = { backupExported = true },
-                        onRestoreBackupJson = { backupRestored = true }
+                        onRestoreBackupJson = { backupRestored = true },
+                        onPullWorkspaceFromCloud = { cloudPulled = true }
                     )
                 }
             }
@@ -313,6 +335,8 @@ class AuthSettingsAndLibraryBackupUiTest {
         assertTrue(backupExported)
         composeRule.onNodeWithTag("restore_backup_json_button").performScrollTo().performClick()
         assertTrue(backupRestored)
+        composeRule.onNodeWithTag("library_pull_cloud_button").performScrollTo().performClick()
+        assertTrue(cloudPulled)
         composeRule.onNodeWithTag("import_workspace_images_zip_button").performScrollTo().performClick()
         assertTrue(imageZipPicked)
     }

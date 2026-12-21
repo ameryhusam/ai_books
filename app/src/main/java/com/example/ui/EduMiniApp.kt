@@ -503,6 +503,7 @@ private fun AuthenticatedEduMiniContent(
     val currentLessonText by viewModel.currentLessonText.collectAsStateWithLifecycle()
     val promptTemplates by viewModel.promptTemplates.collectAsStateWithLifecycle()
     val questionStats by viewModel.questionMasteryStats.collectAsStateWithLifecycle()
+    val workspaceQuestionAttempts by viewModel.workspaceQuestionAttempts.collectAsStateWithLifecycle()
     val conceptSummaries by viewModel.conceptMasterySummaries.collectAsStateWithLifecycle()
     val learningProgressReport by viewModel.learningProgressReport.collectAsStateWithLifecycle()
     val bookContentProgress by viewModel.bookContentProgress.collectAsStateWithLifecycle()
@@ -511,6 +512,19 @@ private fun AuthenticatedEduMiniContent(
     val cloudDraftsState by viewModel.cloudDraftsState.collectAsStateWithLifecycle()
     val cloudProgressState by viewModel.cloudProgressState.collectAsStateWithLifecycle()
     val remediationEvidenceSummary by viewModel.remediationEvidenceSummary.collectAsStateWithLifecycle()
+    val canonicalDashboardSummary = remember(dashboardSummary, conceptSummaries) {
+        if (conceptSummaries.isEmpty() && dashboardSummary.weakConcepts.isEmpty() && dashboardSummary.masteredConceptsCount == 0) {
+            dashboardSummary
+        } else {
+            val weak = conceptSummaries.filter { it.status == MasteryStatus.NEEDS_REINFORCEMENT }
+            val masteredCount = conceptSummaries.count { it.status == MasteryStatus.MASTERED }
+            dashboardSummary.copy(
+                weakConcepts = weak,
+                weakConceptsCount = weak.size,
+                masteredConceptsCount = masteredCount
+            )
+        }
+    }
 
     val bookmarkedLessons = remember(state.workspace, workspaceTeacherNotes) {
         val lessons = state.workspace?.lessons.orEmpty()
@@ -812,7 +826,7 @@ private fun AuthenticatedEduMiniContent(
                             when (state.page) {
                                 AppPage.DASHBOARD -> if (state.userRole == UserRole.LEARNER) {
                                     StudentHomeScreen(
-                                        summary = dashboardSummary,
+                                        summary = canonicalDashboardSummary,
                                         activeLearner = state.activeLearner,
                                         availableGradesCount = state.availableBoundGrades.size,
                                         gradeNamesByKey = state.curriculumGrades,
@@ -836,7 +850,7 @@ private fun AuthenticatedEduMiniContent(
                                     )
                                 } else {
                                     DashboardScreen(
-                                        summary = dashboardSummary,
+                                        summary = canonicalDashboardSummary,
                                         userRole = state.userRole,
                                         dashboardState = dashboardState,
                                         bookContentProgress = bookContentProgress,
@@ -946,6 +960,8 @@ private fun AuthenticatedEduMiniContent(
                                     assessments = workspaceAssessments,
                                     assessmentAttempts = workspaceAttempts,
                                     gradedFeedback = learnerQuestionFeedback,
+                                    bookProgress = canonicalDashboardSummary.bookProgress,
+                                    questionAttempts = workspaceQuestionAttempts,
                                     onRecordAssessmentAttempt = viewModel::recordAssessmentAttempt,
                                     selectedTab = state.learnerAssessmentsTab,
                                     onSelectTab = viewModel::selectLearnerAssessmentsTab,
@@ -962,7 +978,10 @@ private fun AuthenticatedEduMiniContent(
                                     onSelectLearner = viewModel::selectLearnerProfile,
                                     activeParentName = state.activeParent.displayName,
                                     isExplicitlyLinked = state.isActiveParentExplicitlyLinked,
-                                    gradeNamesByKey = state.curriculumGrades
+                                    gradeNamesByKey = state.curriculumGrades,
+                                    onExportLearningReport = {
+                                        exportLearningReportLauncher.launch("تقرير_متابعة_التعلم.md")
+                                    }
                                 )
 
                                 AppPage.ADMIN_DASHBOARD -> AdminDashboardScreen(
@@ -997,7 +1016,12 @@ private fun AuthenticatedEduMiniContent(
                                     onAddParent = viewModel::addParentAccount,
                                     onDeleteParent = viewModel::deleteParentAccount,
                                     onToggleParentStudentLink = viewModel::toggleParentStudentLink,
-                                    gradeNamesByKey = state.curriculumGrades
+                                    gradeNamesByKey = state.curriculumGrades,
+                                    onOpenGlobalSearch = viewModel::openGlobalSearch,
+                                    onExportLearningReport = {
+                                        exportLearningReportLauncher.launch("تقرير_متابعة_التعلم.md")
+                                    },
+                                    onOpenLibrary = { viewModel.navigateTo(AppPage.LIBRARY) }
                                 )
 
                                 AppPage.LIBRARY -> LibraryScreen(
@@ -1014,6 +1038,7 @@ private fun AuthenticatedEduMiniContent(
                                     cloudDraftsState = cloudDraftsState,
                                     cloudProgressState = cloudProgressState,
                                     onSyncWorkspaceToCloud = viewModel::syncWorkspaceToCloud,
+                                    onPullWorkspaceFromCloud = if (isCloudAuthenticated) viewModel::pullWorkspaceFromCloud else null,
                                     onBindDirectFolder = { folderPickerLauncher.launch(null) },
                                     onRefreshIndex = viewModel::refreshDirectWorkspaceCatalog,
                                     onPickZip = {
@@ -1243,6 +1268,7 @@ private fun AuthenticatedEduMiniContent(
                                     reviewedQuestionsCountForLesson = reviewedQuestionsCountForLesson,
                                     weakLessonConcepts = weakLessonConcepts,
                                     lessonQuizPassPercent = state.lessonQuizPassPercent,
+                                    onGenerateConceptRemediation = viewModel::generateConceptRemediation,
                                     onLinkPassQuizQuestions = {
                                         state.selectedLesson?.let(viewModel::includeAllEligiblePassQuestionsForLesson)
                                     },
@@ -1353,6 +1379,7 @@ private fun AuthenticatedEduMiniContent(
                                     onOpenGoogleAuth = if (!isCloudAuthenticated) onOpenGoogleAuth else null,
                                     onSignOut = onSignOut,
                                     onBackToLibrary = { viewModel.navigateTo(AppPage.LIBRARY) },
+                                    onOpenAdminUsers = { viewModel.navigateTo(AppPage.ADMIN_DASHBOARD) },
                                     onSelectProviderType = viewModel::updateProviderType,
                                     onBaseUrlChange = viewModel::updateFormBaseUrl,
                                     onApiKeyChange = viewModel::updateFormApiKey,
@@ -1936,10 +1963,12 @@ private fun EduTopBar(
             .background(EduBg)
             .statusBarsPadding()
     ) {
+        // M3 Top App Bar: 64.dp height and 16.dp horizontal padding for balanced hierarchy
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 15.dp, vertical = 10.dp),
+                .heightIn(min = 64.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
@@ -1955,7 +1984,7 @@ private fun EduTopBar(
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.app_name),

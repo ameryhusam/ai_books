@@ -347,10 +347,10 @@ fun DashboardScreen(
             contentPadding = PaddingValues(
                 start = EduSpacing.md,
                 end = EduSpacing.md,
-                top = if (isLearner) 6.dp else EduSpacing.sm,
+                top = EduSpacing.md,
                 bottom = EduSpacing.xxl
             ),
-            verticalArrangement = Arrangement.spacedBy(if (isLearner) 7.dp else EduSpacing.sm)
+            verticalArrangement = Arrangement.spacedBy(EduSpacing.md)
         ) {
             item(key = "dashboard_hero") {
                 DashboardHeroCard(

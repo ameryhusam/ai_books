@@ -297,6 +297,7 @@ fun StudioScreen(
     lessonQuizPassPercent: Int = com.example.data.repository.EduMiniRepository.LESSON_QUIZ_PASS_PERCENT,
     onLinkPassQuizQuestions: () -> Unit = {},
     onOpenPassQuizBank: () -> Unit = {},
+    onGenerateConceptRemediation: ((String?, TaskType) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBackToLibrary)
@@ -327,7 +328,6 @@ fun StudioScreen(
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    StudioBackLink(onBackToLibrary = onBackToLibrary)
                     if (selectedLessonImagePaths.isNotEmpty()) {
                         LessonPageImageViewer(
                             workspaceRoot = selectedLesson.rootPath,
@@ -466,6 +466,7 @@ fun StudioScreen(
                     lessonQuizPassPercent = lessonQuizPassPercent,
                     onLinkPassQuizQuestions = onLinkPassQuizQuestions,
                     onOpenPassQuizBank = onOpenPassQuizBank,
+                    onGenerateConceptRemediation = onGenerateConceptRemediation,
                     modifier = Modifier.weight(0.60f)
                 )
             }
@@ -489,7 +490,7 @@ fun StudioScreen(
                     onSelectBulkBook = onSelectBulkBook,
                     hasWorkspaceLessons = workspaceLessons.isNotEmpty(),
                     showInlinePdf = selectedLesson != null,
-                    showBackLink = true,
+                    showBackLink = false,
                     task = task,
                     questionCount = questionCount,
                     selectedQuestionTypeIds = selectedQuestionTypeIds,
@@ -581,6 +582,7 @@ fun StudioScreen(
                     lessonQuizPassPercent = lessonQuizPassPercent,
                     onLinkPassQuizQuestions = onLinkPassQuizQuestions,
                     onOpenPassQuizBank = onOpenPassQuizBank,
+                    onGenerateConceptRemediation = onGenerateConceptRemediation,
                     modifier = Modifier.widthIn(max = 1000.dp)
                 )
             }
@@ -711,6 +713,7 @@ private fun StudioWorkbench(
     lessonQuizPassPercent: Int = com.example.data.repository.EduMiniRepository.LESSON_QUIZ_PASS_PERCENT,
     onLinkPassQuizQuestions: () -> Unit = {},
     onOpenPassQuizBank: () -> Unit = {},
+    onGenerateConceptRemediation: ((String?, TaskType) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val clipboard = LocalClipboard.current
@@ -1170,7 +1173,8 @@ private fun StudioWorkbench(
                                 weakLessonConcepts = weakLessonConcepts,
                                 onLinkPassQuizQuestions = onLinkPassQuizQuestions,
                                 onOpenPassQuizBank = onOpenPassQuizBank,
-                                onJumpToTask = onSelectTask
+                                onJumpToTask = onSelectTask,
+                                onGenerateConceptRemediation = onGenerateConceptRemediation
                             )
                         }
 
@@ -4583,7 +4587,8 @@ private fun StudioPassQuizAndAdaptivePanel(
     weakLessonConcepts: List<ConceptMasterySummary>,
     onLinkPassQuizQuestions: () -> Unit,
     onOpenPassQuizBank: () -> Unit,
-    onJumpToTask: (TaskType) -> Unit
+    onJumpToTask: (TaskType) -> Unit,
+    onGenerateConceptRemediation: ((String?, TaskType) -> Unit)? = null
 ) {
     val needsLinkingAttention = passQuizQuestionsCount == 0
     val isAdaptiveFocused = activeTask == TaskType.REMEDIATION ||
@@ -4724,25 +4729,52 @@ private fun StudioPassQuizAndAdaptivePanel(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            weakLessonConcepts.take(6).forEach { concept ->
+                            weakLessonConcepts.take(6).forEachIndexed { index, concept ->
                                 val toneColor = if (concept.status == MasteryStatus.NEEDS_REINFORCEMENT) EduRed else EduOrange
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = toneColor.copy(alpha = 0.12f),
-                                    border = BorderStroke(1.dp, toneColor.copy(alpha = 0.45f))
-                                ) {
-                                    Text(
-                                        text = "${concept.conceptTag} • ${concept.accuracyPercent}% (${concept.attemptsCount} محاولة)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EduInk,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
+                                if (onGenerateConceptRemediation != null) {
+                                    Surface(
+                                        onClick = {
+                                            onGenerateConceptRemediation(concept.conceptTag, TaskType.REMEDIATION)
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = toneColor.copy(alpha = 0.12f),
+                                        border = BorderStroke(1.dp, toneColor.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("studio_weak_concept_chip_$index")
+                                    ) {
+                                        Text(
+                                            text = "${concept.conceptTag} • ${concept.accuracyPercent}% (${concept.attemptsCount} محاولة)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EduInk,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = toneColor.copy(alpha = 0.12f),
+                                        border = BorderStroke(1.dp, toneColor.copy(alpha = 0.45f))
+                                    ) {
+                                        Text(
+                                            text = "${concept.conceptTag} • ${concept.accuracyPercent}% (${concept.attemptsCount} محاولة)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EduInk,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
                         if (activeTask != TaskType.REMEDIATION && activeTask != TaskType.DIFFICULTY_ADAPTER) {
                             OutlinedButton(
-                                onClick = { onJumpToTask(TaskType.REMEDIATION) },
+                                onClick = {
+                                    if (onGenerateConceptRemediation != null) {
+                                        onGenerateConceptRemediation(null, TaskType.REMEDIATION)
+                                    } else {
+                                        onJumpToTask(TaskType.REMEDIATION)
+                                    }
+                                },
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.55f)),
                                 modifier = Modifier

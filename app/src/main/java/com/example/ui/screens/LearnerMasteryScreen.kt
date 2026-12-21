@@ -64,18 +64,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ConceptEntity
 import com.example.data.local.QuestionConceptEntity
+import com.example.data.repository.ConceptMasteryEngine
 import com.example.data.repository.StudentQuestionFeedbackRecord
 import com.example.domain.curriculum.CurriculumDisplayFormatter
 import com.example.domain.curriculum.SubjectCatalogNormalizer
+import com.example.domain.progress.LearningProgressCalculator
 import com.example.domain.quiz.LessonQuizSourcePolicy
 import com.example.model.AssessmentAttemptRecord
 import com.example.model.AssessmentRecord
+import com.example.model.BookProgressSummary
 import com.example.model.ConceptMasterySummary
 import com.example.model.ImportedWorkspace
 import com.example.model.LearnerProfile
 import com.example.model.LearningProgressReport
 import com.example.model.LessonRef
 import com.example.model.MasteryStatus
+import com.example.model.QuestionAttemptRecord
 import com.example.model.QuestionItem
 import com.example.model.QuestionMasteryStats
 import com.example.model.StudentAssessmentsTab
@@ -140,6 +144,8 @@ fun LearnerMasteryScreen(
     assessments: List<AssessmentRecord> = emptyList(),
     assessmentAttempts: List<AssessmentAttemptRecord> = emptyList(),
     gradedFeedback: List<StudentQuestionFeedbackRecord> = emptyList(),
+    bookProgress: List<BookProgressSummary> = emptyList(),
+    questionAttempts: List<QuestionAttemptRecord> = emptyList(),
     onRecordAssessmentAttempt: (
         assessment: AssessmentRecord,
         examQuestions: List<QuestionItem>,
@@ -365,20 +371,48 @@ fun LearnerMasteryScreen(
     }
 
     val weakConcepts = remember(subjectFilteredConcepts) {
-        subjectFilteredConcepts.filter {
-            it.summary.status == MasteryStatus.NEEDS_REINFORCEMENT ||
-                (it.summary.attemptsCount > 0 && it.summary.accuracyPercent < 75)
-        }
+        subjectFilteredConcepts.filter { it.summary.status == MasteryStatus.NEEDS_REINFORCEMENT }
     }
     val masteredConcepts = remember(subjectFilteredConcepts) {
-        subjectFilteredConcepts.filter {
-            it.summary.status == MasteryStatus.MASTERED ||
-                (it.summary.attemptsCount > 0 && it.summary.accuracyPercent >= 75)
-        }
+        subjectFilteredConcepts.filter { it.summary.status == MasteryStatus.MASTERED }
     }
     val unseenConcepts = remember(subjectFilteredConcepts) {
         subjectFilteredConcepts.filter {
             it.summary.status == MasteryStatus.UNSEEN || it.summary.attemptsCount == 0
+        }
+    }
+
+    val learnerSubjectMetrics = remember(bookProgress, enrichedConcepts, questionsById, questionAttempts, subjectNamesByKey) {
+        if (bookProgress.isEmpty()) emptyList() else {
+            val attemptsByBook = questionAttempts
+                .filterNot { ConceptMasteryEngine.isStudioPreview(it.sourceMode) }
+                .groupBy { questionsById[it.questionId]?.bookKey.orEmpty() }
+            bookProgress.map { bp ->
+                val canonicalId = SubjectCatalogNormalizer.canonicalSubjectId(bp.book, subjectNamesByKey)
+                val bAttempts = attemptsByBook[bp.book.bookKey].orEmpty()
+                val accuracy = if (bAttempts.isEmpty()) null else {
+                    LearningProgressCalculator.calculateCompletionPercent(
+                        bAttempts.count { it.isCorrect },
+                        bAttempts.size
+                    )
+                }
+                val scopedConcepts = enrichedConcepts.filter { entry ->
+                    entry.summary.bookKey == bp.book.bookKey ||
+                        (entry.summary.bookKey.isNullOrBlank() && entry.canonicalSubjectId.equals(canonicalId, ignoreCase = true))
+                }
+                LearnerSubjectMasteryMetric(
+                    bookKey = bp.book.bookKey,
+                    canonicalSubjectId = canonicalId,
+                    title = bp.book.title,
+                    completedLessons = bp.completedLessons,
+                    totalLessons = bp.totalLessons,
+                    completionPercent = bp.completionPercent,
+                    quizAccuracyPercent = accuracy,
+                    attemptsCount = bAttempts.size,
+                    masteredCount = scopedConcepts.count { it.summary.status == MasteryStatus.MASTERED },
+                    weakCount = scopedConcepts.count { it.summary.status == MasteryStatus.NEEDS_REINFORCEMENT }
+                )
+            }
         }
     }
 
@@ -414,8 +448,8 @@ fun LearnerMasteryScreen(
                 .widthIn(max = 1040.dp)
                 .fillMaxSize()
                 .testTag("learner_mastery_scroll"),
-            contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item(key = "mastery_hero") {
                 Surface(
@@ -846,36 +880,55 @@ fun LearnerMasteryScreen(
                                 }
                             }
 
+                            if (learnerSubjectMetrics.isNotEmpty()) {
+                                LearnerSubjectSummaryStrip(
+                                    metrics = learnerSubjectMetrics,
+                                    selectedSubjectKey = selectedSubjectKey,
+                                    onSelectSubject = { subjectId ->
+                                        selectedSubjectKey = if (selectedSubjectKey.equals(subjectId, ignoreCase = true)) "" else subjectId
+                                    }
+                                )
+                            }
+
+                            // Horizontal scroll row prevents orphan chip wrapping on compact screens
                             if (subjectFilteredConcepts.isNotEmpty()) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    EduPill(
-                                        text = "${ConceptFilterMode.ALL.labelAr} (${subjectFilteredConcepts.size})",
-                                        active = filterMode == ConceptFilterMode.ALL,
-                                        onClick = { setFilterMode(ConceptFilterMode.ALL) },
-                                        testTag = "mastery_filter_all"
-                                    )
-                                    EduPill(
-                                        text = "${ConceptFilterMode.NEEDS_REVIEW.labelAr} (${weakConcepts.size})",
-                                        active = filterMode == ConceptFilterMode.NEEDS_REVIEW,
-                                        onClick = { setFilterMode(ConceptFilterMode.NEEDS_REVIEW) },
-                                        testTag = "mastery_filter_weak"
-                                    )
-                                    EduPill(
-                                        text = "${ConceptFilterMode.MASTERED.labelAr} (${masteredConcepts.size})",
-                                        active = filterMode == ConceptFilterMode.MASTERED,
-                                        onClick = { setFilterMode(ConceptFilterMode.MASTERED) },
-                                        testTag = "mastery_filter_mastered"
-                                    )
-                                    if (unseenConcepts.isNotEmpty() || filterMode == ConceptFilterMode.UNSEEN) {
+                                    item(key = "filter_all") {
                                         EduPill(
-                                            text = "${ConceptFilterMode.UNSEEN.labelAr} (${unseenConcepts.size})",
-                                            active = filterMode == ConceptFilterMode.UNSEEN,
-                                            onClick = { setFilterMode(ConceptFilterMode.UNSEEN) },
-                                            testTag = "mastery_filter_unseen"
+                                            text = "${ConceptFilterMode.ALL.labelAr} (${subjectFilteredConcepts.size})",
+                                            active = filterMode == ConceptFilterMode.ALL,
+                                            onClick = { setFilterMode(ConceptFilterMode.ALL) },
+                                            testTag = "mastery_filter_all"
                                         )
+                                    }
+                                    item(key = "filter_weak") {
+                                        EduPill(
+                                            text = "${ConceptFilterMode.NEEDS_REVIEW.labelAr} (${weakConcepts.size})",
+                                            active = filterMode == ConceptFilterMode.NEEDS_REVIEW,
+                                            onClick = { setFilterMode(ConceptFilterMode.NEEDS_REVIEW) },
+                                            testTag = "mastery_filter_weak"
+                                        )
+                                    }
+                                    item(key = "filter_mastered") {
+                                        EduPill(
+                                            text = "${ConceptFilterMode.MASTERED.labelAr} (${masteredConcepts.size})",
+                                            active = filterMode == ConceptFilterMode.MASTERED,
+                                            onClick = { setFilterMode(ConceptFilterMode.MASTERED) },
+                                            testTag = "mastery_filter_mastered"
+                                        )
+                                    }
+                                    if (unseenConcepts.isNotEmpty() || filterMode == ConceptFilterMode.UNSEEN) {
+                                        item(key = "filter_unseen") {
+                                            EduPill(
+                                                text = "${ConceptFilterMode.UNSEEN.labelAr} (${unseenConcepts.size})",
+                                                active = filterMode == ConceptFilterMode.UNSEEN,
+                                                onClick = { setFilterMode(ConceptFilterMode.UNSEEN) },
+                                                testTag = "mastery_filter_unseen"
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1011,6 +1064,117 @@ private fun MasteryHeroMetricTile(
     }
 }
 
+private data class LearnerSubjectMasteryMetric(
+    val bookKey: String,
+    val canonicalSubjectId: String,
+    val title: String,
+    val completedLessons: Int,
+    val totalLessons: Int,
+    val completionPercent: Int,
+    val quizAccuracyPercent: Int?,
+    val attemptsCount: Int,
+    val masteredCount: Int,
+    val weakCount: Int
+)
+
+@Composable
+private fun LearnerSubjectSummaryStrip(
+    metrics: List<LearnerSubjectMasteryMetric>,
+    selectedSubjectKey: String,
+    onSelectSubject: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("learner_subject_summary_strip"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "تقدّمك حسب المادة",
+            style = MaterialTheme.typography.labelLarge,
+            color = EduInk,
+            fontWeight = FontWeight.Bold
+        )
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(metrics, key = { "subj_metric_${it.bookKey}" }) { item ->
+                val active = selectedSubjectKey.equals(item.canonicalSubjectId, ignoreCase = true)
+                val accent = when {
+                    item.weakCount > 0 || (item.quizAccuracyPercent != null && item.quizAccuracyPercent < 65) -> EduOrange
+                    item.completionPercent >= 80 -> EduGreenDark
+                    else -> EduPurple
+                }
+                Surface(
+                    onClick = { onSelectSubject(item.canonicalSubjectId) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (active) accent.copy(alpha = 0.12f) else EduBg,
+                    border = BorderStroke(if (active) 1.5.dp else 1.dp, if (active) accent else EduLine),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("learner_subject_summary_card_${item.bookKey}")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(min = 172.dp, max = 230.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = EduInk,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${item.completionPercent}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = accent,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { (item.completionPercent / 100f).coerceIn(0f, 1f) },
+                            color = accent,
+                            trackColor = EduWhite,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                        )
+                        Text(
+                            text = buildString {
+                                append("${item.completedLessons}/${item.totalLessons} درس")
+                                item.quizAccuracyPercent?.let { append(" • دقة $it%") }
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "متقنة: ${item.masteredCount} • تقوية: ${item.weakCount}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (item.weakCount > 0) EduOrange else EduGreenDark,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun MasteryMiniStatPill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -1043,16 +1207,16 @@ private fun ConceptMasteryRowCard(
     onOpenLesson: (() -> Unit)? = null
 ) {
     val isUnseen = concept.status == MasteryStatus.UNSEEN || concept.attemptsCount == 0
-    val needsHelp = !isUnseen && (concept.status == MasteryStatus.NEEDS_REINFORCEMENT || concept.accuracyPercent < 75)
+    val needsHelp = !isUnseen && concept.status == MasteryStatus.NEEDS_REINFORCEMENT
     val statusColor = when {
         isUnseen -> EduMuted
-        concept.accuracyPercent >= 80 -> EduGreenDark
+        !needsHelp -> EduGreenDark
         concept.accuracyPercent >= 55 -> EduOrange
         else -> EduRed
     }
     val statusBg = when {
         isUnseen -> EduBg
-        concept.accuracyPercent >= 80 -> EduMint
+        !needsHelp -> EduMint
         concept.accuracyPercent >= 55 -> EduOrange.copy(alpha = 0.16f)
         else -> EduRed.copy(alpha = 0.14f)
     }

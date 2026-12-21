@@ -35,7 +35,11 @@ import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
@@ -45,10 +49,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -58,6 +65,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import android.content.ClipData
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -80,6 +88,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.lifecycle.Lifecycle
@@ -143,7 +152,7 @@ private enum class QuestionSourceFilter(val labelAr: String) {
     AI_GENERATED("أسئلة AI للامتحانات")
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun QuestionBankScreen(
     questions: List<QuestionItem>,
@@ -221,9 +230,12 @@ fun QuestionBankScreen(
     var conceptTaskFilter by rememberSaveable { mutableStateOf("ALL") } // ALL, OBJECTIVES, CONCEPTS
     var conceptStatusFilter by rememberSaveable { mutableStateOf("ALL") } // ALL, APPROVED, DRAFT
     var selectedSubjectKey by rememberSaveable(workspace?.workspaceId) { mutableStateOf("") }
+    var selectedPartKey by rememberSaveable(workspace?.workspaceId) { mutableStateOf("") }
     var selectedBookKey by rememberSaveable(workspace?.workspaceId) { mutableStateOf("") }
     var selectedUnitKey by rememberSaveable(workspace?.workspaceId) { mutableStateOf("") }
     var selectedHierarchyLessonKey by rememberSaveable(workspace?.workspaceId) { mutableStateOf("") }
+    var showFiltersSheet by remember { mutableStateOf(false) }
+    var bloomExpanded by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingQuestion by remember { mutableStateOf<QuestionItem?>(null) }
     var showQuizDialog by remember { mutableStateOf(false) }
@@ -239,44 +251,176 @@ fun QuestionBankScreen(
     val clipboard = LocalClipboard.current
     val clipboardScope = rememberCoroutineScope()
 
-    val workspaceLessons = remember(workspace, questions) {
-        workspace?.lessons.orEmpty().filter { lesson ->
-            questions.any { it.bookKey == lesson.bookKey && it.unitKey == lesson.unitKey && it.lessonKey == lesson.lessonKey }
-        }
+    val allWorkspaceBooks = remember(workspace) { workspace?.books.orEmpty() }
+    val allWorkspaceLessons = remember(workspace) { workspace?.lessons.orEmpty() }
+    val booksByKey = remember(allWorkspaceBooks) { allWorkspaceBooks.associateBy { it.bookKey } }
+    val questionsById = remember(questions) { questions.associateBy { it.id } }
+
+    // Include empty subjects/books/lessons so teachers can select them before authoring questions or objectives
+    val availableSubjects = remember(allWorkspaceBooks, subjectNamesByKey) {
+        SubjectCatalogNormalizer.deduplicateSubjects(allWorkspaceBooks, subjectNamesByKey)
     }
-    val availableSubjects = remember(workspace, workspaceLessons, subjectNamesByKey) {
-        val booksWithQuestions = workspace?.books.orEmpty()
-            .filter { book -> workspaceLessons.any { it.bookKey == book.bookKey } }
-        SubjectCatalogNormalizer.deduplicateSubjects(booksWithQuestions, subjectNamesByKey)
-    }
-    val questionsWithoutCurriculumLink = remember(questions, workspaceLessons) {
-        questions.count { question ->
-            workspaceLessons.none {
+    val questionsWithoutCurriculumLink = remember(questions, allWorkspaceLessons) {
+        if (allWorkspaceLessons.isEmpty()) 0 else questions.count { question ->
+            allWorkspaceLessons.none {
                 it.bookKey == question.bookKey &&
                     it.unitKey == question.unitKey &&
                     it.lessonKey == question.lessonKey
             }
         }
     }
-    val availableBooks = remember(workspace, selectedSubjectKey, workspaceLessons, subjectNamesByKey) {
-        workspace?.books.orEmpty().filter { book ->
-            SubjectCatalogNormalizer.matchesSubject(book, selectedSubjectKey, subjectNamesByKey) &&
-                workspaceLessons.any { it.bookKey == book.bookKey }
+    // Derive real partKey options (P01 / P02 / BOTH) from the actual data model rather than inventing a semester field
+    val availablePartKeys = remember(allWorkspaceBooks, selectedSubjectKey, subjectNamesByKey) {
+        allWorkspaceBooks
+            .filter { selectedSubjectKey.isBlank() || SubjectCatalogNormalizer.matchesSubject(it, selectedSubjectKey, subjectNamesByKey) }
+            .mapNotNull { it.partKey?.trim()?.uppercase()?.takeIf { pk -> pk.isNotBlank() && pk != "BOTH" } }
+            .distinct()
+            .sorted()
+    }
+    val availableBooks = remember(allWorkspaceBooks, selectedSubjectKey, selectedPartKey, subjectNamesByKey) {
+        allWorkspaceBooks.filter { book ->
+            val matchesSubject = SubjectCatalogNormalizer.matchesSubject(book, selectedSubjectKey, subjectNamesByKey)
+            val normalizedPart = book.partKey?.trim()?.uppercase().orEmpty()
+            val matchesPart = selectedPartKey.isBlank() || normalizedPart == selectedPartKey || normalizedPart == "BOTH"
+            matchesSubject && matchesPart
         }
     }
-    val availableUnits = remember(workspaceLessons, selectedBookKey) {
-        workspaceLessons.filter { selectedBookKey.isBlank() || it.bookKey == selectedBookKey }
-            .distinctBy { it.bookKey to it.unitKey }
+    val availableUnits = remember(allWorkspaceLessons, selectedBookKey, selectedSubjectKey, selectedPartKey, booksByKey, subjectNamesByKey) {
+        allWorkspaceLessons.filter { lesson ->
+            val book = booksByKey[lesson.bookKey]
+            val matchesSubject = selectedSubjectKey.isBlank() || (book != null && SubjectCatalogNormalizer.matchesSubject(book, selectedSubjectKey, subjectNamesByKey))
+            val lessonPart = (lesson.partKey ?: book?.partKey)?.trim()?.uppercase().orEmpty()
+            val matchesPart = selectedPartKey.isBlank() || lessonPart == selectedPartKey || lessonPart == "BOTH"
+            val matchesBook = selectedBookKey.isBlank() || lesson.bookKey == selectedBookKey
+            matchesSubject && matchesPart && matchesBook
+        }.distinctBy { it.bookKey to it.unitKey }
     }
-    val availableHierarchyLessons = remember(workspaceLessons, selectedBookKey, selectedUnitKey) {
-        workspaceLessons.filter { lesson ->
-            (selectedBookKey.isBlank() || lesson.bookKey == selectedBookKey) &&
-                (selectedUnitKey.isBlank() || lesson.unitKey == selectedUnitKey)
+    val availableHierarchyLessons = remember(allWorkspaceLessons, selectedBookKey, selectedUnitKey, selectedSubjectKey, selectedPartKey, booksByKey, subjectNamesByKey) {
+        allWorkspaceLessons.filter { lesson ->
+            val book = booksByKey[lesson.bookKey]
+            val matchesSubject = selectedSubjectKey.isBlank() || (book != null && SubjectCatalogNormalizer.matchesSubject(book, selectedSubjectKey, subjectNamesByKey))
+            val lessonPart = (lesson.partKey ?: book?.partKey)?.trim()?.uppercase().orEmpty()
+            val matchesPart = selectedPartKey.isBlank() || lessonPart == selectedPartKey || lessonPart == "BOTH"
+            val matchesBook = selectedBookKey.isBlank() || lesson.bookKey == selectedBookKey
+            val matchesUnit = selectedUnitKey.isBlank() || lesson.unitKey == selectedUnitKey
+            matchesSubject && matchesPart && matchesBook && matchesUnit
+        }
+    }
+
+    val hasHierarchyScope = selectedSubjectKey.isNotBlank() ||
+        selectedPartKey.isNotBlank() ||
+        selectedBookKey.isNotBlank() ||
+        selectedUnitKey.isNotBlank() ||
+        selectedHierarchyLessonKey.isNotBlank()
+
+    fun matchesHierarchy(bookKey: String, unitKey: String, lessonKey: String): Boolean {
+        val book = booksByKey[bookKey]
+        val matchesSubject = selectedSubjectKey.isBlank() ||
+            (book != null && SubjectCatalogNormalizer.matchesSubject(book, selectedSubjectKey, subjectNamesByKey))
+        val normalizedPart = book?.partKey?.trim()?.uppercase().orEmpty()
+        val matchesPart = selectedPartKey.isBlank() || normalizedPart == selectedPartKey || normalizedPart == "BOTH"
+        val matchesBook = selectedBookKey.isBlank() || bookKey == selectedBookKey
+        val matchesUnit = selectedUnitKey.isBlank() || unitKey == selectedUnitKey
+        val matchesLesson = selectedHierarchyLessonKey.isBlank() || lessonKey == selectedHierarchyLessonKey
+        return matchesSubject && matchesPart && matchesBook && matchesUnit && matchesLesson
+    }
+
+    // Unified curriculum-scoped collections shared across ALL 4 tabs, KPIs, and Bloom distribution
+    val scopedBankQuestions = remember(
+        questions,
+        selectedSubjectKey,
+        selectedPartKey,
+        selectedBookKey,
+        selectedUnitKey,
+        selectedHierarchyLessonKey,
+        booksByKey,
+        subjectNamesByKey
+    ) {
+        questions.filter { item ->
+            item.sourceType != QuestionSourceType.INTERACTIVE_CHECKPOINT &&
+                !item.id.startsWith("q-int-") &&
+                matchesHierarchy(item.bookKey, item.unitKey, item.lessonKey)
+        }
+    }
+    val scopedAssessments = remember(
+        assessments,
+        questionsById,
+        hasHierarchyScope,
+        selectedSubjectKey,
+        selectedPartKey,
+        selectedBookKey,
+        selectedUnitKey,
+        selectedHierarchyLessonKey,
+        booksByKey,
+        subjectNamesByKey
+    ) {
+        if (!hasHierarchyScope) assessments else assessments.filter { asm ->
+            asm.questionIds.any { qId ->
+                questionsById[qId]?.let { q -> matchesHierarchy(q.bookKey, q.unitKey, q.lessonKey) } == true
+            }
+        }
+    }
+    val scopedPendingResponses = remember(
+        pendingResponses,
+        questionsById,
+        hasHierarchyScope,
+        selectedSubjectKey,
+        selectedPartKey,
+        selectedBookKey,
+        selectedUnitKey,
+        selectedHierarchyLessonKey,
+        booksByKey,
+        subjectNamesByKey
+    ) {
+        if (!hasHierarchyScope) pendingResponses else pendingResponses.filter { resp ->
+            questionsById[resp.questionId]?.let { q -> matchesHierarchy(q.bookKey, q.unitKey, q.lessonKey) } == true
+        }
+    }
+    val scopedLearningObjectives = remember(
+        learningObjectives,
+        hasHierarchyScope,
+        selectedSubjectKey,
+        selectedPartKey,
+        selectedBookKey,
+        selectedUnitKey,
+        selectedHierarchyLessonKey,
+        booksByKey,
+        subjectNamesByKey
+    ) {
+        if (!hasHierarchyScope) learningObjectives else learningObjectives.filter { obj ->
+            matchesHierarchy(obj.bookKey, obj.unitKey, obj.lessonKey)
+        }
+    }
+    // ConceptEntity stores workspaceId only (no book/unit/lesson columns), so scope mapped concepts via questionConceptMappings
+    val questionIdsByConceptId = remember(questionConceptMappings) {
+        questionConceptMappings.groupBy(
+            keySelector = { it.conceptId },
+            valueTransform = { it.questionId }
+        )
+    }
+    val scopedConcepts = remember(
+        concepts,
+        questionIdsByConceptId,
+        questionsById,
+        hasHierarchyScope,
+        selectedSubjectKey,
+        selectedPartKey,
+        selectedBookKey,
+        selectedUnitKey,
+        selectedHierarchyLessonKey,
+        booksByKey,
+        subjectNamesByKey
+    ) {
+        if (!hasHierarchyScope) concepts else concepts.filter { concept ->
+            val mappedQIds = questionIdsByConceptId[concept.id].orEmpty()
+            mappedQIds.isEmpty() || mappedQIds.any { qId ->
+                questionsById[qId]?.let { q -> matchesHierarchy(q.bookKey, q.unitKey, q.lessonKey) } == true
+            }
         }
     }
 
     val filtered = remember(
-        questions,
+        scopedBankQuestions,
         searchQuery,
         selectedType,
         selectedDifficulty,
@@ -284,16 +428,10 @@ fun QuestionBankScreen(
         selectedSourceFilter,
         onlyCurrentLesson,
         onlyLessonPassQuiz,
-        selectedLesson,
-        selectedSubjectKey,
-        selectedBookKey,
-        selectedUnitKey,
-        selectedHierarchyLessonKey,
-        subjectNamesByKey
+        selectedLesson
     ) {
         val q = searchQuery.trim()
-        questions.filter { item ->
-            if (item.sourceType == QuestionSourceType.INTERACTIVE_CHECKPOINT || item.id.startsWith("q-int-")) return@filter false
+        scopedBankQuestions.filter { item ->
             val matchesSource = when (selectedSourceFilter) {
                 QuestionSourceFilter.ALL -> true
                 QuestionSourceFilter.BOOK_EXTRACTED -> item.sourceType == QuestionSourceType.BOOK_EXTRACTED
@@ -303,11 +441,6 @@ fun QuestionBankScreen(
             val matchesLesson = !onlyCurrentLesson || selectedLesson == null ||
                 (item.bookKey == selectedLesson.bookKey && item.unitKey == selectedLesson.unitKey && item.lessonKey == selectedLesson.lessonKey)
             val matchesPassQuiz = !onlyLessonPassQuiz || item.includedInLessonPassQuiz
-            val matchesSubject = selectedSubjectKey.isBlank() ||
-                workspace?.books?.any { it.bookKey == item.bookKey && SubjectCatalogNormalizer.matchesSubject(it, selectedSubjectKey, subjectNamesByKey) } == true
-            val matchesBook = selectedBookKey.isBlank() || item.bookKey == selectedBookKey
-            val matchesUnit = selectedUnitKey.isBlank() || item.unitKey == selectedUnitKey
-            val matchesHierarchyLesson = selectedHierarchyLessonKey.isBlank() || item.lessonKey == selectedHierarchyLessonKey
             val matchesType = selectedType == null || item.type == selectedType
             val matchesDiff = selectedDifficulty == null || item.difficulty == selectedDifficulty
             val matchesBloom = selectedBloomId.isBlank() ||
@@ -317,12 +450,20 @@ fun QuestionBankScreen(
                 item.lessonTitle.contains(q, ignoreCase = true) ||
                 item.conceptTag.contains(q, ignoreCase = true) ||
                 item.rationale.contains(q, ignoreCase = true)
-            matchesSource && matchesLesson && matchesPassQuiz && matchesSubject && matchesBook && matchesUnit && matchesHierarchyLesson && matchesType && matchesDiff && matchesBloom && matchesSearch
+            matchesSource && matchesLesson && matchesPassQuiz && matchesType && matchesDiff && matchesBloom && matchesSearch
         }
     }
 
-    val reviewedCount = remember(questions) { questions.count { it.reviewed } }
-    val duplicatesCount = remember(questions) { questions.count { it.isDuplicate } }
+    val activeSecondaryFilterCount = listOf(
+        selectedSourceFilter != QuestionSourceFilter.ALL,
+        onlyCurrentLesson || onlyLessonPassQuiz,
+        selectedType != null,
+        selectedDifficulty != null,
+        selectedBloomId.isNotBlank()
+    ).count { it }
+
+    val reviewedCount = remember(scopedBankQuestions) { scopedBankQuestions.count { it.reviewed } }
+    val duplicatesCount = remember(scopedBankQuestions) { scopedBankQuestions.count { it.isDuplicate } }
     val selectedPassQuizForLesson = remember(questions, selectedLesson) {
         if (selectedLesson != null) {
             LessonQuizSourcePolicy.filterSelectedLessonPassQuizQuestions(questions, selectedLesson)
@@ -340,11 +481,13 @@ fun QuestionBankScreen(
                 LessonQuizSourcePolicy.isEligibleForLessonPassQuiz(q, selectedLesson)
         }
     }
-    val selectedPassQuizAllLessons = remember(questions) {
-        LessonQuizSourcePolicy.filterSelectedLessonPassQuizQuestions(questions, null)
+    val selectedPassQuizAllLessons = remember(scopedBankQuestions) {
+        LessonQuizSourcePolicy.filterSelectedLessonPassQuizQuestions(scopedBankQuestions, null)
     }
-    val effectiveSelectedPassQuizCount = if (selectedLesson != null) {
+    val effectiveSelectedPassQuizCount = if (selectedLesson != null && !hasHierarchyScope) {
         selectedPassQuizForLesson.size
+    } else if (selectedLesson != null) {
+        selectedPassQuizForLesson.count { matchesHierarchy(it.bookKey, it.unitKey, it.lessonKey) }
     } else {
         selectedPassQuizAllLessons.size
     }
@@ -361,13 +504,14 @@ fun QuestionBankScreen(
                 .widthIn(max = 1000.dp)
                 .fillMaxSize()
                 .testTag("question_bank_list"),
-            contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // 1. Slim M3 Hero Header: title + 3 compact KPIs + single contextual Primary CTA
             item(key = "qb_hero") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = com.example.ui.theme.EduSlateDark
                 ) {
                     Box(
@@ -392,25 +536,52 @@ fun QuestionBankScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "QUESTION BANK & ASSESSMENT",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = EduHeroKicker
-                            )
-                            Text(
-                                text = stringResource(R.string.quiz_bank_title),
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = EduWhite
-                            )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                                ) {
+                                    Text(
+                                        text = "إدارة الأسئلة والتقويم التربوي",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EduHeroKicker
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.quiz_bank_title),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = EduWhite,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                                if (duplicatesCount > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = EduOrange.copy(alpha = 0.24f),
+                                        border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.7f))
+                                    ) {
+                                        Text(
+                                            text = "تكرار: $duplicatesCount",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EduWhite,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 com.example.ui.components.EduTelemetryChip(
                                     label = "الأسئلة",
-                                    value = "${questions.size}",
+                                    value = "${scopedBankQuestions.size}",
                                     accentColor = EduWhite,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -422,18 +593,12 @@ fun QuestionBankScreen(
                                 )
                                 com.example.ui.components.EduTelemetryChip(
                                     label = "تقييمات",
-                                    value = "${assessments.size}",
+                                    value = "${scopedAssessments.size}",
                                     accentColor = EduYellow,
                                     modifier = Modifier.weight(1f)
                                 )
-                                com.example.ui.components.EduTelemetryChip(
-                                    label = "تكرار",
-                                    value = "$duplicatesCount",
-                                    accentColor = if (duplicatesCount > 0) EduOrange else EduWhite,
-                                    modifier = Modifier.weight(1f)
-                                )
                             }
-                            if (canGradeResponses && pendingResponses.isNotEmpty() && activeTab != 2) {
+                            if (canGradeResponses && scopedPendingResponses.isNotEmpty() && activeTab != 2) {
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = EduOrange.copy(alpha = 0.22f),
@@ -451,7 +616,7 @@ fun QuestionBankScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "لديك ${pendingResponses.size} إجابة بانتظار التصحيح اليدوي",
+                                            text = "لديك ${scopedPendingResponses.size} إجابة بانتظار التصحيح اليدوي",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = EduWhite,
                                             fontWeight = FontWeight.Bold,
@@ -466,299 +631,99 @@ fun QuestionBankScreen(
                                     }
                                 }
                             }
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                EduPill(
-                                    text = "الأسئلة (${questions.size})",
-                                    active = activeTab == 0,
-                                    onClick = { activeTab = 0 },
-                                    testTag = "qb_tab_questions"
-                                )
-                                EduPill(
-                                    text = "التقييمات (${assessments.size})",
-                                    active = activeTab == 1,
-                                    onClick = { activeTab = 1 },
-                                    testTag = "qb_tab_assessments"
-                                )
-                                if (canGradeResponses) {
-                                    EduPill(
-                                        text = "التصحيح (${pendingResponses.size})",
-                                        active = activeTab == 2,
-                                        onClick = { activeTab = 2 },
-                                        testTag = "qb_tab_grading"
-                                    )
-                                }
-                                if (canManageConcepts) {
-                                    EduPill(
-                                        text = "المفاهيم (${learningObjectives.size + concepts.size})",
-                                        active = activeTab == 3,
-                                        onClick = { activeTab = 3 },
-                                        testTag = "qb_tab_concepts"
-                                    )
-                                }
-                            }
-                        if (activeTab == 0) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = { showQuizDialog = true },
-                                    enabled = playableQuestions.isNotEmpty(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = EduWhite,
-                                        contentColor = EduGreenDark
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("start_interactive_quiz_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("اختبار تفاعلي", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                                }
-                                OutlinedButton(
-                                    onClick = { showFlashcardsDialog = true },
-                                    enabled = playableQuestions.isNotEmpty(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, EduWhite.copy(alpha = 0.6f)),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("start_flashcards_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Style,
-                                        contentDescription = null,
-                                        tint = EduWhite,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("بطاقات مراجعة", color = EduWhite, style = MaterialTheme.typography.labelLarge)
-                                }
-                            }
-                            if (hasWorkspace && selectedLesson != null) {
+                            if (activeTab == 0 && hasWorkspace && selectedLesson != null) {
                                 EduYellowButton(
                                     text = "إضافة سؤال يدوي للدرس الحالي",
                                     onClick = { showAddDialog = true },
                                     icon = Icons.Rounded.Add,
                                     testTag = "add_manual_question_button"
                                 )
+                            } else if (activeTab == 1 && hasWorkspace && questions.isNotEmpty()) {
+                                EduYellowButton(
+                                    text = "إنشاء تقييم مؤقت جديد",
+                                    onClick = { showCreateAssessmentDialog = true },
+                                    icon = Icons.Outlined.Timer,
+                                    testTag = "create_assessment_button"
+                                )
                             }
-                        } else if (activeTab == 1 && hasWorkspace && questions.isNotEmpty()) {
-                            EduYellowButton(
-                                text = "إنشاء تقييم مؤقت جديد",
-                                onClick = { showCreateAssessmentDialog = true },
-                                icon = Icons.Outlined.Timer,
-                                testTag = "create_assessment_button"
-                            )
                         }
                     }
                 }
             }
-        }
 
-            if (activeTab == 0) {
-                item(key = "qb_pass_quiz_summary") {
-                    EduPanel(
+            // 2. Clean M3 Segmented Tab Bar outside the hero card (equal-width, 48dp touch targets)
+            item(key = "qb_tabs") {
+                val tabSpecs = buildList {
+                    add(Triple(0, "الأسئلة (${scopedBankQuestions.size})", "qb_tab_questions"))
+                    add(Triple(1, "التقييمات (${scopedAssessments.size})", "qb_tab_assessments"))
+                    if (canGradeResponses) {
+                        add(Triple(2, "التصحيح (${scopedPendingResponses.size})", "qb_tab_grading"))
+                    }
+                    if (canManageConcepts) {
+                        add(Triple(3, "المفاهيم (${scopedLearningObjectives.size + scopedConcepts.size})", "qb_tab_concepts"))
+                    }
+                }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("qb_tabs_bar"),
+                    shape = RoundedCornerShape(14.dp),
+                    color = EduWhite,
+                    border = BorderStroke(1.dp, EduLine)
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("lesson_pass_quiz_summary_card"),
-                        contentPadding = PaddingValues(10.dp),
-                        borderColor = if (effectiveSelectedPassQuizCount > 0) EduGreen else EduLine,
-                        containerColor = if (effectiveSelectedPassQuizCount > 0) EduMint.copy(alpha = 0.25f) else EduWhite
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = if (selectedLesson != null) {
-                                        "اختبار اجتياز الدرس: ${selectedLesson.title}"
-                                    } else {
-                                        "أسئلة اختبار اجتياز الدرس"
-                                    },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = EduInk
-                                )
-                                Text(
-                                    text = if (selectedLesson != null) {
-                                        "المختار للدرس الحالي: $effectiveSelectedPassQuizCount سؤال • إجمالي كل الدروس: ${selectedPassQuizAllLessons.size}"
-                                    } else {
-                                        "إجمالي الأسئلة المختارة لاجتياز الدروس: $effectiveSelectedPassQuizCount سؤال"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (effectiveSelectedPassQuizCount > 0) EduGreenDark else EduMuted,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.testTag("lesson_pass_quiz_selected_count")
-                                )
-                            }
-                            if (selectedLesson != null && eligibleUnlinkedForSelectedLesson.isNotEmpty()) {
-                                OutlinedButton(
-                                    onClick = { onIncludeAllEligiblePassQuiz(selectedLesson) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, EduGreenDark),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        tabSpecs.forEach { (tabId, label, tag) ->
+                            val selected = activeTab == tabId
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { activeTab = tabId }
+                                    .testTag(tag),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) EduGreenDark else EduWhite
+                            ) {
+                                Box(
                                     modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("qb_include_eligible_pass_quiz_button")
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "إدراج المؤهل (${eligibleUnlinkedForSelectedLesson.size})",
+                                        text = label,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = EduGreenDark,
-                                        fontWeight = FontWeight.Bold
+                                        color = if (selected) EduWhite else EduInk,
+                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
                         }
-                        if (effectiveSelectedPassQuizCount == 0) {
-                            Text(
-                                text = if (selectedLesson != null) {
-                                    "لم يُختر أي سؤال لاختبار اجتياز الدرس بعد. فعّل التبديل على أسئلة الاختيار من متعدد أو الصح والخطأ المعتمدة فقط — لا يتم اعتماد أسئلة الكتاب تلقائياً."
-                                } else {
-                                    "فعّل التبديل على الأسئلة المعتمدة لاختيارها لاختبار اجتياز الدرس."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = EduOrange,
-                                modifier = Modifier.testTag("lesson_pass_quiz_empty_state")
-                            )
-                        }
                     }
                 }
+            }
 
-                item(key = "qb_filters") {
+            // 3. Global Curriculum Context Bar (scopes ALL 4 tabs, KPIs, and analytics)
+            if (workspace != null) {
+                item(key = "qb_hierarchy_filters") {
                     EduPanel(
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(10.dp)
+                        contentPadding = PaddingValues(12.dp)
                     ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            leadingIcon = {
-                                Icon(imageVector = Icons.Rounded.Search, contentDescription = null, tint = EduMuted)
-                            },
-                            placeholder = {
-                                Text("ابحث في الأسئلة أو الدروس...", style = MaterialTheme.typography.bodyMedium, color = EduMuted)
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = EduFieldBg,
-                                unfocusedContainerColor = EduFieldBg,
-                                focusedBorderColor = EduGreen,
-                                unfocusedBorderColor = EduLine,
-                                focusedTextColor = EduInk,
-                                unfocusedTextColor = EduInk
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("question_search_input")
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            EduOrderedFilterDropdown(
-                                label = "مصدر الأسئلة",
-                                options = QuestionSourceFilter.entries.map { sf ->
-                                    EduDropdownOption(
-                                        value = sf,
-                                        label = sf.labelAr,
-                                        testTag = "qb_source_filter_${sf.name.lowercase()}"
-                                    )
-                                },
-                                selectedValue = selectedSourceFilter,
-                                onSelect = { selectedSourceFilterName = it.name },
-                                activeHighlight = selectedSourceFilter != QuestionSourceFilter.ALL,
-                                modifier = Modifier.weight(1f),
-                                testTag = "qb_source_filter_dropdown"
-                            )
-                            val scopeSelected = when {
-                                onlyLessonPassQuiz -> "PASS_QUIZ"
-                                onlyCurrentLesson && selectedLesson != null -> "CURRENT_LESSON"
-                                else -> "ALL_SCOPE"
-                            }
-                            val scopeOptions = buildList {
-                                add(EduDropdownOption("ALL_SCOPE", "كل الدروس", count = questions.size, testTag = "qb_filter_scope_all"))
-                                if (selectedLesson != null) {
-                                    add(EduDropdownOption("CURRENT_LESSON", "الدرس الحالي", subtitle = selectedLesson.title, testTag = "qb_filter_current_lesson"))
-                                }
-                                add(EduDropdownOption("PASS_QUIZ", "اختبار الاجتياز", count = selectedPassQuizAllLessons.size, testTag = "qb_filter_pass_quiz_only"))
-                            }
-                            EduOrderedFilterDropdown(
-                                label = "النطاق والاجتياز",
-                                options = scopeOptions,
-                                selectedValue = scopeSelected,
-                                onSelect = { choice ->
-                                    onlyLessonPassQuiz = choice == "PASS_QUIZ"
-                                    onlyCurrentLesson = choice == "CURRENT_LESSON"
-                                },
-                                activeHighlight = scopeSelected != "ALL_SCOPE",
-                                modifier = Modifier.weight(1f),
-                                testTag = "qb_scope_filter_dropdown"
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val typeOptions = buildList {
-                                add(EduDropdownOption<QuestionType?>(null, "كل الأنواع", testTag = "qb_type_all"))
-                                QuestionType.entries.forEach { t ->
-                                    add(EduDropdownOption<QuestionType?>(t, t.labelAr, testTag = "qb_type_${t.id}"))
-                                }
-                            }
-                            EduOrderedFilterDropdown(
-                                label = "نوع السؤال",
-                                options = typeOptions,
-                                selectedValue = selectedType,
-                                onSelect = { selectedTypeName = it?.name.orEmpty() },
-                                activeHighlight = selectedType != null,
-                                modifier = Modifier.weight(1f),
-                                testTag = "qb_type_filter_dropdown"
-                            )
-                            val diffOptions = buildList {
-                                add(EduDropdownOption<QuestionDifficulty?>(null, "كل المستويات", testTag = "qb_diff_all"))
-                                QuestionDifficulty.entries.forEach { d ->
-                                    add(EduDropdownOption<QuestionDifficulty?>(d, d.labelAr, testTag = "qb_diff_${d.name.lowercase()}"))
-                                }
-                            }
-                            EduOrderedFilterDropdown(
-                                label = "مستوى الصعوبة",
-                                options = diffOptions,
-                                selectedValue = selectedDifficulty,
-                                onSelect = { selectedDifficultyName = it?.name.orEmpty() },
-                                activeHighlight = selectedDifficulty != null,
-                                modifier = Modifier.weight(1f),
-                                testTag = "qb_difficulty_filter_dropdown"
-                            )
-                        }
-                    }
-                }
-
-                if (workspace != null) {
-                    item(key = "qb_hierarchy_filters") {
-                        EduPanel(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(10.dp)
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 if (workspaces.isNotEmpty()) {
                                     val gradeOptions = workspaces
                                         .sortedByDescending { it.workspaceId == workspace.workspaceId }
@@ -781,17 +746,21 @@ fun QuestionBankScreen(
                                         onSelect = { wsId ->
                                             if (wsId != workspace.workspaceId) onSelectWorkspace(wsId)
                                         },
+                                        modifier = Modifier.weight(1f),
                                         testTag = "qb_hierarchy_grade"
                                     )
                                 } else {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(EduFieldBg)
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(1.dp)
                                     ) {
                                         Text(
                                             text = "المسار الأكاديمي",
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = MaterialTheme.typography.labelSmall,
                                             color = EduGreenDark,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.testTag("qb_hierarchy_grade")
@@ -799,52 +768,77 @@ fun QuestionBankScreen(
                                         Text(
                                             text = gradeNamesByKey[workspace.gradeKey]?.takeIf { it.isNotBlank() } ?: "الصف الحالي",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = EduInk
+                                            color = EduInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
-                                if (questionsWithoutCurriculumLink > 0) {
-                                    Text(
-                                        text = "$questionsWithoutCurriculumLink سؤالاً لا يملك ارتباطاً مطابقاً في فهرس دروس مساحة العمل؛ ستظل الأسئلة متاحة في العرض العام.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = EduOrange,
-                                        modifier = Modifier.testTag("qb_hierarchy_unlinked_questions")
+                                if (availableSubjects.isNotEmpty()) {
+                                    val subjectOptions = buildList {
+                                        add(EduDropdownOption("", "كل المواد", testTag = "qb_hierarchy_all_subjects"))
+                                        availableSubjects.forEach { subject ->
+                                            val display = subjectNamesByKey[subject.canonicalKey]?.takeIf { it.isNotBlank() }
+                                                ?: subject.displayName
+                                            add(
+                                                EduDropdownOption(
+                                                    value = subject.canonicalKey,
+                                                    label = display,
+                                                    count = subject.bookCount,
+                                                    testTag = "qb_hierarchy_subject_${subject.canonicalKey}"
+                                                )
+                                            )
+                                        }
+                                    }
+                                    EduOrderedFilterDropdown(
+                                        label = "المادة",
+                                        options = subjectOptions,
+                                        selectedValue = selectedSubjectKey,
+                                        onSelect = { sKey ->
+                                            selectedSubjectKey = sKey
+                                            selectedPartKey = ""
+                                            selectedBookKey = ""
+                                            selectedUnitKey = ""
+                                            selectedHierarchyLessonKey = ""
+                                        },
+                                        activeHighlight = selectedSubjectKey.isNotBlank(),
+                                        modifier = Modifier.weight(1f),
+                                        testTag = "qb_hierarchy_subject_dropdown"
                                     )
                                 }
+                            }
+                            if (availablePartKeys.size > 1 || selectedSubjectKey.isNotBlank() || availableBooks.size > 1) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (availableSubjects.isNotEmpty()) {
-                                        val subjectOptions = buildList {
-                                            add(EduDropdownOption("", "كل المواد", testTag = "qb_hierarchy_all_subjects"))
-                                            availableSubjects.forEach { subject ->
-                                                val display = subjectNamesByKey[subject.canonicalKey]?.takeIf { it.isNotBlank() }
-                                                    ?: subject.displayName
+                                    if (availablePartKeys.size > 1) {
+                                        val partOptions = buildList {
+                                            add(EduDropdownOption("", "كل الأجزاء", testTag = "qb_hierarchy_all_parts"))
+                                            availablePartKeys.forEach { pk ->
                                                 add(
                                                     EduDropdownOption(
-                                                        value = subject.canonicalKey,
-                                                        label = display,
-                                                        count = subject.bookCount,
-                                                        testTag = "qb_hierarchy_subject_${subject.canonicalKey}"
+                                                        value = pk,
+                                                        label = CurriculumDisplayFormatter.shortPartLabel(pk) ?: pk,
+                                                        testTag = "qb_hierarchy_part_${pk.lowercase()}"
                                                     )
                                                 )
                                             }
                                         }
                                         EduOrderedFilterDropdown(
-                                            label = "المادة",
-                                            options = subjectOptions,
-                                            selectedValue = selectedSubjectKey,
-                                            onSelect = { sKey ->
-                                                selectedSubjectKey = sKey
+                                            label = "الجزء",
+                                            options = partOptions,
+                                            selectedValue = selectedPartKey,
+                                            onSelect = { pk ->
+                                                selectedPartKey = pk
                                                 selectedBookKey = ""
                                                 selectedUnitKey = ""
                                                 selectedHierarchyLessonKey = ""
                                             },
-                                            activeHighlight = selectedSubjectKey.isNotBlank(),
+                                            activeHighlight = selectedPartKey.isNotBlank(),
                                             modifier = Modifier.weight(1f),
-                                            testTag = "qb_hierarchy_subject_dropdown"
+                                            testTag = "qb_hierarchy_part_dropdown"
                                         )
                                     }
                                     if (selectedSubjectKey.isNotBlank() || availableBooks.size > 1) {
@@ -875,94 +869,417 @@ fun QuestionBankScreen(
                                         )
                                     }
                                 }
-                                if ((selectedBookKey.isNotBlank() && availableUnits.isNotEmpty()) ||
-                                    (selectedUnitKey.isNotBlank() && availableHierarchyLessons.isNotEmpty())
+                            }
+                            if ((selectedBookKey.isNotBlank() && availableUnits.isNotEmpty()) ||
+                                (selectedUnitKey.isNotBlank() && availableHierarchyLessons.isNotEmpty())
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        if (selectedBookKey.isNotBlank() && availableUnits.isNotEmpty()) {
-                                            val unitOptions = buildList {
-                                                add(EduDropdownOption("", "كل الوحدات", testTag = "qb_hierarchy_all_units"))
-                                                availableUnits.forEach { unit ->
-                                                    add(
-                                                        EduDropdownOption(
-                                                            value = unit.unitKey,
-                                                            label = unit.unitTitle,
-                                                            testTag = "qb_hierarchy_unit_${unit.unitKey}"
-                                                        )
+                                    if (selectedBookKey.isNotBlank() && availableUnits.isNotEmpty()) {
+                                        val unitOptions = buildList {
+                                            add(EduDropdownOption("", "كل الوحدات", testTag = "qb_hierarchy_all_units"))
+                                            availableUnits.forEach { unit ->
+                                                add(
+                                                    EduDropdownOption(
+                                                        value = unit.unitKey,
+                                                        label = unit.unitTitle,
+                                                        testTag = "qb_hierarchy_unit_${unit.unitKey}"
                                                     )
-                                                }
+                                                )
                                             }
-                                            EduOrderedFilterDropdown(
-                                                label = "الوحدة",
-                                                options = unitOptions,
-                                                selectedValue = selectedUnitKey,
-                                                onSelect = { uKey ->
-                                                    selectedUnitKey = uKey
-                                                    selectedHierarchyLessonKey = ""
-                                                },
-                                                activeHighlight = selectedUnitKey.isNotBlank(),
-                                                modifier = Modifier.weight(1f),
-                                                testTag = "qb_hierarchy_unit_dropdown"
-                                            )
                                         }
-                                        if (selectedUnitKey.isNotBlank() && availableHierarchyLessons.isNotEmpty()) {
-                                            val lessonOptions = buildList {
-                                                add(EduDropdownOption("", "كل الدروس", testTag = "qb_hierarchy_all_lessons"))
-                                                availableHierarchyLessons.forEach { lesson ->
-                                                    add(
-                                                        EduDropdownOption(
-                                                            value = lesson.lessonKey,
-                                                            label = lesson.title,
-                                                            testTag = "qb_hierarchy_lesson_${lesson.lessonKey}"
-                                                        )
+                                        EduOrderedFilterDropdown(
+                                            label = "الوحدة",
+                                            options = unitOptions,
+                                            selectedValue = selectedUnitKey,
+                                            onSelect = { uKey ->
+                                                selectedUnitKey = uKey
+                                                selectedHierarchyLessonKey = ""
+                                            },
+                                            activeHighlight = selectedUnitKey.isNotBlank(),
+                                            modifier = Modifier.weight(1f),
+                                            testTag = "qb_hierarchy_unit_dropdown"
+                                        )
+                                    }
+                                    if (selectedUnitKey.isNotBlank() && availableHierarchyLessons.isNotEmpty()) {
+                                        val lessonOptions = buildList {
+                                            add(EduDropdownOption("", "كل الدروس", testTag = "qb_hierarchy_all_lessons"))
+                                            availableHierarchyLessons.forEach { lesson ->
+                                                add(
+                                                    EduDropdownOption(
+                                                        value = lesson.lessonKey,
+                                                        label = lesson.title,
+                                                        testTag = "qb_hierarchy_lesson_${lesson.lessonKey}"
                                                     )
-                                                }
+                                                )
                                             }
-                                            EduOrderedFilterDropdown(
-                                                label = "الدرس",
-                                                options = lessonOptions,
-                                                selectedValue = selectedHierarchyLessonKey,
-                                                onSelect = { selectedHierarchyLessonKey = it },
-                                                activeHighlight = selectedHierarchyLessonKey.isNotBlank(),
-                                                modifier = Modifier.weight(1f),
-                                                testTag = "qb_hierarchy_lesson_dropdown"
-                                            )
+                                        }
+                                        EduOrderedFilterDropdown(
+                                            label = "الدرس",
+                                            options = lessonOptions,
+                                            selectedValue = selectedHierarchyLessonKey,
+                                            onSelect = { selectedHierarchyLessonKey = it },
+                                            activeHighlight = selectedHierarchyLessonKey.isNotBlank(),
+                                            modifier = Modifier.weight(1f),
+                                            testTag = "qb_hierarchy_lesson_dropdown"
+                                        )
+                                    }
+                                }
+                            }
+                            if (questionsWithoutCurriculumLink > 0) {
+                                Text(
+                                    text = "$questionsWithoutCurriculumLink سؤالاً لا يملك ارتباطاً مطابقاً في فهرس دروس مساحة العمل؛ ستظل متاحة في العرض العام.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EduOrange,
+                                    modifier = Modifier.testTag("qb_hierarchy_unlinked_questions")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (activeTab == 0) {
+                // 4. Compact Search + Filter ModalBottomSheet trigger (frees >40% viewport height)
+                item(key = "qb_filters") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                leadingIcon = {
+                                    Icon(imageVector = Icons.Rounded.Search, contentDescription = null, tint = EduMuted)
+                                },
+                                trailingIcon = if (searchQuery.isNotBlank()) {
+                                    {
+                                        IconButton(
+                                            onClick = { searchQuery = "" },
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "مسح البحث", tint = EduMuted)
                                         }
                                     }
+                                } else null,
+                                placeholder = {
+                                    Text("ابحث في الأسئلة أو الدروس...", style = MaterialTheme.typography.bodyMedium, color = EduMuted)
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = EduWhite,
+                                    unfocusedContainerColor = EduWhite,
+                                    focusedBorderColor = EduGreen,
+                                    unfocusedBorderColor = EduLine,
+                                    focusedTextColor = EduInk,
+                                    unfocusedTextColor = EduInk
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("question_search_input")
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (activeSecondaryFilterCount > 0) EduGreenDark else EduWhite,
+                                border = BorderStroke(1.dp, if (activeSecondaryFilterCount > 0) EduGreenDark else EduLine),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { showFiltersSheet = true }
+                                    .testTag("qb_open_filters_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FilterList,
+                                        contentDescription = "تصفية الأسئلة",
+                                        tint = if (activeSecondaryFilterCount > 0) EduWhite else EduInk,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = if (activeSecondaryFilterCount > 0) "فلتر ($activeSecondaryFilterCount)" else "فلتر",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (activeSecondaryFilterCount > 0) EduWhite else EduInk,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        if (activeSecondaryFilterCount > 0) {
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("qb_active_filters_row"),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (selectedSourceFilter != QuestionSourceFilter.ALL) {
+                                    EduPill(
+                                        text = "${selectedSourceFilter.labelAr} ×",
+                                        active = true,
+                                        onClick = { selectedSourceFilterName = QuestionSourceFilter.ALL.name },
+                                        testTag = "qb_active_chip_source"
+                                    )
+                                }
+                                if (onlyCurrentLesson) {
+                                    EduPill(
+                                        text = "الدرس الحالي ×",
+                                        active = true,
+                                        onClick = { onlyCurrentLesson = false },
+                                        testTag = "qb_active_chip_lesson"
+                                    )
+                                }
+                                if (onlyLessonPassQuiz) {
+                                    EduPill(
+                                        text = "اختبار الاجتياز ×",
+                                        active = true,
+                                        onClick = { onlyLessonPassQuiz = false },
+                                        testTag = "qb_active_chip_pass_quiz"
+                                    )
+                                }
+                                selectedType?.let { type ->
+                                    EduPill(
+                                        text = "${type.labelAr} ×",
+                                        active = true,
+                                        onClick = { selectedTypeName = "" },
+                                        testTag = "qb_active_chip_type"
+                                    )
+                                }
+                                selectedDifficulty?.let { diff ->
+                                    EduPill(
+                                        text = "${diff.labelAr} ×",
+                                        active = true,
+                                        onClick = { selectedDifficultyName = "" },
+                                        testTag = "qb_active_chip_diff"
+                                    )
+                                }
+                                if (selectedBloomId.isNotBlank()) {
+                                    val bloomLabel = com.example.model.BloomLevel.entries
+                                        .firstOrNull { it.id == selectedBloomId }?.labelAr ?: selectedBloomId
+                                    EduPill(
+                                        text = "بلوم: $bloomLabel ×",
+                                        active = true,
+                                        onClick = { selectedBloomId = "" },
+                                        testTag = "qb_active_chip_bloom"
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        selectedSourceFilterName = QuestionSourceFilter.ALL.name
+                                        onlyCurrentLesson = false
+                                        onlyLessonPassQuiz = false
+                                        selectedTypeName = ""
+                                        selectedDifficultyName = ""
+                                        selectedBloomId = ""
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("qb_clear_filters_button")
+                                ) {
+                                    Text("مسح الكل", color = EduRed, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
                     }
                 }
 
-                item(key = "qb_bloom_distribution") {
-                    val scopedQuestions = remember(questions, onlyCurrentLesson, selectedLesson) {
-                        questions.filter { q ->
-                            q.sourceType != QuestionSourceType.INTERACTIVE_CHECKPOINT &&
-                                !q.id.startsWith("q-int-") &&
-                                (!onlyCurrentLesson || selectedLesson == null ||
-                                    (q.bookKey == selectedLesson.bookKey && q.unitKey == selectedLesson.unitKey && q.lessonKey == selectedLesson.lessonKey))
+                // 5. Compact Lesson Pass Quiz Ribbon (teacher authoring status before preview controls)
+                item(key = "qb_pass_quiz_summary") {
+                    EduPanel(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lesson_pass_quiz_summary_card"),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        borderColor = if (effectiveSelectedPassQuizCount > 0) EduGreen else EduLine,
+                        containerColor = if (effectiveSelectedPassQuizCount > 0) EduMint.copy(alpha = 0.25f) else EduWhite
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = if (selectedLesson != null) {
+                                        "اجتياز الدرس: ${selectedLesson.title}"
+                                    } else {
+                                        "أسئلة اختبار اجتياز الدرس"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = EduInk,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "المختار: $effectiveSelectedPassQuizCount • الإجمالي: ${selectedPassQuizAllLessons.size}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (effectiveSelectedPassQuizCount > 0) EduGreenDark else EduMuted,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.testTag("lesson_pass_quiz_selected_count")
+                                )
+                            }
+                            if (selectedLesson != null && eligibleUnlinkedForSelectedLesson.isNotEmpty()) {
+                                OutlinedButton(
+                                    onClick = { onIncludeAllEligiblePassQuiz(selectedLesson) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, EduGreenDark),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("qb_include_eligible_pass_quiz_button")
+                                ) {
+                                    Text(
+                                        text = "إدراج المؤهل (${eligibleUnlinkedForSelectedLesson.size})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EduGreenDark,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                        if (effectiveSelectedPassQuizCount == 0) {
+                            Text(
+                                text = "لم يُختر سؤال لاجتياز الدرس بعد — فعّل التبديل على الأسئلة المعتمدة.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EduOrange,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("lesson_pass_quiz_empty_state")
+                            )
                         }
                     }
-                    val scopedObjectives = remember(learningObjectives, onlyCurrentLesson, selectedLesson) {
-                        if (onlyCurrentLesson && selectedLesson != null) {
-                            learningObjectives.filter {
-                                it.bookKey == selectedLesson.bookKey &&
-                                    it.unitKey == selectedLesson.unitKey &&
-                                    it.lessonKey == selectedLesson.lessonKey
+                }
+
+                // 6. Dedicated Student Preview Strip (only shown when playable questions exist)
+                if (playableQuestions.isNotEmpty()) {
+                    item(key = "qb_student_preview_strip") {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("qb_student_preview_strip"),
+                            shape = RoundedCornerShape(14.dp),
+                            color = EduWhite,
+                            border = BorderStroke(1.dp, EduLine)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "معاينة كطالب",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = EduMuted,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.weight(1f))
+                                Button(
+                                    onClick = { showQuizDialog = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = EduGreenDark,
+                                        contentColor = EduWhite,
+                                        disabledContainerColor = EduFieldBg,
+                                        disabledContentColor = EduMuted
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("start_interactive_quiz_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("اختبار تفاعلي", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = { showFlashcardsDialog = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, EduGreenDark.copy(alpha = 0.45f)),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("start_flashcards_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Style,
+                                        contentDescription = null,
+                                        tint = EduGreenDark,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("بطاقات مراجعة", color = EduGreenDark, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
                             }
-                        } else learningObjectives
+                        }
                     }
-                    com.example.ui.components.BloomDistributionCard(
-                        questions = scopedQuestions,
-                        objectives = scopedObjectives,
-                        selectedBloomId = selectedBloomId,
-                        onSelectBloom = { selectedBloomId = it }
-                    )
+                }
+
+                // 7. Collapsible Bloom Distribution Ribbon (keeps questions prominently visible)
+                item(key = "qb_bloom_distribution") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { bloomExpanded = !bloomExpanded }
+                                .testTag("qb_bloom_toggle_header"),
+                            shape = RoundedCornerShape(12.dp),
+                            color = EduWhite,
+                            border = BorderStroke(1.dp, if (selectedBloomId.isNotBlank()) EduPurple else EduLine)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (selectedBloomId.isNotBlank()) {
+                                        val bLabel = com.example.model.BloomLevel.entries.firstOrNull { it.id == selectedBloomId }?.labelAr ?: selectedBloomId
+                                        "توزيع مستويات بلوم • نشط: $bLabel"
+                                    } else {
+                                        "توزيع مستويات بلوم (${scopedBankQuestions.size} سؤال)"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selectedBloomId.isNotBlank()) EduPurple else EduInk,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Icon(
+                                    imageVector = if (bloomExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = if (bloomExpanded) "طي توزيع بلوم" else "عرض توزيع بلوم",
+                                    tint = EduMuted,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        if (bloomExpanded) {
+                            com.example.ui.components.BloomDistributionCard(
+                                questions = scopedBankQuestions,
+                                objectives = scopedLearningObjectives,
+                                selectedBloomId = selectedBloomId,
+                                onSelectBloom = { selectedBloomId = it }
+                            )
+                        }
+                    }
                 }
 
                 if (filtered.isEmpty()) {
@@ -1022,16 +1339,16 @@ fun QuestionBankScreen(
                     }
                 }
             } else if (activeTab == 1) {
-                if (assessments.isNotEmpty()) {
+                if (scopedAssessments.isNotEmpty()) {
                     item(key = "asm_filter_bar") {
                         val kindOptions = buildList {
-                            add(EduDropdownOption<AssessmentKind?>(null, "كل أنواع التقييم", count = assessments.size))
+                            add(EduDropdownOption<AssessmentKind?>(null, "كل أنواع التقييم", count = scopedAssessments.size))
                             AssessmentKind.entries.forEach { kind ->
                                 add(
                                     EduDropdownOption<AssessmentKind?>(
                                         value = kind,
                                         label = kind.labelAr,
-                                        count = assessments.count { it.kind == kind },
+                                        count = scopedAssessments.count { it.kind == kind },
                                         testTag = "qb_asm_kind_${kind.id}"
                                     )
                                 )
@@ -1048,15 +1365,15 @@ fun QuestionBankScreen(
                     }
                 }
                 val visibleAssessments = if (selectedAssessmentKindFilter == null) {
-                    assessments
+                    scopedAssessments
                 } else {
-                    assessments.filter { it.kind == selectedAssessmentKindFilter }
+                    scopedAssessments.filter { it.kind == selectedAssessmentKindFilter }
                 }
                 if (visibleAssessments.isEmpty()) {
                     item(key = "asm_empty") {
                         EduPanel(modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                text = if (assessments.isEmpty()) "لا توجد تقييمات مؤقتة بعد" else "لا توجد تقييمات مطابقة للنوع المحدد",
+                                text = if (scopedAssessments.isEmpty()) "لا توجد تقييمات مؤقتة ضمن النطاق الحالي" else "لا توجد تقييمات مطابقة للنوع المحدد",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = EduInk
                             )
@@ -1158,10 +1475,10 @@ fun QuestionBankScreen(
                     }
                 }
             } else if (activeTab == 2 && canGradeResponses) {
-                if (pendingResponses.isEmpty()) {
+                if (scopedPendingResponses.isEmpty()) {
                     item(key = "grading_queue_empty") {
                         EduPanel(modifier = Modifier.fillMaxWidth()) {
-                            Text("لا توجد إجابات بانتظار التصحيح", style = MaterialTheme.typography.titleSmall, color = EduInk)
+                            Text("لا توجد إجابات بانتظار التصحيح ضمن النطاق الحالي", style = MaterialTheme.typography.titleSmall, color = EduInk)
                             Text(
                                 "ستظهر هنا إجابات أسئلة الإجابة القصيرة وإكمال الفراغ واكتشف الخطأ وصحّح الخطأ بعد تسليمها.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -1170,7 +1487,7 @@ fun QuestionBankScreen(
                         }
                     }
                 } else {
-                    items(items = pendingResponses, key = { "response_${it.responseId}" }) { response ->
+                    items(items = scopedPendingResponses, key = { "response_${it.responseId}" }) { response ->
                         TeacherResponseReviewCard(
                             response = response,
                             learnerDisplayName = learnerNamesById[response.userId] ?: response.userId,
@@ -1186,14 +1503,14 @@ fun QuestionBankScreen(
                 val lessonTitleByTriple = workspace?.lessons.orEmpty().associate {
                     Triple(it.bookKey, it.unitKey, it.lessonKey) to it.title
                 }
-                val visibleObjectives = learningObjectives.filter { obj ->
+                val visibleObjectives = scopedLearningObjectives.filter { obj ->
                     when (conceptStatusFilter) {
                         "APPROVED" -> obj.reviewStatus == "APPROVED"
                         "DRAFT" -> obj.reviewStatus != "APPROVED"
                         else -> true
                     }
                 }
-                val visibleConcepts = concepts.filter { c ->
+                val visibleConcepts = scopedConcepts.filter { c ->
                     when (conceptStatusFilter) {
                         "APPROVED" -> c.reviewStatus == "APPROVED"
                         "DRAFT" -> c.reviewStatus != "APPROVED"
@@ -1216,9 +1533,9 @@ fun QuestionBankScreen(
                                 EduOrderedFilterDropdown(
                                     label = "المهمة",
                                     options = listOf(
-                                        EduDropdownOption("ALL", "الأهداف والمفاهيم", count = learningObjectives.size + concepts.size),
-                                        EduDropdownOption("OBJECTIVES", TaskType.OBJECTIVES.labelAr, count = learningObjectives.size),
-                                        EduDropdownOption("CONCEPTS", TaskType.CONCEPTS.labelAr, count = concepts.size)
+                                        EduDropdownOption("ALL", "الأهداف والمفاهيم", count = scopedLearningObjectives.size + scopedConcepts.size),
+                                        EduDropdownOption("OBJECTIVES", TaskType.OBJECTIVES.labelAr, count = scopedLearningObjectives.size),
+                                        EduDropdownOption("CONCEPTS", TaskType.CONCEPTS.labelAr, count = scopedConcepts.size)
                                     ),
                                     selectedValue = conceptTaskFilter,
                                     onSelect = { conceptTaskFilter = it },
@@ -1432,6 +1749,231 @@ fun QuestionBankScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    if (showFiltersSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showFiltersSheet = false },
+            sheetState = sheetState,
+            containerColor = EduWhite,
+            modifier = Modifier.testTag("qb_filters_sheet")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "تصفية الأسئلة",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = EduInk,
+                        fontWeight = FontWeight.Bold
+                    )
+                    TextButton(
+                        onClick = {
+                            selectedSourceFilterName = QuestionSourceFilter.ALL.name
+                            onlyCurrentLesson = false
+                            onlyLessonPassQuiz = false
+                            selectedTypeName = ""
+                            selectedDifficultyName = ""
+                            selectedBloomId = ""
+                        },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text("مسح الكل", color = EduRed, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                HorizontalDivider(color = EduLine)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.testTag("qb_source_filter_dropdown"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "مصدر الأسئلة",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EduInk,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            QuestionSourceFilter.entries.forEach { sf ->
+                                EduPill(
+                                    text = sf.labelAr,
+                                    active = selectedSourceFilter == sf,
+                                    onClick = { selectedSourceFilterName = sf.name },
+                                    testTag = "qb_source_filter_${sf.name.lowercase()}"
+                                )
+                            }
+                        }
+                    }
+                    val scopeSelected = when {
+                        onlyLessonPassQuiz -> "PASS_QUIZ"
+                        onlyCurrentLesson && selectedLesson != null -> "CURRENT_LESSON"
+                        else -> "ALL_SCOPE"
+                    }
+                    Column(
+                        modifier = Modifier.testTag("qb_scope_filter_dropdown"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "النطاق والاجتياز",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EduInk,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            EduPill(
+                                text = "كل الدروس (${scopedBankQuestions.size})",
+                                active = scopeSelected == "ALL_SCOPE",
+                                onClick = {
+                                    onlyLessonPassQuiz = false
+                                    onlyCurrentLesson = false
+                                },
+                                testTag = "qb_filter_scope_all"
+                            )
+                            if (selectedLesson != null) {
+                                EduPill(
+                                    text = "الدرس الحالي",
+                                    active = scopeSelected == "CURRENT_LESSON",
+                                    onClick = {
+                                        onlyLessonPassQuiz = false
+                                        onlyCurrentLesson = true
+                                    },
+                                    testTag = "qb_filter_current_lesson"
+                                )
+                            }
+                            EduPill(
+                                text = "اختبار الاجتياز (${selectedPassQuizAllLessons.size})",
+                                active = scopeSelected == "PASS_QUIZ",
+                                onClick = {
+                                    onlyLessonPassQuiz = true
+                                    onlyCurrentLesson = false
+                                },
+                                testTag = "qb_filter_pass_quiz_only"
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.testTag("qb_type_filter_dropdown"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "نوع السؤال",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EduInk,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            EduPill(
+                                text = "كل الأنواع",
+                                active = selectedType == null,
+                                onClick = { selectedTypeName = "" },
+                                testTag = "qb_type_all"
+                            )
+                            QuestionType.entries.forEach { t ->
+                                EduPill(
+                                    text = t.labelAr,
+                                    active = selectedType == t,
+                                    onClick = { selectedTypeName = if (selectedType == t) "" else t.name },
+                                    testTag = "qb_type_${t.id}"
+                                )
+                            }
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.testTag("qb_difficulty_filter_dropdown"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "مستوى الصعوبة",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EduInk,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            EduPill(
+                                text = "كل المستويات",
+                                active = selectedDifficulty == null,
+                                onClick = { selectedDifficultyName = "" },
+                                testTag = "qb_diff_all"
+                            )
+                            QuestionDifficulty.entries.forEach { d ->
+                                EduPill(
+                                    text = d.labelAr,
+                                    active = selectedDifficulty == d,
+                                    onClick = { selectedDifficultyName = if (selectedDifficulty == d) "" else d.name },
+                                    testTag = "qb_diff_${d.name.lowercase()}"
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "مستوى بلوم المعرفي",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = EduInk,
+                        fontWeight = FontWeight.Bold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        EduPill(
+                            text = "الكل",
+                            active = selectedBloomId.isBlank(),
+                            onClick = { selectedBloomId = "" },
+                            testTag = "qb_sheet_bloom_all"
+                        )
+                        com.example.model.BloomLevel.entries.forEach { level ->
+                            EduPill(
+                                text = level.labelAr,
+                                active = selectedBloomId == level.id,
+                                onClick = { selectedBloomId = if (selectedBloomId == level.id) "" else level.id },
+                                testTag = "qb_sheet_bloom_${level.id}"
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = EduLine)
+                Button(
+                    onClick = { showFiltersSheet = false },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = EduGreenDark, contentColor = EduWhite),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp)
+                        .minimumInteractiveComponentSize()
+                        .testTag("qb_filters_sheet_apply_button")
+                ) {
+                    Text("عرض النتائج (${filtered.size})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 }
             }
         }

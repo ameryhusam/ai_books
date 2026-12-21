@@ -3558,7 +3558,9 @@ class MainViewModel(
         val selected = ConceptMasteryEngine.selectReinforcementQuestions(
             questions = questions,
             attempts = attempts,
-            targetConceptTag = conceptTag
+            targetConceptTag = conceptTag,
+            approvedConcepts = workspaceConcepts.value,
+            questionConceptMappings = workspaceQuestionConceptMappings.value
         ).take(12)
         if (selected.isEmpty()) {
             _uiState.update {

@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -101,6 +105,12 @@ import com.example.ui.theme.EduRed
 import com.example.ui.theme.EduSpacing
 import com.example.ui.theme.EduWhite
 
+private enum class AdminDashboardTab(val labelAr: String, val tagSuffix: String) {
+    CLASSES("الصفوف", "classes"),
+    STUDENTS("الطلاب", "students"),
+    PARENTS("أولياء الأمور", "parents")
+}
+
 private enum class StudentRosterFilter {
     ALL,
     UNASSIGNED,
@@ -132,8 +142,15 @@ fun AdminDashboardScreen(
     onDeleteParent: (parentUserId: String) -> Unit = {},
     onToggleParentStudentLink: (parentUserId: String, studentUserId: String) -> Unit = { _, _ -> },
     gradeNamesByKey: Map<String, String> = emptyMap(),
+    onOpenGlobalSearch: (() -> Unit)? = null,
+    onExportLearningReport: (() -> Unit)? = null,
+    onOpenLibrary: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    var activeTabName by rememberSaveable { mutableStateOf(AdminDashboardTab.CLASSES.name) }
+    val activeTab = remember(activeTabName) {
+        runCatching { AdminDashboardTab.valueOf(activeTabName) }.getOrDefault(AdminDashboardTab.CLASSES)
+    }
     var classQuery by rememberSaveable { mutableStateOf("") }
     var studentFilterName by rememberSaveable { mutableStateOf(StudentRosterFilter.ALL.name) }
     val studentFilter = remember(studentFilterName) {
@@ -189,25 +206,31 @@ fun AdminDashboardScreen(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
+        // 8.dp Grid System: 16.dp horizontal padding and 16.dp vertical spacing between main sections
         LazyColumn(
             modifier = Modifier
                 .widthIn(max = 1040.dp)
                 .fillMaxSize()
                 .testTag("admin_dashboard_list"),
-            contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = EduSpacing.md, vertical = EduSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(EduSpacing.md)
         ) {
             item(key = "admin_hero") {
                 AdminHeroCard(
                     onOpenAddClass = { showAddClassDialog = true },
-                    onBindDirectFolder = onBindDirectFolder
+                    onBindDirectFolder = onBindDirectFolder,
+                    onOpenGlobalSearch = onOpenGlobalSearch,
+                    onExportLearningReport = onExportLearningReport
                 )
             }
 
+            // Equal-height 3 stat cards using IntrinsicSize.Max + min 110.dp height
             item(key = "admin_kpi_row") {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(EduSpacing.sm)
                 ) {
                     AdminStatCard(
                         value = workspaces.size.toString(),
@@ -215,6 +238,7 @@ fun AdminDashboardScreen(
                         accent = EduGreenDark,
                         modifier = Modifier
                             .weight(1f)
+                            .fillMaxHeight()
                             .testTag("admin_kpi_classes")
                     )
                     AdminStatCard(
@@ -223,6 +247,7 @@ fun AdminDashboardScreen(
                         accent = EduPurple,
                         modifier = Modifier
                             .weight(1f)
+                            .fillMaxHeight()
                             .testTag("admin_kpi_students")
                     )
                     AdminStatCard(
@@ -231,21 +256,113 @@ fun AdminDashboardScreen(
                         accent = if (unassignedLearners.isNotEmpty()) EduOrange else EduGreen,
                         modifier = Modifier
                             .weight(1f)
+                            .fillMaxHeight()
                             .testTag("admin_kpi_unassigned")
                     )
                 }
             }
 
-            item(key = "admin_pdf_textbook_picker") {
-                LocalPdfTextbookPickerCard(
-                    userRole = UserRole.ADMIN,
-                    hasActiveAiProvider = hasActiveAiProvider,
-                    isBusy = isBusy,
-                    compact = true,
-                    onPickPdf = onPickLocalTextbookPdf,
-                    cardTestTag = "admin_local_pdf_picker_card",
-                    ctaTestTag = "admin_local_pdf_picker_button"
-                )
+            item(key = "admin_tabs") {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = EduWhite,
+                    border = BorderStroke(1.dp, EduLine),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_tabs_bar")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        AdminDashboardTab.entries.forEach { tab ->
+                            val selected = activeTab == tab
+                            val count = when (tab) {
+                                AdminDashboardTab.CLASSES -> workspaces.size
+                                AdminDashboardTab.STUDENTS -> availableLearners.size
+                                AdminDashboardTab.PARENTS -> availableParents.size
+                            }
+                            Surface(
+                                onClick = { activeTabName = tab.name },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) EduGreenDark else EduWhite,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("admin_tab_${tab.tagSuffix}")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${tab.labelAr} ($count)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) EduWhite else EduInk,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (activeTab == AdminDashboardTab.CLASSES) {
+            if (onOpenLibrary != null) {
+                item(key = "admin_library_shortcut") {
+                    Surface(
+                        onClick = onOpenLibrary,
+                        shape = RoundedCornerShape(14.dp),
+                        color = EduWhite,
+                        border = BorderStroke(1.dp, EduLine),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("admin_open_library_shortcut")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOpen,
+                                contentDescription = null,
+                                tint = EduGreenDark,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "استيراد الكتب وفهرستها في المكتبة",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = EduInk,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "المكتبة هي المصدر الموحد لاستيراد ملفات PDF وإدارة المناهج.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EduMuted
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                item(key = "admin_pdf_textbook_picker") {
+                    LocalPdfTextbookPickerCard(
+                        userRole = UserRole.ADMIN,
+                        hasActiveAiProvider = hasActiveAiProvider,
+                        isBusy = isBusy,
+                        compact = true,
+                        onPickPdf = onPickLocalTextbookPdf,
+                        cardTestTag = "admin_local_pdf_picker_card",
+                        ctaTestTag = "admin_local_pdf_picker_button"
+                    )
+                }
             }
 
             if (bookContentProgress.isNotEmpty()) {
@@ -257,47 +374,22 @@ fun AdminDashboardScreen(
                 }
             }
 
+            // Single Primary CTA lives in AdminHeroCard; header stays uncluttered without duplicate add button
             item(key = "classes_header") {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "الصفوف والفصول الدراسية (${workspaces.size})",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = EduInk
-                        )
-                        Text(
-                            text = "استعرض الصفوف المتاحة، أضف صفّاً جديداً، أو عيّن الطلاب مباشرة لكل صف.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EduMuted
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { showAddClassDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.6f)),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("admin_header_add_class_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "إضافة صف جديد",
-                            tint = EduGreenDark,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "صف جديد",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = EduGreenDark,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    Text(
+                        text = "الصفوف والفصول الدراسية (${workspaces.size})",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = EduInk
+                    )
+                    Text(
+                        text = "استعرض الصفوف المتاحة، أضف صفّاً جديداً، أو عيّن الطلاب مباشرة لكل صف.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EduMuted
+                    )
                 }
             }
 
@@ -329,6 +421,7 @@ fun AdminDashboardScreen(
 
             if (filteredClasses.isEmpty()) {
                 item(key = "classes_empty") {
+                    // Centered empty state: icon, clear text, 12.dp breathing room, and direct action buttons
                     EduPanel(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -336,19 +429,29 @@ fun AdminDashboardScreen(
                         borderColor = EduGreen.copy(alpha = 0.25f)
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = EduSpacing.xs),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(EduSpacing.sm)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.School,
-                                contentDescription = null,
-                                tint = EduGreenDark,
-                                modifier = Modifier.size(34.dp)
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = EduMint,
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.School,
+                                        contentDescription = null,
+                                        tint = EduGreenDark,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                            }
                             Text(
                                 text = if (workspaces.isEmpty()) "لا توجد صفوف دراسية مضافة بعد" else "لا توجد نتائج مطابقة للبحث",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = EduInk,
                                 textAlign = TextAlign.Center
                             )
@@ -358,7 +461,8 @@ fun AdminDashboardScreen(
                                 color = EduMuted,
                                 textAlign = TextAlign.Center
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(EduSpacing.sm)) {
                                 Button(
                                     onClick = { showAddClassDialog = true },
                                     colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
@@ -367,7 +471,7 @@ fun AdminDashboardScreen(
                                         .testTag("admin_empty_add_class_button")
                                 ) {
                                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text("إضافة صف")
                                 }
                                 OutlinedButton(
@@ -375,7 +479,7 @@ fun AdminDashboardScreen(
                                     modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
                                     Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text("ربط مجلد")
                                 }
                             }
@@ -434,7 +538,9 @@ fun AdminDashboardScreen(
                     }
                 }
             }
+            } // End CLASSES tab
 
+            if (activeTab == AdminDashboardTab.STUDENTS) {
             item(key = "students_header") {
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
@@ -442,10 +548,13 @@ fun AdminDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Text(
                             text = "توزيع الطلاب على الصفوف (${availableLearners.size})",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = EduInk
                         )
                         Text(
@@ -454,6 +563,8 @@ fun AdminDashboardScreen(
                             color = EduMuted
                         )
                     }
+                    // 12.dp spacer prevents crowding between description text and action button
+                    Spacer(modifier = Modifier.width(EduSpacing.sm))
                     OutlinedButton(
                         onClick = { showAddStudentDialog = true },
                         shape = RoundedCornerShape(12.dp),
@@ -569,7 +680,9 @@ fun AdminDashboardScreen(
                     )
                 }
             }
+            } // End STUDENTS tab
 
+            if (activeTab == AdminDashboardTab.PARENTS) {
             item(key = "parents_header") {
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
@@ -577,10 +690,13 @@ fun AdminDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Text(
                             text = "أولياء الأمور والربط بالطلاب (${availableParents.size})",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = EduInk
                         )
                         Text(
@@ -589,6 +705,7 @@ fun AdminDashboardScreen(
                             color = EduMuted
                         )
                     }
+                    Spacer(modifier = Modifier.width(EduSpacing.sm))
                     OutlinedButton(
                         onClick = { showAddParentDialog = true },
                         shape = RoundedCornerShape(12.dp),
@@ -626,6 +743,7 @@ fun AdminDashboardScreen(
                     onDeleteParent = { onDeleteParent(parent.userId) }
                 )
             }
+            } // End PARENTS tab
         }
     }
 
@@ -734,7 +852,9 @@ fun AdminDashboardScreen(
 @Composable
 private fun AdminHeroCard(
     onOpenAddClass: () -> Unit,
-    onBindDirectFolder: () -> Unit
+    onBindDirectFolder: () -> Unit,
+    onOpenGlobalSearch: (() -> Unit)? = null,
+    onExportLearningReport: (() -> Unit)? = null
 ) {
     Surface(
         modifier = Modifier
@@ -776,20 +896,59 @@ private fun AdminHeroCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AdminPanelSettings,
-                        contentDescription = null,
-                        tint = EduHeroKicker,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "EDU MINI • ADMIN CONTROL CENTER",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = EduHeroKicker
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AdminPanelSettings,
+                            contentDescription = null,
+                            tint = EduHeroKicker,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "مركز إدارة الصفوف والأسر",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EduHeroKicker
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (onOpenGlobalSearch != null) {
+                            IconButton(
+                                onClick = onOpenGlobalSearch,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("admin_global_search_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "البحث الشامل",
+                                    tint = EduWhite,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        if (onExportLearningReport != null) {
+                            IconButton(
+                                onClick = onExportLearningReport,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("admin_export_report_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Assessment,
+                                    contentDescription = "تصدير تقرير التعلم",
+                                    tint = EduWhite,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
                 }
                 Text(
                     text = "لوحة تحكم مدير النظام",
@@ -836,6 +995,7 @@ private fun AdminHeroCard(
     }
 }
 
+// Equalized stat card: min 110.dp height, 16.dp padding, horizontally aligned value & maxLines=2 label
 @Composable
 private fun AdminStatCard(
     value: String,
@@ -844,27 +1004,38 @@ private fun AdminStatCard(
     modifier: Modifier = Modifier
 ) {
     EduPanel(
-        modifier = modifier,
+        modifier = modifier.heightIn(min = 110.dp),
         accentColor = accent,
         borderColor = accent.copy(alpha = 0.30f),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 14.dp)
+        contentPadding = PaddingValues(EduSpacing.md)
     ) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-            color = accent,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = EduMuted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 74.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                color = accent,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = EduMuted,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 

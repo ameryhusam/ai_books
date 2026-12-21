@@ -372,11 +372,13 @@ class AuditFixesRegressionTest {
         }
 
         composeRule.onNodeWithTag("settings_lazy_list")
-            .performScrollToNode(hasAnyDescendant(hasText("مكتبة قوالب الأوامر (2)")))
-        composeRule.onNodeWithText("مكتبة قوالب الأوامر (2)").performScrollTo().performClick()
+            .performScrollToNode(hasTestTag("settings_group_prompt_templates"))
+        composeRule.onNodeWithTag("settings_group_prompt_templates").performClick()
         composeRule.waitForIdle()
 
         // By default newTplTask is EXPLANATION (unlocked) -> schema input exists
+        composeRule.onNodeWithTag("settings_lazy_list")
+            .performScrollToNode(hasAnyDescendant(hasTestTag("new_template_response_schema_input")))
         composeRule.onNodeWithTag("new_template_response_schema_input").assertExists()
 
         // Edit the contract-locked INTERACTIVE_LESSON template -> schema & mapping inputs hidden
