@@ -3,11 +3,11 @@ package com.example.data.ai
 import com.example.data.repository.QuestionBankEngine
 import com.example.domain.quiz.LessonQuizSourcePolicy
 import com.example.model.LessonRef
+import com.example.model.QuestionContentPayload
 import com.example.model.QuestionItem
 import com.example.model.QuestionSourceType
 import com.example.model.QuestionType
 import com.example.model.SourceQuestionPayload
-import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -49,7 +49,8 @@ object LessonPassQuizCurationContextBuilder {
     fun build(
         lesson: LessonRef,
         lessonQuestions: List<QuestionItem>,
-        sourceQuestionsDraftContent: String = ""
+        sourceQuestionsDraftContent: String = "",
+        generatedQuestionsDraftContent: String = ""
     ): LessonPassQuizCandidateContext {
         val scopedQuestions = lessonQuestions.filter { question ->
             question.bookKey == lesson.bookKey &&
@@ -89,7 +90,8 @@ object LessonPassQuizCurationContextBuilder {
                         prompt = question.prompt,
                         options = question.options,
                         sourcePages = question.sourcePages.orEmpty(),
-                        note = "مؤهل حالياً وفق سياسة الاجتياز."
+                        note = "مؤهل حالياً وفق سياسة الاجتياز.",
+                        fingerprint = question.fingerprint
                     )
                     !question.reviewed || question.correctAnswer.isBlank() -> Candidate(
                         ref = ref,
@@ -99,7 +101,8 @@ object LessonPassQuizCurationContextBuilder {
                         prompt = question.prompt,
                         options = question.options,
                         sourcePages = question.sourcePages.orEmpty(),
-                        note = ineligibilityReason
+                        note = ineligibilityReason,
+                        fingerprint = question.fingerprint
                     )
                     else -> null
                 }
@@ -107,10 +110,14 @@ object LessonPassQuizCurationContextBuilder {
             .toList()
 
         val existingFingerprints = scopedQuestions.mapNotNull { it.fingerprint.takeIf(String::isNotBlank) }.toSet()
-        val stagedCandidates = parseStagedSourceCandidates(
+        val stagedSourceCandidates = parseStagedSourceCandidates(
             lesson = lesson,
             rawText = sourceQuestionsDraftContent
-        ).filterNot { it.fingerprint in existingFingerprints }
+        )
+        val stagedGeneratedCandidates = parseGeneratedDraftCandidates(generatedQuestionsDraftContent)
+        val stagedCandidates = (stagedSourceCandidates + stagedGeneratedCandidates)
+            .filterNot { it.fingerprint in existingFingerprints }
+            .distinctBy { it.fingerprint }
 
         val candidates = (bankCandidates + stagedCandidates)
             .distinctBy { it.ref }
@@ -142,7 +149,7 @@ object LessonPassQuizCurationContextBuilder {
             appendLine()
             if (approvedBookQuestionIds.isNotEmpty()) {
                 appendLine("معرفات أسئلة الكتاب المعتمدة المتاحة لـ bookQuestionIds:")
-                approvedBookQuestionIds.forEach { appendLine("- ").appendLine(it) }
+                approvedBookQuestionIds.forEach { append("- ").appendLine(it) }
                 appendLine()
             }
             if (candidates.isEmpty()) {
@@ -222,7 +229,47 @@ object LessonPassQuizCurationContextBuilder {
                 prompt = question.prompt,
                 options = question.options,
                 sourcePages = question.sourcePages.orEmpty(),
-                note = "يلزم استيراد السؤال ومراجعة الإجابة واعتماده قبل إمكان اختياره لاختبار الاجتياز."
+                note = "يلزم استيراد السؤال ومراجعة الإجابة واعتماده قبل إمكان اختياره لاختبار الاجتياز.",
+                fingerprint = question.fingerprint
+            )
+        }
+    }
+
+    private fun parseGeneratedDraftCandidates(rawText: String): List<Candidate> {
+        if (rawText.isBlank()) return emptyList()
+        val payloads = runCatching {
+            val cleaned = rawText.trim()
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            val root = json.parseToJsonElement(cleaned) as? JsonObject ?: return@runCatching emptyList()
+            val array = root["questions"] as? JsonArray ?: return@runCatching emptyList()
+            array.map { json.decodeFromJsonElement<QuestionContentPayload>(it) }
+        }.getOrDefault(emptyList())
+
+        return payloads.mapNotNull { payload ->
+            val type = QuestionType.entries.firstOrNull { it.id.equals(payload.type, ignoreCase = true) }
+                ?: return@mapNotNull null
+            if (type !in supportedTypes || payload.prompt.isBlank()) return@mapNotNull null
+            if (type == QuestionType.MCQ && payload.options.size < 2) return@mapNotNull null
+            if (type == QuestionType.TRUE_FALSE && payload.options.isNotEmpty() && payload.options.size != 2) {
+                return@mapNotNull null
+            }
+            val fingerprint = QuestionBankEngine.computeFingerprint(payload.prompt)
+            if (fingerprint.isBlank()) return@mapNotNull null
+            val pageFingerprint = QuestionBankEngine.computeFingerprint(payload.sourcePages)
+                .ifBlank { "no-page" }
+            Candidate(
+                ref = "generated:$fingerprint:$pageFingerprint",
+                sourceLabel = "مسودة بنك أسئلة مولّدة بالذكاء الاصطناعي — لم تُعتمد بعد",
+                categoryLabel = "AI_GENERATED",
+                status = "PENDING_REVIEW",
+                prompt = payload.prompt,
+                options = payload.options,
+                sourcePages = payload.sourcePages,
+                note = "يلزم اعتماد مسودة السؤال ومراجعته قبل إمكان اختياره لاختبار الاجتياز.",
+                fingerprint = fingerprint
             )
         }
     }
@@ -250,6 +297,7 @@ object LessonPassQuizCurationContextBuilder {
         val prompt: String,
         val options: List<String>,
         val sourcePages: String,
-        val note: String
+        val note: String,
+        val fingerprint: String
     )
 }
