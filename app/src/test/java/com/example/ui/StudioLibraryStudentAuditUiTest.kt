@@ -310,8 +310,8 @@ class StudioLibraryStudentAuditUiTest {
         composeRule.onNodeWithTag("studio_single_lesson_full_panel").assertIsDisplayed()
         composeRule.onNodeWithText("مسار التأليف المتكامل للدرس ($stagesCount مرحلة)").assertIsDisplayed()
 
+        composeRule.onNodeWithTag("studio_sticky_generate_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("generate_button")
-            .performScrollTo()
             .assertIsDisplayed()
         composeRule.onNodeWithText("بدء دورة التأليف المتكاملة للدرس ($stagesCount)").assertIsDisplayed()
         composeRule.onNodeWithText("بدء دورة التأليف المتكاملة للدرس (15)").assertDoesNotExist()

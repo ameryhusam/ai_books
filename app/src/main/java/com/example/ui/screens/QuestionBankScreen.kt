@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
@@ -161,7 +162,8 @@ fun QuestionBankScreen(
     questionStats: Map<String, QuestionMasteryStats> = emptyMap(),
     selectedLesson: LessonRef?,
     hasWorkspace: Boolean,
-    onAddManualQuestion: (QuestionType, String, List<String>, String, String, QuestionDifficulty, String) -> Unit,
+    // Legacy callback retained as default no-op for backward compatibility; prefer onAddManualQuestionWithBloom.
+    onAddManualQuestion: (QuestionType, String, List<String>, String, String, QuestionDifficulty, String) -> Unit = { _, _, _, _, _, _, _ -> },
     onUpdateQuestion: (String, QuestionType, String, List<String>, String, String, QuestionDifficulty, String, Boolean) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     onAddManualQuestionWithBloom: ((QuestionType, String, List<String>, String, String, QuestionDifficulty, String, String, List<com.example.model.RubricCriterion>) -> Unit)? = null,
     onUpdateQuestionWithBloom: ((String, QuestionType, String, List<String>, String, String, QuestionDifficulty, String, Boolean, String, List<com.example.model.RubricCriterion>) -> Unit)? = null,
@@ -204,7 +206,9 @@ fun QuestionBankScreen(
     workspaces: List<WorkspaceSummary> = emptyList(),
     onSelectWorkspace: (String) -> Unit = {},
     gradeNamesByKey: Map<String, String> = emptyMap(),
-    subjectNamesByKey: Map<String, String> = emptyMap()
+    subjectNamesByKey: Map<String, String> = emptyMap(),
+    onOpenGlobalSearch: (() -> Unit)? = null,
+    onGenerateConceptRemediation: ((String?, TaskType) -> Unit)? = null
 ) {
     var activeTab by rememberSaveable { mutableIntStateOf(0) } // 0: Questions, 1: Assessments
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -559,19 +563,39 @@ fun QuestionBankScreen(
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                 }
-                                if (duplicatesCount > 0) {
-                                    Surface(
-                                        shape = RoundedCornerShape(20.dp),
-                                        color = EduOrange.copy(alpha = 0.24f),
-                                        border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.7f))
-                                    ) {
-                                        Text(
-                                            text = "تكرار: $duplicatesCount",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = EduWhite,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (duplicatesCount > 0) {
+                                        Surface(
+                                            shape = RoundedCornerShape(20.dp),
+                                            color = EduOrange.copy(alpha = 0.24f),
+                                            border = BorderStroke(1.dp, EduOrange.copy(alpha = 0.7f))
+                                        ) {
+                                            Text(
+                                                text = "تكرار: $duplicatesCount",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduWhite,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                    if (onOpenGlobalSearch != null) {
+                                        IconButton(
+                                            onClick = onOpenGlobalSearch,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("question_bank_global_search_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Search,
+                                                contentDescription = "بحث شامل",
+                                                tint = EduWhite,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1728,7 +1752,10 @@ fun QuestionBankScreen(
                                         Text(concept.description, style = MaterialTheme.typography.bodySmall, color = EduMuted)
                                     }
                                     Text("دليل المصدر: ${concept.sourceEvidence}", style = MaterialTheme.typography.bodySmall, color = EduInk)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
                                         if (concept.reviewStatus == "DRAFT") {
                                             OutlinedButton(
                                                 onClick = { onApproveConcept(concept.id) },
@@ -1743,6 +1770,27 @@ fun QuestionBankScreen(
                                                     .minimumInteractiveComponentSize()
                                                     .testTag("map_concept_questions_${concept.id}")
                                             ) { Text("ربط بالأسئلة") }
+                                            if (onGenerateConceptRemediation != null) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        onGenerateConceptRemediation(
+                                                            concept.conceptKey.ifBlank { concept.title },
+                                                            TaskType.REMEDIATION
+                                                        )
+                                                    },
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .testTag("qb_remediate_concept_${concept.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.AutoAwesome,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text("توليد علاج")
+                                                }
+                                            }
                                         }
                                     }
                                 }

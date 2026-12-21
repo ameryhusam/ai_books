@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.LayoutDirection
@@ -228,9 +229,7 @@ class StudentUiSeparationAndNavigationTest {
         composeRule.onNodeWithTag("student_home_scroll")
             .performScrollToNode(hasTestTag("student_home_assessments_link_card"))
         composeRule.onNodeWithTag("student_home_assessments_link_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("student_home_scroll")
-            .performScrollToNode(hasTestTag("student_home_reinforcement_link_card"))
-        composeRule.onNodeWithTag("student_home_reinforcement_link_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("student_home_open_reinforcement_button").assertIsDisplayed()
 
         // Cross-links emit exact navigation intents
         composeRule.onNodeWithTag("student_home_open_assessments_button").performClick()
@@ -388,15 +387,19 @@ class StudentUiSeparationAndNavigationTest {
         }
 
         composeRule.onNodeWithTag("student_path_summary_card").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("zigzag_stage_node_${lesson1.lessonKey}").assertCountEquals(0)
+        composeRule.onNodeWithTag("student_path_scroll")
+            .performScrollToNode(hasTestTag("unit_header_${lesson1.unitKey}"))
+        composeRule.onNodeWithTag("unit_header_${lesson1.unitKey}").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("student_path_scroll")
             .performScrollToNode(hasTestTag("zigzag_stage_node_${lesson1.lessonKey}"))
         composeRule.onNodeWithTag("zigzag_stage_node_${lesson1.lessonKey}").assertIsDisplayed()
-        composeRule.onNodeWithTag("student_path_scroll")
-            .performScrollToNode(hasTestTag("dashboard_study_streak_card"))
-        composeRule.onNodeWithTag("dashboard_study_streak_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("student_path_scroll")
-            .performScrollToNode(hasTestTag("dashboard_badges_section"))
-        composeRule.onNodeWithTag("dashboard_badges_section").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("student_path_badges_chip").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dashboard_study_streak_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard_badges_section").performScrollTo().assertIsDisplayed()
 
         // Ensure Content & Assessment screens stay separate
         composeRule.onAllNodesWithTag("student_books_showcase_section").assertCountEquals(0)

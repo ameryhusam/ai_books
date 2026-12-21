@@ -46,7 +46,6 @@ import com.example.model.TaskType
 import com.example.model.UnitCompletionStatus
 import com.example.model.UserRole
 import com.example.model.WorkspaceSummary
-import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.ParentDashboardScreen
 import com.example.ui.screens.QuestionBankScreen
@@ -481,10 +480,14 @@ class ResponsiveRoleAndPolicyUiTest {
             }
         }
 
+        composeRule.onNodeWithTag("studio_screen_scroll")
+            .performScrollToNode(hasTestTag("studio_prompt_sources_button"))
         composeRule.onNodeWithTag("studio_prompt_sources_button").performClick()
         assertTrue(promptDialogOpened)
 
         // Switch to Output & Drafts tab -> CONTENT_REVIEW draft cannot be approved directly
+        composeRule.onNodeWithTag("studio_screen_scroll")
+            .performScrollToNode(hasTestTag("studio_tab_output"))
         composeRule.onNodeWithTag("studio_tab_output").performClick()
         composeRule.waitForIdle()
         composeRule.onAllNodesWithTag("approve_draft_${reviewDraft.id}").assertCountEquals(0)
@@ -541,38 +544,41 @@ class ResponsiveRoleAndPolicyUiTest {
         )
         var widthDp by mutableStateOf(320.dp)
         var heightDp by mutableStateOf(640.dp)
-        var reinforceClicked = false
+        var openedConceptsTab = false
 
         composeRule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 EduMiniTheme {
                     Box(modifier = Modifier.width(widthDp).height(heightDp)) {
-                        DashboardScreen(
+                        StudentHomeScreen(
                             summary = activeSummary,
-                            userRole = UserRole.ADMIN,
-                            onLaunchConceptReinforcement = { reinforceClicked = true }
+                            onOpenAssessments = { tab ->
+                                if (tab == com.example.model.StudentAssessmentsTab.CONCEPTS) {
+                                    openedConceptsTab = true
+                                }
+                            }
                         )
                     }
                 }
             }
         }
 
-        // Narrow phone (320x640): hero + KPI + weak-concept CTA must fit and click without clipping
+        // Narrow phone (320x640): hero + reinforcement CTA must fit and click without clipping
         composeRule.onNodeWithTag("dashboard_hero_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("dashboard_screen_scroll")
-            .performScrollToNode(hasTestTag("reinforce_concept_الكسور العشرية والعمليات الحسابية عليها"))
-        composeRule.onNodeWithTag("reinforce_concept_الكسور العشرية والعمليات الحسابية عليها")
+        composeRule.onNodeWithTag("student_home_scroll")
+            .performScrollToNode(hasTestTag("student_home_open_reinforcement_button"))
+        composeRule.onNodeWithTag("student_home_open_reinforcement_button")
             .assertIsDisplayed()
             .performClick()
-        assertTrue(reinforceClicked)
+        assertTrue(openedConceptsTab)
 
-        // Short landscape (640x360): hero card & showcase remain scrollable and visible
+        // Short landscape (640x360): hero card remains scrollable and visible
         composeRule.runOnIdle {
             widthDp = 640.dp
             heightDp = 360.dp
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("dashboard_screen_scroll")
+        composeRule.onNodeWithTag("student_home_scroll")
             .performScrollToNode(hasTestTag("dashboard_hero_card"))
         composeRule.onNodeWithTag("dashboard_hero_card").assertIsDisplayed()
     }

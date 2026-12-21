@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Login
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,15 +42,18 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -110,10 +116,13 @@ fun RoleEntryScreen(
     onAddParent: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val distinctGrades = workspaces.map { it.gradeKey.uppercase() }.distinct().sorted()
+    val distinctGrades = remember(workspaces) {
+        workspaces.map { it.gradeKey.uppercase() }.distinct().sorted()
+    }
     val hasAnyWorkspace = workspaces.isNotEmpty() || workspace != null
     var showAddLearnerDialog by remember { mutableStateOf(false) }
     var showAddParentDialog by remember { mutableStateOf(false) }
+    var showQuickSetupSheet by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -183,77 +192,59 @@ fun RoleEntryScreen(
                 }
             }
 
-            item(key = "workspace_status_card") {
-                EduPanel(
-                    modifier = Modifier.fillMaxWidth(),
-                    containerColor = if (hasAnyWorkspace) EduMint.copy(alpha = 0.55f) else EduWhite,
-                    borderColor = if (hasAnyWorkspace) EduGreen else EduLine
+            item(key = "workspace_status_compact") {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (hasAnyWorkspace) EduMint.copy(alpha = 0.5f) else EduWhite,
+                    border = BorderStroke(1.dp, if (hasAnyWorkspace) EduGreen else EduLine),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (hasAnyWorkspace) EduGreen else EduLilac,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (hasAnyWorkspace) Icons.Rounded.CheckCircle else Icons.Rounded.FolderOpen,
-                                    contentDescription = null,
-                                    tint = if (hasAnyWorkspace) EduWhite else EduPurple,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = when {
-                                    distinctGrades.size > 1 -> "الصفوف المهيأة (${distinctGrades.size}): ${distinctGrades.joinToString(" • ") { com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(it, gradeNamesByKey) }}"
-                                    workspace != null -> "الصف المرتبط: ${com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(workspace.gradeKey, gradeNamesByKey, workspace.title)}"
-                                    workspaces.isNotEmpty() -> "الصف المرتبط: ${com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(workspaces.first().gradeKey, gradeNamesByKey, workspaces.first().title)}"
-                                    else -> "لم يتم ربط مجلد الصف الدراسي بعد"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = EduInk
-                            )
-                            Text(
-                                text = when {
-                                    distinctGrades.size > 1 -> "يمكن لكل طالب الدخول إلى صفّه المسجّل فقط، بينما يدير النظام كل الصفوف."
-                                    workspace != null -> "${workspace.books.size} مادة • ${workspace.lessons.size} درس • قراءة مباشرة بدون نسخ أو أذونات"
-                                    workspaces.isNotEmpty() -> "تم ضبط مساحة العمل محلياً بدون نسخ للملفات."
-                                    else -> "اربط مجلد مساحة العمل المحلية مباشرة من الذاكرة (SAF بدون أذونات تخزين أو نسخ للملفات)."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = EduMuted
-                            )
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = onBindDirectFolder,
-                        enabled = !isBusy,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, EduGreen),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("entry_bind_folder_button")
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.FolderOpen,
+                            imageVector = if (hasAnyWorkspace) Icons.Rounded.CheckCircle else Icons.Rounded.FolderOpen,
                             contentDescription = null,
-                            tint = EduGreenDark,
+                            tint = if (hasAnyWorkspace) EduGreenDark else EduPurple,
                             modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (hasAnyWorkspace) "إضافة أو تحديث مجلد الصفوف الدراسية" else "ربط مجلد مساحة العمل محلياً (بدون نسخ)",
-                            color = EduGreenDark,
+                            text = when {
+                                distinctGrades.size > 1 -> "${distinctGrades.size} صفوف مهيأة"
+                                workspace != null -> CurriculumDisplayFormatter.gradeDisplayName(workspace.gradeKey, gradeNamesByKey, workspace.title)
+                                workspaces.isNotEmpty() -> CurriculumDisplayFormatter.gradeDisplayName(workspaces.first().gradeKey, gradeNamesByKey, workspaces.first().title)
+                                else -> "مساحة العمل غير مربوطة بعد"
+                            },
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
+                            color = EduInk,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
                         )
+                        TextButton(
+                            onClick = { showQuickSetupSheet = true },
+                            enabled = !isBusy,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("entry_quick_setup_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = null,
+                                tint = EduGreenDark,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "إعداد سريع",
+                                color = EduGreenDark,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -288,33 +279,12 @@ fun RoleEntryScreen(
                     testTag = "enter_as_learner_button",
                     extraContent = {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "اختر حساب الطالب:",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = EduInk,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                TextButton(
-                                    onClick = { showAddLearnerDialog = true },
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("entry_add_learner_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        tint = EduGreenDark,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("إضافة طالب", color = EduGreenDark, fontWeight = FontWeight.Bold)
-                                }
-                            }
+                            Text(
+                                text = "اختر حساب الطالب:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = EduInk,
+                                fontWeight = FontWeight.Bold
+                            )
                             if (availableLearners.isNotEmpty()) {
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -410,33 +380,12 @@ fun RoleEntryScreen(
                     testTag = "enter_as_parent_button",
                     extraContent = {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "حساب ولي الأمر:",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = EduInk,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                TextButton(
-                                    onClick = { showAddParentDialog = true },
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("entry_add_parent_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        tint = EduGreenDark,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("إضافة ولي أمر", color = EduGreenDark, fontWeight = FontWeight.Bold)
-                                }
-                            }
+                            Text(
+                                text = "حساب ولي الأمر:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = EduInk,
+                                fontWeight = FontWeight.Bold
+                            )
                             if (availableParents.size > 1 || linkedIds.isNotEmpty() || activeParent.userId != ParentProfile.DEFAULT_PARENT_ID) {
                                 if (availableParents.size > 1) {
                                     FlowRow(
@@ -546,6 +495,91 @@ fun RoleEntryScreen(
                             fontWeight = FontWeight.Bold
                         )
                     }
+                }
+            }
+        }
+    }
+
+    if (showQuickSetupSheet) {
+        val quickSetupSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showQuickSetupSheet = false },
+            sheetState = quickSetupSheetState,
+            containerColor = EduWhite
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+                    .testTag("entry_quick_setup_sheet"),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "إعداد سريع لمساحة العمل والحسابات",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = EduInk,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "اربط مجلد الصفوف أو أضف حساب طالب/ولي أمر جديد. لإدارة الصفوف والربط الكامل ادخل لوحة الإدارة.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EduMuted
+                )
+                HorizontalDivider(color = EduLine)
+                OutlinedButton(
+                    onClick = {
+                        showQuickSetupSheet = false
+                        onBindDirectFolder()
+                    },
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, EduGreen),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("entry_bind_folder_button")
+                ) {
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (hasAnyWorkspace) "إضافة أو تحديث مجلد الصفوف" else "ربط مجلد مساحة العمل",
+                        color = EduGreenDark,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        showQuickSetupSheet = false
+                        showAddLearnerDialog = true
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, EduLine),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("entry_add_learner_button")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("إضافة طالب جديد", color = EduInk, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = {
+                        showQuickSetupSheet = false
+                        showAddParentDialog = true
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, EduLine),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("entry_add_parent_button")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("إضافة ولي أمر جديد", color = EduInk, fontWeight = FontWeight.Bold)
                 }
             }
         }

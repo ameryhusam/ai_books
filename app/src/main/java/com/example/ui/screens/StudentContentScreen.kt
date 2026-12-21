@@ -117,6 +117,7 @@ fun StudentContentScreen(
 ) {
     var selectedSubjectKey by rememberSaveable { mutableStateOf("") }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var booksStripExpanded by rememberSaveable { mutableStateOf(true) }
 
     val subjects = remember(summary.bookProgress, subjectNamesByKey) {
         SubjectCatalogNormalizer.deduplicateSubjects(
@@ -429,27 +430,79 @@ fun StudentContentScreen(
                         }
 
                         item(key = "student_books_showcase") {
-                            StudentBooksShowcaseSection(
-                                bookProgress = summary.bookProgress,
-                                bookCoversByKey = bookCoversByKey,
-                                workspaceRootPath = workspaceRootPath,
-                                selectedSubjectKey = selectedSubjectKey,
-                                selectedBookKey = effectiveSelectedBookKey,
-                                subjectNamesByKey = subjectNamesByKey,
-                                componentsBySubject = componentsBySubject,
-                                onSelectSubject = { subjectKey ->
-                                    selectedSubjectKey = subjectKey
-                                    val matchesStill = filteredBooks.any { it.book.bookKey == selectedBookKey }
-                                    if (!matchesStill) {
+                            if (booksStripExpanded) {
+                                StudentBooksShowcaseSection(
+                                    bookProgress = summary.bookProgress,
+                                    bookCoversByKey = bookCoversByKey,
+                                    workspaceRootPath = workspaceRootPath,
+                                    selectedSubjectKey = selectedSubjectKey,
+                                    selectedBookKey = effectiveSelectedBookKey,
+                                    subjectNamesByKey = subjectNamesByKey,
+                                    componentsBySubject = componentsBySubject,
+                                    onSelectSubject = { subjectKey ->
+                                        selectedSubjectKey = subjectKey
+                                        val matchesStill = filteredBooks.any { it.book.bookKey == selectedBookKey }
+                                        if (!matchesStill) {
+                                            onSelectBook("")
+                                        }
+                                    },
+                                    onSelectBook = { bookKey -> onSelectBook(bookKey) },
+                                    onClearFilters = {
+                                        selectedSubjectKey = ""
                                         onSelectBook("")
+                                    },
+                                    onCollapseShowcase = { booksStripExpanded = false }
+                                )
+                            } else {
+                                val selectedBookTitle = filteredBooks.firstOrNull {
+                                    it.book.bookKey == effectiveSelectedBookKey
+                                }?.book?.title ?: "كل الكتب (${filteredBooks.size})"
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = EduWhite,
+                                    border = BorderStroke(1.dp, EduLine),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("student_content_compact_books_bar")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "الكتاب المحدد",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EduMuted
+                                            )
+                                            Text(
+                                                text = selectedBookTitle,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = EduInk,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = { booksStripExpanded = true },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("student_content_toggle_books_button")
+                                        ) {
+                                            Text(
+                                                text = "تغيير الكتاب (${summary.bookProgress.size})",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = EduGreenDark,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                     }
-                                },
-                                onSelectBook = { bookKey -> onSelectBook(bookKey) },
-                                onClearFilters = {
-                                    selectedSubjectKey = ""
-                                    onSelectBook("")
                                 }
-                            )
+                            }
                         }
 
                         if (visibleUnits.isEmpty()) {

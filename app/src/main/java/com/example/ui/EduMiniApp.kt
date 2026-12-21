@@ -154,7 +154,6 @@ import com.example.ui.components.StudentStudyDialog
 import com.example.ui.components.rememberLocalPdfTextbookPickerLauncher
 import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.ConceptReinforcementQuizDialog
-import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.LearnerMasteryScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.ParentDashboardScreen
@@ -482,6 +481,12 @@ private fun AuthenticatedEduMiniContent(
     onSignOut: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var requestedSettingsSubScreen by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.page) {
+        if (state.page != AppPage.SETTINGS && requestedSettingsSubScreen != null) {
+            requestedSettingsSubScreen = null
+        }
+    }
     val dashboardState by viewModel.studentDashboardState.collectAsStateWithLifecycle()
     val lessonDrafts by viewModel.lessonDrafts.collectAsStateWithLifecycle()
     val lessonPackages by viewModel.lessonPackages.collectAsStateWithLifecycle()
@@ -849,55 +854,15 @@ private fun AuthenticatedEduMiniContent(
                                         onSwitchToRoleEntry = viewModel::switchToRoleEntry
                                     )
                                 } else {
-                                    DashboardScreen(
-                                        summary = canonicalDashboardSummary,
-                                        userRole = state.userRole,
-                                        dashboardState = dashboardState,
-                                        bookContentProgress = bookContentProgress,
-                                        conceptMasterySummaries = conceptSummaries,
-                                        learningProgressReport = learningProgressReport,
-                                        onExportLearningReport = { exportLearningReportLauncher.launch("تقرير_متابعة_التعلم.md") },
-                                        activeLearner = state.activeLearner,
-                                        availableLearners = state.availableLearners,
-                                        availableGrades = state.availableBoundGrades,
-                                        gradeNamesByKey = state.curriculumGrades,
-                                        subjectNamesByKey = state.curriculumSubjects,
-                                        componentsBySubject = state.curriculumComponentsBySubject,
-                                        learningObjectives = workspaceLearningObjectives,
-                                        assessments = workspaceAssessments,
-                                        assessmentAttempts = workspaceAttempts,
-                                        workspaceQuestions = workspaceQuestions,
-                                        questionStats = questionStats,
-                                        onRecordAssessmentAttempt = viewModel::recordAssessmentAttempt,
-                                        selectedBookFilterKey = dashboardState.selectedBookKey,
-                                        bookmarkedLessons = bookmarkedLessons,
-                                        bookCoversByKey = bookCoversByKey,
-                                        workspaceRootPath = state.workspace?.rootPath,
-                                        onSelectLearner = viewModel::selectLearnerProfile,
-                                        onAddLearner = viewModel::addLearnerProfile,
-                                        onSelectBookFilter = viewModel::selectDashboardBookFilter,
-                                        onSelectLessonFilter = viewModel::selectDashboardLessonFilter,
-                                        onToggleUnitExpanded = viewModel::toggleDashboardUnitExpanded,
-                                        onToggleAllUnitsExpanded = viewModel::toggleExpandCollapseAllDashboardUnits,
-                                        onDismissCompletedUnitBanner = viewModel::dismissCompletedUnitBanner,
-                                        onOpenLessonInStudio = viewModel::selectLessonAndOpenStudio,
-                                        onOpenStudentStudy = viewModel::openStudentStudy,
-                                        onPreviewLessonPages = viewModel::openStudentStudy,
-                                        onLaunchConceptReinforcement = viewModel::launchConceptReinforcement,
-                                        onGenerateConceptRemediation = viewModel::generateConceptRemediation,
-                                        onOpenGlobalSearch = viewModel::openGlobalSearch,
-                                        onBindDirectFolder = { folderPickerLauncher.launch(null) },
-                                        onPickLocalTextbookPdf = {
-                                            standalonePdfPickerLauncher.launch(arrayOf("application/pdf"))
-                                        },
-                                        hasActiveAiProvider = hasActiveAiProvider,
-                                        isBusy = state.isBusy,
-                                        onOpenLibrary = { viewModel.navigateTo(AppPage.LIBRARY) },
-                                        isCloudAuthenticated = state.isCloudAuthenticated,
-                                        onSignOut = onSignOut,
-                                        onSwitchToRoleEntry = viewModel::switchToRoleEntry,
-                                        lessonQuizPassPercent = state.lessonQuizPassPercent
-                                    )
+                                    LaunchedEffect(state.userRole, state.page) {
+                                        val fallback = if (state.userRole == UserRole.PARENT) {
+                                            AppPage.PARENT_DASHBOARD
+                                        } else {
+                                            AppPage.ADMIN_DASHBOARD
+                                        }
+                                        viewModel.navigateTo(fallback)
+                                    }
+                                    Box(modifier = Modifier.fillMaxSize())
                                 }
 
                                 AppPage.STUDENT_CONTENT -> StudentContentScreen(
@@ -940,6 +905,7 @@ private fun AuthenticatedEduMiniContent(
                                     onToggleAllUnitsExpanded = viewModel::toggleExpandCollapseAllDashboardUnits,
                                     onDismissCompletedUnitBanner = viewModel::dismissCompletedUnitBanner,
                                     onOpenStudentStudy = viewModel::openStudentStudy,
+                                    onOpenGlobalSearch = viewModel::openGlobalSearch,
                                     onSignOut = onSignOut,
                                     onSwitchToRoleEntry = viewModel::switchToRoleEntry
                                 )
@@ -969,7 +935,9 @@ private fun AuthenticatedEduMiniContent(
                                         viewModel.openStudentContent(lesson.bookKey)
                                         viewModel.openStudentStudy(lesson)
                                     },
-                                    onExportLearningReport = { exportLearningReportLauncher.launch("تقرير_متابعة_التعلم.md") }
+                                    onExportLearningReport = { exportLearningReportLauncher.launch("تقرير_متابعة_التعلم.md") },
+                                    onOpenGlobalSearch = viewModel::openGlobalSearch,
+                                    onGenerateConceptRemediation = viewModel::generateConceptRemediation
                                 )
 
                                 AppPage.PARENT_DASHBOARD -> ParentDashboardScreen(
@@ -1096,7 +1064,11 @@ private fun AuthenticatedEduMiniContent(
                                     onRegisterCurriculumComponent = viewModel::registerCurriculumComponent,
                                     onRenameCurriculumComponent = viewModel::renameCurriculumComponent,
                                     onToggleCurriculumComponentEnabled = viewModel::setCurriculumComponentEnabled,
-                                    onEditBookIndex = viewModel::openRegisteredBookIndexEditor
+                                    onEditBookIndex = viewModel::openRegisteredBookIndexEditor,
+                                    onOpenBackupSettings = {
+                                        requestedSettingsSubScreen = "BACKUP"
+                                        viewModel.navigateTo(AppPage.SETTINGS)
+                                    }
                                 )
 
                                 AppPage.STUDIO -> {
@@ -1291,12 +1263,6 @@ private fun AuthenticatedEduMiniContent(
                                     questionStats = questionStats,
                                     selectedLesson = state.selectedLesson,
                                     hasWorkspace = state.workspace != null,
-                                    onAddManualQuestion = { type, prompt, options, answer, rationale, diff, concept ->
-                                        viewModel.addManualQuestion(type, prompt, options, answer, rationale, diff, concept)
-                                    },
-                                    onUpdateQuestion = { id, type, prompt, options, answer, rationale, diff, concept, reviewed ->
-                                        viewModel.updateQuestion(id, type, prompt, options, answer, rationale, diff, concept, reviewed)
-                                    },
                                     onAddManualQuestionWithBloom = viewModel::addManualQuestion,
                                     onUpdateQuestionWithBloom = viewModel::updateQuestion,
                                     onToggleReviewed = viewModel::toggleQuestionReviewed,
@@ -1341,7 +1307,9 @@ private fun AuthenticatedEduMiniContent(
                                     },
                                     lessonQuizPassPercent = state.lessonQuizPassPercent,
                                     learnerNamesById = state.availableLearners.associate { it.userId to it.displayName },
-                                    onOpenStudio = { viewModel.navigateTo(AppPage.STUDIO) }
+                                    onOpenStudio = { viewModel.navigateTo(AppPage.STUDIO) },
+                                    onOpenGlobalSearch = viewModel::openGlobalSearch,
+                                    onGenerateConceptRemediation = viewModel::generateConceptRemediation
                                 )
 
                                 AppPage.SETTINGS -> SettingsScreen(
@@ -1378,7 +1346,6 @@ private fun AuthenticatedEduMiniContent(
                                     onPullWorkspaceFromCloud = if (isCloudAuthenticated) viewModel::pullWorkspaceFromCloud else null,
                                     onOpenGoogleAuth = if (!isCloudAuthenticated) onOpenGoogleAuth else null,
                                     onSignOut = onSignOut,
-                                    onBackToLibrary = { viewModel.navigateTo(AppPage.LIBRARY) },
                                     onOpenAdminUsers = { viewModel.navigateTo(AppPage.ADMIN_DASHBOARD) },
                                     onSelectProviderType = viewModel::updateProviderType,
                                     onBaseUrlChange = viewModel::updateFormBaseUrl,
@@ -1439,7 +1406,8 @@ private fun AuthenticatedEduMiniContent(
                                                 "application/octet-stream"
                                             )
                                         )
-                                    }
+                                    },
+                                    initialSubScreenName = requestedSettingsSubScreen
                                 )
                             }
                         }

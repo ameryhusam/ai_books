@@ -5,7 +5,6 @@ import com.example.ui.StudioGenerationMode
 import com.example.ui.StudioGenerationOperation
 import com.example.data.workspace.LessonSourcePageRangeResolver
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -24,6 +23,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -70,6 +70,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Visibility
@@ -77,10 +78,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -88,7 +92,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -245,7 +251,7 @@ fun StudioScreen(
     curriculumGrades: Map<String, String> = emptyMap(),
     curriculumSubjects: Map<String, String> = emptyMap(),
     curriculumComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
-    onBackToLibrary: () -> Unit,
+    onBackToLibrary: () -> Unit = {},
     onSelectLesson: (LessonRef) -> Unit = {},
     onOpenPromptSourcesDialog: () -> Unit = {},
     onPreviewPdf: (String, String, String?) -> Unit = { _, _, _ -> },
@@ -300,8 +306,6 @@ fun StudioScreen(
     onGenerateConceptRemediation: ((String?, TaskType) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    BackHandler(onBack = onBackToLibrary)
-
     var showLessonSwitcher by remember { mutableStateOf(false) }
 
     val effectiveWorkspaceRoot = workspaceRootPath?.takeIf { it.isNotBlank() } ?: selectedLesson?.rootPath
@@ -374,7 +378,6 @@ fun StudioScreen(
                     onSelectBulkBook = onSelectBulkBook,
                     hasWorkspaceLessons = workspaceLessons.isNotEmpty(),
                     showInlinePdf = false,
-                    showBackLink = false,
                     task = task,
                     questionCount = questionCount,
                     selectedQuestionTypeIds = selectedQuestionTypeIds,
@@ -490,7 +493,6 @@ fun StudioScreen(
                     onSelectBulkBook = onSelectBulkBook,
                     hasWorkspaceLessons = workspaceLessons.isNotEmpty(),
                     showInlinePdf = selectedLesson != null,
-                    showBackLink = false,
                     task = task,
                     questionCount = questionCount,
                     selectedQuestionTypeIds = selectedQuestionTypeIds,
@@ -604,7 +606,7 @@ fun StudioScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun StudioWorkbench(
     selectedLesson: LessonRef?,
@@ -621,7 +623,6 @@ private fun StudioWorkbench(
     onSelectBulkBook: (String) -> Unit,
     hasWorkspaceLessons: Boolean,
     showInlinePdf: Boolean,
-    showBackLink: Boolean,
     task: TaskType,
     questionCount: Int,
     selectedQuestionTypeIds: List<String>,
@@ -720,6 +721,7 @@ private fun StudioWorkbench(
     val clipboardScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var workbenchTab by rememberSaveable { mutableIntStateOf(0) } // 0: Compose, 1: Output & Drafts, 2: Source & Packages
+    var showAdvancedOptionsSheet by remember { mutableStateOf(false) }
     val studioTask = if (studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS) TaskType.QUESTIONS else task
     var formattedEditMode by remember(studioTask) { mutableStateOf(false) }
     val context = LocalContext.current
@@ -810,17 +812,15 @@ private fun StudioWorkbench(
         lessonDrafts.filter { it.task == studioTask }
     }
 
+    Column(modifier = modifier.fillMaxSize()) {
     LazyColumn(
-        modifier = modifier.fillMaxSize().testTag("studio_screen_scroll"),
-        contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 8.dp, bottom = 28.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f)
+            .testTag("studio_screen_scroll"),
+        contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 8.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (showBackLink) {
-            item(key = "back_link") {
-                StudioBackLink(onBackToLibrary = onBackToLibrary)
-            }
-        }
-
         item(key = "studio_hero_deck") {
             StudioModernHeroCard(
                 selectedLesson = selectedLesson,
@@ -1048,25 +1048,39 @@ private fun StudioWorkbench(
 
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = EduMint.copy(alpha = 0.42f),
-                                border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.25f)),
+                                color = EduMint.copy(alpha = 0.35f),
+                                border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.22f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
                                         text = activeBlueprint.titleAr,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = EduGreenDark
+                                        color = EduGreenDark,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
-                                    Text(
-                                        text = "معيار الخرج: ${activeBlueprint.outputContract}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = EduInk
-                                    )
+                                    TextButton(
+                                        onClick = { showAdvancedOptionsSheet = true },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("studio_blueprint_info_button")
+                                    ) {
+                                        Text(
+                                            text = "معيار الخرج",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = EduGreenDark
+                                        )
+                                    }
                                 }
                             }
 
@@ -1385,46 +1399,28 @@ private fun StudioWorkbench(
                                 )
                             }
 
-                            if (promptTemplates.isNotEmpty()) {
-                                Text(
-                                    text = "قوالب التوجيه ومسرّعات الكتابة",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = EduInk,
-                                    modifier = Modifier.padding(top = 4.dp)
+                            OutlinedButton(
+                                onClick = { showAdvancedOptionsSheet = true },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("studio_advanced_options_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                                ) {
-                                    promptTemplates.forEach { tpl ->
-                                        EduPill(
-                                            text = tpl.title,
-                                            active = task == tpl.task && extraInstructions.contains(tpl.instructions),
-                                            onClick = { onApplyPromptTemplate(tpl) },
-                                            testTag = "template_pill_${tpl.id}"
-                                        )
-                                    }
-                                    listOf(
-                                        "أمثلة من واقع الطالب",
-                                        "ربط صريح برقم الصفحة",
-                                        "تنظيم في نقاط مرقمة"
-                                    ).forEach { chip ->
-                                        EduPill(
-                                            text = "+ $chip",
-                                            active = extraInstructions.contains(chip),
-                                            onClick = {
-                                                val updated = if (extraInstructions.contains(chip)) {
-                                                    extraInstructions
-                                                } else if (extraInstructions.isBlank()) {
-                                                    chip
-                                                } else {
-                                                    "$extraInstructions\n• $chip"
-                                                }
-                                                onExtraChange(updated)
-                                            }
-                                        )
-                                    }
-                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (promptTemplates.isNotEmpty()) {
+                                        "قوالب التوجيه ومسرّعات الكتابة (${promptTemplates.size})"
+                                    } else {
+                                        "خيارات التوليد المتقدمة ومسرّعات الكتابة"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge
+                                )
                             }
 
                             Text(
@@ -1458,17 +1454,6 @@ private fun StudioWorkbench(
                                     .fillMaxWidth()
                                     .heightIn(min = 74.dp)
                                     .testTag("extra_input")
-                            )
-
-                            StudioGenerateActionButtons(
-                                mode = studioGenerationMode,
-                                operation = studioGenerationOperation,
-                                isBusy = isBusy,
-                                onGenerate = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onGenerate()
-                                },
-                                onCancelGeneration = onCancelGeneration
                             )
                         }
                         } else if (studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS) {
@@ -1516,16 +1501,6 @@ private fun StudioWorkbench(
                                     onQuestionDifficultyChange = onQuestionDifficultyChange,
                                     showCountSelector = false,
                                     modifier = Modifier.fillMaxWidth()
-                                )
-                                StudioGenerateActionButtons(
-                                    mode = studioGenerationMode,
-                                    operation = studioGenerationOperation,
-                                    isBusy = isBusy,
-                                    onGenerate = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onGenerate()
-                                    },
-                                    onCancelGeneration = onCancelGeneration
                                 )
                             }
                         } else if (studioGenerationMode == StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT) {
@@ -1609,16 +1584,6 @@ private fun StudioWorkbench(
                                         )
                                     }
                                 }
-                                StudioGenerateActionButtons(
-                                    mode = studioGenerationMode,
-                                    operation = studioGenerationOperation,
-                                    isBusy = isBusy,
-                                    onGenerate = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onGenerate()
-                                    },
-                                    onCancelGeneration = onCancelGeneration
-                                )
                             }
                         }
 
@@ -2575,6 +2540,150 @@ private fun StudioWorkbench(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+    if (workbenchTab == 0) {
+        Surface(
+            color = EduWhite,
+            shadowElevation = 6.dp,
+            border = BorderStroke(1.dp, EduLine),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("studio_sticky_generate_bar")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StudioGenerateActionButtons(
+                    mode = studioGenerationMode,
+                    operation = studioGenerationOperation,
+                    isBusy = isBusy,
+                    onGenerate = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onGenerate()
+                    },
+                    onCancelGeneration = onCancelGeneration
+                )
+            }
+        }
+    }
+    }
+
+    if (showAdvancedOptionsSheet) {
+        val advancedSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showAdvancedOptionsSheet = false },
+            sheetState = advancedSheetState,
+            containerColor = EduWhite,
+            modifier = Modifier.testTag("studio_advanced_options_sheet")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "قوالب التوجيه والخيارات المتقدمة",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = EduInk
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = EduMint.copy(alpha = 0.42f),
+                    border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = activeBlueprint.titleAr,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = EduGreenDark
+                        )
+                        Text(
+                            text = "معيار الخرج: ${activeBlueprint.outputContract}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EduInk
+                        )
+                    }
+                }
+                HorizontalDivider(color = EduLine)
+                Text(
+                    text = "مسرّعات سريعة للتعليمات الإضافية",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = EduInk
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "أمثلة من واقع الطالب",
+                        "ربط صريح برقم الصفحة",
+                        "تنظيم في نقاط مرقمة"
+                    ).forEach { chip ->
+                        EduPill(
+                            text = "+ $chip",
+                            active = extraInstructions.contains(chip),
+                            onClick = {
+                                val updated = if (extraInstructions.contains(chip)) {
+                                    extraInstructions
+                                } else if (extraInstructions.isBlank()) {
+                                    chip
+                                } else {
+                                    "$extraInstructions\n• $chip"
+                                }
+                                onExtraChange(updated)
+                            }
+                        )
+                    }
+                }
+                if (promptTemplates.isNotEmpty()) {
+                    HorizontalDivider(color = EduLine)
+                    Text(
+                        text = "قوالب التوجيه الجاهزة",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = EduInk
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        promptTemplates.forEach { tpl ->
+                            EduPill(
+                                text = tpl.title,
+                                active = task == tpl.task && extraInstructions.contains(tpl.instructions),
+                                onClick = {
+                                    onApplyPromptTemplate(tpl)
+                                    showAdvancedOptionsSheet = false
+                                },
+                                testTag = "template_pill_${tpl.id}"
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { showAdvancedOptionsSheet = false },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                ) {
+                    Text("تم")
                 }
             }
         }
@@ -3903,32 +4012,6 @@ private fun StudioLessonSwitcherDialog(
     }
 }
 
-@Composable
-private fun StudioBackLink(onBackToLibrary: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onBackToLibrary)
-            .padding(horizontal = 4.dp, vertical = 6.dp)
-            .testTag("studio_back_button"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = null,
-            tint = EduGreenDark,
-            modifier = Modifier.size(18.dp)
-        )
-        Text(
-            text = stringResource(R.string.back_to_library),
-            style = MaterialTheme.typography.labelLarge,
-            color = EduGreenDark
-        )
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InteractivePackageVersionCard(
@@ -4363,14 +4446,6 @@ private fun StudioSingleLessonFullContentPanel(
                 )
             }
         }
-
-        StudioGenerateActionButtons(
-            mode = StudioGenerationMode.SINGLE_LESSON_FULL_CONTENT,
-            operation = operation,
-            isBusy = isBusy,
-            onGenerate = onGenerate,
-            onCancelGeneration = onCancelGeneration
-        )
     }
 }
 

@@ -51,10 +51,10 @@ import com.example.model.UnitCompletionStatus
 import com.example.model.UserRole
 import com.example.model.WorkspaceSummary
 import com.example.ui.screens.AdminDashboardScreen
-import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.LearnerMasteryScreen
 import com.example.ui.screens.QuestionBankScreen
 import com.example.ui.screens.RoleEntryScreen
+import com.example.ui.screens.StudentHomeScreen
 import com.example.ui.screens.StudioScreen
 import com.example.ui.theme.EduMiniTheme
 import kotlinx.coroutines.flow.first
@@ -180,15 +180,14 @@ class ResidualAuditZigzagAndStudioTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 EduMiniTheme {
-                    DashboardScreen(
+                    StudentHomeScreen(
                         summary = DashboardSummary(),
-                        userRole = UserRole.LEARNER,
                         activeLearner = LearnerProfile(
                             userId = "learner_g04",
                             displayName = "عمر",
                             enrolledGradeKey = "G04"
                         ),
-                        availableGrades = listOf("G04"),
+                        availableGradesCount = 1,
                         gradeNamesByKey = mapOf("G04" to "الرابع الابتدائي")
                     )
                 }

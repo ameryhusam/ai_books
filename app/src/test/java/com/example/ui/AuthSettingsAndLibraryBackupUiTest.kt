@@ -12,7 +12,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import com.example.model.BookRef
@@ -115,17 +117,25 @@ class AuthSettingsAndLibraryBackupUiTest {
         }
 
         composeRule.onNodeWithTag("role_entry_lazy_list")
-            .performScrollToNode(hasTestTag("entry_add_learner_button"))
-        composeRule.onNodeWithTag("entry_add_learner_button").performClick()
+            .performScrollToNode(hasTestTag("entry_quick_setup_button"))
+        composeRule.onNodeWithTag("entry_quick_setup_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("entry_quick_setup_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("entry_add_learner_button").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("entry_new_learner_name_input").performTextInput("سارة")
         composeRule.onNodeWithTag("entry_learner_grade_dropdown").performClick()
-        composeRule.onNodeWithTag("entry_new_learner_grade_G05").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("entry_new_learner_grade_G05").performScrollTo().performClick()
         composeRule.onNodeWithTag("entry_confirm_add_learner_button").performClick()
         assertEquals("سارة" to "G05", addedLearner)
 
-        composeRule.onNodeWithTag("role_entry_lazy_list")
-            .performScrollToNode(hasTestTag("entry_add_parent_button"))
-        composeRule.onNodeWithTag("entry_add_parent_button").performClick()
+        composeRule.onNodeWithTag("entry_quick_setup_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("entry_add_parent_button").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("entry_new_parent_name_input").performTextInput("أم سارة")
         composeRule.onNodeWithTag("entry_confirm_add_parent_button").performClick()
         assertEquals("أم سارة", addedParent)

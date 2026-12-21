@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Security
@@ -69,7 +70,8 @@ fun StudentBooksShowcaseSection(
     componentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     onSelectSubject: (String) -> Unit,
     onSelectBook: (String) -> Unit,
-    onClearFilters: () -> Unit
+    onClearFilters: () -> Unit,
+    onCollapseShowcase: (() -> Unit)? = null
 ) {
     val subjects = remember(bookProgress, subjectNamesByKey) {
         SubjectCatalogNormalizer.deduplicateSubjects(
@@ -131,19 +133,43 @@ fun StudentBooksShowcaseSection(
                     )
                 }
             }
-            if (selectedBookKey.isNotBlank() || selectedSubjectKey.isNotBlank()) {
-                TextButton(
-                    onClick = onClearFilters,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("student_books_clear_filter_button")
-                ) {
-                    Text(
-                        text = "عرض كل الكتب",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = EduGreenDark,
-                        fontWeight = FontWeight.Bold
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectedBookKey.isNotBlank() || selectedSubjectKey.isNotBlank()) {
+                    TextButton(
+                        onClick = onClearFilters,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("student_books_clear_filter_button")
+                    ) {
+                        Text(
+                            text = "عرض كل الكتب",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = EduGreenDark,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                if (onCollapseShowcase != null) {
+                    TextButton(
+                        onClick = onCollapseShowcase,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("student_content_toggle_books_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandLess,
+                            contentDescription = "طي قائمة الكتب",
+                            tint = EduMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "طي",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = EduMuted,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
         }

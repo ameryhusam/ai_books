@@ -157,7 +157,7 @@ fun SettingsScreen(
     onPullWorkspaceFromCloud: (() -> Unit)? = null,
     onOpenGoogleAuth: (() -> Unit)? = null,
     onSignOut: () -> Unit = {},
-    onBackToLibrary: () -> Unit,
+    onBackToLibrary: () -> Unit = {},
     onOpenAdminUsers: (() -> Unit)? = null,
     onSelectProviderType: (ProviderType) -> Unit,
     onBaseUrlChange: (String) -> Unit,
@@ -195,6 +195,7 @@ fun SettingsScreen(
     onRestoreBackupJson: () -> Unit = {},
     onExportWorkspaceZip: () -> Unit = {},
     onImportWorkspacePackageZip: () -> Unit = {},
+    initialSubScreenName: String? = null,
     modifier: Modifier = Modifier
 ) {
     var showModelCatalogSubScreen by rememberSaveable { mutableStateOf(false) }
@@ -243,7 +244,6 @@ fun SettingsScreen(
                 onPullWorkspaceFromCloud = onPullWorkspaceFromCloud,
                 onOpenGoogleAuth = onOpenGoogleAuth,
                 onSignOut = onSignOut,
-                onBackToLibrary = onBackToLibrary,
                 onOpenAdminUsers = onOpenAdminUsers,
                 onSelectProviderType = onSelectProviderType,
                 onBaseUrlChange = onBaseUrlChange,
@@ -280,7 +280,8 @@ fun SettingsScreen(
                 onExportBackupJson = onExportBackupJson,
                 onRestoreBackupJson = onRestoreBackupJson,
                 onExportWorkspaceZip = onExportWorkspaceZip,
-                onImportWorkspacePackageZip = onImportWorkspacePackageZip
+                onImportWorkspacePackageZip = onImportWorkspacePackageZip,
+                initialSubScreenName = initialSubScreenName
             )
         }
     }
@@ -311,7 +312,6 @@ private fun SettingsHubContent(
     onPullWorkspaceFromCloud: (() -> Unit)?,
     onOpenGoogleAuth: (() -> Unit)?,
     onSignOut: () -> Unit,
-    onBackToLibrary: () -> Unit,
     onOpenAdminUsers: (() -> Unit)?,
     onSelectProviderType: (ProviderType) -> Unit,
     onBaseUrlChange: (String) -> Unit,
@@ -348,9 +348,15 @@ private fun SettingsHubContent(
     onExportBackupJson: () -> Unit,
     onRestoreBackupJson: () -> Unit,
     onExportWorkspaceZip: () -> Unit,
-    onImportWorkspacePackageZip: () -> Unit
+    onImportWorkspacePackageZip: () -> Unit,
+    initialSubScreenName: String? = null
 ) {
-    var activeSubScreenName by rememberSaveable { mutableStateOf(SettingsSubScreen.HUB.name) }
+    var activeSubScreenName by rememberSaveable(initialSubScreenName) {
+        val initial = initialSubScreenName?.let { raw ->
+            runCatching { SettingsSubScreen.valueOf(raw) }.getOrNull()
+        } ?: SettingsSubScreen.HUB
+        mutableStateOf(initial.name)
+    }
     val activeSubScreen = remember(activeSubScreenName) {
         runCatching { SettingsSubScreen.valueOf(activeSubScreenName) }.getOrDefault(SettingsSubScreen.HUB)
     }

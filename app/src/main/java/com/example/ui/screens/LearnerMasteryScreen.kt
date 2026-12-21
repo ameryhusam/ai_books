@@ -38,8 +38,10 @@ import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -164,6 +166,8 @@ fun LearnerMasteryScreen(
     onSelectTab: (StudentAssessmentsTab) -> Unit = {},
     onOpenLessonInContent: (LessonRef) -> Unit = {},
     onExportLearningReport: () -> Unit = {},
+    onOpenGlobalSearch: (() -> Unit)? = null,
+    onGenerateConceptRemediation: ((String?, com.example.model.TaskType) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var localTabName by rememberSaveable(selectedTab) { mutableStateOf(selectedTab.name) }
@@ -198,6 +202,9 @@ fun LearnerMasteryScreen(
     val reviewedQuestionsCount = remember(questions) { questions.count { it.reviewed && !it.id.startsWith("q-int-") } }
     val attemptedQuestionsCount = remember(questionStats) {
         questionStats.values.count { it.attemptsCount > 0 }
+    }
+    val feedbackNotes = remember(gradedFeedback) {
+        gradedFeedback.filter { it.feedback.isNotBlank() }
     }
     val questionsById = remember(questions) { questions.associateBy { it.id } }
     val books = remember(workspace) { workspace?.books.orEmpty() }
@@ -509,6 +516,21 @@ fun LearnerMasteryScreen(
                                         style = MaterialTheme.typography.labelMedium,
                                         color = EduHeroKicker
                                     )
+                                }
+                                if (onOpenGlobalSearch != null) {
+                                    IconButton(
+                                        onClick = onOpenGlobalSearch,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("mastery_global_search_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Search,
+                                            contentDescription = "بحث شامل",
+                                            tint = EduWhite,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
                                 }
                             }
 
@@ -987,7 +1009,10 @@ fun LearnerMasteryScreen(
                                 canPractice = reviewedQuestionsCount > 0,
                                 matchedLesson = entry.matchedLesson,
                                 onPracticeConcept = { onLaunchReinforcement(entry.summary.conceptTag) },
-                                onOpenLesson = entry.matchedLesson?.let { target -> { onOpenLessonInContent(target) } }
+                                onOpenLesson = entry.matchedLesson?.let { target -> { onOpenLessonInContent(target) } },
+                                onGenerateRemediation = onGenerateConceptRemediation?.let { callback ->
+                                    { callback(entry.summary.conceptTag, com.example.model.TaskType.REMEDIATION) }
+                                }
                             )
                         }
                     }
@@ -1003,7 +1028,6 @@ fun LearnerMasteryScreen(
                         )
                     }
 
-                    val feedbackNotes = gradedFeedback.filter { it.feedback.isNotBlank() }
                     if (feedbackNotes.isNotEmpty()) {
                         item(key = "mastery_teacher_feedback_card") {
                             TeacherFeedbackHighlightsCard(feedbackNotes = feedbackNotes)
@@ -1204,7 +1228,8 @@ private fun ConceptMasteryRowCard(
     canPractice: Boolean,
     matchedLesson: LessonRef? = null,
     onPracticeConcept: () -> Unit,
-    onOpenLesson: (() -> Unit)? = null
+    onOpenLesson: (() -> Unit)? = null,
+    onGenerateRemediation: (() -> Unit)? = null
 ) {
     val isUnseen = concept.status == MasteryStatus.UNSEEN || concept.attemptsCount == 0
     val needsHelp = !isUnseen && concept.status == MasteryStatus.NEEDS_REINFORCEMENT
@@ -1296,7 +1321,8 @@ private fun ConceptMasteryRowCard(
 
         val showPracticeAction = (needsHelp || isUnseen) && canPractice
         val showLessonAction = matchedLesson != null && onOpenLesson != null
-        if (showPracticeAction || showLessonAction) {
+        val showRemediationAction = needsHelp && onGenerateRemediation != null
+        if (showPracticeAction || showLessonAction || showRemediationAction) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1317,6 +1343,29 @@ private fun ConceptMasteryRowCard(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (isUnseen) "ابدأ التدريب على هذا المفهوم" else "تدريب سريع على هذا المفهوم",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                if (showRemediationAction) {
+                    OutlinedButton(
+                        onClick = onGenerateRemediation!!,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, EduOrange),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = EduOrange),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("mastery_remediate_concept_${concept.conceptTag}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "خطة تقوية ذكية",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -1438,7 +1487,9 @@ private fun AssessmentAttemptsHistoryCard(
     assessmentsById: Map<String, AssessmentRecord>
 ) {
     var showAll by rememberSaveable { mutableStateOf(false) }
-    val visibleAttempts = if (showAll) attempts else attempts.take(15)
+    val visibleAttempts = remember(attempts, showAll) {
+        if (showAll) attempts else attempts.take(5)
+    }
     EduPanel(
         modifier = Modifier
             .fillMaxWidth()
@@ -1573,7 +1624,7 @@ private fun AssessmentAttemptsHistoryCard(
                         }
                     }
                 }
-                if (attempts.size > 15) {
+                if (attempts.size > 5) {
                     TextButton(
                         onClick = { showAll = !showAll },
                         modifier = Modifier

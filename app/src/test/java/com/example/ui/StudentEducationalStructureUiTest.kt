@@ -415,12 +415,12 @@ class StudentEducationalStructureUiTest {
             }
         }
 
-        // Home screen shows localized grade badge, smart reinforcement cross-link, and hides admin AI buttons & monolithic sections
+        // Home screen shows localized grade badge, consolidated alert cross-link, and hides admin AI buttons & monolithic sections
         composeRule.onNodeWithText("مسار الطالب • الصف السابع").assertIsDisplayed()
         composeRule.onNodeWithTag("student_home_scroll")
-            .performScrollToNode(hasTestTag("student_home_reinforcement_link_card"))
-        composeRule.onNodeWithTag("student_home_reinforcement_link_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("student_home_open_reinforcement_button").performClick()
+            .performScrollToNode(hasTestTag("student_home_assessments_link_card"))
+        composeRule.onNodeWithTag("student_home_assessments_link_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("student_home_open_reinforcement_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         org.junit.Assert.assertEquals(com.example.model.StudentAssessmentsTab.CONCEPTS, requestedTab)
         composeRule.onAllNodesWithTag("generate_explanation_الكسور").assertCountEquals(0)

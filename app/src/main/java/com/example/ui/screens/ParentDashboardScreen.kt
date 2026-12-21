@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Person
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +47,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -118,6 +121,8 @@ fun ParentDashboardScreen(
         runCatching { ParentDashboardSection.valueOf(activeSectionName) }.getOrDefault(ParentDashboardSection.ALL)
     }
 
+    var showPrivacyDialog by remember { mutableStateOf(false) }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -138,7 +143,8 @@ fun ParentDashboardScreen(
                     isExplicitlyLinked = isExplicitlyLinked,
                     hasAuthorizedStudents = availableLearners.isNotEmpty(),
                     gradeNamesByKey = gradeNamesByKey,
-                    onExportLearningReport = onExportLearningReport
+                    onExportLearningReport = onExportLearningReport,
+                    onOpenPrivacyInfo = { showPrivacyDialog = true }
                 )
             }
 
@@ -191,35 +197,6 @@ fun ParentDashboardScreen(
                                 }
                             }
                         }
-                    }
-                }
-            }
-
-            item(key = "parent_privacy_notice") {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = EduMint.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.3f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.VerifiedUser,
-                            contentDescription = null,
-                            tint = EduGreenDark,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "عرض ملخّص فقط للإنجاز ونقاط القوة دون نصوص الدروس الكاملة.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = EduInk,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                        )
                     }
                 }
             }
@@ -523,6 +500,40 @@ fun ParentDashboardScreen(
             }
         }
     }
+
+    if (showPrivacyDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrivacyDialog = false },
+            containerColor = EduWhite,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.VerifiedUser,
+                    contentDescription = null,
+                    tint = EduGreenDark
+                )
+            },
+            title = {
+                Text(
+                    text = "خصوصية بيانات المتابعة",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = EduInk
+                )
+            },
+            text = {
+                Text(
+                    text = "تعرض لوحة ولي الأمر ملخصاً فقط للإنجاز ونقاط القوة ومستوى الإتقان دون كشف نصوص الدروس الكاملة أو إجابات المحاولات الخام.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = EduMuted
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showPrivacyDialog = false }) {
+                    Text("فهمت", color = EduGreenDark, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -532,7 +543,8 @@ private fun ParentHeroCard(
     isExplicitlyLinked: Boolean = false,
     hasAuthorizedStudents: Boolean = true,
     gradeNamesByKey: Map<String, String> = emptyMap(),
-    onExportLearningReport: (() -> Unit)? = null
+    onExportLearningReport: (() -> Unit)? = null,
+    onOpenPrivacyInfo: (() -> Unit)? = null
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -599,19 +611,36 @@ private fun ParentHeroCard(
                                 color = EduHeroKicker
                             )
                         }
-                        if (hasAuthorizedStudents && onExportLearningReport != null) {
-                            IconButton(
-                                onClick = onExportLearningReport,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("parent_export_report_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FileDownload,
-                                    contentDescription = "تصدير تقرير المتابعة",
-                                    tint = EduWhite,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (onOpenPrivacyInfo != null) {
+                                IconButton(
+                                    onClick = onOpenPrivacyInfo,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("parent_privacy_info_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Info,
+                                        contentDescription = "معلومات الخصوصية",
+                                        tint = EduWhite,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            if (hasAuthorizedStudents && onExportLearningReport != null) {
+                                IconButton(
+                                    onClick = onExportLearningReport,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("parent_export_report_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FileDownload,
+                                        contentDescription = "تصدير تقرير المتابعة",
+                                        tint = EduWhite,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }

@@ -159,6 +159,7 @@ fun LibraryScreen(
     onRenameCurriculumComponent: (String, String) -> Unit = { _, _ -> },
     onToggleCurriculumComponentEnabled: (String, Boolean) -> Unit = { _, _ -> },
     onEditBookIndex: (BookRef) -> Unit = {},
+    onOpenBackupSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var confirmDeleteWorkspace by remember { mutableStateOf(false) }
@@ -355,6 +356,7 @@ fun LibraryScreen(
                             onExportBackupJson = onExportBackupJson,
                             onRestoreBackupJson = onRestoreBackupJson,
                             onExportWorkspace = onExportWorkspace,
+                            onOpenBackupSettings = onOpenBackupSettings,
                             onRequestDeleteWorkspace = { confirmDeleteWorkspace = true }
                         )
                     }
@@ -490,6 +492,7 @@ fun LibraryScreen(
                         onExportBackupJson = onExportBackupJson,
                         onRestoreBackupJson = onRestoreBackupJson,
                         onExportWorkspace = onExportWorkspace,
+                        onOpenBackupSettings = onOpenBackupSettings,
                         onRequestDeleteWorkspace = { confirmDeleteWorkspace = true }
                     )
                 }
@@ -1005,6 +1008,7 @@ private fun WorkspaceMaintenanceDrawer(
     onExportBackupJson: () -> Unit,
     onRestoreBackupJson: () -> Unit,
     onExportWorkspace: () -> Unit,
+    onOpenBackupSettings: (() -> Unit)? = null,
     onRequestDeleteWorkspace: () -> Unit
 ) {
     val cloudStatusText = when {
@@ -1202,99 +1206,125 @@ private fun WorkspaceMaintenanceDrawer(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                if (onOpenBackupSettings != null) {
                     OutlinedButton(
-                        onClick = onPickWorkspacePackageZip,
+                        onClick = onOpenBackupSettings,
                         enabled = !isBusy,
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, EduGreen),
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .minimumInteractiveComponentSize()
-                            .testTag("import_workspace_package_zip_button")
+                            .testTag("library_open_backup_settings_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.FileUpload,
+                            imageVector = Icons.Rounded.Backup,
                             contentDescription = null,
                             tint = EduGreenDark,
                             modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("استيراد حزمة ZIP", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "النسخ الاحتياطي وتصدير الحزم (الإعدادات)",
+                            color = EduGreenDark,
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
-                    if (workspace != null) {
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         OutlinedButton(
-                            onClick = onExportWorkspace,
+                            onClick = onPickWorkspacePackageZip,
                             enabled = !isBusy,
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, EduGreen),
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
-                                .testTag("export_workspace_zip_button")
+                                .testTag("import_workspace_package_zip_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.FileDownload,
+                                imageVector = Icons.Rounded.FileUpload,
                                 contentDescription = null,
                                 tint = EduGreenDark,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = "تصدير حزمة ZIP",
-                                color = EduGreenDark,
-                                style = MaterialTheme.typography.labelMedium
-                            )
+                            Text("استيراد حزمة ZIP", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
+                        }
+                        if (workspace != null) {
+                            OutlinedButton(
+                                onClick = onExportWorkspace,
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, EduGreen),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("export_workspace_zip_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FileDownload,
+                                    contentDescription = null,
+                                    tint = EduGreenDark,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "تصدير حزمة ZIP",
+                                    color = EduGreenDark,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
                         }
                     }
-                }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (workspace != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (workspace != null) {
+                            OutlinedButton(
+                                onClick = onExportBackupJson,
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, EduLine),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("export_backup_json_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Backup,
+                                    contentDescription = null,
+                                    tint = EduInk,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("نسخ احتياطي قاعدة البيانات", color = EduInk, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                         OutlinedButton(
-                            onClick = onExportBackupJson,
+                            onClick = onRestoreBackupJson,
                             enabled = !isBusy,
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, EduLine),
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
-                                .testTag("export_backup_json_button")
+                                .testTag("restore_backup_json_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Backup,
+                                imageVector = Icons.Rounded.Restore,
                                 contentDescription = null,
-                                tint = EduInk,
+                                tint = EduGreenDark,
                                 modifier = Modifier.size(17.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("نسخ احتياطي قاعدة البيانات", color = EduInk, style = MaterialTheme.typography.labelMedium)
+                            Text("استعادة قاعدة البيانات", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
                         }
-                    }
-                    OutlinedButton(
-                        onClick = onRestoreBackupJson,
-                        enabled = !isBusy,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, EduLine),
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .testTag("restore_backup_json_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Restore,
-                            contentDescription = null,
-                            tint = EduGreenDark,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("استعادة قاعدة البيانات", color = EduGreenDark, style = MaterialTheme.typography.labelMedium)
                     }
                 }
 

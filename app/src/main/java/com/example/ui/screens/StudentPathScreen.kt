@@ -17,15 +17,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +84,7 @@ import com.example.ui.theme.EduSecurityText
 import com.example.ui.theme.EduSpacing
 import com.example.ui.theme.EduWhite
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun StudentPathScreen(
     summary: DashboardSummary,
@@ -100,10 +107,13 @@ fun StudentPathScreen(
     onOpenStudentStudy: (LessonRef) -> Unit = {},
     onSignOut: () -> Unit = {},
     onSwitchToRoleEntry: () -> Unit = {},
+    onOpenGlobalSearch: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var selectedBadge by remember { mutableStateOf<AchievementBadge?>(null) }
     var selectedCategory by remember { mutableStateOf<BadgeCategory?>(null) }
+    var showBadgesSheet by remember { mutableStateOf(false) }
+    var manuallyExpandedCompletedUnitKeys by remember { mutableStateOf(setOf<String>()) }
     val haptic = LocalHapticFeedback.current
 
     val learnerDisplaySummary = remember(summary) {
@@ -192,6 +202,12 @@ fun StudentPathScreen(
     val notStartedUnitsCount = remember(bookFilteredUnits) {
         bookFilteredUnits.count { it.status == UnitCompletionStatus.NOT_STARTED }
     }
+    val distinctVisibleBookKeys = remember(visibleUnitPaths) {
+        visibleUnitPaths
+            .map { unit -> unit.bookKey.ifBlank { unit.nodes.firstOrNull()?.lesson?.bookKey.orEmpty() } }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -264,17 +280,37 @@ fun StudentPathScreen(
                                     )
                                 }
                             }
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = EduMint
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(
-                                    text = "${summary.completedLessons}/${summary.totalLessons} (${summary.overallCompletionPercent}%)",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = EduGreenDark,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = EduMint
+                                ) {
+                                    Text(
+                                        text = "${summary.completedLessons}/${summary.totalLessons} (${summary.overallCompletionPercent}%)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = EduGreenDark,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                                if (onOpenGlobalSearch != null) {
+                                    IconButton(
+                                        onClick = onOpenGlobalSearch,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("student_path_global_search_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Search,
+                                            contentDescription = "بحث شامل",
+                                            tint = EduGreenDark,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -310,11 +346,15 @@ fun StudentPathScreen(
                                         }
                                     }
                                 }
-                                if (learnerDisplaySummary.badges.isNotEmpty()) {
+                                if (learnerDisplaySummary.badges.isNotEmpty() || summary.longestStreakDays > 0) {
                                     Surface(
+                                        onClick = { showBadgesSheet = true },
                                         shape = RoundedCornerShape(999.dp),
                                         color = EduLilac,
-                                        border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.25f))
+                                        border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.25f)),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("student_path_badges_chip")
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -439,10 +479,6 @@ fun StudentPathScreen(
                         }
                     }
                 } else {
-                    val distinctVisibleBookKeys = visibleUnitPaths
-                        .map { unit -> unit.bookKey.ifBlank { unit.nodes.firstOrNull()?.lesson?.bookKey.orEmpty() } }
-                        .filter { it.isNotBlank() }
-                        .distinct()
                     var lastEmittedBookKey = ""
                     visibleUnitPaths.forEach { unitPath ->
                         val unitBookKey = unitPath.bookKey.ifBlank {
@@ -463,7 +499,13 @@ fun StudentPathScreen(
                                 }
                             }
                         }
-                        val isExpanded = unitPath.unitKey !in dashboardState.collapsedUnitKeys
+                        val isCompletedUnit = unitPath.status == UnitCompletionStatus.COMPLETED
+                        val isExpanded = if (isCompletedUnit) {
+                            unitPath.unitKey in manuallyExpandedCompletedUnitKeys &&
+                                unitPath.unitKey !in dashboardState.collapsedUnitKeys
+                        } else {
+                            unitPath.unitKey !in dashboardState.collapsedUnitKeys
+                        }
                         item(key = "unit_header_${unitPath.unitKey}") {
                             val unitLesson = unitPath.nodes.firstOrNull()?.lesson
                             val unitPartLabel = CurriculumDisplayFormatter.shortPartLabel(
@@ -481,7 +523,21 @@ fun StudentPathScreen(
                                 partLabel = unitPartLabel,
                                 approvedObjectivesCount = unitObjectivesCount,
                                 isExpanded = isExpanded,
-                                onToggleExpand = { onToggleUnitExpanded(unitPath.unitKey) }
+                                onToggleExpand = {
+                                    if (isCompletedUnit) {
+                                        manuallyExpandedCompletedUnitKeys =
+                                            if (unitPath.unitKey in manuallyExpandedCompletedUnitKeys) {
+                                                manuallyExpandedCompletedUnitKeys - unitPath.unitKey
+                                            } else {
+                                                manuallyExpandedCompletedUnitKeys + unitPath.unitKey
+                                            }
+                                        if (unitPath.unitKey in dashboardState.collapsedUnitKeys) {
+                                            onToggleUnitExpanded(unitPath.unitKey)
+                                        }
+                                    } else {
+                                        onToggleUnitExpanded(unitPath.unitKey)
+                                    }
+                                }
                             )
                         }
                         if (isExpanded) {
@@ -528,14 +584,29 @@ fun StudentPathScreen(
                     }
                 }
 
-                item(key = "path_study_streak_card") {
+            }
+        }
+
+        if (showBadgesSheet) {
+            val badgesSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { showBadgesSheet = false },
+                sheetState = badgesSheetState,
+                containerColor = EduWhite
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 28.dp)
+                        .testTag("student_path_badges_sheet"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     StudyStreakCard(
                         currentStreakDays = summary.currentStreakDays,
                         longestStreakDays = summary.longestStreakDays
                     )
-                }
-
-                item(key = "path_badges_section") {
                     BadgesAndMilestonesSection(
                         badges = learnerDisplaySummary.badges,
                         unlockedCount = learnerDisplaySummary.unlockedBadgesCount,
