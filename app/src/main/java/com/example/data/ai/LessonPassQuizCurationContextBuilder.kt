@@ -218,14 +218,6 @@ object LessonPassQuizCurationContextBuilder {
     ): List<Candidate> {
         if (rawText.isBlank()) return emptyList()
 
-        val parsedQuestions = runCatching {
-            QuestionBankEngine.parseSourceQuestions(
-                rawText = rawText,
-                workspaceId = lesson.workspaceId.ifBlank { lesson.rootPath },
-                lesson = lesson
-            )
-        }.getOrNull() ?: return emptyList()
-
         val payloads = runCatching {
             val cleaned = rawText.trim()
                 .removePrefix("```json")
@@ -233,34 +225,50 @@ object LessonPassQuizCurationContextBuilder {
                 .removeSuffix("```")
                 .trim()
             val root = json.parseToJsonElement(cleaned) as? JsonObject ?: return@runCatching emptyList()
+            if (root.keys != setOf("questions")) return@runCatching emptyList()
             val array = root["questions"] as? JsonArray ?: return@runCatching emptyList()
             array.map { json.decodeFromJsonElement<SourceQuestionPayload>(it) }
         }.getOrDefault(emptyList())
 
-        if (payloads.size != parsedQuestions.size) return emptyList()
-
-        return parsedQuestions.mapIndexedNotNull { index, question ->
-            if (question.type !in supportedTypes || question.fingerprint.isBlank()) return@mapIndexedNotNull null
-            val payload = payloads[index]
-            val rawCategory = payload.sourceCategory.trim().lowercase()
-            val category = rawCategory.takeIf { it in sourceCategories } ?: "unknown"
-            val pageFingerprint = QuestionBankEngine.computeFingerprint(question.sourcePages.orEmpty())
-                .ifBlank { "no-page" }
-            Candidate(
-                ref = "source:${question.fingerprint}:$pageFingerprint",
-                sourceLabel = "مسودة استخراج أسئلة المصدر — لم تُرحّل إلى البنك بعد",
-                categoryLabel = sourceCategoryLabel(category),
-                status = "PENDING_REVIEW",
-                prompt = question.prompt,
-                options = question.options,
-                sourcePages = question.sourcePages.orEmpty(),
-                note = "يلزم استيراد السؤال ومراجعة الإجابة واعتماده قبل إمكان اختياره لاختبار الاجتياز.",
-                fingerprint = question.fingerprint,
-                questionTypeLabel = question.type.id,
-                conceptLabel = question.conceptTag,
-                difficultyLabel = "غير محدد من المصدر"
-            )
-        }
+        // Remove repeated source prompts before applying the strict bank importer parser,
+        // so one duplicate in the source cannot hide the rest of the useful candidates.
+        return payloads.distinctBy { QuestionBankEngine.computeFingerprint(it.prompt) }
+            .mapNotNull { payload ->
+                if (payload.prompt.isBlank()) return@mapNotNull null
+                val type = if (payload.type.isNotBlank()) {
+                    QuestionType.entries.firstOrNull { it.id.equals(payload.type, ignoreCase = true) }
+                        ?: return@mapNotNull null
+                } else if (payload.options.isNotEmpty()) {
+                    QuestionType.MCQ
+                } else {
+                    QuestionType.SHORT_ANSWER
+                }
+                if (type !in supportedTypes) return@mapNotNull null
+                if (type == QuestionType.MCQ && payload.options.size < 2) return@mapNotNull null
+                if (type == QuestionType.TRUE_FALSE && payload.options.isNotEmpty() && payload.options.size != 2) {
+                    return@mapNotNull null
+                }
+                val fingerprint = QuestionBankEngine.computeFingerprint(payload.prompt)
+                if (fingerprint.isBlank()) return@mapNotNull null
+                val rawCategory = payload.sourceCategory.trim().lowercase()
+                val category = rawCategory.takeIf { it in sourceCategories } ?: "unknown"
+                val pageFingerprint = QuestionBankEngine.computeFingerprint(payload.sourcePages)
+                    .ifBlank { "no-page" }
+                Candidate(
+                    ref = "source:$fingerprint:$pageFingerprint",
+                    sourceLabel = "مسودة استخراج أسئلة المصدر — لم تُرحّل إلى البنك بعد",
+                    categoryLabel = sourceCategoryLabel(category),
+                    status = "PENDING_REVIEW",
+                    prompt = payload.prompt,
+                    options = payload.options,
+                    sourcePages = payload.sourcePages,
+                    note = "يلزم استيراد السؤال ومراجعة الإجابة واعتماده قبل إمكان اختياره لاختبار الاجتياز.",
+                    fingerprint = fingerprint,
+                    questionTypeLabel = type.id,
+                    conceptLabel = payload.classification.trim().ifBlank { payload.conceptTag.trim() },
+                    difficultyLabel = "غير محدد من المصدر"
+                )
+            }
     }
 
     private fun parseGeneratedDraftCandidates(rawText: String): List<Candidate> {
