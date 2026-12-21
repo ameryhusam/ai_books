@@ -6318,10 +6318,10 @@ class MainViewModel(
         val approvedBookQuestions = if (effectiveTask == TaskType.INTERACTIVE_LESSON) {
             workspaceQuestions.value.filter {
                 it.bookKey == lesson.bookKey && it.unitKey == lesson.unitKey && it.lessonKey == lesson.lessonKey &&
+                    (lesson.workspaceId.isBlank() || it.workspaceId == lesson.workspaceId) &&
                     it.reviewed && it.sourceType == QuestionSourceType.BOOK_EXTRACTED
             }
         } else emptyList()
-        val allowedBookQuestionIds = approvedBookQuestions.map { it.id }.toSet()
         val interactiveLessonQuestionContext = if (effectiveTask == TaskType.INTERACTIVE_LESSON) buildString {
             append("\n\nأسئلة الكتاب المعتمدة المتاحة للربط المباشر (استخدم المعرفات فقط ولا تنسخ نصوص الأسئلة):")
             if (approvedBookQuestions.isEmpty()) {
