@@ -42,6 +42,8 @@ on:
       - 'app/src/test/java/com/example/InteractiveActivityParserTest.kt'
       - 'app/src/test/java/com/example/data/repository/SourceQuestionExtractionTest.kt'
       - 'app/src/test/java/com/example/data/repository/InteractiveLessonParserTest.kt'
+      - 'app/src/test/java/com/example/data/ai/LessonPassQuizCurationContextBuilderTest.kt'
+      - 'app/src/test/java/com/example/data/ai/LessonPassQuizPromptContractTest.kt'
       - 'app/src/test/java/com/example/QuestionSourceTypeMigration18To19Test.kt'
       - 'app/src/test/java/com/example/InteractiveCheckpointIsolationTest.kt'
       - 'app/src/main/assets/prompts/book_indexing/book_index_discovery.prompt.md'
@@ -124,6 +126,8 @@ jobs:
           --tests com.example.InteractiveActivityParserTest
           --tests com.example.data.repository.SourceQuestionExtractionTest
           --tests com.example.data.repository.InteractiveLessonParserTest
+          --tests com.example.data.ai.LessonPassQuizCurationContextBuilderTest
+          --tests com.example.data.ai.LessonPassQuizPromptContractTest
           --tests com.example.data.local.QuestionSourceTypeMigration18To19Test
           --tests com.example.InteractiveCheckpointIsolationTest
           --tests com.example.domain.progress.LearningProgressCalculatorTest
