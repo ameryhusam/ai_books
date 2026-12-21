@@ -76,6 +76,13 @@ object LessonPassQuizCurationContextBuilder {
                 it.sourceType != QuestionSourceType.INTERACTIVE_CHECKPOINT &&
                     !it.id.startsWith("q-int-")
             }
+            .sortedBy { question ->
+                when {
+                    LessonQuizSourcePolicy.lessonPassQuizIneligibilityReasonAr(question, lesson) == null -> 0
+                    !question.reviewed || question.correctAnswer.isBlank() -> 1
+                    else -> 2
+                }
+            }
             .distinctBy { question ->
                 question.fingerprint.ifBlank { QuestionBankEngine.computeFingerprint(question.prompt) }
             }
