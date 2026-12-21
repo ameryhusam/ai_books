@@ -262,7 +262,7 @@ object BookIndexPromptRegistry {
                 اجعل نقاط التحقق قليلة ومحددة، تقيس فهماً أو تطبيقاً لهدف فعلي؛ لا تكرر سؤالاً موجوداً في بنك الأسئلة.
                 اجعل keyPoints من 3 إلى 5 نقاط لا غير، واكتب summary موجزاً يراجع ما يجب أن يتقنه الطالب.
                 اربط bookQuestionIds بمعرفات أسئلة الكتاب المعتمدة الواردة في السياق فقط؛ لا تخترع معرفات ولا تنسخ نصوص الأسئلة.
-                أخرج أيضاً lessonPassQuizProposal وفق المخطط: recommendedQuestionRefs من مراجع question: ذات state=READY فقط، وpendingReviewRefs من مراجع pending فقط.
+                أخرج أيضاً lessonPassQuizProposal وفق المخطط: recommendedQuestionRefs من مراجع question: ذات state=READY فقط، وpendingReviewRefs من مراجع question: أو source: أو generated: ذات state=PENDING_REVIEW فقط.
                 اختر من المرشحين المرسلين حرفياً؛ لا تخترع مرجعاً، ولا تخلط هذه المجموعة مع bookQuestionIds.
                 لا تجعل الترشيح اعتماداً أو عضوية فعلية؛ التطبيق والمعلم يحسمان الأهلية والاختيار النهائي.
                 التزم حرفياً بمخطط JSON، schemaVersion=1، ولا تضف حقولاً أو HTML أو Markdown خارج JSON.
