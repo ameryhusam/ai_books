@@ -81,6 +81,32 @@ class LessonPassQuizCurationContextBuilderTest {
     }
 
     @Test
+    fun prefersApprovedBankRecordWhenDuplicateFingerprintExists() {
+        val prompt = "ما ناتج ٢ × ٣؟"
+        val fingerprint = QuestionBankEngine.computeFingerprint(prompt)
+        val pendingDuplicate = sampleQuestion(
+            id = "q-duplicate-pending",
+            prompt = prompt,
+            fingerprint = fingerprint,
+            reviewed = false
+        )
+        val approvedDuplicate = sampleQuestion(
+            id = "q-duplicate-approved",
+            prompt = prompt,
+            fingerprint = fingerprint,
+            reviewed = true
+        )
+
+        val result = LessonPassQuizCurationContextBuilder.build(
+            lesson = lesson,
+            lessonQuestions = listOf(pendingDuplicate, approvedDuplicate)
+        )
+
+        assertEquals(setOf("question:q-duplicate-approved"), result.eligibleQuestionRefs)
+        assertTrue(result.pendingReviewRefs.isEmpty())
+    }
+
+    @Test
     fun includesSourceAndGeneratedDraftCandidatesOnlyAsPending() {
         val sourcePrompt = "ما اسم الوحدة الأساسية لقياس الطول؟"
         val sourceDraft = """
