@@ -6472,7 +6472,7 @@ class MainViewModel(
                 val interactiveLessonParsed = if (effectiveTask == TaskType.INTERACTIVE_LESSON) {
                     InteractiveLessonParser.parseStrictJson(
                         rawText = out.text,
-                        allowedBookQuestionIds = allowedBookQuestionIds,
+                        allowedBookQuestionIds = passQuizCandidateContext.approvedBookQuestionIds,
                         allowedPassQuizQuestionRefs = passQuizCandidateContext.eligibleQuestionRefs,
                         allowedPendingPassQuizRefs = passQuizCandidateContext.pendingReviewRefs,
                         requirePassQuizProposal = true
