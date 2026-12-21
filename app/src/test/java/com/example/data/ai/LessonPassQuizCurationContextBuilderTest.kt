@@ -159,6 +159,53 @@ class LessonPassQuizCurationContextBuilderTest {
     }
 
     @Test
+    fun deduplicatesRepeatedSourcePromptsWithoutDroppingOtherCandidates() {
+        val repeatedPrompt = "ما وحدة قياس الزمن؟"
+        val uniquePrompt = "ما وحدة قياس الكتلة؟"
+        val raw = """
+            {
+              "questions": [
+                {
+                  "type": "mcq",
+                  "prompt": "$repeatedPrompt",
+                  "options": ["الثانية", "المتر"],
+                  "correctAnswer": "",
+                  "sourcePages": "10",
+                  "sourceCategory": "self_test"
+                },
+                {
+                  "type": "mcq",
+                  "prompt": "$repeatedPrompt",
+                  "options": ["الثانية", "اليوم"],
+                  "correctAnswer": "",
+                  "sourcePages": "11",
+                  "sourceCategory": "exercise"
+                },
+                {
+                  "type": "mcq",
+                  "prompt": "$uniquePrompt",
+                  "options": ["الكيلوغرام", "المتر"],
+                  "correctAnswer": "",
+                  "sourcePages": "12",
+                  "sourceCategory": "exercise"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val repeatedRef = "source:${QuestionBankEngine.computeFingerprint(repeatedPrompt)}:${QuestionBankEngine.computeFingerprint("10")}"
+        val uniqueRef = "source:${QuestionBankEngine.computeFingerprint(uniquePrompt)}:${QuestionBankEngine.computeFingerprint("12")}"
+
+        val result = LessonPassQuizCurationContextBuilder.build(
+            lesson = lesson,
+            lessonQuestions = emptyList(),
+            sourceQuestionsDraftContent = raw
+        )
+
+        assertEquals(setOf(repeatedRef, uniqueRef), result.pendingReviewRefs)
+    }
+
+    @Test
     fun doesNotDuplicateExtractedQuestionAlreadyPresentInQuestionBank() {
         val prompt = "ما وحدة قياس الطول؟"
         val existing = sampleQuestion(
