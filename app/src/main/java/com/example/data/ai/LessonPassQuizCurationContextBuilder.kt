@@ -76,7 +76,9 @@ object LessonPassQuizCurationContextBuilder {
                 it.sourceType != QuestionSourceType.INTERACTIVE_CHECKPOINT &&
                     !it.id.startsWith("q-int-")
             }
-            .distinctBy { it.id }
+            .distinctBy { question ->
+                question.fingerprint.ifBlank { QuestionBankEngine.computeFingerprint(question.prompt) }
+            }
             .mapNotNull { question ->
                 val ref = questionRef(question.id)
                 val ineligibilityReason =
@@ -91,7 +93,9 @@ object LessonPassQuizCurationContextBuilder {
                         options = question.options,
                         sourcePages = question.sourcePages.orEmpty(),
                         note = "مؤهل حالياً وفق سياسة الاجتياز.",
-                        fingerprint = question.fingerprint
+                        fingerprint = question.fingerprint.ifBlank {
+                            QuestionBankEngine.computeFingerprint(question.prompt)
+                        }
                     )
                     !question.reviewed || question.correctAnswer.isBlank() -> Candidate(
                         ref = ref,
@@ -109,7 +113,10 @@ object LessonPassQuizCurationContextBuilder {
             }
             .toList()
 
-        val existingFingerprints = scopedQuestions.mapNotNull { it.fingerprint.takeIf(String::isNotBlank) }.toSet()
+        val existingFingerprints = scopedQuestions.mapNotNull { question ->
+            question.fingerprint.ifBlank { QuestionBankEngine.computeFingerprint(question.prompt) }
+                .takeIf(String::isNotBlank)
+        }.toSet()
         val stagedSourceCandidates = parseStagedSourceCandidates(
             lesson = lesson,
             rawText = sourceQuestionsDraftContent
