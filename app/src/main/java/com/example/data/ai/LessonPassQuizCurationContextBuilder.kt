@@ -146,9 +146,9 @@ object LessonPassQuizCurationContextBuilder {
             )
         }
         val stagedGeneratedCandidates = parseGeneratedDraftCandidates(generatedQuestionsDraftContent)
-        val stagedCandidates = stagedSourceCandidates
-            .filterNot { it.fingerprint in existingFingerprints } +
-            stagedGeneratedCandidates.filterNot { it.fingerprint in existingFingerprints }
+        val stagedCandidates = (stagedSourceCandidates + stagedGeneratedCandidates)
+            .filterNot { it.fingerprint in existingFingerprints }
+            .distinctBy { it.fingerprint }
 
         val candidates = (enrichedBankCandidates + stagedCandidates)
             .distinctBy { it.ref }
