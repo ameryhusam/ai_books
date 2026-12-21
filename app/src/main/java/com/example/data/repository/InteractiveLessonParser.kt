@@ -17,7 +17,8 @@ object InteractiveLessonParser {
         rawText: String,
         allowedBookQuestionIds: Set<String>? = null,
         allowedPassQuizQuestionRefs: Set<String>? = null,
-        allowedPendingPassQuizRefs: Set<String>? = null
+        allowedPendingPassQuizRefs: Set<String>? = null,
+        requirePassQuizProposal: Boolean = false
     ): InteractiveLessonModel? {
         val cleaned = rawText.trim()
             .removePrefix("```json")
@@ -89,6 +90,7 @@ object InteractiveLessonParser {
         val proposalElement = root["lessonPassQuizProposal"]
         val proposalObject = proposalElement as? JsonObject
         if (proposalElement != null && proposalObject == null) return null
+        if (proposalObject == null && requirePassQuizProposal) return null
         val proposal = proposalObject?.let { item ->
             val allowedProposalFields = setOf(
                 "recommendedQuestionRefs", "pendingReviewRefs", "selectionRationale", "coverageNotes"
