@@ -6360,7 +6360,8 @@ class MainViewModel(
                     LessonPassQuizCurationContextBuilder.build(
                         lesson = lesson,
                         lessonQuestions = workspaceQuestions.value,
-                        sourceQuestionsDraftContent = latestByTask[TaskType.SOURCE_QUESTIONS]?.content.orEmpty()
+                        sourceQuestionsDraftContent = latestByTask[TaskType.SOURCE_QUESTIONS]?.content.orEmpty(),
+                        generatedQuestionsDraftContent = latestByTask[TaskType.QUESTIONS]?.content.orEmpty()
                     )
                 } else LessonPassQuizCandidateContext.EMPTY
                 val reviewedDraft = if (operation == StudioGenerationOperation.REVIEW) {
@@ -6762,6 +6763,7 @@ class MainViewModel(
                     val sourceWasStored = source.isNotBlank()
                     var conceptContext = latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
                     var sourceQuestionsDraftContent = latestByTask[TaskType.SOURCE_QUESTIONS]?.content.orEmpty()
+                    var generatedQuestionsDraftContent = latestByTask[TaskType.QUESTIONS]?.content.orEmpty()
                     val approvedRoomObjectives = repository.getLessonObjectivesSnapshot(
                         workspaceId = workspace.workspaceId,
                         lesson = lesson,
@@ -6826,7 +6828,8 @@ class MainViewModel(
                             LessonPassQuizCurationContextBuilder.build(
                                 lesson = lesson,
                                 lessonQuestions = workspaceQuestions.value,
-                                sourceQuestionsDraftContent = sourceQuestionsDraftContent
+                                sourceQuestionsDraftContent = sourceQuestionsDraftContent,
+                                generatedQuestionsDraftContent = generatedQuestionsDraftContent
                             )
                         } else LessonPassQuizCandidateContext.EMPTY
                         val draftConceptsForQuestionTask = if (
@@ -6988,6 +6991,9 @@ class MainViewModel(
                             }
                             if (originalTask == TaskType.SOURCE_QUESTIONS && operation != StudioGenerationOperation.REVIEW) {
                                 sourceQuestionsDraftContent = output.text
+                            }
+                            if (originalTask == TaskType.QUESTIONS && operation != StudioGenerationOperation.REVIEW) {
+                                generatedQuestionsDraftContent = output.text
                             }
                             if (originalTask == TaskType.OBJECTIVES && operation != StudioGenerationOperation.REVIEW) {
                                 objectiveContext = output.text
