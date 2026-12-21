@@ -135,12 +135,22 @@ object LessonPassQuizCurationContextBuilder {
                 .takeIf(String::isNotBlank)
         }.toSet()
         val stagedSourceCandidates = parseStagedSourceCandidates(sourceQuestionsDraftContent)
+        val sourceCategoriesByFingerprint = stagedSourceCandidates
+            .groupBy { it.fingerprint }
+            .mapValues { (_, questions) -> questions.map { it.categoryLabel }.distinct() }
+        val enrichedBankCandidates = bankCandidates.map { candidate ->
+            val sourceCategories = sourceCategoriesByFingerprint[candidate.fingerprint].orEmpty()
+            if (sourceCategories.isEmpty()) candidate
+            else candidate.copy(
+                categoryLabel = (listOf(candidate.categoryLabel) + sourceCategories).distinct().joinToString("، ")
+            )
+        }
         val stagedGeneratedCandidates = parseGeneratedDraftCandidates(generatedQuestionsDraftContent)
-        val stagedCandidates = (stagedSourceCandidates + stagedGeneratedCandidates)
-            .filterNot { it.fingerprint in existingFingerprints }
-            .distinctBy { it.fingerprint }
+        val stagedCandidates = stagedSourceCandidates
+            .filterNot { it.fingerprint in existingFingerprints } +
+            stagedGeneratedCandidates.filterNot { it.fingerprint in existingFingerprints }
 
-        val candidates = (bankCandidates + stagedCandidates)
+        val candidates = (enrichedBankCandidates + stagedCandidates)
             .distinctBy { it.ref }
             .take(MAX_CANDIDATES)
 
