@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.model.InteractiveLessonModel
 import com.example.model.InteractiveLessonSection
+import com.example.model.LessonPassQuizProposal
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -14,7 +15,9 @@ object InteractiveLessonParser {
 
     fun parseStrictJson(
         rawText: String,
-        allowedBookQuestionIds: Set<String>? = null
+        allowedBookQuestionIds: Set<String>? = null,
+        allowedPassQuizQuestionRefs: Set<String>? = null,
+        allowedPendingPassQuizRefs: Set<String>? = null
     ): InteractiveLessonModel? {
         val cleaned = rawText.trim()
             .removePrefix("```json")
@@ -23,7 +26,10 @@ object InteractiveLessonParser {
             .trim()
         if (cleaned.isBlank()) return null
         val root = runCatching { json.parseToJsonElement(cleaned) as? JsonObject }.getOrNull() ?: return null
-        val allowedRoot = setOf("schemaVersion", "title", "objective", "introduction", "sections", "keyPoints", "summary", "bookQuestionIds")
+        val allowedRoot = setOf(
+            "schemaVersion", "title", "objective", "introduction", "sections",
+            "keyPoints", "summary", "bookQuestionIds", "lessonPassQuizProposal"
+        )
         if (root.keys.any { it !in allowedRoot }) return null
         val schemaVersion = root["schemaVersion"]
         if (schemaVersion != null && (schemaVersion as? JsonPrimitive)?.intOrNull != 1) return null
@@ -79,6 +85,35 @@ object InteractiveLessonParser {
         if (questionIds.distinct().size != questionIds.size) return null
         if (sections.none { it.checkpointQuestion.isNotBlank() } && questionIds.isEmpty()) return null
         if (allowedBookQuestionIds != null && questionIds.any { it !in allowedBookQuestionIds }) return null
+
+        val proposalElement = root["lessonPassQuizProposal"]
+        val proposalObject = proposalElement as? JsonObject
+        if (proposalElement != null && proposalObject == null) return null
+        val proposal = proposalObject?.let { item ->
+            val allowedProposalFields = setOf(
+                "recommendedQuestionRefs", "pendingReviewRefs", "selectionRationale", "coverageNotes"
+            )
+            if (item.keys.any { it !in allowedProposalFields }) return null
+            val recommended = stringList(item["recommendedQuestionRefs"]) ?: return null
+            val pending = stringList(item["pendingReviewRefs"]) ?: return null
+            val coverage = stringList(item["coverageNotes"]) ?: return null
+            if (recommended.any { it.isBlank() } || pending.any { it.isBlank() } || coverage.any { it.isBlank() }) return null
+            if (recommended.distinct().size != recommended.size || pending.distinct().size != pending.size) return null
+            if (recommended.toSet().intersect(pending.toSet()).isNotEmpty()) return null
+            if (recommended.size > 60 || pending.size > 60 || coverage.size > 20) return null
+            if (recommended.any { !it.startsWith("question:") } ||
+                pending.any { !it.startsWith("question:") && !it.startsWith("source:") }
+            ) return null
+            if (allowedPassQuizQuestionRefs != null && recommended.any { it !in allowedPassQuizQuestionRefs }) return null
+            if (allowedPendingPassQuizRefs != null && pending.any { it !in allowedPendingPassQuizRefs }) return null
+            LessonPassQuizProposal(
+                recommendedQuestionRefs = recommended,
+                pendingReviewRefs = pending,
+                selectionRationale = string(item, "selectionRationale"),
+                coverageNotes = coverage
+            )
+        }
+
         return InteractiveLessonModel(
             title = title,
             objective = objective,
@@ -86,7 +121,8 @@ object InteractiveLessonParser {
             sections = sections,
             keyPoints = keyPoints,
             summary = summary,
-            bookQuestionIds = questionIds
+            bookQuestionIds = questionIds,
+            lessonPassQuizProposal = proposal
         )
     }
 
@@ -110,7 +146,22 @@ object InteractiveLessonParser {
                 append("\n")
             }
             if (model.summary.isNotBlank()) append("## ملخص الدرس\n\n").append(model.summary).append("\n\n")
-            if (model.bookQuestionIds.isNotEmpty()) append("**أسئلة الكتاب المرتبطة:** ").append(model.bookQuestionIds.size).append(" سؤالاً من بنك الأسئلة.")
+            if (model.bookQuestionIds.isNotEmpty()) append("**أسئلة الكتاب المرتبطة:** ").append(model.bookQuestionIds.size).append(" سؤالاً من بنك الأسئلة.\\n\\n")
+            model.lessonPassQuizProposal?.let { proposal ->
+                append("## اقتراح أسئلة اختبار اجتياز الدرس\\n\\n")
+                append("**أسئلة قائمة مؤهلة حالياً يقترحها الذكاء الاصطناعي:** ")
+                    .append(proposal.recommendedQuestionRefs.size).append("\\n\\n")
+                append("**أسئلة تحتاج مراجعة قبل إمكان استخدامها:** ")
+                    .append(proposal.pendingReviewRefs.size).append("\\n\\n")
+                if (proposal.selectionRationale.isNotBlank()) {
+                    append("**مبررات الترشيح:** ").append(proposal.selectionRationale).append("\\n\\n")
+                }
+                if (proposal.coverageNotes.isNotEmpty()) {
+                    append("**ملاحظات التغطية:**\\n")
+                    proposal.coverageNotes.forEach { append("- ").append(it).append("\\n") }
+                }
+                append("\\nتنبيه: هذا اقتراح فقط؛ لا يضيف الأسئلة إلى اختبار الاجتياز ولا يعتمدها.")
+            }
         }.trim()
     }
 
