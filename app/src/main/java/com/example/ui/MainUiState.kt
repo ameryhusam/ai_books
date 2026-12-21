@@ -137,6 +137,8 @@ data class MainUiState(
     val questionDifficulty: QuestionDifficulty = QuestionDifficulty.MEDIUM,
     val attachPdfPages: Boolean = true,
     val lessonSourceAttachmentMode: String = "workspace_images",
+    val activeGenerationSourceLabel: String = "",
+    val pendingSyncCount: Int = 0,
     val allowExperimentalDraftConceptsForQuestions: Boolean = false,
     val includeAssessmentEvidenceForRemediation: Boolean = true,
     val questionConceptCoverage: QuestionConceptCoverageReport? = null,

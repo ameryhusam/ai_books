@@ -314,6 +314,57 @@ data class LessonTextEntity(
     @ColumnInfo(name = "response_schema_json", defaultValue = "''") val responseSchemaJson: String = "",
     @ColumnInfo(name = "content_hash", defaultValue = "''") val contentHash: String = "",
     @ColumnInfo(name = "version", defaultValue = "1") val version: Int = 1,
+    @ColumnInfo(name = "updated_at") val updatedAt: String,
+    @ColumnInfo(name = "extraction_status", defaultValue = "'COMPLETE'") val extractionStatus: String = "COMPLETE",
+    @ColumnInfo(name = "missing_pages_json", defaultValue = "'[]'") val missingPagesJson: String = "[]",
+    @ColumnInfo(name = "warnings_json", defaultValue = "'[]'") val warningsJson: String = "[]",
+    @ColumnInfo(name = "source_type", defaultValue = "'WORKSPACE_IMAGES'") val sourceType: String = "WORKSPACE_IMAGES",
+    @ColumnInfo(name = "chunk_count", defaultValue = "0") val chunkCount: Int = 0,
+    @ColumnInfo(name = "sync_status", defaultValue = "'LOCAL_ONLY'") val syncStatus: String = "LOCAL_ONLY",
+    @ColumnInfo(name = "sync_error", defaultValue = "''") val syncError: String = "",
+    @ColumnInfo(name = "last_synced_at", defaultValue = "''") val lastSyncedAt: String = ""
+)
+
+@Entity(
+    tableName = "lesson_text_chunks",
+    primaryKeys = ["workspace_id", "book_key", "unit_key", "lesson_key", "chunk_index"],
+    indices = [
+        Index(
+            name = "idx_lesson_text_chunks_lesson",
+            value = ["workspace_id", "book_key", "unit_key", "lesson_key", "chunk_index"]
+        )
+    ]
+)
+data class LessonTextChunkEntity(
+    @ColumnInfo(name = "workspace_id") val workspaceId: String,
+    @ColumnInfo(name = "book_key") val bookKey: String,
+    @ColumnInfo(name = "unit_key") val unitKey: String,
+    @ColumnInfo(name = "lesson_key") val lessonKey: String,
+    @ColumnInfo(name = "chunk_index") val chunkIndex: Int,
+    @ColumnInfo(name = "heading", defaultValue = "''") val heading: String = "",
+    @ColumnInfo(name = "content") val content: String,
+    @ColumnInfo(name = "content_hash", defaultValue = "''") val contentHash: String = "",
+    @ColumnInfo(name = "updated_at") val updatedAt: String
+)
+
+@Entity(
+    tableName = "sync_outbox",
+    indices = [
+        Index(name = "idx_sync_outbox_status", value = ["status", "updated_at"]),
+        Index(name = "idx_sync_outbox_entity", value = ["entity_type", "entity_id"])
+    ]
+)
+data class SyncOutboxEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "entity_type") val entityType: String,
+    @ColumnInfo(name = "entity_id") val entityId: String,
+    @ColumnInfo(name = "operation") val operation: String,
+    @ColumnInfo(name = "workspace_id", defaultValue = "''") val workspaceId: String = "",
+    @ColumnInfo(name = "payload_ref", defaultValue = "''") val payloadRef: String = "",
+    @ColumnInfo(name = "status", defaultValue = "'PENDING'") val status: String = "PENDING",
+    @ColumnInfo(name = "retry_count", defaultValue = "0") val retryCount: Int = 0,
+    @ColumnInfo(name = "last_error", defaultValue = "''") val lastError: String = "",
+    @ColumnInfo(name = "created_at") val createdAt: String,
     @ColumnInfo(name = "updated_at") val updatedAt: String
 )
 
@@ -869,6 +920,122 @@ interface EduMiniDao {
 
     @Query("DELETE FROM lesson_texts WHERE workspace_id = :workspaceId")
     suspend fun deleteLessonTextsByWorkspace(workspaceId: String)
+
+    @Query(
+        """
+        SELECT * FROM lesson_text_chunks
+        WHERE workspace_id = :workspaceId
+          AND book_key = :bookKey
+          AND unit_key = :unitKey
+          AND lesson_key = :lessonKey
+        ORDER BY chunk_index ASC
+        """
+    )
+    suspend fun getLessonTextChunksSnapshot(
+        workspaceId: String,
+        bookKey: String,
+        unitKey: String,
+        lessonKey: String
+    ): List<LessonTextChunkEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLessonTextChunks(chunks: List<LessonTextChunkEntity>)
+
+    @Query(
+        """
+        DELETE FROM lesson_text_chunks
+        WHERE workspace_id = :workspaceId
+          AND book_key = :bookKey
+          AND unit_key = :unitKey
+          AND lesson_key = :lessonKey
+        """
+    )
+    suspend fun deleteLessonTextChunks(
+        workspaceId: String,
+        bookKey: String,
+        unitKey: String,
+        lessonKey: String
+    )
+
+    @Query("DELETE FROM lesson_text_chunks WHERE workspace_id = :workspaceId")
+    suspend fun deleteLessonTextChunksByWorkspace(workspaceId: String)
+
+    @Query("DELETE FROM lesson_text_chunks WHERE workspace_id = :workspaceId AND book_key = :bookKey")
+    suspend fun deleteLessonTextChunksForBook(workspaceId: String, bookKey: String)
+
+    @Transaction
+    suspend fun replaceLessonTextWithChunks(
+        lessonText: LessonTextEntity,
+        chunks: List<LessonTextChunkEntity>
+    ) {
+        upsertLessonText(lessonText)
+        deleteLessonTextChunks(
+            workspaceId = lessonText.workspaceId,
+            bookKey = lessonText.bookKey,
+            unitKey = lessonText.unitKey,
+            lessonKey = lessonText.lessonKey
+        )
+        if (chunks.isNotEmpty()) {
+            insertLessonTextChunks(chunks)
+        }
+    }
+
+    @Transaction
+    suspend fun deleteLessonTextAndChunks(
+        workspaceId: String,
+        bookKey: String,
+        unitKey: String,
+        lessonKey: String
+    ) {
+        deleteLessonTextChunks(workspaceId, bookKey, unitKey, lessonKey)
+        deleteLessonText(workspaceId, bookKey, unitKey, lessonKey)
+    }
+
+    @Query(
+        """
+        UPDATE lesson_texts
+        SET sync_status = :syncStatus,
+            sync_error = :syncError,
+            last_synced_at = :lastSyncedAt
+        WHERE workspace_id = :workspaceId
+          AND book_key = :bookKey
+          AND unit_key = :unitKey
+          AND lesson_key = :lessonKey
+        """
+    )
+    suspend fun updateLessonTextSyncState(
+        workspaceId: String,
+        bookKey: String,
+        unitKey: String,
+        lessonKey: String,
+        syncStatus: String,
+        syncError: String,
+        lastSyncedAt: String
+    )
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSyncOutboxItem(item: SyncOutboxEntity)
+
+    @Query("SELECT * FROM sync_outbox WHERE status IN ('PENDING', 'FAILED') ORDER BY updated_at ASC LIMIT :limit")
+    suspend fun getPendingSyncOutboxItems(limit: Int = 50): List<SyncOutboxEntity>
+
+    @Query("SELECT COUNT(*) FROM sync_outbox WHERE status IN ('PENDING', 'FAILED')")
+    fun observePendingSyncOutboxCount(): Flow<Int>
+
+    @Query("UPDATE sync_outbox SET status = :status, retry_count = :retryCount, last_error = :lastError, updated_at = :updatedAt WHERE id = :id")
+    suspend fun updateSyncOutboxStatus(
+        id: String,
+        status: String,
+        retryCount: Int,
+        lastError: String,
+        updatedAt: String
+    )
+
+    @Query("DELETE FROM sync_outbox WHERE id = :id")
+    suspend fun deleteSyncOutboxItem(id: String)
+
+    @Query("DELETE FROM sync_outbox WHERE entity_type = :entityType AND entity_id = :entityId")
+    suspend fun deleteSyncOutboxForEntity(entityType: String, entityId: String)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDraft(draft: DraftEntity)
@@ -1472,6 +1639,9 @@ interface EduMiniDao {
         aiQuestionsOnly: Boolean
     ): Int
 
+    @Query("SELECT * FROM assessments WHERE id = :assessmentId LIMIT 1")
+    suspend fun getAssessmentById(assessmentId: String): AssessmentEntity?
+
     @Query("DELETE FROM assessments WHERE id = :assessmentId")
     suspend fun deleteAssessmentById(assessmentId: String)
 
@@ -1709,6 +1879,8 @@ interface EduMiniDao {
         WorkspaceUnitEntity::class,
         DraftEntity::class,
         LessonTextEntity::class,
+        LessonTextChunkEntity::class,
+        SyncOutboxEntity::class,
         InteractivePackageEntity::class,
         GenerationRunEntity::class,
         LessonProgressEntity::class,
@@ -1730,7 +1902,7 @@ interface EduMiniDao {
         UserAccountEntity::class,
         ParentStudentLinkEntity::class
     ],
-    version = 32,
+    version = 33,
     exportSchema = true
 )
 abstract class EduMiniDatabase : RoomDatabase() {
@@ -1993,6 +2165,57 @@ abstract class EduMiniDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_32_33 = object : Migration(32, 33) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE lesson_texts ADD COLUMN extraction_status TEXT NOT NULL DEFAULT 'COMPLETE'")
+                db.execSQL("ALTER TABLE lesson_texts ADD COLUMN missing_pages_json TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE lesson_texts ADD COLUMN warnings_json TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE lesson_texts ADD COLUMN source_type TEXT NOT NULL DEFAULT 'WORKSPACE_IMAGES'")
+                db.execSQL("ALTER TABLE lesson_texts ADD COLUMN chunk_count INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE lesson_texts ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'LOCAL_ONLY'")
+                db.execSQL("ALTER TABLE lesson_texts ADD COLUMN sync_error TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE lesson_texts ADD COLUMN last_synced_at TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS lesson_text_chunks (
+                        workspace_id TEXT NOT NULL,
+                        book_key TEXT NOT NULL,
+                        unit_key TEXT NOT NULL,
+                        lesson_key TEXT NOT NULL,
+                        chunk_index INTEGER NOT NULL,
+                        heading TEXT NOT NULL DEFAULT '',
+                        content TEXT NOT NULL,
+                        content_hash TEXT NOT NULL DEFAULT '',
+                        updated_at TEXT NOT NULL,
+                        PRIMARY KEY(workspace_id, book_key, unit_key, lesson_key, chunk_index)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS idx_lesson_text_chunks_lesson ON lesson_text_chunks (workspace_id, book_key, unit_key, lesson_key, chunk_index)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS sync_outbox (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        entity_type TEXT NOT NULL,
+                        entity_id TEXT NOT NULL,
+                        operation TEXT NOT NULL,
+                        workspace_id TEXT NOT NULL DEFAULT '',
+                        payload_ref TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT 'PENDING',
+                        retry_count INTEGER NOT NULL DEFAULT 0,
+                        last_error TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_sync_outbox_status ON sync_outbox (status, updated_at)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_sync_outbox_entity ON sync_outbox (entity_type, entity_id)")
+            }
+        }
+
         @Volatile
         private var instance: EduMiniDatabase? = null
 
@@ -2003,7 +2226,7 @@ abstract class EduMiniDatabase : RoomDatabase() {
                     EduMiniDatabase::class.java,
                     "edu-mini-local.db"
                 )
-                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32)
+                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33)
                     // Never wipe user-authored books, drafts, questions, rubrics, or learner progress silently.
                     .addCallback(CurriculumCatalogSeedCallback())
                     .build()

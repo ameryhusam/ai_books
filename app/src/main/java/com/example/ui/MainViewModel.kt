@@ -150,6 +150,7 @@ class MainViewModel(
 ) : ViewModel() {
 
     private var generationJob: Job? = null
+    private var pendingForceReextractLessonText: Boolean = false
 
     private val _uiState = MutableStateFlow(MainUiState(isCloudAuthenticated = isCloudAuthenticated))
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -529,6 +530,13 @@ class MainViewModel(
             initialValue = null
         )
 
+    val pendingSyncCount: StateFlow<Int> = repository
+        .observePendingSyncOutboxCount()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = 0
+        )
 
     suspend fun readLessonSourceText(lesson: LessonRef): String? =
         repository.readLessonSourceText(lesson)
@@ -4411,6 +4419,9 @@ class MainViewModel(
                 val syncedCount = repository.approveDraft(draftId, approvedBy = currentUserId)
                 if (isCloudAuthenticated) {
                     runCatching { firestoreSync.updateDraftStatus(currentUserId, draftId, DraftStatus.APPROVED) }
+                    if (targetTask == TaskType.LESSON_TEXT) {
+                        syncPendingLessonTextOutbox()
+                    }
                 }
                 syncedCount
             }.onSuccess { syncedCount ->
@@ -4573,6 +4584,7 @@ class MainViewModel(
             try {
                 val draftsResult = firestoreSync.fetchDraftsSnapshot(currentUserId)
                 val progressResult = firestoreSync.fetchProgressSnapshot(currentUserId)
+                val lessonTextsResult = firestoreSync.fetchLessonTextsWithChunks(currentUserId)
                 val firstError = draftsResult.exceptionOrNull() ?: progressResult.exceptionOrNull()
                 if (firstError != null) {
                     _uiState.update {
@@ -4587,6 +4599,7 @@ class MainViewModel(
                 }
                 val drafts = draftsResult.getOrDefault(emptyList())
                 val progressList = progressResult.getOrDefault(emptyList())
+                val lessonTexts = lessonTextsResult.getOrDefault(emptyList())
                 val activeLearner = _uiState.value.activeLearner
                 val (draftsImported, progressImported) = repository.importCloudSnapshotIntoRoom(
                     workspaceId = ws.workspaceId,
@@ -4594,11 +4607,17 @@ class MainViewModel(
                     progressList = progressList,
                     defaultLearnerId = activeLearner.userId
                 )
+                val lessonTextsImported = repository.importCloudLessonTextsIntoRoom(
+                    workspaceId = ws.workspaceId,
+                    cloudItems = lessonTexts
+                )
+                val syncedOutboxCount = syncPendingLessonTextOutbox()
                 _uiState.update {
                     it.copy(
                         alert = AlertMessage(
                             "تم الاستيراد من السحابة",
-                            "تم استيراد $draftsImported مسودة و $progressImported سجل تقدم إلى مساحة العمل المحلية للملف «${activeLearner.displayName}»."
+                            "تم استيراد $draftsImported مسودة و$progressImported سجل تقدم و$lessonTextsImported نص درس إلى مساحة العمل المحلية للملف «${activeLearner.displayName}»" +
+                                (if (syncedOutboxCount > 0) "، ورفع $syncedOutboxCount تحديثات معلقة." else ".")
                         )
                     )
                 }
@@ -4649,29 +4668,149 @@ class MainViewModel(
     fun saveCurrentContentAsLessonText(fromGeneratedOutput: Boolean) {
         val snapshot = _uiState.value
         val lesson = snapshot.selectedLesson ?: return
-        val content = if (fromGeneratedOutput) snapshot.generatedResult else snapshot.sourceText
-        if (content.isBlank()) {
+        val rawContent = if (fromGeneratedOutput) snapshot.generatedResult else snapshot.sourceText
+        if (rawContent.isBlank()) {
             _uiState.update { it.copy(alert = AlertMessage("محتوى فارغ", "لا يوجد نص لحفظه كنص للدرس.")) }
             return
         }
         viewModelScope.launch {
             runCatching {
-                repository.saveLessonText(
+                val parsed = if (fromGeneratedOutput) {
+                    com.example.domain.content.LessonTextExtractionParser.parseStructured(rawContent)
+                } else null
+                val contentToSave = if (parsed != null && parsed.isValidJson && parsed.combinedText.isNotBlank()) {
+                    parsed.combinedText
+                } else {
+                    rawContent.trim()
+                }
+                val extractionStatus = when {
+                    !fromGeneratedOutput -> com.example.model.LessonTextExtractionStatus.MANUAL.id
+                    parsed != null && parsed.isValidJson -> parsed.extractionStatus.id
+                    else -> com.example.model.LessonTextExtractionStatus.PARTIAL.id
+                }
+                val missingPages = parsed?.missingPages.orEmpty()
+                val warnings = parsed?.warnings.orEmpty()
+                val saved = repository.saveLessonText(
                     workspaceId = snapshot.workspace?.workspaceId.orEmpty(),
                     lesson = lesson,
-                    content = repository.extractLessonTextFromOutput(content),
+                    content = contentToSave,
                     extractionMethod = if (fromGeneratedOutput) "ai_generated" else "manual",
                     sourcePdfHash = snapshot.activeDraftSourcePdfHash,
                     templateId = snapshot.activeDraftTemplateId,
                     promptUsed = snapshot.activeDraftPromptUsed,
-                    responseSchemaJson = snapshot.activeDraftResponseSchemaJson
+                    responseSchemaJson = snapshot.activeDraftResponseSchemaJson,
+                    extractionStatus = extractionStatus,
+                    missingPages = missingPages,
+                    warnings = warnings,
+                    sourceType = if (fromGeneratedOutput) "WORKSPACE_IMAGES" else "MANUAL"
                 )
-            }.onSuccess { saved ->
-                _uiState.update { it.copy(toastMessage = "تم حفظ نص الدرس بنجاح (الإصدار ${saved.version}) ✓") }
+                saved to warnings
+            }.onSuccess { (saved, warnings) ->
+                if (isCloudAuthenticated) {
+                    viewModelScope.launch { syncPendingLessonTextOutbox() }
+                }
+                val warningNote = if (warnings.isNotEmpty()) " (تحذير: ${warnings.first()})" else ""
+                _uiState.update {
+                    it.copy(
+                        toastMessage = "تم حفظ نص الدرس بنجاح (الإصدار ${saved.version} • ${saved.chunkCount} مقطع)$warningNote ✓"
+                    )
+                }
             }.onFailure { err ->
                 _uiState.update { it.copy(alert = AlertMessage("تعذر الحفظ", err.message ?: "خطأ في حفظ نص الدرس")) }
             }
         }
+    }
+
+    suspend fun syncPendingLessonTextOutbox(): Int {
+        if (!isCloudAuthenticated) return 0
+        val items = repository.getPendingSyncOutboxItems(limit = 50)
+            .filter { it.entityType == "lesson_text" }
+        var succeeded = 0
+        for (item in items) {
+            val parts = item.payloadRef.split("|")
+            if (parts.size < 3) {
+                repository.markOutboxItemFailed(item.id, item.retryCount, "مرجع المزامنة غير صالح")
+                continue
+            }
+            val (bookKey, unitKey, lessonKey) = parts
+            val wsId = item.workspaceId
+            val stubLesson = LessonRef(
+                grade = "",
+                rootPath = wsId,
+                bookKey = bookKey,
+                bookTitle = bookKey,
+                subjectKey = bookKey,
+                unitKey = unitKey,
+                unitTitle = unitKey,
+                lessonKey = lessonKey,
+                title = lessonKey,
+                partKey = null,
+                pageRange = null,
+                workspaceId = wsId
+            )
+            if (item.operation == "DELETE") {
+                val res = firestoreSync.deleteLessonTextWithChunks(currentUserId, wsId, bookKey, unitKey, lessonKey)
+                if (res.isSuccess) {
+                    repository.resolveOutboxItemCompleted(item.id)
+                    succeeded++
+                } else {
+                    repository.markOutboxItemFailed(item.id, item.retryCount, res.exceptionOrNull()?.message.orEmpty())
+                }
+            } else {
+                val record = repository.getLessonTextSnapshot(wsId, stubLesson)
+                if (record == null) {
+                    repository.resolveOutboxItemCompleted(item.id)
+                    continue
+                }
+                val chunks = repository.getLessonTextChunksSnapshot(wsId, stubLesson)
+                val res = firestoreSync.upsertLessonTextWithChunks(currentUserId, record, chunks)
+                if (res.isSuccess) {
+                    repository.markLessonTextSyncState(
+                        workspaceId = wsId,
+                        bookKey = bookKey,
+                        unitKey = unitKey,
+                        lessonKey = lessonKey,
+                        status = com.example.model.LessonTextSyncStatus.SYNCED
+                    )
+                    repository.resolveOutboxItemCompleted(item.id)
+                    succeeded++
+                } else {
+                    val err = res.exceptionOrNull()
+                    val status = if (err is com.example.data.firebase.FirestoreSyncRepository.LessonTextSyncConflictException) {
+                        com.example.model.LessonTextSyncStatus.CONFLICT
+                    } else {
+                        com.example.model.LessonTextSyncStatus.FAILED
+                    }
+                    repository.markLessonTextSyncState(
+                        workspaceId = wsId,
+                        bookKey = bookKey,
+                        unitKey = unitKey,
+                        lessonKey = lessonKey,
+                        status = status,
+                        error = err?.message.orEmpty()
+                    )
+                    repository.markOutboxItemFailed(item.id, item.retryCount, err?.message.orEmpty())
+                }
+            }
+        }
+        return succeeded
+    }
+
+    fun reextractLessonTextFromImages() {
+        val snapshot = _uiState.value
+        if (snapshot.selectedLesson == null) {
+            _uiState.update { it.copy(alert = AlertMessage("حدد الدرس", "اختر درساً من المكتبة أولاً.")) }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                task = TaskType.LESSON_TEXT,
+                studioGenerationMode = StudioGenerationMode.SINGLE_LESSON,
+                studioGenerationOperation = StudioGenerationOperation.GENERATE,
+                attachPdfPages = true
+            )
+        }
+        generateContent(forceReextractLessonText = true)
     }
 
     fun useStoredLessonTextAsSource() {
@@ -5297,24 +5436,36 @@ class MainViewModel(
         val wsId = _uiState.value.workspace?.workspaceId.orEmpty()
         if (wsId.isBlank() || title.isBlank() || questionIds.isEmpty()) return
         viewModelScope.launch {
-            val created = repository.createAssessment(
-                workspaceId = wsId,
-                title = title,
-                kind = kind,
-                questionIds = questionIds,
-                timeLimitMinutes = timeLimitMinutes,
-                passScorePercent = passScorePercent,
-                proctored = proctored,
-                aiQuestionsOnly = aiQuestionsOnly
-            )
-            val proctoringBadge = if (created.proctored) " • مراقب" else ""
-            _uiState.update {
-                it.copy(
-                    alert = AlertMessage(
-                        "تم إنشاء التقييم",
-                        "حُفظ «${created.title}» (${created.questionIds.size} سؤال • ${created.kind.labelAr}$proctoringBadge)."
-                    )
+            runCatching {
+                repository.createAssessment(
+                    workspaceId = wsId,
+                    title = title,
+                    kind = kind,
+                    questionIds = questionIds,
+                    timeLimitMinutes = timeLimitMinutes,
+                    passScorePercent = passScorePercent,
+                    proctored = proctored,
+                    aiQuestionsOnly = aiQuestionsOnly
                 )
+            }.onSuccess { created ->
+                val proctoringBadge = if (created.proctored) " • مراقب" else ""
+                _uiState.update {
+                    it.copy(
+                        alert = AlertMessage(
+                            "تم إنشاء التقييم",
+                            "حُفظ «${created.title}» (${created.questionIds.size} سؤال • ${created.kind.labelAr}$proctoringBadge)."
+                        )
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        alert = AlertMessage(
+                            "تعذر إنشاء التقييم",
+                            error.message ?: "تحقق من أهلية الأسئلة المحددة وأعد المحاولة."
+                        )
+                    )
+                }
             }
         }
     }
@@ -6096,7 +6247,8 @@ class MainViewModel(
         _uiState.update { it.copy(bulkGenerationSummary = "") }
     }
 
-    fun generateContent() {
+    fun generateContent(forceReextractLessonText: Boolean = false) {
+        pendingForceReextractLessonText = forceReextractLessonText
         val snapshot = _uiState.value
         when (snapshot.studioGenerationMode) {
             StudioGenerationMode.SINGLE_LESSON -> {
@@ -6107,16 +6259,17 @@ class MainViewModel(
                 }
                 val selectedBook = snapshot.workspace?.books?.firstOrNull { it.bookKey == lesson.bookKey }
                 val lessonSourceRange = LessonSourcePageRangeResolver.resolve(selectedBook?.schemaVersion, lesson)
-                val hasLessonPageSource = snapshot.attachPdfPages && lessonSourceRange != null
+                val hasLessonPageSource = (snapshot.attachPdfPages || forceReextractLessonText) && lessonSourceRange != null
+                val hasStoredLessonText = currentLessonText.value?.content?.isNotBlank() == true
                 if (snapshot.studioGenerationOperation != StudioGenerationOperation.GENERATE && snapshot.generatedResult.isBlank()) {
                     _uiState.update {
                         it.copy(alert = AlertMessage("لا يوجد محتوى سابق", "حمّل مسودة أو ولّد محتوى أولاً قبل التحديث أو المراجعة."))
                     }
                     return
                 }
-                if (snapshot.sourceText.trim().isEmpty() && !hasLessonPageSource) {
+                if (!hasStoredLessonText && snapshot.sourceText.trim().isEmpty() && !hasLessonPageSource) {
                     _uiState.update {
-                        it.copy(alert = AlertMessage("أدخل نص المصدر", "اكتب نص الدرس أو فعّل إرفاق صور صفحات الدرس المرتبطة بالفهرس المعتمد."))
+                        it.copy(alert = AlertMessage("أدخل نص المصدر", "لا يوجد نص محفوظ للدرس في قاعدة البيانات. استخرج نص الدرس من صور صفحاته أولاً أو اكتب نص المصدر يدوياً."))
                     }
                     return
                 }
@@ -6227,6 +6380,7 @@ class MainViewModel(
     }
 
     fun dismissGenerationModelPicker() {
+        pendingForceReextractLessonText = false
         _uiState.update { it.copy(isGenerationModelPickerOpen = false) }
     }
 
@@ -6255,12 +6409,15 @@ class MainViewModel(
                 selectedGenerationModelId = modelId
             )
         }
-        startGeneration(snapshot, modelId)
+        val forceReextract = pendingForceReextractLessonText
+        pendingForceReextractLessonText = false
+        startGeneration(snapshot, modelId, forceReextractLessonText = forceReextract)
     }
 
     private fun startGeneration(
         snapshot: MainUiState,
-        selectedModelId: String
+        selectedModelId: String,
+        forceReextractLessonText: Boolean = false
     ) {
         when (snapshot.studioGenerationMode) {
             StudioGenerationMode.SINGLE_LESSON -> Unit
@@ -6404,6 +6561,31 @@ class MainViewModel(
                     approvedConceptsContext = approvedConceptsContext
                 )
                 val adaptiveLessonContext = buildAnonymizedAdaptiveLessonContext(lesson, contextTask)
+                val storedLessonRecord = repository.getReassembledLessonTextSnapshot(
+                    workspaceId = snapshot.workspace?.workspaceId.orEmpty(),
+                    lesson = lesson
+                )
+                val selectedBookSchema = snapshot.workspace?.books
+                    ?.firstOrNull { it.bookKey == lesson.bookKey }
+                    ?.schemaVersion
+                val hasWorkspaceRange = LessonSourcePageRangeResolver.resolve(selectedBookSchema, lesson) != null
+                val storedMissingPages = storedLessonRecord?.missingPagesJson
+                    ?.let { raw -> runCatching { kotlinx.serialization.json.Json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList()) }
+                    .orEmpty()
+                val sourceDecision = com.example.domain.content.LessonTextExtractionParser.resolveGenerationSource(
+                    isLessonTextExtractionTask = effectiveTask == TaskType.LESSON_TEXT,
+                    forceReextractFromImages = forceReextractLessonText,
+                    storedLessonText = storedLessonRecord?.content.orEmpty(),
+                    storedExtractionStatus = storedLessonRecord?.extractionStatusEnum(),
+                    storedMissingPages = storedMissingPages,
+                    userSuppliedSourceText = snapshot.sourceText,
+                    userWantsMediaAttachment = snapshot.attachPdfPages,
+                    hasWorkspacePageRange = hasWorkspaceRange,
+                    mediaModeIsPdf = snapshot.lessonSourceAttachmentMode.equals("workspace_pdf", ignoreCase = true)
+                )
+                _uiState.update {
+                    it.copy(activeGenerationSourceLabel = sourceDecision.kind.labelAr)
+                }
                 val requestExtra = buildString {
                     listOf(LessonAuthoringOrchestrator.masterContext(contextTask), effectiveExtra, learnerEvidence, interactiveLessonQuestionContext, learningMapContext, adaptiveLessonContext, questionReviewContext)
                         .filter { it.isNotBlank() }
@@ -6413,7 +6595,7 @@ class MainViewModel(
                     workspaceId = snapshot.workspace?.workspaceId.orEmpty(),
                     lesson = lesson,
                     task = effectiveTask,
-                    source = snapshot.sourceText,
+                    source = sourceDecision.effectiveSourceText,
                     extra = requestExtra,
                     providers = snapshot.providers,
                     selectedProvider = snapshot.selectedProvider,
@@ -6422,7 +6604,7 @@ class MainViewModel(
                     questionCount = snapshot.questionCount,
                     questionTypeIds = snapshot.selectedQuestionTypeIds,
                     questionLanguage = snapshot.questionLanguage,
-                    attachPdfPages = snapshot.attachPdfPages,
+                    attachPdfPages = sourceDecision.shouldAttachWorkspaceMedia,
                     sourceAttachmentModeOverride = snapshot.lessonSourceAttachmentMode,
                     questionStyleHint = snapshot.questionStyle.takeIf { effectiveTask == TaskType.QUESTIONS && it != "متنوعة" }.orEmpty(),
                     difficultyHint = if (effectiveTask == TaskType.QUESTIONS) snapshot.questionDifficulty.id else "",
@@ -6556,6 +6738,9 @@ class MainViewModel(
                 } else {
                     null
                 }
+                val lessonTextParsed = if (effectiveTask == TaskType.LESSON_TEXT) {
+                    com.example.domain.content.LessonTextExtractionParser.parseStructured(out.text)
+                } else null
                 val resultSummary = when {
                     effectiveTask == TaskType.INTERACTIVE_LESSON && interactiveLessonParsed != null ->
                         "تم إنشاء درس تفاعلي من ${interactiveLessonParsed.sections.size} أقسام، وربط ${interactiveLessonParsed.bookQuestionIds.size} سؤالاً معتمداً من بنك أسئلة الكتاب. المسودة تنتظر مراجعة المعلم."
@@ -6567,15 +6752,24 @@ class MainViewModel(
                         "استجابة استخراج أسئلة الكتاب غير صالحة أو لا تحتوي أسئلة؛ لن يتم استيرادها إلى البنك."
                     effectiveTask == TaskType.QUESTIONS ->
                         "تم حفظ مسودة الأسئلة فقط. لن تُدرج في بنك الأسئلة أو اختبار الطالب قبل اعتمادها صراحةً."
+                    effectiveTask == TaskType.LESSON_TEXT && lessonTextParsed?.isApprovedReady == true ->
+                        if (lessonTextParsed.extractionStatus == com.example.model.LessonTextExtractionStatus.PARTIAL) {
+                            "تم استخراج نص الدرس جزئياً كمسودة (توجد صفحات غير مقروءة/مفقودة). راجعه قبل الاعتماد والحفظ في قاعدة البيانات."
+                        } else {
+                            "تم استخراج نص الدرس كمسودة منظمة (${lessonTextParsed.sections.size} أقسام). راجعه واعتمده لحفظه في قاعدة البيانات والعمل دون مساحة العمل."
+                        }
                     effectiveTask == TaskType.LESSON_TEXT ->
-                        "تم حفظ نص الدرس كمسودة. راجع النص واعتمده لحفظه في مصدر الدرس."
+                        "تم حفظ استجابة استخراج النص كمسودة، لكن بنيتها لا تطابق مخطط JSON المطلوب ولن تُعتمد قبل تصحيحها."
                     effectiveTask == TaskType.EDUCATIONAL_ACTIVITIES && interactiveParsed != null ->
                         "تم حفظ ${interactiveParsed.steps.size} عناصر تعليمية كمسودة قابلة للمعاينة؛ لن تُنشر للطالب قبل الاعتماد."
                     effectiveTask == TaskType.EDUCATIONAL_ACTIVITIES ->
                         "تم حفظ الأنشطة كمسودة، لكن بنيتها لا تجتاز التحقق الصارم بعد."
                     else ->
-                        "تم استلام الاستجابة عبر ${out.providerLabel} (${out.model}) وحفظها كمسودة."
+                        "تم استلام الاستجابة عبر ${out.providerLabel} (${out.model}) وحفظها كمسودة (المصدر: ${sourceDecision.kind.labelAr})."
                 }
+                val lessonTextValidationIssues = lessonTextParsed?.let { parsed ->
+                    parsed.validationErrors + parsed.warnings
+                }.orEmpty()
                 val sourceQuestionValidationIssue = if (effectiveTask == TaskType.SOURCE_QUESTIONS && (sourceQuestionsParsed == null || sourceQuestionsParsed.isEmpty()))
                     "استخراج أسئلة الكتاب لا يطابق المخطط الحرفي أو لا يحتوي أسئلة قابلة للاستيراد." else null
                 val activityValidationIssue = if (effectiveTask == TaskType.EDUCATIONAL_ACTIVITIES && interactiveParsed == null)
@@ -6583,13 +6777,13 @@ class MainViewModel(
                 val interactiveLessonValidationIssue = if (
                     effectiveTask == TaskType.INTERACTIVE_LESSON && interactiveLessonParsed == null
                 ) "بنية الدرس التفاعلي أو مراجع أسئلة الكتاب غير صالحة؛ لن يمكن اعتماد هذه المسودة." else null
-                val reviewIssues = (out.validationIssues + listOfNotNull(cloudSyncError, sourceQuestionValidationIssue, activityValidationIssue, interactiveLessonValidationIssue))
+                val reviewIssues = (out.validationIssues + sourceDecision.warnings + lessonTextValidationIssues + listOfNotNull(cloudSyncError, sourceQuestionValidationIssue, activityValidationIssue, interactiveLessonValidationIssue))
                     .filter { it.isNotBlank() }
                     .distinct()
                 val resultMessage = if (reviewIssues.isEmpty()) {
                     resultSummary
                 } else {
-                    resultSummary + "\n\nالمحتوى المستلم محفوظ ويمكن مراجعته، لكن توجد مشكلات تمنع اعتماده أو إدراجه في قاعدة البيانات:\n" +
+                    resultSummary + "\n\nملاحظات تحقق وتنبيهات:\n" +
                         reviewIssues.joinToString("\n") { "• $it" }
                 }
                 _uiState.update {

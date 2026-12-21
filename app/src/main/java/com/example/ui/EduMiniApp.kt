@@ -506,6 +506,7 @@ private fun AuthenticatedEduMiniContent(
     val workspaceTeacherNotes by viewModel.workspaceTeacherNotes.collectAsStateWithLifecycle()
     val currentTeacherNote by viewModel.currentTeacherNote.collectAsStateWithLifecycle()
     val currentLessonText by viewModel.currentLessonText.collectAsStateWithLifecycle()
+    val pendingSyncCount by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
     val promptTemplates by viewModel.promptTemplates.collectAsStateWithLifecycle()
     val questionStats by viewModel.questionMasteryStats.collectAsStateWithLifecycle()
     val workspaceQuestionAttempts by viewModel.workspaceQuestionAttempts.collectAsStateWithLifecycle()
@@ -1160,9 +1161,14 @@ private fun AuthenticatedEduMiniContent(
                                     cloudDraftsState = cloudDraftsState,
                                     lessonPackages = lessonPackages,
                                     currentLessonTextContent = currentLessonText?.content,
+                                    currentLessonTextRecord = currentLessonText,
+                                    activeGenerationSourceLabel = state.activeGenerationSourceLabel,
+                                    pendingSyncCount = pendingSyncCount,
                                     onSaveCurrentAsLessonText = viewModel::saveCurrentContentAsLessonText,
                                     onUseStoredLessonTextAsSource = viewModel::useStoredLessonTextAsSource,
                                     onDeleteStoredLessonText = viewModel::deleteStoredLessonText,
+                                    onReextractLessonTextFromImages = viewModel::reextractLessonTextFromImages,
+                                    onSyncPendingCloud = { viewModel.pullWorkspaceFromCloud() },
                                     teacherNote = currentTeacherNote,
                                     onDeleteTeacherNote = viewModel::deleteTeacherNote,
                                     onOpenQuestionBankAssessments = { viewModel.navigateTo(AppPage.QUIZ_BANK) },

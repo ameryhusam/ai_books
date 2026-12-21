@@ -442,24 +442,27 @@ object BookIndexPromptRegistry {
             id = "prompt_lesson_text",
             task = TaskType.LESSON_TEXT,
             titleAr = "مخطط استخراج وحفظ المحتوى النصي للدرس",
-            subtitleAr = "استخراج أمين لنص الدرس من ملف PDF وحفظه في قاعدة البيانات مرتبطاً بالفهرس",
+            subtitleAr = "استخراج أمين لنص الدرس من صور صفحات الدرس وحفظه في قاعدة البيانات للعمل دون مساحة العمل",
             sourcePath = "prompts/book_indexing/lesson_text.prompt.md",
-            roleInstruction = "استخراج المحتوى النصي الكامل للدرس من نسخة ملف PDF المرفقة بأمانة وتنظيمه في أقسام واضحة لحفظه كمرجع للدرس",
-            outputContract = "JSON يحتوي title, sourcePages, sections[](heading, body), plainText",
+            roleInstruction = "استخراج المحتوى النصي الكامل للدرس من صور صفحات الدرس المرفقة بأمانة وتنظيمه في أقسام وعناوين وفقرات وأمثلة وتعريفات وقوائم لحفظه كمرجع دائم مستقل عن مساحة العمل، مع تسجيل أي صفحة غير مقروءة أو جزء مفقود دون اختلاق أي نص.",
+            outputContract = "JSON يحتوي title, sourcePages, extractionStatus(COMPLETE|PARTIAL|FAILED), missingPages[], warnings[], sections[](heading, body), plainText",
             schemaSnippet = """
                 {
                   "title": "عنوان الدرس",
                   "sourcePages": "5–8",
+                  "extractionStatus": "COMPLETE",
+                  "missingPages": [],
+                  "warnings": [],
                   "sections": [
                     {
                       "heading": "عنوان القسم أو الفكرة",
-                      "body": "النص الكامل المستخرج من صفحات الدرس"
+                      "body": "النص الكامل المستخرج من صور صفحات الدرس مع القوائم والأمثلة والتعريفات"
                     }
                   ],
-                  "plainText": "النص الكامل المتصل للدرس كما ورد في المصدر"
+                  "plainText": "النص الكامل المتصل للدرس كما ورد في الصور المرفقة"
                 }
             """.trimIndent(),
-            quickInstructions = "استخرج كامل نص الدرس من ملف PDF المرفق بدقة مع الحفاظ على العناوين والتعاريف والأمثلة والرموز، وأخرجه وفق المخطط المتوقع."
+            quickInstructions = "اقرأ جميع صور صفحات الدرس المرفقة بالترتيب واستخرج النص الكامل بأمانة مع الحفاظ على العنوان والعناوين الفرعية والفقرات والقوائم والتعريفات والأمثلة والأسئلة والرموز. إذا كانت أي صفحة أو عبارة غير مقروءة أو مقطوعة، لا تخترع نصاً بديلاً بل عيّن extractionStatus=PARTIAL وأضف رقمها أو وصفها في missingPages وwarnings."
         )
     )
 

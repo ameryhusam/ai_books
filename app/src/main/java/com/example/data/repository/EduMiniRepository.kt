@@ -34,14 +34,21 @@ import com.example.data.local.LessonEntity
 import com.example.data.local.LessonProgressEntity
 import com.example.data.local.ObjectiveConceptEntity
 import com.example.data.local.LearningObjectiveEntity
+import com.example.data.local.LessonTextChunkEntity
 import com.example.data.local.LessonTextEntity
 import com.example.data.local.ParentStudentLinkEntity
 import com.example.data.local.PromptTemplateEntity
 import com.example.data.local.QuestionAttemptEntity
 import com.example.data.local.QuestionEntity
 import com.example.data.local.StudyDayEntity
+import com.example.data.local.SyncOutboxEntity
 import com.example.data.local.TeacherNoteEntity
 import com.example.data.local.UserAccountEntity
+import com.example.domain.content.LessonTextExtractionParser
+import com.example.domain.quiz.LessonQuizSourcePolicy
+import com.example.model.LessonTextChunkRecord
+import com.example.model.LessonTextExtractionStatus
+import com.example.model.LessonTextSyncStatus
 import com.example.data.local.WorkspaceEntity
 import com.example.data.local.WorkspaceIndexEntity
 import com.example.data.local.WorkspaceUnitEntity
@@ -102,7 +109,6 @@ import com.example.model.WorkspaceSummary
 import com.example.model.WorkspaceIndexRef
 import com.example.model.WorkspaceUnitRef
 import com.example.domain.quiz.ExamLaunchValidationResult
-import com.example.domain.quiz.LessonQuizSourcePolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -2850,6 +2856,7 @@ class EduMiniRepository(
         // Question JSON is derived from the canonical question-content contract, not a second editable template schema.
         val responseSchema = when (task) {
             TaskType.QUESTIONS -> QuestionResponseContract.schemaFor(questionTypeIds, difficultyHint)
+            TaskType.LESSON_TEXT,
             TaskType.OBJECTIVES, TaskType.CONCEPTS,
             TaskType.SOURCE_QUESTIONS, TaskType.EDUCATIONAL_ACTIVITIES, TaskType.INTERACTIVE_LESSON,
             TaskType.CONTENT_REVIEW -> BookIndexPromptRegistry.blueprintFor(task).schemaSnippet
@@ -2857,7 +2864,7 @@ class EduMiniRepository(
         }
         // These contracts protect verbatim source questions, stable learning maps,
         // and the activity package parser. User response mappings must not rewrite their payloads.
-        val isLocked = task.isContractLocked
+        val isLocked = task.isContractLocked || task == TaskType.LESSON_TEXT
         val responseMapping = if (isLocked) "" else activeTemplate?.responseMappingJson.orEmpty()
         val responseFormat = if (isLocked) {
             "json"
@@ -3221,6 +3228,88 @@ class EduMiniRepository(
         )
     }
 
+    suspend fun importCloudLessonTextsIntoRoom(
+        workspaceId: String,
+        cloudItems: List<Pair<com.example.model.CloudLessonText, List<com.example.model.CloudLessonTextChunk>>>
+    ): Int = withContext(Dispatchers.IO) {
+        if (workspaceId.isBlank() || cloudItems.isEmpty()) return@withContext 0
+        var imported = 0
+        val nowIso = Instant.now().toString()
+        for ((meta, cloudChunks) in cloudItems) {
+            if (meta.workspaceId != workspaceId) continue
+            val orderedChunks = cloudChunks.sortedBy { it.chunkIndex }
+            val reassembled = orderedChunks.joinToString("\n\n") { it.content.trim() }.trim()
+            if (reassembled.isBlank()) continue
+            val existing = dao.getLessonTextSnapshot(
+                workspaceId = workspaceId,
+                legacyRootPath = workspaceId,
+                bookKey = meta.bookKey,
+                unitKey = meta.unitKey,
+                lessonKey = meta.lessonKey
+            )
+            val remoteVersion = meta.version.toInt().coerceAtLeast(1)
+            val remoteHash = meta.contentHash.ifBlank { sha256Full(reassembled) }
+            if (existing != null && existing.version > remoteVersion) {
+                if (existing.contentHash != remoteHash) {
+                    dao.updateLessonTextSyncState(
+                        workspaceId = existing.workspaceId,
+                        bookKey = existing.bookKey,
+                        unitKey = existing.unitKey,
+                        lessonKey = existing.lessonKey,
+                        syncStatus = LessonTextSyncStatus.CONFLICT.id,
+                        syncError = "النسخة المحلية أحدث من السحابية؛ راجع التعارض قبل المزامنة.",
+                        lastSyncedAt = existing.lastSyncedAt
+                    )
+                }
+                continue
+            }
+            if (existing != null && existing.version == remoteVersion && existing.contentHash == remoteHash) {
+                continue
+            }
+            val updatedIso = meta.updatedAt?.toDate()?.toInstant()?.toString() ?: nowIso
+            val entity = LessonTextEntity(
+                workspaceId = workspaceId,
+                gradeKey = meta.gradeKey,
+                bookKey = meta.bookKey,
+                unitKey = meta.unitKey,
+                lessonKey = meta.lessonKey,
+                lessonTitle = meta.lessonTitle,
+                content = reassembled,
+                extractionMethod = meta.extractionMethod,
+                sourcePages = meta.sourcePages,
+                sourcePdfHash = meta.sourcePdfHash,
+                sourceIndexSha256 = meta.sourceIndexSha256,
+                contentHash = remoteHash,
+                version = remoteVersion,
+                updatedAt = updatedIso,
+                extractionStatus = LessonTextExtractionStatus.fromId(meta.extractionStatus).id,
+                missingPagesJson = meta.missingPagesJson.ifBlank { "[]" },
+                warningsJson = meta.warningsJson.ifBlank { "[]" },
+                sourceType = meta.sourceType.ifBlank { "WORKSPACE_IMAGES" },
+                chunkCount = orderedChunks.size,
+                syncStatus = LessonTextSyncStatus.SYNCED.id,
+                syncError = "",
+                lastSyncedAt = nowIso
+            )
+            val chunkEntities = orderedChunks.map { ch ->
+                LessonTextChunkEntity(
+                    workspaceId = workspaceId,
+                    bookKey = meta.bookKey,
+                    unitKey = meta.unitKey,
+                    lessonKey = meta.lessonKey,
+                    chunkIndex = ch.chunkIndex.toInt(),
+                    heading = ch.heading,
+                    content = ch.content,
+                    contentHash = ch.contentHash.ifBlank { sha256Full(ch.content) },
+                    updatedAt = updatedIso
+                )
+            }
+            dao.replaceLessonTextWithChunks(entity, chunkEntities)
+            imported++
+        }
+        imported
+    }
+
     suspend fun importCloudSnapshotIntoRoom(
         workspaceId: String,
         drafts: List<com.example.model.CloudDraft>,
@@ -3382,19 +3471,26 @@ class EduMiniRepository(
             return lessonContent.bookQuestionIds.size
         }
         if (task == TaskType.LESSON_TEXT) {
-            val extracted = extractLessonTextFromOutput(draft.content)
-            if (extracted.isNotBlank()) {
-                saveLessonText(
-                    workspaceId = draft.workspaceId,
-                    lesson = lessonRef,
-                    content = extracted,
-                    extractionMethod = "ai_approved",
-                    sourcePdfHash = draft.sourcePdfHash,
-                    templateId = draft.templateId,
-                    promptUsed = draft.promptUsed,
-                    responseSchemaJson = draft.responseSchemaJson
-                )
+            val parsed = LessonTextExtractionParser.parseStructured(draft.content)
+            require(parsed.isApprovedReady) {
+                val reason = parsed.validationErrors.firstOrNull()
+                    ?: "مخرج نص الدرس غير مطابق للمخطط القياسي أو فارغ."
+                "تعذر اعتماد نص الدرس: $reason"
             }
+            saveLessonText(
+                workspaceId = draft.workspaceId,
+                lesson = lessonRef,
+                content = parsed.combinedText,
+                extractionMethod = "ai_approved",
+                sourcePdfHash = draft.sourcePdfHash,
+                templateId = draft.templateId,
+                promptUsed = draft.promptUsed,
+                responseSchemaJson = draft.responseSchemaJson,
+                extractionStatus = parsed.extractionStatus.id,
+                missingPages = parsed.missingPages,
+                warnings = parsed.warnings,
+                sourceType = "WORKSPACE_IMAGES"
+            )
             dao.updateDraftStatus(draftId, DraftStatus.APPROVED.id)
             return 0
         }
@@ -3798,7 +3894,11 @@ class EduMiniRepository(
         sourcePdfHash: String = "",
         templateId: String = "",
         promptUsed: String = "",
-        responseSchemaJson: String = ""
+        responseSchemaJson: String = "",
+        extractionStatus: String = LessonTextExtractionStatus.COMPLETE.id,
+        missingPages: List<String> = emptyList(),
+        warnings: List<String> = emptyList(),
+        sourceType: String = if (extractionMethod == "manual") "MANUAL" else "WORKSPACE_IMAGES"
     ): LessonTextRecord {
         val cleanContent = content.trim()
         require(cleanContent.isNotBlank()) { "لا يوجد محتوى نصي صالح لحفظه للدرس." }
@@ -3814,6 +3914,14 @@ class EduMiniRepository(
         val indexSha = dao.getWorkspaceIndexForBook(canonicalWs, lesson.bookKey)?.indexSha256.orEmpty()
         val nextVersion = (existing?.version ?: 0) + 1
         val now = Instant.now().toString()
+        val chunks = LessonTextExtractionParser.splitIntoChunks(
+            workspaceId = canonicalWs,
+            bookKey = lesson.bookKey,
+            unitKey = lesson.unitKey,
+            lessonKey = lesson.lessonKey,
+            content = cleanContent,
+            updatedAt = now
+        )
         val entity = LessonTextEntity(
             workspaceId = canonicalWs,
             gradeKey = lesson.grade,
@@ -3831,45 +3939,154 @@ class EduMiniRepository(
             responseSchemaJson = responseSchemaJson,
             contentHash = sha256Full(cleanContent),
             version = nextVersion,
-            updatedAt = now
+            updatedAt = now,
+            extractionStatus = LessonTextExtractionStatus.fromId(extractionStatus).id,
+            missingPagesJson = json.encodeToString(missingPages.distinct()),
+            warningsJson = json.encodeToString(warnings.distinct()),
+            sourceType = sourceType.ifBlank { "WORKSPACE_IMAGES" },
+            chunkCount = chunks.size,
+            syncStatus = LessonTextSyncStatus.PENDING_UPLOAD.id,
+            syncError = "",
+            lastSyncedAt = existing?.lastSyncedAt.orEmpty()
         )
-        dao.upsertLessonText(entity)
+        val chunkEntities = chunks.map { c ->
+            LessonTextChunkEntity(
+                workspaceId = c.workspaceId,
+                bookKey = c.bookKey,
+                unitKey = c.unitKey,
+                lessonKey = c.lessonKey,
+                chunkIndex = c.chunkIndex,
+                heading = c.heading,
+                content = c.content,
+                contentHash = c.contentHash,
+                updatedAt = c.updatedAt
+            )
+        }
+        dao.replaceLessonTextWithChunks(entity, chunkEntities)
+        enqueueSyncOutbox(
+            entityType = "lesson_text",
+            entityId = lessonTextCompositeKey(canonicalWs, lesson.bookKey, lesson.unitKey, lesson.lessonKey),
+            operation = "UPSERT",
+            workspaceId = canonicalWs,
+            payloadRef = "${lesson.bookKey}|${lesson.unitKey}|${lesson.lessonKey}"
+        )
         return entity.toModel()
+    }
+
+    suspend fun getLessonTextChunksSnapshot(workspaceId: String, lesson: LessonRef): List<LessonTextChunkRecord> {
+        val canonicalWs = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
+        if (canonicalWs.isBlank()) return emptyList()
+        return dao.getLessonTextChunksSnapshot(canonicalWs, lesson.bookKey, lesson.unitKey, lesson.lessonKey)
+            .map {
+                LessonTextChunkRecord(
+                    workspaceId = it.workspaceId,
+                    bookKey = it.bookKey,
+                    unitKey = it.unitKey,
+                    lessonKey = it.lessonKey,
+                    chunkIndex = it.chunkIndex,
+                    heading = it.heading,
+                    content = it.content,
+                    contentHash = it.contentHash,
+                    updatedAt = it.updatedAt
+                )
+            }
+    }
+
+    suspend fun getReassembledLessonTextSnapshot(workspaceId: String, lesson: LessonRef): LessonTextRecord? {
+        val record = getLessonTextSnapshot(workspaceId, lesson) ?: return null
+        val chunks = getLessonTextChunksSnapshot(record.workspaceId, lesson)
+        if (chunks.isEmpty()) return record
+        val reassembled = LessonTextExtractionParser.reassembleChunks(chunks)
+        return if (reassembled.isNotBlank()) record.copy(content = reassembled, chunkCount = chunks.size) else record
     }
 
     suspend fun deleteLessonText(workspaceId: String, lesson: LessonRef) {
         val canonicalWs = workspaceId.ifBlank { lesson.workspaceId }.ifBlank { lesson.rootPath }
         if (canonicalWs.isBlank()) return
-        dao.deleteLessonText(canonicalWs, lesson.bookKey, lesson.unitKey, lesson.lessonKey)
+        dao.deleteLessonTextAndChunks(canonicalWs, lesson.bookKey, lesson.unitKey, lesson.lessonKey)
+        enqueueSyncOutbox(
+            entityType = "lesson_text",
+            entityId = lessonTextCompositeKey(canonicalWs, lesson.bookKey, lesson.unitKey, lesson.lessonKey),
+            operation = "DELETE",
+            workspaceId = canonicalWs,
+            payloadRef = "${lesson.bookKey}|${lesson.unitKey}|${lesson.lessonKey}"
+        )
     }
 
-    fun extractLessonTextFromOutput(rawText: String): String {
-        val cleaned = rawText.trim()
-            .removePrefix("```json")
-            .removePrefix("```")
-            .removeSuffix("```")
-            .trim()
-        val obj = runCatching { json.parseToJsonElement(cleaned) as? JsonObject }.getOrNull()
-            ?: return rawText.trim()
-        val title = (obj["title"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-        val plainText = (obj["plainText"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-        val sections = (obj["sections"] as? JsonArray)?.mapNotNull { el ->
-            val sec = el as? JsonObject ?: return@mapNotNull null
-            val heading = (sec["heading"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-            val body = (sec["body"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-            if (heading.isBlank() && body.isBlank()) null
-            else if (heading.isNotBlank() && body.isNotBlank()) "## $heading\n$body"
-            else heading.ifBlank { body }
-        }.orEmpty()
-        val combinedSections = sections.joinToString("\n\n").trim()
-        return when {
-            combinedSections.isNotBlank() && title.isNotBlank() && !combinedSections.startsWith("## $title") ->
-                "$title\n\n$combinedSections"
-            combinedSections.isNotBlank() -> combinedSections
-            plainText.isNotBlank() -> plainText
-            else -> rawText.trim()
-        }
+    suspend fun markLessonTextSyncState(
+        workspaceId: String,
+        bookKey: String,
+        unitKey: String,
+        lessonKey: String,
+        status: LessonTextSyncStatus,
+        error: String = "",
+        syncedAt: String = if (status == LessonTextSyncStatus.SYNCED) Instant.now().toString() else ""
+    ) {
+        dao.updateLessonTextSyncState(
+            workspaceId = workspaceId,
+            bookKey = bookKey,
+            unitKey = unitKey,
+            lessonKey = lessonKey,
+            syncStatus = status.id,
+            syncError = error.take(500),
+            lastSyncedAt = syncedAt
+        )
     }
+
+    fun observePendingSyncOutboxCount(): Flow<Int> = dao.observePendingSyncOutboxCount()
+
+    suspend fun getPendingSyncOutboxItems(limit: Int = 50): List<SyncOutboxEntity> =
+        dao.getPendingSyncOutboxItems(limit)
+
+    suspend fun resolveOutboxItemCompleted(id: String) {
+        dao.deleteSyncOutboxItem(id)
+    }
+
+    suspend fun markOutboxItemFailed(id: String, currentRetryCount: Int, errorMessage: String) {
+        dao.updateSyncOutboxStatus(
+            id = id,
+            status = "FAILED",
+            retryCount = currentRetryCount + 1,
+            lastError = errorMessage.take(500),
+            updatedAt = Instant.now().toString()
+        )
+    }
+
+    private suspend fun enqueueSyncOutbox(
+        entityType: String,
+        entityId: String,
+        operation: String,
+        workspaceId: String,
+        payloadRef: String
+    ) {
+        val now = Instant.now().toString()
+        val id = "${entityType}_${sha256Full(entityId).take(24)}"
+        dao.upsertSyncOutboxItem(
+            SyncOutboxEntity(
+                id = id,
+                entityType = entityType,
+                entityId = entityId,
+                operation = operation,
+                workspaceId = workspaceId,
+                payloadRef = payloadRef,
+                status = "PENDING",
+                retryCount = 0,
+                lastError = "",
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+    }
+
+    private fun lessonTextCompositeKey(
+        workspaceId: String,
+        bookKey: String,
+        unitKey: String,
+        lessonKey: String
+    ): String = "$workspaceId|$bookKey|$unitKey|$lessonKey"
+
+    fun extractLessonTextFromOutput(rawText: String): String =
+        LessonTextExtractionParser.extractTextOrRaw(rawText)
 
     suspend fun importInteractivePackage(
         uri: Uri,
@@ -5756,33 +5973,36 @@ class EduMiniRepository(
         proctored: Boolean = false,
         aiQuestionsOnly: Boolean = true
     ): AssessmentRecord {
-        val record = AssessmentRecord(
+        val cleanIds = questionIds.distinct()
+        require(workspaceId.isNotBlank() && title.isNotBlank()) { "بيانات التقييم غير مكتملة." }
+        val candidateRecord = AssessmentRecord(
             id = "asm-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}",
             workspaceId = workspaceId,
             title = title.trim(),
             kind = kind,
-            questionIds = questionIds.distinct(),
+            questionIds = cleanIds,
             timeLimitMinutes = timeLimitMinutes.coerceIn(0, 180),
             passScorePercent = passScorePercent.coerceIn(10, 100),
             createdAt = Instant.now().toString(),
             proctored = proctored,
             aiQuestionsOnly = aiQuestionsOnly
         )
+        validateAssessmentQuestionsOrThrow(candidateRecord)
         dao.insertAssessment(
             AssessmentEntity(
-                id = record.id,
-                workspaceId = record.workspaceId,
-                title = record.title,
-                kind = record.kind.id,
-                questionIdsJson = json.encodeToString(record.questionIds),
-                timeLimitMinutes = record.timeLimitMinutes,
-                passScorePercent = record.passScorePercent,
-                createdAt = record.createdAt,
-                proctored = record.proctored,
-                aiQuestionsOnly = record.aiQuestionsOnly
+                id = candidateRecord.id,
+                workspaceId = candidateRecord.workspaceId,
+                title = candidateRecord.title,
+                kind = candidateRecord.kind.id,
+                questionIdsJson = json.encodeToString(candidateRecord.questionIds),
+                timeLimitMinutes = candidateRecord.timeLimitMinutes,
+                passScorePercent = candidateRecord.passScorePercent,
+                createdAt = candidateRecord.createdAt,
+                proctored = candidateRecord.proctored,
+                aiQuestionsOnly = candidateRecord.aiQuestionsOnly
             )
         )
-        return record
+        return candidateRecord
     }
 
     suspend fun updateAssessment(
@@ -5799,6 +6019,22 @@ class EduMiniRepository(
         require(assessmentId.isNotBlank() && title.isNotBlank() && cleanIds.isNotEmpty()) {
             "بيانات التقييم غير مكتملة."
         }
+        val existing = dao.getAssessmentById(assessmentId)
+            ?: throw IllegalArgumentException("التقييم غير موجود أو تعذر تحديثه.")
+        validateAssessmentQuestionsOrThrow(
+            AssessmentRecord(
+                id = existing.id,
+                workspaceId = existing.workspaceId,
+                title = title.trim(),
+                kind = kind,
+                questionIds = cleanIds,
+                timeLimitMinutes = timeLimitMinutes.coerceIn(0, 180),
+                passScorePercent = passScorePercent.coerceIn(10, 100),
+                createdAt = existing.createdAt,
+                proctored = proctored,
+                aiQuestionsOnly = aiQuestionsOnly
+            )
+        )
         check(
             dao.updateAssessment(
                 assessmentId = assessmentId,
@@ -5812,6 +6048,16 @@ class EduMiniRepository(
             ) == 1
         ) {
             "التقييم غير موجود أو تعذر تحديثه."
+        }
+    }
+
+    private suspend fun validateAssessmentQuestionsOrThrow(assessment: AssessmentRecord) {
+        val questionsById = dao.observeQuestionsForWorkspace(assessment.workspaceId)
+            .first()
+            .associate { it.id to it.toModel() }
+        val validation = LessonQuizSourcePolicy.validateAssessmentForLaunch(assessment, questionsById)
+        require(validation.isValid) {
+            validation.failureReasonAr.ifBlank { "الأسئلة المحددة غير مؤهلة لهذا التقييم." }
         }
     }
 
@@ -5867,6 +6113,15 @@ class EduMiniRepository(
     ): AssessmentAttemptRecord {
         val attemptId = "att-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}"
         val safeUserId = userId.ifBlank { LearnerProfile.DEFAULT_USER_ID }
+        if (questions.isNotEmpty()) {
+            val validation = LessonQuizSourcePolicy.validateAssessmentForLaunch(
+                assessment = assessment,
+                questionsById = questions.associateBy { it.id }
+            )
+            require(validation.isValid) {
+                validation.failureReasonAr.ifBlank { "تعذر تسجيل المحاولة لأن أسئلة التقييم غير مؤهلة." }
+            }
+        }
         val total = if (questions.isNotEmpty()) questions.size else totalQuestions
         val estimatedPending = questions.count { QuestionGradingEngine.requiresTeacherReview(it.type) }
         var finalScore = scorePercent
@@ -6224,7 +6479,15 @@ class EduMiniRepository(
         responseSchemaJson = responseSchemaJson,
         contentHash = contentHash,
         version = version,
-        updatedAt = updatedAt
+        updatedAt = updatedAt,
+        extractionStatus = extractionStatus,
+        missingPagesJson = missingPagesJson,
+        warningsJson = warningsJson,
+        sourceType = sourceType,
+        chunkCount = chunkCount,
+        syncStatus = syncStatus,
+        syncError = syncError,
+        lastSyncedAt = lastSyncedAt
     )
 
     private fun QuestionEntity.toModel(): QuestionItem {
@@ -6652,6 +6915,18 @@ class EduMiniRepository(
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
+    }
+
+    suspend fun requireParentCanAccessStudent(parentAccountId: String, studentId: String) {
+        val cleanParent = parentAccountId.trim()
+        val cleanStudent = studentId.trim()
+        require(cleanParent.isNotBlank() && cleanStudent.isNotBlank()) {
+            "معرّف ولي الأمر أو الطالب غير صالح."
+        }
+        val allowed = getLinkedStudentIds(cleanParent)
+        if (cleanStudent !in allowed) {
+            throw SecurityException("غير مصرح لولي الأمر بالوصول إلى بيانات هذا الطالب.")
+        }
     }
 
     suspend fun setLinkedStudentIds(parentAccountId: String, studentIds: List<String>) {

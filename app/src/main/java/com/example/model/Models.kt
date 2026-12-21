@@ -491,6 +491,53 @@ data class DraftRecord(
     val targetLearnerId: String = ""
 )
 
+enum class LessonTextExtractionStatus(val id: String, val labelAr: String) {
+    COMPLETE("COMPLETE", "مكتمل"),
+    PARTIAL("PARTIAL", "جزئي (توجد أجزاء مفقودة)"),
+    FAILED("FAILED", "فشل الاستخراج"),
+    MANUAL("MANUAL", "إدخال يدوي");
+
+    companion object {
+        fun fromId(raw: String?): LessonTextExtractionStatus = when (raw?.trim()?.uppercase()) {
+            "COMPLETE" -> COMPLETE
+            "PARTIAL" -> PARTIAL
+            "FAILED" -> FAILED
+            "MANUAL" -> MANUAL
+            else -> COMPLETE
+        }
+    }
+}
+
+enum class LessonTextSyncStatus(val id: String, val labelAr: String) {
+    LOCAL_ONLY("LOCAL_ONLY", "محلي فقط"),
+    PENDING_UPLOAD("PENDING_UPLOAD", "بانتظار المزامنة"),
+    SYNCED("SYNCED", "متزامن سحابياً"),
+    CONFLICT("CONFLICT", "تعارض يحتاج مراجعة"),
+    FAILED("FAILED", "فشلت المزامنة");
+
+    companion object {
+        fun fromId(raw: String?): LessonTextSyncStatus = when (raw?.trim()?.uppercase()) {
+            "PENDING_UPLOAD" -> PENDING_UPLOAD
+            "SYNCED" -> SYNCED
+            "CONFLICT" -> CONFLICT
+            "FAILED" -> FAILED
+            else -> LOCAL_ONLY
+        }
+    }
+}
+
+data class LessonTextChunkRecord(
+    val workspaceId: String,
+    val bookKey: String,
+    val unitKey: String,
+    val lessonKey: String,
+    val chunkIndex: Int,
+    val heading: String = "",
+    val content: String,
+    val contentHash: String = "",
+    val updatedAt: String = ""
+)
+
 data class LessonTextRecord(
     val workspaceId: String,
     val gradeKey: String,
@@ -508,8 +555,22 @@ data class LessonTextRecord(
     val responseSchemaJson: String = "",
     val contentHash: String = "",
     val version: Int = 1,
-    val updatedAt: String = ""
-)
+    val updatedAt: String = "",
+    val extractionStatus: String = LessonTextExtractionStatus.COMPLETE.id,
+    val missingPagesJson: String = "[]",
+    val warningsJson: String = "[]",
+    val sourceType: String = "WORKSPACE_IMAGES",
+    val chunkCount: Int = 0,
+    val syncStatus: String = LessonTextSyncStatus.LOCAL_ONLY.id,
+    val syncError: String = "",
+    val lastSyncedAt: String = ""
+) {
+    fun extractionStatusEnum(): LessonTextExtractionStatus =
+        LessonTextExtractionStatus.fromId(extractionStatus)
+
+    fun syncStatusEnum(): LessonTextSyncStatus =
+        LessonTextSyncStatus.fromId(syncStatus)
+}
 
 fun GeneratedResult.toMetadataDto(taskType: String = ""): LessonGenerationMetadataDto =
     LessonGenerationMetadataDto(

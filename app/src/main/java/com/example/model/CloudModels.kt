@@ -61,6 +61,43 @@ data class LessonProgress(
 
 @Keep
 @IgnoreExtraProperties
+data class CloudLessonText(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val workspaceId: String = "",
+    val gradeKey: String = "",
+    val bookKey: String = "",
+    val unitKey: String = "",
+    val lessonKey: String = "",
+    val lessonTitle: String = "",
+    val extractionMethod: String = "ai_approved",
+    val extractionStatus: String = LessonTextExtractionStatus.COMPLETE.id,
+    val sourceType: String = "WORKSPACE_IMAGES",
+    val sourcePages: String? = null,
+    val sourcePdfHash: String = "",
+    val sourceIndexSha256: String = "",
+    val contentHash: String = "",
+    val missingPagesJson: String = "[]",
+    val warningsJson: String = "[]",
+    val chunkCount: Long = 0L,
+    val version: Long = 1L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudLessonTextChunk(
+    @DocumentId val id: String = "",
+    val chunkIndex: Long = 0L,
+    val heading: String = "",
+    val content: String = "",
+    val contentHash: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class CloudUserAccount(
     @DocumentId val id: String = "",
     val userId: String = "",

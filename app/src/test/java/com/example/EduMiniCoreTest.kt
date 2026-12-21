@@ -2178,7 +2178,8 @@ class EduMiniCoreTest {
             kind = AssessmentKind.DIAGNOSTIC,
             questionIds = listOf(q.id),
             timeLimitMinutes = 10,
-            passScorePercent = 60
+            passScorePercent = 60,
+            aiQuestionsOnly = false
         )
         repo.recordAssessmentAttempt(asm, 1, 1, 100, 42, 30)
         db.eduMiniDao().insertQuestionAttempts(
@@ -6366,6 +6367,30 @@ class EduMiniCoreTest {
 
             // Proctored assessment + attempt + full JSON backup round-trip
             val ws = repository.createClassroom("G06", "الصف السادس")
+            database.eduMiniDao().insertQuestions(
+                listOf(
+                    com.example.data.local.QuestionEntity(
+                        id = "q-ai-1",
+                        workspaceId = ws.workspaceId,
+                        gradeKey = "G06",
+                        bookKey = "MATH",
+                        unitKey = "u1",
+                        lessonKey = "l1",
+                        lessonTitle = "الدرس الأول",
+                        type = QuestionType.MCQ.id,
+                        prompt = "ما ناتج 3 × 4؟",
+                        optionsJson = """["7","12","10","14"]""",
+                        correctAnswer = "12",
+                        rationale = "3 × 4 = 12",
+                        difficulty = QuestionDifficulty.EASY.id,
+                        sourcePages = null,
+                        fingerprint = "fp-q-ai-1",
+                        reviewed = true,
+                        createdAt = "2026-12-01T10:00:00Z",
+                        sourceType = com.example.model.QuestionSourceType.AI_GENERATED.id
+                    )
+                )
+            )
             val assessment = repository.createAssessment(
                 workspaceId = ws.workspaceId,
                 title = "اختبار الوحدة الأولى",

@@ -572,3 +572,154 @@ test("Parent role: server-provisioned parent can update displayName but cannot m
   );
 });
 
+function buildLessonTextPayload(userId, overrides = {}) {
+  const now = new Date(Date.now() - 2000);
+  return {
+    userId,
+    workspaceId: "ws_g04",
+    gradeKey: "G04",
+    bookKey: "ARAB",
+    unitKey: "unit_01",
+    lessonKey: "lesson_01",
+    lessonTitle: "الدرس الأول",
+    extractionMethod: "AI_PROMPT",
+    extractionStatus: "COMPLETE",
+    sourceType: "WORKSPACE_IMAGES",
+    sourcePages: "1-3",
+    sourcePdfHash: "a".repeat(64),
+    sourceIndexSha256: "b".repeat(64),
+    contentHash: "c".repeat(64),
+    missingPagesJson: "[]",
+    warningsJson: "[]",
+    chunkCount: 1,
+    version: 1,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function buildLessonTextChunkPayload(overrides = {}) {
+  const now = new Date(Date.now() - 2000);
+  return {
+    chunkIndex: 0,
+    heading: "المقدمة",
+    content: "محتوى نصي منظم للدرس.",
+    contentHash: "d".repeat(64),
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+test("Lesson texts and chunks: owner CRUD, schema validation, and cross-user isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  const docId = "ws_g04__ARAB__unit_01__lesson_01";
+  const aliceDocRef = aliceDb.collection(`users/${ALICE_UID}/lesson_texts`).doc(docId);
+  const aliceChunkRef = aliceDocRef.collection("chunks").doc("0");
+
+  // Unauthenticated denied
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/lesson_texts`).get());
+  await assertFails(aliceDocRef.set(buildLessonTextPayload(ALICE_UID, { extractionStatus: "INVALID" })));
+  await assertFails(aliceDocRef.set(buildLessonTextPayload(ALICE_UID, { chunkCount: -1 })));
+  await assertFails(aliceDocRef.set(buildLessonTextPayload(ALICE_UID, { contentHash: "bad" })));
+  await assertFails(aliceDocRef.set(buildLessonTextPayload(ALICE_UID, { ghostField: true })));
+
+  // Owner create, read, update, and chunk operations succeed
+  await assertSucceeds(aliceDocRef.set(buildLessonTextPayload(ALICE_UID)));
+  await assertSucceeds(aliceDocRef.get());
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/lesson_texts`).get());
+  await assertSucceeds(aliceChunkRef.set(buildLessonTextChunkPayload()));
+  await assertSucceeds(aliceDocRef.collection("chunks").get());
+
+  // Invalid chunk ID and empty/oversized chunk rejected
+  await assertFails(aliceDocRef.collection("chunks").doc("chunk_zero").set(buildLessonTextChunkPayload()));
+  await assertFails(aliceDocRef.collection("chunks").doc("1").set(buildLessonTextChunkPayload({ chunkIndex: 1, content: "" })));
+  await assertFails(
+    aliceDocRef.collection("chunks").doc("1").set(
+      buildLessonTextChunkPayload({ chunkIndex: 1, content: "x".repeat(60001) })
+    )
+  );
+
+  // Immutable identity fields cannot be changed on update
+  await assertFails(
+    aliceDocRef.update({
+      lessonKey: "lesson_02",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    aliceDocRef.update({
+      extractionStatus: "PARTIAL",
+      missingPagesJson: '["3"]',
+      version: 2,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Cross-user isolation
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/lesson_texts`).get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/lesson_texts`).doc(docId).get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/lesson_texts`).doc(docId).collection("chunks").get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/lesson_texts`).doc(docId).delete());
+
+  // Owner delete succeeds
+  await assertSucceeds(aliceChunkRef.delete());
+  await assertSucceeds(aliceDocRef.delete());
+});
+
+test("Linked parent can read student drafts and progress read-only; unlinked parent denied", async () => {
+  const linkedParentUid = "parent_linked_1";
+  const unlinkedParentUid = "parent_unlinked_2";
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const adminDb = context.firestore();
+    await adminDb.collection("users").doc(linkedParentUid).set(
+      buildUserPayload(linkedParentUid, {
+        role: "parent",
+        displayName: "ولي أمر مرتبط",
+        linkedStudentIds: [ALICE_UID],
+      })
+    );
+    await adminDb.collection("users").doc(unlinkedParentUid).set(
+      buildUserPayload(unlinkedParentUid, {
+        role: "parent",
+        displayName: "ولي أمر غير مرتبط",
+        linkedStudentIds: [BOB_UID],
+      })
+    );
+    await adminDb.collection(`users/${ALICE_UID}/drafts`).doc("d1").set(buildDraftPayload(ALICE_UID));
+    await adminDb.collection(`users/${ALICE_UID}/progress`).doc("p1").set(buildProgressPayload(ALICE_UID));
+    await adminDb.collection(`users/${ALICE_UID}/lesson_texts`).doc("lt1").set(buildLessonTextPayload(ALICE_UID));
+  });
+
+  const linkedParentDb = testEnv.authenticatedContext(linkedParentUid).firestore();
+  const unlinkedParentDb = testEnv.authenticatedContext(unlinkedParentUid).firestore();
+
+  // Linked parent can read drafts and progress
+  await assertSucceeds(linkedParentDb.collection(`users/${ALICE_UID}/drafts`).get());
+  await assertSucceeds(linkedParentDb.collection(`users/${ALICE_UID}/drafts`).doc("d1").get());
+  await assertSucceeds(linkedParentDb.collection(`users/${ALICE_UID}/progress`).get());
+  await assertSucceeds(linkedParentDb.collection(`users/${ALICE_UID}/progress`).doc("p1").get());
+
+  // Linked parent CANNOT write student data or access private lesson_texts
+  await assertFails(
+    linkedParentDb.collection(`users/${ALICE_UID}/drafts`).doc("d1").update({
+      status: "APPROVED",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  await assertFails(
+    linkedParentDb.collection(`users/${ALICE_UID}/progress`).doc("p1").update({
+      scorePercent: 100,
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  await assertFails(linkedParentDb.collection(`users/${ALICE_UID}/lesson_texts`).get());
+
+  // Unlinked parent denied
+  await assertFails(unlinkedParentDb.collection(`users/${ALICE_UID}/drafts`).get());
+  await assertFails(unlinkedParentDb.collection(`users/${ALICE_UID}/progress`).get());
+});

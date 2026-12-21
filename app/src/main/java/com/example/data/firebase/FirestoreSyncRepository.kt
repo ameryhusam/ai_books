@@ -5,11 +5,15 @@ import com.example.R
 import com.example.model.AuthRoleDestination
 import com.example.data.ai.AiModelDefinition
 import com.example.model.CloudDraft
+import com.example.model.CloudLessonText
+import com.example.model.CloudLessonTextChunk
 import com.example.model.CloudUserAccount
 import com.example.model.DraftRecord
 import com.example.model.DraftStatus
 import com.example.model.LessonProgress
 import com.example.model.LessonRef
+import com.example.model.LessonTextChunkRecord
+import com.example.model.LessonTextRecord
 import com.example.model.TaskType
 import com.example.model.UserRole
 import com.example.model.UserRoleResolution
@@ -237,8 +241,12 @@ class FirestoreSyncRepository(
             val safeTitle = draft.title.trim().ifBlank { safeLesson }.take(200)
             val safeProvider = draft.provider.trim().ifBlank { "local" }.take(100)
             val safeModel = draft.model.trim().ifBlank { "local" }.take(120)
-            val safeContent = draft.content.trim().take(200_000)
-            require(safeContent.isNotEmpty()) { "محتوى المسودة فارغ ولا يمكن مزامنته." }
+            val rawContent = draft.content.trim()
+            require(rawContent.isNotEmpty()) { "محتوى المسودة فارغ ولا يمكن مزامنته." }
+            require(rawContent.length <= MAX_DRAFT_CONTENT_CHARS) {
+                "حجم محتوى المسودة (${rawContent.length} حرفاً) يتجاوز حد المستند السحابي ($MAX_DRAFT_CONTENT_CHARS). احفظ النص الطويل كمقاطع درس (`lesson_texts`) لمنع فقدان أجزاء منه."
+            }
+            val safeContent = rawContent
             val safeStatus = when (draft.status.uppercase()) {
                 DraftStatus.APPROVED.id, DraftStatus.PUBLISHED.id, DraftStatus.ARCHIVED.id, DraftStatus.DRAFT.id ->
                     draft.status.uppercase()
@@ -447,6 +455,206 @@ class FirestoreSyncRepository(
         }
     }
 
+    suspend fun upsertLessonTextWithChunks(
+        userId: String,
+        record: LessonTextRecord,
+        chunks: List<LessonTextChunkRecord>
+    ): Result<String> {
+        val docId = lessonTextDocId(record.workspaceId, record.bookKey, record.unitKey, record.lessonKey)
+        var docPath = "users/$userId/lesson_texts/$docId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed; refusing cross-user lesson text write." }
+            val safeWorkspace = record.workspaceId.trim().ifBlank { "default_ws" }.take(128)
+            val safeGrade = record.gradeKey.trim().ifBlank { "G00" }.take(32)
+            val safeBook = record.bookKey.trim().ifBlank { "BOOK" }.take(64)
+            val safeUnit = record.unitKey.trim().ifBlank { "unit_01" }.take(64)
+            val safeLesson = record.lessonKey.trim().ifBlank { "lesson_01" }.take(64)
+            val safeTitle = record.lessonTitle.trim().ifBlank { safeLesson }.take(200)
+            val safePdfHash = normalizeSha256(record.sourcePdfHash, "sourcePdfHash")
+            val safeIndexSha = normalizeSha256(record.sourceIndexSha256, "sourceIndexSha256")
+            val safeContentHash = normalizeSha256(record.contentHash, "contentHash")
+            val orderedChunks = chunks.sortedBy { it.chunkIndex }
+            require(orderedChunks.all { it.content.length <= MAX_CHUNK_CONTENT_CHARS }) {
+                "أحد مقاطع نص الدرس يتجاوز الحد المسموح للمستند السحابي ($MAX_CHUNK_CONTENT_CHARS حرفاً)."
+            }
+
+            val firestore = requireFirestore()
+            val docRef = firestore.collection("users")
+                .document(uid)
+                .collection("lesson_texts")
+                .document(docId)
+            docPath = docRef.path
+
+            val existingSnap = docRef.get().await()
+            val remoteVersion = existingSnap.getLong("version") ?: 0L
+            val remoteHash = existingSnap.getString("contentHash").orEmpty()
+            if (existingSnap.exists() && remoteVersion > record.version.toLong() && remoteHash != safeContentHash) {
+                return Result.failure(
+                    LessonTextSyncConflictException(
+                        "توجد نسخة سحابية أحدث (الإصدار $remoteVersion مقابل المحلي ${record.version})."
+                    )
+                )
+            }
+
+            val metadata = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "workspaceId" to safeWorkspace,
+                "gradeKey" to safeGrade,
+                "bookKey" to safeBook,
+                "unitKey" to safeUnit,
+                "lessonKey" to safeLesson,
+                "lessonTitle" to safeTitle,
+                "extractionMethod" to record.extractionMethod.trim().ifBlank { "ai_approved" }.take(40),
+                "extractionStatus" to record.extractionStatus.trim().ifBlank { "COMPLETE" }.take(24),
+                "sourceType" to record.sourceType.trim().ifBlank { "WORKSPACE_IMAGES" }.take(32),
+                "sourcePdfHash" to safePdfHash,
+                "sourceIndexSha256" to safeIndexSha,
+                "contentHash" to safeContentHash,
+                "missingPagesJson" to record.missingPagesJson.take(4_000),
+                "warningsJson" to record.warningsJson.take(8_000),
+                "chunkCount" to orderedChunks.size.toLong(),
+                "version" to record.version.coerceIn(1, 10_000).toLong(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            record.sourcePages?.trim()?.take(64)?.takeIf { it.isNotEmpty() }?.let {
+                metadata["sourcePages"] = it
+            }
+            if (!existingSnap.exists()) {
+                metadata["createdAt"] = FieldValue.serverTimestamp()
+            }
+
+            val chunksCol = docRef.collection("chunks")
+            val existingChunkDocs = chunksCol.get().await().documents
+            val batch = firestore.batch()
+            if (existingSnap.exists()) {
+                metadata.remove("userId")
+                metadata.remove("workspaceId")
+                metadata.remove("bookKey")
+                metadata.remove("unitKey")
+                metadata.remove("lessonKey")
+                metadata.remove("gradeKey")
+                batch.update(docRef, metadata)
+            } else {
+                batch.set(docRef, metadata)
+            }
+            val newChunkIds = mutableSetOf<String>()
+            orderedChunks.forEach { chunk ->
+                val chunkDocId = chunk.chunkIndex.toString().padStart(5, '0')
+                newChunkIds += chunkDocId
+                batch.set(
+                    chunksCol.document(chunkDocId),
+                    mapOf(
+                        "chunkIndex" to chunk.chunkIndex.toLong(),
+                        "heading" to chunk.heading.take(200),
+                        "content" to chunk.content,
+                        "contentHash" to normalizeSha256(chunk.contentHash, "chunkContentHash"),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            existingChunkDocs.filter { it.id !in newChunkIds }.forEach { stale ->
+                batch.delete(stale.reference)
+            }
+            batch.commit().await()
+            Result.success(docId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchLessonTextsWithChunks(
+        userId: String
+    ): Result<List<Pair<CloudLessonText, List<CloudLessonTextChunk>>>> {
+        val path = "users/$userId/lesson_texts"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed; refusing cross-user lesson text read." }
+            val col = requireFirestore().collection("users")
+                .document(uid)
+                .collection("lesson_texts")
+            val snap = col.get().await()
+            val items = snap.documents.mapNotNull { doc ->
+                val meta = doc.toObject(CloudLessonText::class.java) ?: return@mapNotNull null
+                val chunkSnap = doc.reference.collection("chunks")
+                    .orderBy("chunkIndex")
+                    .get()
+                    .await()
+                val chunks = chunkSnap.toObjects(CloudLessonTextChunk::class.java)
+                meta to chunks
+            }
+            Result.success(items)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteLessonTextWithChunks(
+        userId: String,
+        workspaceId: String,
+        bookKey: String,
+        unitKey: String,
+        lessonKey: String
+    ): Result<Unit> {
+        val docId = lessonTextDocId(workspaceId, bookKey, unitKey, lessonKey)
+        var docPath = "users/$userId/lesson_texts/$docId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed; refusing cross-user lesson text delete." }
+            val docRef = requireFirestore().collection("users")
+                .document(uid)
+                .collection("lesson_texts")
+                .document(docId)
+            docPath = docRef.path
+            val chunkDocs = docRef.collection("chunks").get().await().documents
+            val batch = requireFirestore().batch()
+            chunkDocs.forEach { batch.delete(it.reference) }
+            batch.delete(docRef)
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchLinkedStudentProgress(studentUserId: String): Result<List<LessonProgress>> {
+        val cleanStudent = studentUserId.trim()
+        val path = "users/$cleanStudent/progress"
+        return try {
+            requireUserId()
+            require(cleanStudent.isNotEmpty() && VALID_ID_REGEX.matches(cleanStudent)) {
+                "معرّف الطالب غير صالح."
+            }
+            val snap = requireFirestore().collection("users")
+                .document(cleanStudent)
+                .collection("progress")
+                .get()
+                .await()
+            Result.success(
+                snap.toObjects(
+                    LessonProgress::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    class LessonTextSyncConflictException(message: String) : IllegalStateException(message)
+
     /**
      * System-wide catalogue. All signed-in users can read; Firestore rules
      * restrict every mutation to accounts whose users/{uid}.role is admin.
@@ -606,7 +814,16 @@ class FirestoreSyncRepository(
     }
 
     companion object {
+        const val MAX_DRAFT_CONTENT_CHARS = 200_000
+        const val MAX_CHUNK_CONTENT_CHARS = 60_000
         private val VALID_ID_REGEX = Regex("^[a-zA-Z0-9_\\-]{1,128}$")
+
+        fun lessonTextDocId(
+            workspaceId: String,
+            bookKey: String,
+            unitKey: String,
+            lessonKey: String
+        ): String = sanitizeId("ltext", workspaceId, bookKey, unitKey, lessonKey)
 
         fun resolveUserRoleFromDocument(
             roleValue: String?,

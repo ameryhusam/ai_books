@@ -146,11 +146,19 @@ import com.example.model.QuestionConceptCoverageReport
 import com.example.model.QuestionConceptResolutionStatus
 import com.example.model.QuestionContentPayload
 import com.example.model.LessonRef
+import com.example.model.LessonTextExtractionStatus
+import com.example.model.LessonTextRecord
+import com.example.model.LessonTextSyncStatus
 import com.example.model.PromptTemplateRecord
 import com.example.model.QuestionDifficulty
 import com.example.model.SyncUiState
 import com.example.model.TaskType
 import com.example.model.TeacherNoteRecord
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Sync
+import kotlinx.serialization.json.Json
 import com.example.ui.components.BookCoverImage
 import com.example.ui.components.EduMarkdownReader
 import com.example.ui.components.EduPanel
@@ -235,9 +243,14 @@ fun StudioScreen(
     cloudDraftsState: SyncUiState<List<CloudDraft>> = SyncUiState.Loading,
     lessonPackages: List<InteractivePackageRecord>,
     currentLessonTextContent: String? = null,
+    currentLessonTextRecord: LessonTextRecord? = null,
+    activeGenerationSourceLabel: String = "",
+    pendingSyncCount: Int = 0,
     onSaveCurrentAsLessonText: (Boolean) -> Unit = {},
     onUseStoredLessonTextAsSource: () -> Unit = {},
     onDeleteStoredLessonText: () -> Unit = {},
+    onReextractLessonTextFromImages: () -> Unit = {},
+    onSyncPendingCloud: () -> Unit = {},
     teacherNote: TeacherNoteRecord? = null,
     onDeleteTeacherNote: () -> Unit = {},
     onOpenQuestionBankAssessments: () -> Unit = {},
@@ -401,9 +414,14 @@ fun StudioScreen(
                     cloudDraftsState = cloudDraftsState,
                     lessonPackages = lessonPackages,
                     currentLessonTextContent = currentLessonTextContent,
+                    currentLessonTextRecord = currentLessonTextRecord,
+                    activeGenerationSourceLabel = activeGenerationSourceLabel,
+                    pendingSyncCount = pendingSyncCount,
                     onSaveCurrentAsLessonText = onSaveCurrentAsLessonText,
                     onUseStoredLessonTextAsSource = onUseStoredLessonTextAsSource,
                     onDeleteStoredLessonText = onDeleteStoredLessonText,
+                    onReextractLessonTextFromImages = onReextractLessonTextFromImages,
+                    onSyncPendingCloud = onSyncPendingCloud,
                     teacherNote = teacherNote,
                     onDeleteTeacherNote = onDeleteTeacherNote,
                     onOpenQuestionBankAssessments = onOpenQuestionBankAssessments,
@@ -516,9 +534,14 @@ fun StudioScreen(
                     cloudDraftsState = cloudDraftsState,
                     lessonPackages = lessonPackages,
                     currentLessonTextContent = currentLessonTextContent,
+                    currentLessonTextRecord = currentLessonTextRecord,
+                    activeGenerationSourceLabel = activeGenerationSourceLabel,
+                    pendingSyncCount = pendingSyncCount,
                     onSaveCurrentAsLessonText = onSaveCurrentAsLessonText,
                     onUseStoredLessonTextAsSource = onUseStoredLessonTextAsSource,
                     onDeleteStoredLessonText = onDeleteStoredLessonText,
+                    onReextractLessonTextFromImages = onReextractLessonTextFromImages,
+                    onSyncPendingCloud = onSyncPendingCloud,
                     teacherNote = teacherNote,
                     onDeleteTeacherNote = onDeleteTeacherNote,
                     onOpenQuestionBankAssessments = onOpenQuestionBankAssessments,
@@ -646,9 +669,14 @@ private fun StudioWorkbench(
     cloudDraftsState: SyncUiState<List<CloudDraft>>,
     lessonPackages: List<InteractivePackageRecord>,
     currentLessonTextContent: String?,
+    currentLessonTextRecord: LessonTextRecord? = null,
+    activeGenerationSourceLabel: String = "",
+    pendingSyncCount: Int = 0,
     onSaveCurrentAsLessonText: (Boolean) -> Unit,
     onUseStoredLessonTextAsSource: () -> Unit,
     onDeleteStoredLessonText: () -> Unit,
+    onReextractLessonTextFromImages: () -> Unit = {},
+    onSyncPendingCloud: () -> Unit = {},
     teacherNote: TeacherNoteRecord?,
     onDeleteTeacherNote: () -> Unit,
     onOpenQuestionBankAssessments: () -> Unit,
@@ -2381,25 +2409,215 @@ private fun StudioWorkbench(
                             }
                         }
 
-                        if (!currentLessonTextContent.isNullOrBlank()) {
-                            EduPanel(modifier = Modifier.fillMaxWidth()) {
-                                Text("نص الدرس المحفوظ", style = MaterialTheme.typography.titleMedium, color = EduInk)
-                                Text(
-                                    text = currentLessonTextContent.take(260),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = EduMuted,
-                                    maxLines = 4,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                        if (!currentLessonTextContent.isNullOrBlank() || currentLessonTextRecord != null) {
+                            val record = currentLessonTextRecord
+                            val previewText = currentLessonTextContent ?: record?.content.orEmpty()
+                            val missingPagesList = remember(record?.missingPagesJson) {
+                                decodeStudioStringListJson(record?.missingPagesJson)
+                            }
+                            val warningsList = remember(record?.warningsJson) {
+                                decodeStudioStringListJson(record?.warningsJson)
+                            }
+                            val extractionStatus = record?.extractionStatusEnum()
+                            val syncStatus = record?.syncStatusEnum()
+                            EduPanel(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("stored_lesson_text_status_panel")
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "نص الدرس المحفوظ",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (record != null) {
+                                        Text(
+                                            text = "الإصدار ${record.version}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (record != null) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        val (extLabel, extBg, extFg) = when (extractionStatus) {
+                                            LessonTextExtractionStatus.COMPLETE -> Triple(
+                                                "استخراج مكتمل",
+                                                MaterialTheme.colorScheme.primaryContainer,
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            LessonTextExtractionStatus.PARTIAL -> Triple(
+                                                "استخراج جزئي",
+                                                MaterialTheme.colorScheme.tertiaryContainer,
+                                                MaterialTheme.colorScheme.onTertiaryContainer
+                                            )
+                                            LessonTextExtractionStatus.FAILED -> Triple(
+                                                "فشل الاستخراج",
+                                                MaterialTheme.colorScheme.errorContainer,
+                                                MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                            LessonTextExtractionStatus.MANUAL, null -> Triple(
+                                                "إدخال يدوي",
+                                                MaterialTheme.colorScheme.secondaryContainer,
+                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        }
+                                        Surface(
+                                            color = extBg,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.testTag("lesson_text_extraction_status_badge")
+                                        ) {
+                                            Text(
+                                                text = extLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = extFg,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.testTag("lesson_text_chunk_count_badge")
+                                        ) {
+                                            Text(
+                                                text = "${record.chunkCount.coerceAtLeast(1)} مقطع",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                        val syncBadge = when (syncStatus) {
+                                            LessonTextSyncStatus.SYNCED -> LessonTextSyncBadgeSpec(
+                                                label = "متزامن سحابياً",
+                                                icon = Icons.Rounded.CloudDone,
+                                                background = MaterialTheme.colorScheme.primaryContainer,
+                                                foreground = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            LessonTextSyncStatus.PENDING_UPLOAD -> LessonTextSyncBadgeSpec(
+                                                label = "بانتظار المزامنة",
+                                                icon = Icons.Rounded.Sync,
+                                                background = MaterialTheme.colorScheme.tertiaryContainer,
+                                                foreground = MaterialTheme.colorScheme.onTertiaryContainer
+                                            )
+                                            LessonTextSyncStatus.CONFLICT -> LessonTextSyncBadgeSpec(
+                                                label = "تعارض نسخ",
+                                                icon = Icons.Rounded.WarningAmber,
+                                                background = MaterialTheme.colorScheme.errorContainer,
+                                                foreground = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                            LessonTextSyncStatus.FAILED -> LessonTextSyncBadgeSpec(
+                                                label = "فشلت المزامنة",
+                                                icon = Icons.Rounded.ErrorOutline,
+                                                background = MaterialTheme.colorScheme.errorContainer,
+                                                foreground = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                            LessonTextSyncStatus.LOCAL_ONLY, null -> LessonTextSyncBadgeSpec(
+                                                label = "محلي فقط",
+                                                icon = Icons.Rounded.CloudOff,
+                                                background = MaterialTheme.colorScheme.surfaceVariant,
+                                                foreground = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Surface(
+                                            color = syncBadge.background,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.testTag("lesson_text_sync_status_badge")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = syncBadge.icon,
+                                                    contentDescription = null,
+                                                    tint = syncBadge.foreground,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = syncBadge.label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = syncBadge.foreground
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (!record.syncError.isNullOrBlank()) {
+                                        Text(
+                                            text = "سبب خطأ المزامنة: ${record.syncError}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.testTag("lesson_text_sync_error")
+                                        )
+                                    }
+                                    if (missingPagesList.isNotEmpty()) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("lesson_text_missing_pages_banner")
+                                        ) {
+                                            Text(
+                                                text = "صفحات غير مقروءة أو مفقودة: ${missingPagesList.joinToString("، ")}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                    if (warningsList.isNotEmpty()) {
+                                        Text(
+                                            text = "تنبيهات: ${warningsList.joinToString(" • ")}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (previewText.isNotBlank()) {
+                                    Text(
+                                        text = previewText.take(260),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 4,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     OutlinedButton(
                                         onClick = onUseStoredLessonTextAsSource,
-                                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Text("استخدام النص المحفوظ كمصدر")
+                                    }
+                                    OutlinedButton(
+                                        onClick = onReextractLessonTextFromImages,
+                                        enabled = !isBusy,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("reextract_lesson_text_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("إعادة الاستخراج من الصور")
                                     }
                                     OutlinedButton(
                                         onClick = onDeleteStoredLessonText,
@@ -2559,6 +2777,48 @@ private fun StudioWorkbench(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (activeGenerationSourceLabel.isNotBlank() || pendingSyncCount > 0) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (activeGenerationSourceLabel.isNotBlank()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.testTag("active_generation_source_chip")
+                            ) {
+                                Text(
+                                    text = "المصدر الفعلي: $activeGenerationSourceLabel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                        if (pendingSyncCount > 0) {
+                            OutlinedButton(
+                                onClick = onSyncPendingCloud,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("pending_sync_retry_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Sync,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "بانتظار المزامنة ($pendingSyncCount)",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+                }
                 StudioGenerateActionButtons(
                     mode = studioGenerationMode,
                     operation = studioGenerationOperation,
@@ -5075,5 +5335,23 @@ private fun StudioLessonTextIntakeBar(
         }
     }
 }
+
+private data class LessonTextSyncBadgeSpec(
+    val label: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val background: Color,
+    val foreground: Color
+)
+
+private fun decodeStudioStringListJson(raw: String?): List<String> {
+    val trimmed = raw?.trim().orEmpty()
+    if (trimmed.isEmpty() || trimmed == "[]") return emptyList()
+    return runCatching {
+        Json.decodeFromString<List<String>>(trimmed)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+    }.getOrDefault(emptyList())
+}
+
 
 

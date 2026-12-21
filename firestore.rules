@@ -27,6 +27,15 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isLinkedParentOf(studentUserId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'parent' &&
+             ('linkedStudentIds' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.linkedStudentIds is list &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.linkedStudentIds.hasAny([studentUserId]);
+    }
+
     function isSystemAdmin() {
       return isSignedIn() &&
              exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
@@ -135,6 +144,37 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidLessonText(data) {
+      return data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+             data.workspaceId is string && data.workspaceId.size() >= 1 && data.workspaceId.size() <= 128 &&
+             data.gradeKey is string && data.gradeKey.size() >= 1 && data.gradeKey.size() <= 32 &&
+             data.bookKey is string && data.bookKey.size() >= 1 && data.bookKey.size() <= 64 &&
+             data.unitKey is string && data.unitKey.size() >= 1 && data.unitKey.size() <= 64 &&
+             data.lessonKey is string && data.lessonKey.size() >= 1 && data.lessonKey.size() <= 64 &&
+             data.lessonTitle is string && data.lessonTitle.size() >= 1 && data.lessonTitle.size() <= 200 &&
+             data.extractionMethod is string && data.extractionMethod.size() >= 1 && data.extractionMethod.size() <= 40 &&
+             data.extractionStatus in ['COMPLETE', 'PARTIAL', 'FAILED', 'MANUAL'] &&
+             data.sourceType is string && data.sourceType.size() >= 1 && data.sourceType.size() <= 32 &&
+             (!('sourcePages' in data) || (data.sourcePages is string && data.sourcePages.size() <= 64)) &&
+             (!('sourcePdfHash' in data) || (data.sourcePdfHash is string && (data.sourcePdfHash == '' || data.sourcePdfHash.matches('^[a-f0-9]{64}$')))) &&
+             (!('sourceIndexSha256' in data) || (data.sourceIndexSha256 is string && (data.sourceIndexSha256 == '' || data.sourceIndexSha256.matches('^[a-f0-9]{64}$')))) &&
+             (!('contentHash' in data) || (data.contentHash is string && (data.contentHash == '' || data.contentHash.matches('^[a-f0-9]{64}$')))) &&
+             (!('missingPagesJson' in data) || (data.missingPagesJson is string && data.missingPagesJson.size() <= 4000)) &&
+             (!('warningsJson' in data) || (data.warningsJson is string && data.warningsJson.size() <= 8000)) &&
+             data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 500 &&
+             data.version is int && data.version >= 1 && data.version <= 10000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLessonTextChunk(data) {
+      return data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex < 500 &&
+             (!('heading' in data) || (data.heading is string && data.heading.size() <= 200)) &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 60000 &&
+             (!('contentHash' in data) || (data.contentHash is string && (data.contentHash == '' || data.contentHash.matches('^[a-f0-9]{64}$')))) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     // 4. Collection Match Blocks
     match /system_admins/{userId} {
       // The allowlist is provisioned out-of-band; clients cannot grant themselves access.
@@ -180,8 +220,8 @@ service cloud.firestore {
     }
 
     match /users/{userId}/drafts/{draftId} {
-      allow get: if isOwner(userId) && isValidId(draftId);
-      allow list: if isOwner(userId);
+      allow get: if (isOwner(userId) || isLinkedParentOf(userId)) && isValidId(draftId);
+      allow list: if isOwner(userId) || isLinkedParentOf(userId);
 
       allow create: if isOwner(userId) &&
                        isValidId(draftId) &&
@@ -220,8 +260,8 @@ service cloud.firestore {
     }
 
     match /users/{userId}/progress/{progressId} {
-      allow get: if isOwner(userId) && isValidId(progressId);
-      allow list: if isOwner(userId);
+      allow get: if (isOwner(userId) || isLinkedParentOf(userId)) && isValidId(progressId);
+      allow list: if isOwner(userId) || isLinkedParentOf(userId);
 
       allow create: if isOwner(userId) &&
                        isValidId(progressId) &&
@@ -247,6 +287,52 @@ service cloud.firestore {
                        ]);
 
       allow delete: if isOwner(userId) && isValidId(progressId);
+    }
+
+    match /users/{userId}/lesson_texts/{lessonTextId} {
+      allow get: if isOwner(userId) && isValidId(lessonTextId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(lessonTextId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'workspaceId', 'gradeKey', 'bookKey', 'unitKey', 'lessonKey',
+                         'lessonTitle', 'extractionMethod', 'extractionStatus', 'sourceType',
+                         'chunkCount', 'version', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'workspaceId', 'gradeKey', 'bookKey', 'unitKey', 'lessonKey',
+                         'lessonTitle', 'extractionMethod', 'extractionStatus', 'sourceType',
+                         'sourcePages', 'sourcePdfHash', 'sourceIndexSha256', 'contentHash',
+                         'missingPagesJson', 'warningsJson', 'chunkCount', 'version',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidLessonText(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(lessonTextId) &&
+                       isValidLessonText(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().workspaceId == existing().workspaceId &&
+                       incoming().bookKey == existing().bookKey &&
+                       incoming().unitKey == existing().unitKey &&
+                       incoming().lessonKey == existing().lessonKey &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'lessonTitle', 'extractionMethod', 'extractionStatus', 'sourceType',
+                         'sourcePages', 'sourcePdfHash', 'sourceIndexSha256', 'contentHash',
+                         'missingPagesJson', 'warningsJson', 'chunkCount', 'version', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(lessonTextId);
+
+      match /chunks/{chunkId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+                                 chunkId.matches('^[0-9]{1,5}$') &&
+                                 isValidLessonTextChunk(incoming());
+        allow delete: if isOwner(userId);
+      }
     }
   }
 }

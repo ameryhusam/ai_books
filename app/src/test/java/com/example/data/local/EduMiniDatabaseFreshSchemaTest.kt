@@ -38,7 +38,7 @@ class EduMiniDatabaseFreshSchemaTest {
 
         try {
             val sqlite = database.openHelper.writableDatabase
-            assertEquals(32, sqlite.version)
+            assertEquals(33, sqlite.version)
             val draftColumns = buildSet {
                 sqlite.query("PRAGMA table_info(generation_drafts)").use { cursor ->
                     while (cursor.moveToNext()) add(cursor.getString(1))
@@ -65,6 +65,8 @@ class EduMiniDatabaseFreshSchemaTest {
             assertTrue(tables.contains("books"))
             assertTrue(tables.contains("user_accounts"))
             assertTrue(tables.contains("parent_student_links"))
+            assertTrue(tables.contains("lesson_text_chunks"))
+            assertTrue(tables.contains("sync_outbox"))
             val bookColumns = buildSet {
                 sqlite.query("PRAGMA table_info(books)").use { cursor ->
                     while (cursor.moveToNext()) add(cursor.getString(1))
