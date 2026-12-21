@@ -232,6 +232,50 @@ class LessonPassQuizCurationContextBuilderTest {
     }
 
     @Test
+    fun prefersTextbookSourceCandidateWhenSameQuestionExistsInGeneratedDraft() {
+        val prompt = "ما وحدة قياس القوة؟"
+        val sourceDraft = """
+            {
+              "questions": [
+                {
+                  "type": "mcq",
+                  "prompt": "$prompt",
+                  "options": ["النيوتن", "المتر"],
+                  "correctAnswer": "",
+                  "sourcePages": "18",
+                  "sourceCategory": "exercise"
+                }
+              ]
+            }
+        """.trimIndent()
+        val generatedDraft = """
+            {
+              "questions": [
+                {
+                  "type": "mcq",
+                  "prompt": "$prompt",
+                  "options": ["النيوتن", "المتر"],
+                  "correctAnswer": "النيوتن",
+                  "difficulty": "medium",
+                  "sourcePages": "18"
+                }
+              ]
+            }
+        """.trimIndent()
+        val sourceRef = "source:${QuestionBankEngine.computeFingerprint(prompt)}:${QuestionBankEngine.computeFingerprint("18")}"
+
+        val result = LessonPassQuizCurationContextBuilder.build(
+            lesson = lesson,
+            lessonQuestions = emptyList(),
+            sourceQuestionsDraftContent = sourceDraft,
+            generatedQuestionsDraftContent = generatedDraft
+        )
+
+        assertEquals(setOf(sourceRef), result.pendingReviewRefs)
+        assertTrue(result.promptContext.contains("تمرين"))
+    }
+
+    @Test
     fun doesNotDuplicateExtractedQuestionAlreadyPresentInQuestionBank() {
         val prompt = "ما وحدة قياس الطول؟"
         val existing = sampleQuestion(
