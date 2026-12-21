@@ -41,6 +41,7 @@ class LessonPassQuizCurationContextBuilderTest {
         )
         val missingAnswer = sampleQuestion(
             id = "q-missing-answer",
+            sourceType = QuestionSourceType.MANUAL,
             correctAnswer = ""
         )
         val otherLesson = sampleQuestion(id = "q-other-lesson").copy(lessonKey = "lesson_2")
@@ -127,6 +128,34 @@ class LessonPassQuizCurationContextBuilderTest {
         assertEquals(setOf(sourceRef, generatedRef), result.pendingReviewRefs)
         assertTrue(result.promptContext.contains("اختبر نفسك"))
         assertTrue(result.promptContext.contains("AI_GENERATED"))
+    }
+
+    @Test
+    fun exposesGeneratedDraftRefsOnlyInPendingReviewGroup() {
+        val generatedPrompt = "ما ناتج ضرب ٣ في ٤؟"
+        val generatedDraft = """
+            {
+              "questions": [
+                {
+                  "type": "mcq",
+                  "prompt": "$generatedPrompt",
+                  "options": ["١٢", "٧"],
+                  "correctAnswer": "١٢",
+                  "difficulty": "easy"
+                }
+              ]
+            }
+        """.trimIndent()
+        val generatedRef = "generated:${QuestionBankEngine.computeFingerprint(generatedPrompt)}:no-page"
+
+        val result = LessonPassQuizCurationContextBuilder.build(
+            lesson = lesson,
+            lessonQuestions = emptyList(),
+            generatedQuestionsDraftContent = generatedDraft
+        )
+
+        assertTrue(result.eligibleQuestionRefs.isEmpty())
+        assertEquals(setOf(generatedRef), result.pendingReviewRefs)
     }
 
     @Test
