@@ -106,7 +106,9 @@ object LessonPassQuizCurationContextBuilder {
                         options = question.options,
                         sourcePages = question.sourcePages.orEmpty(),
                         note = ineligibilityReason,
-                        fingerprint = question.fingerprint
+                        fingerprint = question.fingerprint.ifBlank {
+                            QuestionBankEngine.computeFingerprint(question.prompt)
+                        }
                     )
                     else -> null
                 }
