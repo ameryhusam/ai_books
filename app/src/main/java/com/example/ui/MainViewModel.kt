@@ -11,6 +11,7 @@ import com.example.data.ai.BookIndexPromptRegistry
 import com.example.data.ai.LearningMapContextBuilder
 import com.example.data.ai.QuestionReviewContextBuilder
 import com.example.data.ai.LessonAuthoringOrchestrator
+import com.example.data.ai.LessonPassQuizCurationContextBuilder
 import com.example.data.ai.PromptPrivacySanitizer
 import com.example.data.ai.RemediationEvidenceBuilder
 import com.example.data.ai.RemediationEvidenceSummary
@@ -6354,6 +6355,13 @@ class MainViewModel(
                 val latestByTask = lessonDrafts.groupBy { it.task }.mapValues { (_, drafts) ->
                     drafts.maxByOrNull { it.version }
                 }
+                val passQuizCandidateContext = if (effectiveTask == TaskType.INTERACTIVE_LESSON) {
+                    LessonPassQuizCurationContextBuilder.build(
+                        lesson = lesson,
+                        lessonQuestions = workspaceQuestions.value,
+                        sourceQuestionsDraftContent = latestByTask[TaskType.SOURCE_QUESTIONS]?.content.orEmpty()
+                    )
+                } else LessonPassQuizCurationContextBuilder.Companion.EMPTY
                 val reviewedDraft = if (operation == StudioGenerationOperation.REVIEW) {
                     lessonDrafts.firstOrNull {
                         it.id == snapshot.activeDraftId &&
@@ -6405,7 +6413,16 @@ class MainViewModel(
                 )
                 val adaptiveLessonContext = buildAnonymizedAdaptiveLessonContext(lesson, contextTask)
                 val requestExtra = buildString {
-                    listOf(LessonAuthoringOrchestrator.masterContext(contextTask), effectiveExtra, learnerEvidence, interactiveLessonQuestionContext, learningMapContext, adaptiveLessonContext, questionReviewContext)
+                    listOf(
+                        LessonAuthoringOrchestrator.masterContext(contextTask),
+                        effectiveExtra,
+                        learnerEvidence,
+                        interactiveLessonQuestionContext,
+                        passQuizCandidateContext.promptContext,
+                        learningMapContext,
+                        adaptiveLessonContext,
+                        questionReviewContext
+                    )
                         .filter { it.isNotBlank() }
                         .forEach { append(it).append("\n\n") }
                 }.trim()
@@ -6451,7 +6468,12 @@ class MainViewModel(
                     runCatching { QuestionBankEngine.parseSourceQuestions(out.text, wsId, lesson) }.getOrNull()
                 } else null
                 val interactiveLessonParsed = if (effectiveTask == TaskType.INTERACTIVE_LESSON) {
-                    InteractiveLessonParser.parseStrictJson(out.text, allowedBookQuestionIds)
+                    InteractiveLessonParser.parseStrictJson(
+                        rawText = out.text,
+                        allowedBookQuestionIds = allowedBookQuestionIds,
+                        allowedPassQuizQuestionRefs = passQuizCandidateContext.eligibleQuestionRefs,
+                        allowedPendingPassQuizRefs = passQuizCandidateContext.pendingReviewRefs
+                    )
                 } else null
                 val questionCoverageReport = if (effectiveTask == TaskType.QUESTIONS) {
                     ConceptQuestionGroundingEngine.analyzeRawDraft(
@@ -6558,7 +6580,7 @@ class MainViewModel(
                 }
                 val resultSummary = when {
                     effectiveTask == TaskType.INTERACTIVE_LESSON && interactiveLessonParsed != null ->
-                        "تم إنشاء درس تفاعلي من ${interactiveLessonParsed.sections.size} أقسام، وربط ${interactiveLessonParsed.bookQuestionIds.size} سؤالاً معتمداً من بنك أسئلة الكتاب. المسودة تنتظر مراجعة المعلم."
+                        "تم إنشاء درس تفاعلي من ${interactiveLessonParsed.sections.size} أقسام، وربط ${interactiveLessonParsed.bookQuestionIds.size} سؤالاً معتمداً، واقتراح ${interactiveLessonParsed.lessonPassQuizProposal?.recommendedQuestionRefs?.size ?: 0} سؤالاً مؤهلاً و${interactiveLessonParsed.lessonPassQuizProposal?.pendingReviewRefs?.size ?: 0} سؤالاً يحتاج مراجعة لاختبار الاجتياز. الاقتراح لا يفعّل العضوية تلقائياً."
                     effectiveTask == TaskType.INTERACTIVE_LESSON ->
                         "تم حفظ الاستجابة كمسودة، لكن بنية الدرس أو مراجع الأسئلة تحتاج إلى تصحيح قبل الاعتماد."
                     effectiveTask == TaskType.SOURCE_QUESTIONS && sourceQuestionsParsed != null && sourceQuestionsParsed.isNotEmpty() ->
@@ -6738,6 +6760,7 @@ class MainViewModel(
                     }
                     val sourceWasStored = source.isNotBlank()
                     var conceptContext = latestByTask[TaskType.CONCEPTS]?.content.orEmpty()
+                    var sourceQuestionsDraftContent = latestByTask[TaskType.SOURCE_QUESTIONS]?.content.orEmpty()
                     val approvedRoomObjectives = repository.getLessonObjectivesSnapshot(
                         workspaceId = workspace.workspaceId,
                         lesson = lesson,
@@ -6796,6 +6819,15 @@ class MainViewModel(
 
                         val effectiveTask = if (operation == StudioGenerationOperation.REVIEW) TaskType.CONTENT_REVIEW else originalTask
                         val sourceForRequest = if (originalTask == TaskType.LESSON_TEXT && operation != StudioGenerationOperation.REVIEW && source.isBlank()) "" else source
+                        val passQuizCandidateContext = if (
+                            originalTask == TaskType.INTERACTIVE_LESSON && operation != StudioGenerationOperation.REVIEW
+                        ) {
+                            LessonPassQuizCurationContextBuilder.build(
+                                lesson = lesson,
+                                lessonQuestions = workspaceQuestions.value,
+                                sourceQuestionsDraftContent = sourceQuestionsDraftContent
+                            )
+                        } else LessonPassQuizCurationContextBuilder.Companion.EMPTY
                         val draftConceptsForQuestionTask = if (
                             originalTask == TaskType.QUESTIONS &&
                             approvedLessonConcepts.isEmpty() &&
@@ -6815,6 +6847,10 @@ class MainViewModel(
                             append(BookIndexPromptRegistry.blueprintFor(effectiveTask).quickInstructions)
                             append("\n\n")
                             append(LessonAuthoringOrchestrator.masterContext(originalTask))
+                            if (passQuizCandidateContext.promptContext.isNotBlank()) {
+                                append("\n\n")
+                                append(passQuizCandidateContext.promptContext)
+                            }
                             when (operation) {
                                 StudioGenerationOperation.GENERATE -> Unit
                                 StudioGenerationOperation.UPDATE -> if (existing != null) {
@@ -6896,6 +6932,19 @@ class MainViewModel(
                             val outputGeneration = if (effectiveTask == TaskType.CONTENT_REVIEW) {
                                 output.copy(contentHash = ContentReviewReportLinker.contentSha256(outputText))
                             } else output
+                            val interactiveLessonParsed = if (
+                                originalTask == TaskType.INTERACTIVE_LESSON && operation != StudioGenerationOperation.REVIEW
+                            ) {
+                                InteractiveLessonParser.parseStrictJson(
+                                    rawText = outputText,
+                                    allowedBookQuestionIds = passQuizCandidateContext.approvedBookQuestionIds,
+                                    allowedPassQuizQuestionRefs = passQuizCandidateContext.eligibleQuestionRefs,
+                                    allowedPendingPassQuizRefs = passQuizCandidateContext.pendingReviewRefs
+                                )
+                            } else null
+                            if (originalTask == TaskType.INTERACTIVE_LESSON && interactiveLessonParsed == null) {
+                                validationWarnings += "${lesson.title} • ${originalTask.labelAr}: بنية الدرس أو مراجع اقتراح أسئلة الاجتياز لا تطابق قائمة المرشحين التي جهزها التطبيق."
+                            }
                             val isQuestionOnlyPrerequisite =
                                 snapshot.studioGenerationMode == StudioGenerationMode.BULK_QUESTIONS &&
                                     originalTask != TaskType.QUESTIONS
@@ -6935,6 +6984,9 @@ class MainViewModel(
                             }
                             if (originalTask == TaskType.LESSON_TEXT && operation != StudioGenerationOperation.REVIEW) {
                                 source = repository.extractLessonTextFromOutput(output.text)
+                            }
+                            if (originalTask == TaskType.SOURCE_QUESTIONS && operation != StudioGenerationOperation.REVIEW) {
+                                sourceQuestionsDraftContent = output.text
                             }
                             if (originalTask == TaskType.OBJECTIVES && operation != StudioGenerationOperation.REVIEW) {
                                 objectiveContext = output.text
