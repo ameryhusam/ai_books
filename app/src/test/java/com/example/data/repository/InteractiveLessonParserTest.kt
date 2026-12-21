@@ -56,7 +56,7 @@ class InteractiveLessonParserTest {
             "bookQuestionIds": ["book-q-1"],
             "lessonPassQuizProposal": {
               "recommendedQuestionRefs": ["question:q-ready"],
-              "pendingReviewRefs": ["source:fp-source:page-hash"],
+              "pendingReviewRefs": ["source:fp-source:page-hash", "generated:fp-generated:no-page"],
               "selectionRationale": "تغطي الأسئلة المفهوم الأساسي والتطبيق.",
               "coverageNotes": ["تغطية مفهوم الكسر"]
             }
@@ -67,7 +67,7 @@ class InteractiveLessonParserTest {
             rawText = withProposal,
             allowedBookQuestionIds = setOf("book-q-1"),
             allowedPassQuizQuestionRefs = setOf("question:q-ready"),
-            allowedPendingPassQuizRefs = setOf("source:fp-source:page-hash"),
+            allowedPendingPassQuizRefs = setOf("source:fp-source:page-hash", "generated:fp-generated:no-page"),
             requirePassQuizProposal = true
         )
 
@@ -77,7 +77,7 @@ class InteractiveLessonParserTest {
             parsed?.lessonPassQuizProposal?.recommendedQuestionRefs
         )
         assertEquals(
-            listOf("source:fp-source:page-hash"),
+            listOf("source:fp-source:page-hash", "generated:fp-generated:no-page"),
             parsed?.lessonPassQuizProposal?.pendingReviewRefs
         )
         assertTrue(InteractiveLessonParser.formatForPreview(withProposal).contains("اقتراح أسئلة اختبار اجتياز الدرس"))
