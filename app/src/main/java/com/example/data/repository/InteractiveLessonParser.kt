@@ -104,7 +104,11 @@ object InteractiveLessonParser {
             if (recommended.toSet().intersect(pending.toSet()).isNotEmpty()) return null
             if (recommended.size > 60 || pending.size > 60 || coverage.size > 20) return null
             if (recommended.any { !it.startsWith("question:") } ||
-                pending.any { !it.startsWith("question:") && !it.startsWith("source:") }
+                pending.any {
+                    !it.startsWith("question:") &&
+                        !it.startsWith("source:") &&
+                        !it.startsWith("generated:")
+                }
             ) return null
             if (allowedPassQuizQuestionRefs != null && recommended.any { it !in allowedPassQuizQuestionRefs }) return null
             if (allowedPendingPassQuizRefs != null && pending.any { it !in allowedPendingPassQuizRefs }) return null
