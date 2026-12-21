@@ -154,10 +154,10 @@ object BookIndexPromptRegistry {
             id = "prompt_source_questions",
             task = TaskType.SOURCE_QUESTIONS,
             titleAr = "استخراج أسئلة الكتاب",
-            subtitleAr = "حفظ نصوص الأسئلة والخيارات الأصلية مع الصفحات والتصنيف المناسب دون إعادة صياغة",
+            subtitleAr = "استخراج حرفي للأسئلة مع الصفحة وتصنيف نوع المصدر عندما يدل عليه عنوان الصفحة",
             sourcePath = "prompts/book_indexing/source_question_extraction.prompt.md",
-            roleInstruction = "استخراج حرفي لأسئلة وتمارين المصدر مع تصنيفها وفق موضوعات الكتاب",
-            outputContract = "JSON: questions[] مع type, prompt, options, correctAnswer, sourcePages, classification؛ لا تضع إجابة غير ظاهرة في المصدر",
+            roleInstruction = "استخراج حرفي لأسئلة المصدر مع وسم نوعها الظاهر دون تخمين",
+            outputContract = "JSON: questions[] مع type, prompt, options, correctAnswer, sourcePages, classification, sourceCategory؛ لا تضع إجابة غير ظاهرة في المصدر",
             schemaSnippet = """
                 {
                   "type": "OBJECT",
@@ -172,9 +172,13 @@ object BookIndexPromptRegistry {
                           "options": { "type": "ARRAY", "items": { "type": "STRING" } },
                           "correctAnswer": { "type": "STRING" },
                           "sourcePages": { "type": "STRING" },
-                          "classification": { "type": "STRING" }
+                          "classification": { "type": "STRING" },
+                          "sourceCategory": {
+                            "type": "STRING",
+                            "enum": ["book_question", "self_test", "exercise", "lesson_question", "general", "unknown"]
+                          }
                         },
-                        "required": ["prompt"],
+                        "required": ["prompt", "sourceCategory"],
                         "additionalProperties": false
                       }
                     }
@@ -183,7 +187,7 @@ object BookIndexPromptRegistry {
                   "additionalProperties": false
                 }
             """.trimIndent(),
-            quickInstructions = "انقل نصوص الأسئلة والخيارات حرفياً وبالترتيب. أضف تصنيفاً مناسباً في classification وفق موضوع/مهارة الكتاب دون تعديل نص السؤال. لا تضف إجابات غير ظاهرة، وأخرج JSON فقط."
+            quickInstructions = "انقل نصوص الأسئلة والخيارات حرفياً وبالترتيب. صنّف المصدر في sourceCategory فقط عندما يدل عليه عنوان أو تنسيق واضح: book_question أو self_test أو exercise أو lesson_question أو general؛ وإلا استخدم unknown. أضف تصنيف الموضوع في classification دون تعديل نص السؤال. لا تضف إجابات غير ظاهرة، وأخرج JSON فقط."
         ),
         PromptBlueprintSpec(
             id = "prompt_interactive_lesson",
@@ -192,7 +196,7 @@ object BookIndexPromptRegistry {
             subtitleAr = "شرح مرئي متدرج باستخدام النصوص والمخططات والعمليات والمقارنات ونقاط التحقق",
             sourcePath = "prompts/book_indexing/interactive_lesson.prompt.md",
             roleInstruction = "تصميم درس شارح موجز وعالي الوضوح، يركز حصراً على المعلومات والمفاهيم التي تحقق أهداف الدرس، ويعرضها في وحدات تعلم قصيرة متسلسلة بصيغة JSON، مع وسيلة بصرية نصية عند الحاجة ونقاط تحقق قليلة مرتبطة ببنك الأسئلة المعتمد.",
-            outputContract = "JSON version 1: title, objective, introduction, sections[3..6], keyPoints[3..5], summary, bookQuestionIds[]؛ كل قسم يشرح مفهوماً أساسياً واحداً، ويضيف تمثيلاً بصرياً أو مثالاً فقط عند الحاجة، ونقطة تحقق اختيارية قصيرة.",
+            outputContract = "JSON version 1: title, objective, introduction, sections[3..6], keyPoints[3..5], summary, bookQuestionIds[], lessonPassQuizProposal؛ الدرس الشارح واقتراح أسئلة الاجتياز مخرجان في استدعاء واحد.",
             schemaSnippet = """
                 {
                   "type": "OBJECT",
@@ -230,9 +234,20 @@ object BookIndexPromptRegistry {
                     },
                     "keyPoints": { "type": "ARRAY", "items": { "type": "STRING" } },
                     "summary": { "type": "STRING" },
-                    "bookQuestionIds": { "type": "ARRAY", "items": { "type": "STRING" } }
+                    "bookQuestionIds": { "type": "ARRAY", "items": { "type": "STRING" } },
+                    "lessonPassQuizProposal": {
+                      "type": "OBJECT",
+                      "properties": {
+                        "recommendedQuestionRefs": { "type": "ARRAY", "items": { "type": "STRING" } },
+                        "pendingReviewRefs": { "type": "ARRAY", "items": { "type": "STRING" } },
+                        "selectionRationale": { "type": "STRING" },
+                        "coverageNotes": { "type": "ARRAY", "items": { "type": "STRING" } }
+                      },
+                      "required": ["recommendedQuestionRefs", "pendingReviewRefs", "selectionRationale", "coverageNotes"],
+                      "additionalProperties": false
+                    }
                   },
-                  "required": ["schemaVersion", "title", "objective", "introduction", "sections", "keyPoints", "summary", "bookQuestionIds"],
+                  "required": ["schemaVersion", "title", "objective", "introduction", "sections", "keyPoints", "summary", "bookQuestionIds", "lessonPassQuizProposal"],
                   "additionalProperties": false
                 }
             """.trimIndent(),
@@ -247,6 +262,9 @@ object BookIndexPromptRegistry {
                 اجعل نقاط التحقق قليلة ومحددة، تقيس فهماً أو تطبيقاً لهدف فعلي؛ لا تكرر سؤالاً موجوداً في بنك الأسئلة.
                 اجعل keyPoints من 3 إلى 5 نقاط لا غير، واكتب summary موجزاً يراجع ما يجب أن يتقنه الطالب.
                 اربط bookQuestionIds بمعرفات أسئلة الكتاب المعتمدة الواردة في السياق فقط؛ لا تخترع معرفات ولا تنسخ نصوص الأسئلة.
+                أخرج أيضاً lessonPassQuizProposal وفق المخطط: recommendedQuestionRefs من مراجع question: ذات state=READY فقط، وpendingReviewRefs من مراجع question: أو source: أو generated: ذات state=PENDING_REVIEW فقط.
+                اختر من المرشحين المرسلين حرفياً؛ لا تخترع مرجعاً، ولا تخلط هذه المجموعة مع bookQuestionIds.
+                لا تجعل الترشيح اعتماداً أو عضوية فعلية؛ التطبيق والمعلم يحسمان الأهلية والاختيار النهائي.
                 التزم حرفياً بمخطط JSON، schemaVersion=1، ولا تضف حقولاً أو HTML أو Markdown خارج JSON.
             """.trimIndent()
         ),
@@ -704,8 +722,8 @@ object BookIndexPromptRegistry {
                 append(extra)
             }
             when (task) {
-                TaskType.SOURCE_QUESTIONS -> append("\nقيد إلزامي: انقل السؤال والخيارات كما وردت حرفياً، لا تصحح ولا تعِد الصياغة ولا تضف خيارات أو إجابات أو أرقام صفحات. يمكن إضافة تصنيف علمي موجز في classification وفق موضوع الكتاب. اترك correctAnswer فارغاً إذا لم يظهر في المصدر. أخرج JSON فقط.")
-                TaskType.INTERACTIVE_LESSON -> append("\nقيد إلزامي (المحتوى التفاعلي): أنشئ شرحاً مركّزاً ممتعاً ووسائل توضيح وأمثلة محلولة ونقاط مذاكرة وملخصاً ونقاط تحقق. استخدم معرفات أسئلة الكتاب الموجودة في قائمة السياق فقط داخل bookQuestionIds ولا تنسخ نصوصها أو تكرر عناصر بنك الأسئلة، ولا تُدرج خطط تقوية علاجية خاصة بأخطاء الطلبة.")
+                TaskType.SOURCE_QUESTIONS -> append("\nقيد إلزامي: انقل السؤال والخيارات كما وردت حرفياً. صنّف نوع المصدر في sourceCategory فقط إذا ظهر عنوان أو تنسيق صريح؛ القيم: book_question, self_test, exercise, lesson_question, general, unknown. لا تخمّن التصنيف ولا تضف إجابة أو صفحة غير ظاهرة. أخرج JSON فقط.")
+                TaskType.INTERACTIVE_LESSON -> append("\nقيد إلزامي (المحتوى التفاعلي واختبار الاجتياز): أنشئ الدرس واقتراح مجموعة اجتياز ضمن الاستجابة نفسها. اختر recommendedQuestionRefs من المرشحين question: ذات state=READY فقط، وpendingReviewRefs من مرشحي pending فقط. لا تخترع مراجع ولا تنسخ نصوص الأسئلة في الدرس. هذا اقتراح للمعلم وليس اعتماداً أو تفعيلًا لعضوية الاجتياز.")
                 TaskType.EDUCATIONAL_ACTIVITIES -> append("\nقيد إلزامي (الأنشطة التفاعلية): ميّز BOOK_EXTRACTED عن AI_CREATED، ولا تنشئ أسئلة بنك أسئلة أو تقارير علاجية ضمن الأنشطة. أخرج JSON متوافقاً مع المخطط فقط.")
                 TaskType.QUESTIONS -> append("\nقيد إلزامي (بنك الأسئلة): أنتج أسئلة تقويمية صالحة لبنك الأسئلة وبوابة الاجتياز مرتبطة بالمفاهيم المعتمدة ووفق مخطط JSON المعتمد فقط؛ لا تخلطها بشرح درس طويل أو بخطط تقوية علاجية.")
                 TaskType.REMEDIATION -> append("\nقيد إلزامي (المحتوى العلاجي): ركّز على علاج المفاهيم الضعيفة عبر تفسير بديل وتفكيك الخطأ الشائع وتدرّج مبسّط دون أي أسماء أو بيانات شخصية للطلبة، ودون إنشاء عناصر بنك أسئلة رسمي أو التعديل على نص الدرس المرجعي.")

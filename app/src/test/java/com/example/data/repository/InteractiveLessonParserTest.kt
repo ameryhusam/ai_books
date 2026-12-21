@@ -49,6 +49,76 @@ class InteractiveLessonParserTest {
 
 
     @Test
+    fun parsesPassQuizProposalOnlyWhenReferencesBelongToTheirCandidateGroups() {
+        val withProposal = valid.replace(
+            "\"bookQuestionIds\": [\"book-q-1\"]",
+            """
+            "bookQuestionIds": ["book-q-1"],
+            "lessonPassQuizProposal": {
+              "recommendedQuestionRefs": ["question:q-ready"],
+              "pendingReviewRefs": ["source:fp-source:page-hash", "generated:fp-generated:no-page"],
+              "selectionRationale": "تغطي الأسئلة المفهوم الأساسي والتطبيق.",
+              "coverageNotes": ["تغطية مفهوم الكسر"]
+            }
+            """.trimIndent()
+        )
+
+        val parsed = InteractiveLessonParser.parseStrictJson(
+            rawText = withProposal,
+            allowedBookQuestionIds = setOf("book-q-1"),
+            allowedPassQuizQuestionRefs = setOf("question:q-ready"),
+            allowedPendingPassQuizRefs = setOf("source:fp-source:page-hash", "generated:fp-generated:no-page"),
+            requirePassQuizProposal = true
+        )
+
+        assertNotNull(parsed)
+        assertEquals(
+            listOf("question:q-ready"),
+            parsed?.lessonPassQuizProposal?.recommendedQuestionRefs
+        )
+        assertEquals(
+            listOf("source:fp-source:page-hash", "generated:fp-generated:no-page"),
+            parsed?.lessonPassQuizProposal?.pendingReviewRefs
+        )
+        assertTrue(InteractiveLessonParser.formatForPreview(withProposal).contains("اقتراح أسئلة اختبار اجتياز الدرس"))
+    }
+
+    @Test
+    fun rejectsHallucinatedPassQuizReferencesAndMissingRequiredProposal() {
+        val withUnknownRef = valid.replace(
+            "\"bookQuestionIds\": [\"book-q-1\"]",
+            """
+            "bookQuestionIds": ["book-q-1"],
+            "lessonPassQuizProposal": {
+              "recommendedQuestionRefs": ["question:not-in-pool"],
+              "pendingReviewRefs": [],
+              "selectionRationale": "ترشيح",
+              "coverageNotes": []
+            }
+            """.trimIndent()
+        )
+
+        assertNull(
+            InteractiveLessonParser.parseStrictJson(
+                rawText = withUnknownRef,
+                allowedBookQuestionIds = setOf("book-q-1"),
+                allowedPassQuizQuestionRefs = setOf("question:q-ready"),
+                allowedPendingPassQuizRefs = emptySet(),
+                requirePassQuizProposal = true
+            )
+        )
+        assertNull(
+            InteractiveLessonParser.parseStrictJson(
+                rawText = valid,
+                allowedBookQuestionIds = setOf("book-q-1"),
+                allowedPassQuizQuestionRefs = emptySet(),
+                allowedPendingPassQuizRefs = emptySet(),
+                requirePassQuizProposal = true
+            )
+        )
+    }
+
+    @Test
     fun rejectsVisualTypesThatHaveNoStudentRenderer() {
         val unsupportedVisual = valid.replace(
             "\"visualType\": \"diagram\"",

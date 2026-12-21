@@ -1049,7 +1049,9 @@ data class SourceQuestionPayload(
     val correctAnswer: String = "",
     val sourcePages: String = "",
     val classification: String = "",
-    val conceptTag: String = ""
+    val conceptTag: String = "",
+    /** Source-page category; advisory metadata, not an eligibility or approval flag. */
+    val sourceCategory: String = "unknown"
 )
 
 enum class QuestionSourceType(val id: String) {
@@ -1289,6 +1291,15 @@ data class InteractiveLessonSection(
     val id: String = ""
 )
 
+data class LessonPassQuizProposal(
+    /** Existing Question Bank IDs recommended by AI; still require explicit teacher selection. */
+    val recommendedQuestionRefs: List<String> = emptyList(),
+    /** Source-extracted or not-yet-eligible questions that require review before any use. */
+    val pendingReviewRefs: List<String> = emptyList(),
+    val selectionRationale: String = "",
+    val coverageNotes: List<String> = emptyList()
+)
+
 data class InteractiveLessonModel(
     val title: String,
     val objective: String = "",
@@ -1296,7 +1307,9 @@ data class InteractiveLessonModel(
     val sections: List<InteractiveLessonSection> = emptyList(),
     val keyPoints: List<String> = emptyList(),
     val summary: String = "",
-    val bookQuestionIds: List<String> = emptyList()
+    val bookQuestionIds: List<String> = emptyList(),
+    /** Advisory curation metadata; never changes QuestionItem.reviewed or pass-quiz membership. */
+    val lessonPassQuizProposal: LessonPassQuizProposal? = null
 )
 
 data class StagedGradeSummary(
