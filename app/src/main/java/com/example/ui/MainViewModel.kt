@@ -11,6 +11,7 @@ import com.example.data.ai.BookIndexPromptRegistry
 import com.example.data.ai.LearningMapContextBuilder
 import com.example.data.ai.QuestionReviewContextBuilder
 import com.example.data.ai.LessonAuthoringOrchestrator
+import com.example.data.ai.LessonPassQuizCandidateContext
 import com.example.data.ai.LessonPassQuizCurationContextBuilder
 import com.example.data.ai.PromptPrivacySanitizer
 import com.example.data.ai.RemediationEvidenceBuilder
@@ -6361,7 +6362,7 @@ class MainViewModel(
                         lessonQuestions = workspaceQuestions.value,
                         sourceQuestionsDraftContent = latestByTask[TaskType.SOURCE_QUESTIONS]?.content.orEmpty()
                     )
-                } else LessonPassQuizCurationContextBuilder.Companion.EMPTY
+                } else LessonPassQuizCandidateContext.EMPTY
                 val reviewedDraft = if (operation == StudioGenerationOperation.REVIEW) {
                     lessonDrafts.firstOrNull {
                         it.id == snapshot.activeDraftId &&
@@ -6827,7 +6828,7 @@ class MainViewModel(
                                 lessonQuestions = workspaceQuestions.value,
                                 sourceQuestionsDraftContent = sourceQuestionsDraftContent
                             )
-                        } else LessonPassQuizCurationContextBuilder.Companion.EMPTY
+                        } else LessonPassQuizCandidateContext.EMPTY
                         val draftConceptsForQuestionTask = if (
                             originalTask == TaskType.QUESTIONS &&
                             approvedLessonConcepts.isEmpty() &&
