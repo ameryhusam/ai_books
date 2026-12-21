@@ -127,10 +127,7 @@ object LessonPassQuizCurationContextBuilder {
             question.fingerprint.ifBlank { QuestionBankEngine.computeFingerprint(question.prompt) }
                 .takeIf(String::isNotBlank)
         }.toSet()
-        val stagedSourceCandidates = parseStagedSourceCandidates(
-            lesson = lesson,
-            rawText = sourceQuestionsDraftContent
-        )
+        val stagedSourceCandidates = parseStagedSourceCandidates(sourceQuestionsDraftContent)
         val stagedGeneratedCandidates = parseGeneratedDraftCandidates(generatedQuestionsDraftContent)
         val stagedCandidates = (stagedSourceCandidates + stagedGeneratedCandidates)
             .filterNot { it.fingerprint in existingFingerprints }
@@ -212,10 +209,7 @@ object LessonPassQuizCurationContextBuilder {
 
     fun questionRef(questionId: String): String = "question:$questionId"
 
-    private fun parseStagedSourceCandidates(
-        lesson: LessonRef,
-        rawText: String
-    ): List<Candidate> {
+    private fun parseStagedSourceCandidates(rawText: String): List<Candidate> {
         if (rawText.isBlank()) return emptyList()
 
         val payloads = runCatching {
@@ -230,8 +224,8 @@ object LessonPassQuizCurationContextBuilder {
             array.map { json.decodeFromJsonElement<SourceQuestionPayload>(it) }
         }.getOrDefault(emptyList())
 
-        // Remove repeated source prompts before applying the strict bank importer parser,
-        // so one duplicate in the source cannot hide the rest of the useful candidates.
+        // Deduplicate source prompts before candidate validation, so one repeated row
+        // cannot hide the other useful candidates from the AI curation step.
         return payloads.distinctBy { QuestionBankEngine.computeFingerprint(it.prompt) }
             .mapNotNull { payload ->
                 if (payload.prompt.isBlank()) return@mapNotNull null
