@@ -1,62 +1,49 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.GroupAdd
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Assessment
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FamilyRestroom
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PersonOff
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,58 +53,65 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
-import com.example.model.BookContentProgressSummary
+import com.example.data.local.UserAccountEntity
 import com.example.model.LearnerProfile
 import com.example.model.ParentProfile
-import com.example.model.UserRole
+import com.example.model.TeacherProfile
 import com.example.model.WorkspaceSummary
-import com.example.ui.components.BookContentProgressCard
-import com.example.ui.components.EduDropdownOption
-import com.example.ui.components.EduOrderedFilterDropdown
-import com.example.ui.components.EduPanel
-import com.example.ui.components.EduPill
-import com.example.ui.components.EduYellowButton
-import com.example.ui.components.LocalPdfTextbookPickerCard
-import com.example.ui.theme.EduBreakpoints
-import com.example.ui.theme.EduFieldBg
-import com.example.ui.theme.EduGreen
-import com.example.ui.theme.EduGreenDark
-import com.example.ui.theme.EduHeroKicker
-import com.example.ui.theme.EduHeroSub
-import com.example.ui.theme.EduInk
-import com.example.ui.theme.EduLilac
-import com.example.ui.theme.EduLine
-import com.example.ui.theme.EduMint
-import com.example.ui.theme.EduMuted
-import com.example.ui.theme.EduOrange
-import com.example.ui.theme.EduPurple
-import com.example.ui.theme.EduRed
-import com.example.ui.theme.EduSpacing
-import com.example.ui.theme.EduWhite
+import com.example.ui.CurriculumCatalogEntryItem
+import com.example.ui.CurriculumComponentOption
+import com.example.ui.components.AddComponentDialog
+import com.example.ui.components.AddEditGradeDialog
+import com.example.ui.components.AddEditParentDialog
+import com.example.ui.components.AddEditSubjectDialog
+import com.example.ui.components.AddEditTermDialog
+import com.example.ui.components.AddEditUserDialog
+import com.example.ui.components.AdminGradeRowModel
+import com.example.ui.components.AdminStudentGradeFilter
+import com.example.ui.components.AdminUserEditTarget
+import com.example.ui.components.AdminUserRoleFilter
+import com.example.ui.components.ConfirmAdminActionDialog
+import com.example.ui.components.ParentStudentLinkBottomSheet
+import com.example.ui.components.RenameComponentDialog
+import com.example.ui.components.adminClassesTabItems
+import com.example.ui.components.adminParentsTabItems
+import com.example.ui.components.adminSubjectsTabItems
+import com.example.ui.components.adminUsersTabItems
+import com.example.ui.theme.EduAmberWarning
+import com.example.ui.theme.EduAmberWarningBg
+import java.util.Locale
 
-private enum class AdminDashboardTab(val labelAr: String, val tagSuffix: String) {
-    CLASSES("الصفوف", "classes"),
-    STUDENTS("الطلاب", "students"),
-    PARENTS("أولياء الأمور", "parents")
+private enum class AdminDashboardTab(
+    val labelAr: String,
+    val tagSuffix: String,
+    val fabLabelAr: String,
+    val icon: ImageVector
+) {
+    CLASSES("الصفوف", "classes", "إضافة صف", Icons.Rounded.School),
+    SUBJECTS("المواد والأقسام", "subjects", "إضافة مادة", Icons.AutoMirrored.Rounded.MenuBook),
+    STUDENTS("الطلاب", "students", "إضافة مستخدم", Icons.Rounded.Groups),
+    PARENTS("أولياء الأمور", "parents", "إضافة ولي أمر", Icons.Rounded.FamilyRestroom)
 }
 
-private enum class StudentRosterFilter {
-    ALL,
-    UNASSIGNED,
-    BY_CLASS
+private sealed class AdminConfirmTarget {
+    data class DeleteGrade(val row: AdminGradeRowModel) : AdminConfirmTarget()
+    data class DeleteTerm(val term: CurriculumCatalogEntryItem) : AdminConfirmTarget()
+    data class DeleteSubject(val subject: CurriculumCatalogEntryItem) : AdminConfirmTarget()
+    data class UnlinkComponent(val subjectKey: String, val component: CurriculumComponentOption) : AdminConfirmTarget()
+    data class DeleteLearner(val learner: LearnerProfile) : AdminConfirmTarget()
+    data class DeleteTeacher(val teacher: TeacherProfile) : AdminConfirmTarget()
+    data class DeleteParent(val parent: ParentProfile) : AdminConfirmTarget()
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminDashboardScreen(
     workspaces: List<WorkspaceSummary>,
@@ -125,12 +119,6 @@ fun AdminDashboardScreen(
     availableLearners: List<LearnerProfile>,
     activeLearner: LearnerProfile,
     onCreateClassroom: (gradeKey: String, title: String) -> Unit,
-    onBindDirectFolder: () -> Unit,
-    onPickLocalTextbookPdf: () -> Unit = {},
-    hasActiveAiProvider: Boolean = false,
-    isBusy: Boolean = false,
-    bookContentProgress: List<BookContentProgressSummary> = emptyList(),
-    onOpenBookInLibrary: (bookKey: String) -> Unit = {},
     onOpenClassInLibrary: (workspaceId: String) -> Unit,
     onDeleteClassroom: (workspaceId: String) -> Unit,
     onAddLearner: (displayName: String, enrolledGradeKey: String?) -> Unit,
@@ -139,9 +127,36 @@ fun AdminDashboardScreen(
     availableParents: List<ParentProfile> = listOf(ParentProfile.DEFAULT),
     parentLinksByParentId: Map<String, List<String>> = emptyMap(),
     onAddParent: (displayName: String) -> Unit = {},
+    onRenameParent: (parentUserId: String, newDisplayName: String) -> Unit = { _, _ -> },
     onDeleteParent: (parentUserId: String) -> Unit = {},
     onToggleParentStudentLink: (parentUserId: String, studentUserId: String) -> Unit = { _, _ -> },
+    availableTeachers: List<TeacherProfile> = emptyList(),
+    onAddTeacher: (displayName: String, assignedGradeKey: String?) -> Unit = { _, _ -> },
+    onUpdateUserProfileDetails: (userId: String, role: String, displayName: String, gradeKey: String?) -> Unit = { _, _, _, _ -> },
+    onDeleteTeacher: (teacherUserId: String) -> Unit = {},
     gradeNamesByKey: Map<String, String> = emptyMap(),
+    curriculumAllGrades: List<CurriculumCatalogEntryItem> = emptyList(),
+    curriculumAllSubjects: List<CurriculumCatalogEntryItem> = emptyList(),
+    curriculumAllTerms: List<CurriculumCatalogEntryItem> = emptyList(),
+    curriculumGradeSubjects: Map<String, Set<String>> = emptyMap(),
+    curriculumSubjectGrades: Map<String, Set<String>> = emptyMap(),
+    curriculumGradeTerms: Map<String, Set<String>> = emptyMap(),
+    curriculumAllComponentsBySubject: Map<String, List<CurriculumComponentOption>> = emptyMap(),
+    onActivateOrAddGrade: ((gradeKey: String?, displayName: String, termKeys: Set<String>, createWorkspace: Boolean) -> Unit)? = null,
+    onAddCurriculumGrade: (gradeKey: String, displayName: String, termKeys: Set<String>) -> Unit = { _, _, _ -> },
+    onUpdateCurriculumGrade: (gradeKey: String, displayName: String, enabled: Boolean, termKeys: Set<String>) -> Unit = { _, _, _, _ -> },
+    onDeleteOrDisableCurriculumGrade: (gradeKey: String) -> Unit = {},
+    onUpdateClassroomTitle: (workspaceId: String, newTitle: String) -> Unit = { _, _ -> },
+    onAddCurriculumTerm: (termKey: String, displayName: String) -> Unit = { _, _ -> },
+    onUpdateCurriculumTerm: (termKey: String, displayName: String, enabled: Boolean) -> Unit = { _, _, _ -> },
+    onDeleteOrDisableCurriculumTerm: (termKey: String) -> Unit = {},
+    onAddCurriculumSubject: (subjectKey: String, displayName: String, gradeKeys: Set<String>) -> Unit = { _, _, _ -> },
+    onUpdateCurriculumSubject: (subjectKey: String, displayName: String, enabled: Boolean, gradeKeys: Set<String>) -> Unit = { _, _, _, _ -> },
+    onDeleteOrDisableCurriculumSubject: (subjectKey: String) -> Unit = {},
+    onRegisterCurriculumComponent: (subjectKey: String, componentKey: String, displayName: String) -> Unit = { _, _, _ -> },
+    onRenameCurriculumComponent: (componentKey: String, newDisplayName: String) -> Unit = { _, _ -> },
+    onToggleCurriculumComponentEnabled: (componentKey: String, enabled: Boolean) -> Unit = { _, _ -> },
+    onUnlinkOrDisableSubjectComponent: (subjectKey: String, componentKey: String) -> Unit = { _, _ -> },
     onOpenGlobalSearch: (() -> Unit)? = null,
     onExportLearningReport: (() -> Unit)? = null,
     onOpenLibrary: (() -> Unit)? = null,
@@ -151,1734 +166,821 @@ fun AdminDashboardScreen(
     val activeTab = remember(activeTabName) {
         runCatching { AdminDashboardTab.valueOf(activeTabName) }.getOrDefault(AdminDashboardTab.CLASSES)
     }
+
     var classQuery by rememberSaveable { mutableStateOf("") }
-    var studentFilterName by rememberSaveable { mutableStateOf(StudentRosterFilter.ALL.name) }
-    val studentFilter = remember(studentFilterName) {
-        runCatching { StudentRosterFilter.valueOf(studentFilterName) }.getOrDefault(StudentRosterFilter.ALL)
-    }
-    var filterGradeKey by rememberSaveable { mutableStateOf("") }
+    var termsExpanded by rememberSaveable { mutableStateOf(false) }
+    var referenceCatalogExpanded by rememberSaveable { mutableStateOf(false) }
+    var subjectQuery by rememberSaveable { mutableStateOf("") }
+    var subjectGradeFilter by rememberSaveable { mutableStateOf("") }
+    var subjectsActiveOnly by rememberSaveable { mutableStateOf(true) }
+    var userQuery by rememberSaveable { mutableStateOf("") }
+    var userRoleFilterName by rememberSaveable { mutableStateOf(AdminUserRoleFilter.ALL.name) }
+    var studentGradeFilterName by rememberSaveable { mutableStateOf(AdminStudentGradeFilter.ALL.name) }
+    var studentSelectedGradeKey by rememberSaveable { mutableStateOf("") }
 
-    var showAddClassDialog by remember { mutableStateOf(false) }
-    var showAddStudentDialog by remember { mutableStateOf(false) }
-    var showAddParentDialog by remember { mutableStateOf(false) }
-    var linkingParentTarget by remember { mutableStateOf<ParentProfile?>(null) }
-    var assigningClassTarget by remember { mutableStateOf<WorkspaceSummary?>(null) }
-    var pendingDeleteClass by remember { mutableStateOf<WorkspaceSummary?>(null) }
+    var showGradeDialog by remember { mutableStateOf(false) }
+    var editingGrade by remember { mutableStateOf<AdminGradeRowModel?>(null) }
+    var showTermDialog by remember { mutableStateOf(false) }
+    var editingTerm by remember { mutableStateOf<CurriculumCatalogEntryItem?>(null) }
+    var showSubjectDialog by remember { mutableStateOf(false) }
+    var editingSubject by remember { mutableStateOf<CurriculumCatalogEntryItem?>(null) }
+    var addComponentForSubject by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var renameComponentTarget by remember { mutableStateOf<CurriculumComponentOption?>(null) }
+    var showUserDialog by remember { mutableStateOf(false) }
+    var editingUser by remember { mutableStateOf<AdminUserEditTarget?>(null) }
+    var showParentDialog by remember { mutableStateOf(false) }
+    var editingParent by remember { mutableStateOf<ParentProfile?>(null) }
+    var linkingParent by remember { mutableStateOf<ParentProfile?>(null) }
+    var confirmTarget by remember { mutableStateOf<AdminConfirmTarget?>(null) }
 
-    val availableGrades = remember(workspaces) {
-        workspaces.map { it.gradeKey.uppercase() }.distinct().sorted()
-    }
-    val availableGradeSet = remember(availableGrades) { availableGrades.toSet() }
-
-    val filteredClasses = remember(workspaces, classQuery) {
-        val q = classQuery.trim()
-        if (q.isEmpty()) workspaces
-        else workspaces.filter {
-            it.gradeKey.contains(q, ignoreCase = true) ||
-                it.title.contains(q, ignoreCase = true)
-        }
-    }
-
-    val unassignedLearners = remember(availableLearners, availableGradeSet) {
-        availableLearners.filter { student ->
-            val g = student.enrolledGradeKey?.trim()?.uppercase().orEmpty()
-            g.isBlank() || g !in availableGradeSet
-        }
-    }
-
-    val unassignedPercent = if (availableLearners.isEmpty()) 0
-        else (unassignedLearners.size * 100 / availableLearners.size)
-
-    val filteredStudents = remember(availableLearners, studentFilter, filterGradeKey, availableGradeSet) {
-        when (studentFilter) {
-            StudentRosterFilter.ALL -> availableLearners
-            StudentRosterFilter.UNASSIGNED -> availableLearners.filter { student ->
-                val g = student.enrolledGradeKey?.trim()?.uppercase().orEmpty()
-                g.isBlank() || g !in availableGradeSet
-            }
-            StudentRosterFilter.BY_CLASS -> availableLearners.filter { student ->
-                student.enrolledGradeKey.equals(filterGradeKey, ignoreCase = true)
+    val effectiveGradeNames = remember(gradeNamesByKey, curriculumAllGrades, workspaces) {
+        buildMap {
+            putAll(gradeNamesByKey)
+            curriculumAllGrades.forEach { put(it.key.uppercase(Locale.ROOT), it.displayName) }
+            workspaces.forEach { ws ->
+                val key = ws.gradeKey.uppercase(Locale.ROOT)
+                if (!containsKey(key)) put(key, ws.title)
             }
         }
     }
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
+    val effectiveTermNames = remember(curriculumAllTerms) {
+        curriculumAllTerms.associate { it.key.uppercase(Locale.ROOT) to it.displayName }
+    }
+
+    val allGradeRows = remember(
+        curriculumAllGrades,
+        workspaces,
+        availableLearners,
+        curriculumGradeSubjects,
+        curriculumGradeTerms,
+        effectiveGradeNames
     ) {
-        // 8.dp Grid System: 16.dp horizontal padding and 16.dp vertical spacing between main sections
-        LazyColumn(
-            modifier = Modifier
-                .widthIn(max = 1040.dp)
-                .fillMaxSize()
-                .testTag("admin_dashboard_list"),
-            contentPadding = PaddingValues(horizontal = EduSpacing.md, vertical = EduSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(EduSpacing.md)
-        ) {
-            item(key = "admin_hero") {
-                AdminHeroCard(
-                    onOpenAddClass = { showAddClassDialog = true },
-                    onBindDirectFolder = onBindDirectFolder,
-                    onOpenGlobalSearch = onOpenGlobalSearch,
-                    onExportLearningReport = onExportLearningReport
+        val workspaceByGrade = workspaces.associateBy { it.gradeKey.uppercase(Locale.ROOT) }
+        val studentsByGrade = availableLearners
+            .mapNotNull { it.enrolledGradeKey?.uppercase(Locale.ROOT) }
+            .groupingBy { it }
+            .eachCount()
+
+        val rows = mutableListOf<AdminGradeRowModel>()
+        val seenKeys = mutableSetOf<String>()
+
+        curriculumAllGrades.forEach { entry ->
+            val key = entry.key.uppercase(Locale.ROOT)
+            seenKeys += key
+            rows += AdminGradeRowModel(
+                gradeKey = key,
+                displayName = entry.displayName,
+                isEnabled = entry.isEnabled,
+                isBuiltIn = entry.isBuiltIn,
+                isCatalogEntry = true,
+                workspace = workspaceByGrade[key],
+                studentsCount = studentsByGrade[key] ?: 0,
+                subjectsCount = curriculumGradeSubjects[key].orEmpty().size,
+                activeTermKeys = curriculumGradeTerms[key].orEmpty()
+            )
+        }
+        workspaces.forEach { ws ->
+            val key = ws.gradeKey.uppercase(Locale.ROOT)
+            if (seenKeys.add(key)) {
+                rows += AdminGradeRowModel(
+                    gradeKey = key,
+                    displayName = effectiveGradeNames[key] ?: ws.title,
+                    isEnabled = true,
+                    isBuiltIn = false,
+                    isCatalogEntry = false,
+                    workspace = ws,
+                    studentsCount = studentsByGrade[key] ?: 0,
+                    subjectsCount = curriculumGradeSubjects[key].orEmpty().size,
+                    activeTermKeys = curriculumGradeTerms[key].orEmpty()
                 )
             }
+        }
+        rows.sortedWith(compareBy({ gradeSortOrder(it.gradeKey) }, { it.gradeKey }))
+    }
 
-            // Equal-height 3 stat cards using IntrinsicSize.Max + min 110.dp height
-            item(key = "admin_kpi_row") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(EduSpacing.sm)
-                ) {
-                    AdminStatCard(
-                        value = workspaces.size.toString(),
-                        label = "الصفوف المتاحة",
-                        accent = EduGreenDark,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .testTag("admin_kpi_classes")
-                    )
-                    AdminStatCard(
-                        value = availableLearners.size.toString(),
-                        label = "إجمالي الطلاب",
-                        accent = EduPurple,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .testTag("admin_kpi_students")
-                    )
-                    AdminStatCard(
-                        value = unassignedLearners.size.toString(),
-                        label = "بلا صف مسجّل • $unassignedPercent%",
-                        accent = if (unassignedLearners.isNotEmpty()) EduOrange else EduGreen,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .testTag("admin_kpi_unassigned")
-                    )
-                }
+    val activeGradeRows = remember(allGradeRows) {
+        allGradeRows.filter { it.workspace != null || it.studentsCount > 0 || !it.isBuiltIn }
+    }
+    val referenceCatalogGrades = remember(allGradeRows) {
+        allGradeRows.filter { it.isBuiltIn && it.workspace == null && it.studentsCount == 0 }
+    }
+    val availableCatalogGradesForAdd = remember(allGradeRows) {
+        allGradeRows.filter { it.workspace == null && it.isCatalogEntry && it.isEnabled }
+    }
+
+    val filteredActiveGradeRows = remember(activeGradeRows, classQuery) {
+        val q = classQuery.trim().lowercase()
+        if (q.isBlank()) activeGradeRows else activeGradeRows.filter {
+            it.displayName.lowercase().contains(q) ||
+                it.gradeKey.lowercase().contains(q) ||
+                it.workspace?.title?.lowercase()?.contains(q) == true
+        }
+    }
+
+    val activeGradeKeys = remember(activeGradeRows) {
+        activeGradeRows.filter { it.isEnabled }.map { it.gradeKey }
+    }
+    val activeGradeKeySet = remember(activeGradeKeys) { activeGradeKeys.toSet() }
+
+    val orderedGradesForFilter = remember(allGradeRows, activeGradeKeySet) {
+        allGradeRows
+            .filter { it.isCatalogEntry }
+            .sortedWith(
+                compareByDescending<AdminGradeRowModel> { it.gradeKey in activeGradeKeySet }
+                    .thenBy { gradeSortOrder(it.gradeKey) }
+                    .thenBy { it.gradeKey }
+            )
+            .map {
+                CurriculumCatalogEntryItem(
+                    kind = "GRADE",
+                    key = it.gradeKey,
+                    displayName = it.displayName,
+                    isEnabled = it.isEnabled,
+                    isBuiltIn = it.isBuiltIn
+                )
             }
+    }
 
-            item(key = "admin_tabs") {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = EduWhite,
-                    border = BorderStroke(1.dp, EduLine),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("admin_tabs_bar")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        AdminDashboardTab.entries.forEach { tab ->
-                            val selected = activeTab == tab
-                            val count = when (tab) {
-                                AdminDashboardTab.CLASSES -> workspaces.size
-                                AdminDashboardTab.STUDENTS -> availableLearners.size
-                                AdminDashboardTab.PARENTS -> availableParents.size
-                            }
-                            Surface(
-                                onClick = { activeTabName = tab.name },
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (selected) EduGreenDark else EduWhite,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("admin_tab_${tab.tagSuffix}")
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "${tab.labelAr} ($count)",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) EduWhite else EduInk,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+    val filteredSubjects = remember(
+        curriculumAllSubjects,
+        subjectQuery,
+        subjectGradeFilter,
+        subjectsActiveOnly,
+        activeGradeKeySet,
+        curriculumSubjectGrades,
+        curriculumAllComponentsBySubject
+    ) {
+        val q = subjectQuery.trim().lowercase()
+        curriculumAllSubjects.filter { subject ->
+            val linkedGrades = curriculumSubjectGrades[subject.key].orEmpty()
+            val matchesGrade = when {
+                subjectGradeFilter.isNotBlank() ->
+                    subjectGradeFilter.uppercase(Locale.ROOT) in linkedGrades
+                activeGradeKeySet.isNotEmpty() && subjectsActiveOnly ->
+                    !subject.isBuiltIn || linkedGrades.any { it in activeGradeKeySet }
+                else -> true
             }
+            val matchesQuery = q.isBlank() ||
+                subject.displayName.lowercase().contains(q) ||
+                subject.key.lowercase().contains(q) ||
+                curriculumAllComponentsBySubject[subject.key].orEmpty().any {
+                    it.displayName.lowercase().contains(q)
+                }
+            matchesGrade && matchesQuery
+        }
+    }
 
-            if (activeTab == AdminDashboardTab.CLASSES) {
-            if (onOpenLibrary != null) {
-                item(key = "admin_library_shortcut") {
-                    Surface(
-                        onClick = onOpenLibrary,
-                        shape = RoundedCornerShape(14.dp),
-                        color = EduWhite,
-                        border = BorderStroke(1.dp, EduLine),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("admin_open_library_shortcut")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+    val availableGradeKeys = remember(activeGradeKeys, allGradeRows) {
+        if (activeGradeKeys.isNotEmpty()) activeGradeKeys
+        else allGradeRows.filter { it.isEnabled }.map { it.gradeKey }
+    }
+    val unassignedStudentsCount = remember(availableLearners) {
+        availableLearners.count { it.enrolledGradeKey.isNullOrBlank() }
+    }
+    val classesCount = activeGradeRows.count { it.isEnabled }
+    val userRoleFilter = remember(userRoleFilterName) {
+        runCatching { AdminUserRoleFilter.valueOf(userRoleFilterName) }.getOrDefault(AdminUserRoleFilter.ALL)
+    }
+    val studentGradeFilter = remember(studentGradeFilterName) {
+        runCatching { AdminStudentGradeFilter.valueOf(studentGradeFilterName) }.getOrDefault(AdminStudentGradeFilter.ALL)
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            TopAppBar(
+                modifier = Modifier.height(64.dp),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                title = {
+                    Text(
+                        text = "لوحة الإدارة",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                actions = {
+                    if (onOpenGlobalSearch != null) {
+                        IconButton(
+                            onClick = onOpenGlobalSearch,
+                            modifier = Modifier.testTag("admin_global_search_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.FolderOpen,
-                                contentDescription = null,
-                                tint = EduGreenDark,
-                                modifier = Modifier.size(20.dp)
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "بحث شامل",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "استيراد الكتب وفهرستها في المكتبة",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = EduInk,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "المكتبة هي المصدر الموحد لاستيراد ملفات PDF وإدارة المناهج.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = EduMuted
-                                )
-                            }
+                        }
+                    }
+                    if (onExportLearningReport != null) {
+                        IconButton(
+                            onClick = onExportLearningReport,
+                            modifier = Modifier.testTag("admin_export_report_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Assessment,
+                                contentDescription = "تصدير تقرير المتابعة",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
-            } else {
-                item(key = "admin_pdf_textbook_picker") {
-                    LocalPdfTextbookPickerCard(
-                        userRole = UserRole.ADMIN,
-                        hasActiveAiProvider = hasActiveAiProvider,
-                        isBusy = isBusy,
-                        compact = true,
-                        onPickPdf = onPickLocalTextbookPdf,
-                        cardTestTag = "admin_local_pdf_picker_card",
-                        ctaTestTag = "admin_local_pdf_picker_button"
-                    )
-                }
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = {
+                    when (activeTab) {
+                        AdminDashboardTab.CLASSES -> {
+                            editingGrade = null
+                            showGradeDialog = true
+                        }
+                        AdminDashboardTab.SUBJECTS -> {
+                            editingSubject = null
+                            showSubjectDialog = true
+                        }
+                        AdminDashboardTab.STUDENTS -> {
+                            editingUser = null
+                            showUserDialog = true
+                        }
+                        AdminDashboardTab.PARENTS -> {
+                            editingParent = null
+                            showParentDialog = true
+                        }
+                    }
+                },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .testTag("admin_primary_fab")
+            ) {
+                Icon(
+                    imageVector = when (activeTab) {
+                        AdminDashboardTab.CLASSES -> Icons.Rounded.Add
+                        AdminDashboardTab.SUBJECTS -> Icons.AutoMirrored.Rounded.MenuBook
+                        AdminDashboardTab.STUDENTS -> Icons.Rounded.PersonAdd
+                        AdminDashboardTab.PARENTS -> Icons.Rounded.FamilyRestroom
+                    },
+                    contentDescription = null
+                )
+                Spacer(Modifier.size(8.dp))
+                Text(activeTab.fabLabelAr)
             }
-
-            if (bookContentProgress.isNotEmpty()) {
-                item(key = "admin_book_content_progress") {
-                    BookContentProgressCard(
-                        bookContentProgress = bookContentProgress,
-                        onSelectBook = onOpenBookInLibrary
-                    )
-                }
-            }
-
-            // Single Primary CTA lives in AdminHeroCard; header stays uncluttered without duplicate add button
-            item(key = "classes_header") {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+        }
+    ) { innerPadding ->
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            val maxContentWidth = if (maxWidth >= 840.dp) 960.dp else 640.dp
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = maxContentWidth)
+                        .testTag("admin_dashboard_list"),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 12.dp,
+                        bottom = 88.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "الصفوف والفصول الدراسية (${workspaces.size})",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = EduInk
-                    )
-                    Text(
-                        text = "استعرض الصفوف المتاحة، أضف صفّاً جديداً، أو عيّن الطلاب مباشرة لكل صف.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EduMuted
-                    )
-                }
-            }
-
-            if (workspaces.size > 2) {
-                item(key = "classes_search") {
-                    OutlinedTextField(
-                        value = classQuery,
-                        onValueChange = { classQuery = it },
-                        placeholder = {
-                            Text("ابحث باسم الصف الدراسي (مثل الصف الرابع)...", style = MaterialTheme.typography.bodySmall)
-                        },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Search, contentDescription = null, tint = EduMuted)
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = EduWhite,
-                            unfocusedContainerColor = EduWhite,
-                            focusedBorderColor = EduGreen,
-                            unfocusedBorderColor = EduLine
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("admin_class_search_input")
-                    )
-                }
-            }
-
-            if (filteredClasses.isEmpty()) {
-                item(key = "classes_empty") {
-                    // Centered empty state: icon, clear text, 12.dp breathing room, and direct action buttons
-                    EduPanel(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("admin_classes_empty_state"),
-                        borderColor = EduGreen.copy(alpha = 0.25f)
-                    ) {
-                        Column(
+                    item(key = "admin_kpi_row") {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = EduSpacing.xs),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(EduSpacing.sm)
+                                .height(IntrinsicSize.Max)
+                                .testTag("admin_kpi_row"),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = EduMint,
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.School,
-                                        contentDescription = null,
-                                        tint = EduGreenDark,
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = if (workspaces.isEmpty()) "لا توجد صفوف دراسية مضافة بعد" else "لا توجد نتائج مطابقة للبحث",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = EduInk,
-                                textAlign = TextAlign.Center
+                            AdminKpiCard(
+                                label = "الصفوف النشطة",
+                                value = classesCount.toString(),
+                                icon = Icons.Rounded.School,
+                                accentColor = MaterialTheme.colorScheme.primary,
+                                iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                selected = activeTab == AdminDashboardTab.CLASSES,
+                                onClick = { activeTabName = AdminDashboardTab.CLASSES.name },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .testTag("admin_kpi_classes")
                             )
-                            Text(
-                                text = "أضف صفّاً جديداً يدوياً أو اربط مجلد مساحة العمل لاكتشاف الصفوف وربطها تلقائياً.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = EduMuted,
-                                textAlign = TextAlign.Center
+                            AdminKpiCard(
+                                label = "إجمالي الطلاب",
+                                value = availableLearners.size.toString(),
+                                icon = Icons.Rounded.Groups,
+                                accentColor = MaterialTheme.colorScheme.secondary,
+                                iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                selected = activeTab == AdminDashboardTab.STUDENTS &&
+                                    studentGradeFilter != AdminStudentGradeFilter.UNASSIGNED,
+                                onClick = {
+                                    activeTabName = AdminDashboardTab.STUDENTS.name
+                                    userRoleFilterName = AdminUserRoleFilter.STUDENTS.name
+                                    studentGradeFilterName = AdminStudentGradeFilter.ALL.name
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .testTag("admin_kpi_students")
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(EduSpacing.sm)) {
-                                Button(
-                                    onClick = { showAddClassDialog = true },
-                                    colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("admin_empty_add_class_button")
-                                ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("إضافة صف")
-                                }
-                                OutlinedButton(
-                                    onClick = onBindDirectFolder,
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                ) {
-                                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("ربط مجلد")
-                                }
-                            }
+                            AdminKpiCard(
+                                label = "بلا صف مسجّل",
+                                value = unassignedStudentsCount.toString(),
+                                icon = Icons.Rounded.PersonOff,
+                                accentColor = if (unassignedStudentsCount > 0) EduAmberWarning
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                iconContainerColor = if (unassignedStudentsCount > 0) EduAmberWarningBg
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                containerColor = if (unassignedStudentsCount > 0) EduAmberWarningBg.copy(alpha = 0.42f)
+                                else MaterialTheme.colorScheme.surface,
+                                selected = activeTab == AdminDashboardTab.STUDENTS &&
+                                    studentGradeFilter == AdminStudentGradeFilter.UNASSIGNED,
+                                onClick = {
+                                    activeTabName = AdminDashboardTab.STUDENTS.name
+                                    userRoleFilterName = AdminUserRoleFilter.STUDENTS.name
+                                    studentGradeFilterName = AdminStudentGradeFilter.UNASSIGNED.name
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .testTag("admin_kpi_unassigned")
+                            )
                         }
                     }
-                }
-            } else {
-                item(key = "classes_grid") {
-                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                        val isTablet = maxWidth >= EduBreakpoints.TabletMinWidth
-                        if (isTablet) {
-                            val rows = filteredClasses.chunked(2)
-                            Column(verticalArrangement = Arrangement.spacedBy(EduSpacing.sm)) {
-                                rows.forEach { pair ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(EduSpacing.sm)
+
+                    item(key = "admin_tabs_bar") {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_tabs_bar")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AdminDashboardTab.entries.forEach { tab ->
+                                    val selected = activeTab == tab
+                                    Surface(
+                                        onClick = { activeTabName = tab.name },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                        else Color.Transparent,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("admin_tab_${tab.tagSuffix}")
                                     ) {
-                                        pair.forEach { classroom ->
-                                            val roster = availableLearners.filter {
-                                                it.enrolledGradeKey.equals(classroom.gradeKey, ignoreCase = true)
-                                            }
-                                            ClassroomCard(
-                                                classroom = classroom,
-                                                isActive = classroom.workspaceId == activeWorkspaceId,
-                                                enrolledStudents = roster,
-                                                onOpenInLibrary = { onOpenClassInLibrary(classroom.workspaceId) },
-                                                onAssignStudents = { assigningClassTarget = classroom },
-                                                onRequestDelete = { pendingDeleteClass = classroom },
-                                                modifier = Modifier.weight(1f)
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = tab.icon,
+                                                contentDescription = null,
+                                                tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = tab.labelAr,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                ),
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center
                                             )
                                         }
-                                        if (pair.size == 1) {
-                                            Spacer(modifier = Modifier.weight(1f))
-                                        }
                                     }
                                 }
                             }
-                        } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(EduSpacing.sm)) {
-                                filteredClasses.forEach { classroom ->
-                                    val roster = availableLearners.filter {
-                                        it.enrolledGradeKey.equals(classroom.gradeKey, ignoreCase = true)
-                                    }
-                                    ClassroomCard(
-                                        classroom = classroom,
-                                        isActive = classroom.workspaceId == activeWorkspaceId,
-                                        enrolledStudents = roster,
-                                        onOpenInLibrary = { onOpenClassInLibrary(classroom.workspaceId) },
-                                        onAssignStudents = { assigningClassTarget = classroom },
-                                        onRequestDelete = { pendingDeleteClass = classroom }
-                                    )
+                        }
+                    }
+
+                    when (activeTab) {
+                        AdminDashboardTab.CLASSES -> adminClassesTabItems(
+                            gradeRows = filteredActiveGradeRows,
+                            referenceCatalogGrades = referenceCatalogGrades,
+                            hasAnyActiveGrades = activeGradeRows.isNotEmpty(),
+                            terms = curriculumAllTerms,
+                            termNamesByKey = effectiveTermNames,
+                            classQuery = classQuery,
+                            onClassQueryChange = { classQuery = it },
+                            onOpenLibrary = onOpenLibrary,
+                            onOpenClassInLibrary = onOpenClassInLibrary,
+                            onActivateReferenceGrade = { row ->
+                                if (onActivateOrAddGrade != null) {
+                                    onActivateOrAddGrade(row.gradeKey, row.displayName, row.activeTermKeys, true)
+                                } else {
+                                    onCreateClassroom(row.gradeKey, row.displayName)
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-            } // End CLASSES tab
-
-            if (activeTab == AdminDashboardTab.STUDENTS) {
-            item(key = "students_header") {
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "توزيع الطلاب على الصفوف (${availableLearners.size})",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = EduInk
-                        )
-                        Text(
-                            text = "كل طالب يرى محتوى الصف المخصّص له فقط عند تسجيل دخوله في وضع المتعلّم.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EduMuted
-                        )
-                    }
-                    // 12.dp spacer prevents crowding between description text and action button
-                    Spacer(modifier = Modifier.width(EduSpacing.sm))
-                    OutlinedButton(
-                        onClick = { showAddStudentDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.6f)),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("admin_dashboard_add_student_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "إضافة طالب جديد",
-                            tint = EduPurple,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "إضافة طالب",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = EduPurple,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-            item(key = "student_filter_chips") {
-                val rosterFilterValue = when (studentFilter) {
-                    StudentRosterFilter.ALL -> "ALL"
-                    StudentRosterFilter.UNASSIGNED -> "UNASSIGNED"
-                    StudentRosterFilter.BY_CLASS -> "CLASS:$filterGradeKey"
-                }
-                val rosterOptions = buildList {
-                    add(
-                        EduDropdownOption(
-                            value = "ALL",
-                            label = "جميع الطلاب",
-                            count = availableLearners.size,
-                            testTag = "admin_filter_students_all"
-                        )
-                    )
-                    add(
-                        EduDropdownOption(
-                            value = "UNASSIGNED",
-                            label = "الطلاب غير المعيّنين",
-                            count = unassignedLearners.size,
-                            testTag = "admin_filter_students_unassigned"
-                        )
-                    )
-                    availableGrades.forEach { grade ->
-                        val count = availableLearners.count {
-                            it.enrolledGradeKey.equals(grade, ignoreCase = true)
-                        }
-                        val gradeLabel = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(grade, gradeNamesByKey)
-                        add(
-                            EduDropdownOption(
-                                value = "CLASS:$grade",
-                                label = "طلاب $gradeLabel",
-                                count = count,
-                                testTag = "admin_filter_students_$grade"
-                            )
-                        )
-                    }
-                }
-                EduOrderedFilterDropdown(
-                    label = "تصفية قائمة الطلاب",
-                    options = rosterOptions,
-                    selectedValue = rosterFilterValue,
-                    onSelect = { selected ->
-                        when {
-                            selected == "ALL" -> studentFilterName = StudentRosterFilter.ALL.name
-                            selected == "UNASSIGNED" -> studentFilterName = StudentRosterFilter.UNASSIGNED.name
-                            selected.startsWith("CLASS:") -> {
-                                studentFilterName = StudentRosterFilter.BY_CLASS.name
-                                filterGradeKey = selected.removePrefix("CLASS:")
-                            }
-                        }
-                    },
-                    activeHighlight = studentFilter != StudentRosterFilter.ALL,
-                    testTag = "admin_student_roster_filter_dropdown"
-                )
-            }
-
-            if (filteredStudents.isEmpty()) {
-                item(key = "students_empty") {
-                    EduPanel(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = when (studentFilter) {
-                                StudentRosterFilter.UNASSIGNED -> "جميع الطلاب معيّنون لصفوفهم الدراسية."
-                                StudentRosterFilter.BY_CLASS -> {
-                                    val gradeLabel = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(filterGradeKey, gradeNamesByKey)
-                                    "لا يوجد طلاب مسجّلون في $gradeLabel بعد."
-                                }
-                                StudentRosterFilter.ALL -> "لا يوجد طلاب مضافون بعد."
                             },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EduMuted,
-                            modifier = Modifier.fillMaxWidth(),
-                            textAlign = TextAlign.Center
+                            onEditGrade = { row ->
+                                editingGrade = row
+                                showGradeDialog = true
+                            },
+                            onDeleteGrade = { row ->
+                                confirmTarget = AdminConfirmTarget.DeleteGrade(row)
+                            },
+                            onAddTerm = {
+                                editingTerm = null
+                                showTermDialog = true
+                            },
+                            onEditTerm = { term ->
+                                editingTerm = term
+                                showTermDialog = true
+                            },
+                            onDeleteTerm = { term ->
+                                confirmTarget = AdminConfirmTarget.DeleteTerm(term)
+                            },
+                            termsExpanded = termsExpanded,
+                            onToggleTermsExpanded = { termsExpanded = !termsExpanded },
+                            referenceCatalogExpanded = referenceCatalogExpanded,
+                            onToggleReferenceCatalogExpanded = {
+                                referenceCatalogExpanded = !referenceCatalogExpanded
+                            }
                         )
-                    }
-                }
-            } else {
-                items(filteredStudents, key = { "student_${it.userId}" }) { student ->
-                    StudentAssignmentCard(
-                        student = student,
-                        isActive = student.userId == activeLearner.userId,
-                        availableGrades = availableGrades,
-                        availableGradeSet = availableGradeSet,
-                        gradeNamesByKey = gradeNamesByKey,
-                        onAssignGrade = { grade -> onUpdateLearnerGrade(student.userId, grade) },
-                        onDelete = { onDeleteLearner(student.userId) }
-                    )
-                }
-            }
-            } // End STUDENTS tab
 
-            if (activeTab == AdminDashboardTab.PARENTS) {
-            item(key = "parents_header") {
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "أولياء الأمور والربط بالطلاب (${availableParents.size})",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = EduInk
+                        AdminDashboardTab.SUBJECTS -> adminSubjectsTabItems(
+                            subjects = filteredSubjects,
+                            allGrades = orderedGradesForFilter.ifEmpty { curriculumAllGrades },
+                            subjectGrades = curriculumSubjectGrades,
+                            allComponentsBySubject = curriculumAllComponentsBySubject,
+                            selectedGradeFilter = subjectGradeFilter,
+                            onSelectGradeFilter = { subjectGradeFilter = it },
+                            subjectQuery = subjectQuery,
+                            onSubjectQueryChange = { subjectQuery = it },
+                            onEditSubject = { subject ->
+                                editingSubject = subject
+                                showSubjectDialog = true
+                            },
+                            onDeleteSubject = { subject ->
+                                confirmTarget = AdminConfirmTarget.DeleteSubject(subject)
+                            },
+                            onAddComponent = { key, name ->
+                                addComponentForSubject = key to name
+                            },
+                            onRenameComponent = { _, comp ->
+                                renameComponentTarget = comp
+                            },
+                            onToggleComponentEnabled = onToggleCurriculumComponentEnabled,
+                            onUnlinkComponent = { subjectKey, comp ->
+                                confirmTarget = AdminConfirmTarget.UnlinkComponent(subjectKey, comp)
+                            },
+                            subjectsActiveOnly = subjectsActiveOnly,
+                            onToggleSubjectsActiveOnly = { subjectsActiveOnly = it },
+                            hasActiveClasses = activeGradeKeySet.isNotEmpty()
                         )
-                        Text(
-                            text = "اربط كل ولي أمر بأبنائه الطلاب ليظهر له تقدمهم وإحصائياتهم فقط.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EduMuted
+
+                        AdminDashboardTab.STUDENTS -> adminUsersTabItems(
+                            learners = availableLearners,
+                            teachers = availableTeachers,
+                            gradeNamesByKey = effectiveGradeNames,
+                            availableGradeKeys = availableGradeKeys,
+                            roleFilter = userRoleFilter,
+                            onRoleFilterChange = { userRoleFilterName = it.name },
+                            gradeFilter = studentGradeFilter,
+                            onGradeFilterChange = { studentGradeFilterName = it.name },
+                            selectedGradeKey = studentSelectedGradeKey,
+                            onSelectedGradeKeyChange = { studentSelectedGradeKey = it },
+                            query = userQuery,
+                            onQueryChange = { userQuery = it },
+                            onUpdateLearnerGrade = onUpdateLearnerGrade,
+                            onEditUser = { target ->
+                                editingUser = target
+                                showUserDialog = true
+                            },
+                            onDeleteLearner = { learner ->
+                                confirmTarget = AdminConfirmTarget.DeleteLearner(learner)
+                            },
+                            onDeleteTeacher = { teacher ->
+                                confirmTarget = AdminConfirmTarget.DeleteTeacher(teacher)
+                            }
                         )
-                    }
-                    Spacer(modifier = Modifier.width(EduSpacing.sm))
-                    OutlinedButton(
-                        onClick = { showAddParentDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, EduGreenDark.copy(alpha = 0.6f)),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("admin_add_parent_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "إضافة ولي أمر",
-                            tint = EduGreenDark,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "إضافة ولي أمر",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = EduGreenDark,
-                            fontWeight = FontWeight.Bold
+
+                        AdminDashboardTab.PARENTS -> adminParentsTabItems(
+                            parents = availableParents,
+                            learners = availableLearners,
+                            parentLinksByParentId = parentLinksByParentId,
+                            gradeNamesByKey = effectiveGradeNames,
+                            onManageLinks = { parent -> linkingParent = parent },
+                            onRenameParent = { parent ->
+                                editingParent = parent
+                                showParentDialog = true
+                            },
+                            onDeleteParent = { parent ->
+                                confirmTarget = AdminConfirmTarget.DeleteParent(parent)
+                            }
                         )
                     }
                 }
             }
-
-            items(availableParents, key = { "parent_${it.userId}" }) { parent ->
-                val linkedIds = parentLinksByParentId[parent.userId].orEmpty().toSet()
-                val linkedStudents = availableLearners.filter { it.userId in linkedIds }
-                ParentAccountCard(
-                    parent = parent,
-                    linkedStudents = linkedStudents,
-                    gradeNamesByKey = gradeNamesByKey,
-                    onManageLinks = { linkingParentTarget = parent },
-                    onDeleteParent = { onDeleteParent(parent.userId) }
-                )
-            }
-            } // End PARENTS tab
         }
     }
 
-    if (showAddClassDialog) {
-        AddClassroomDialog(
-            existingGrades = availableGradeSet,
-            onConfirm = { gradeKey, title ->
-                onCreateClassroom(gradeKey, title)
-                showAddClassDialog = false
-            },
-            onDismiss = { showAddClassDialog = false }
-        )
-    }
-
-    if (showAddStudentDialog) {
-        AddStudentToClassDialog(
-            availableGrades = availableGrades,
-            gradeNamesByKey = gradeNamesByKey,
-            onConfirm = { name, gradeKey ->
-                onAddLearner(name, gradeKey)
-                showAddStudentDialog = false
-            },
-            onDismiss = { showAddStudentDialog = false }
-        )
-    }
-
-    assigningClassTarget?.let { targetClass ->
-        AssignStudentsToClassroomDialog(
-            classroom = targetClass,
-            students = availableLearners,
-            gradeNamesByKey = gradeNamesByKey,
-            onToggleStudent = { student, shouldAssign ->
-                onUpdateLearnerGrade(
-                    student.userId,
-                    if (shouldAssign) targetClass.gradeKey else null
-                )
-            },
-            onDismiss = { assigningClassTarget = null }
-        )
-    }
-
-    if (showAddParentDialog) {
-        AddParentAccountDialog(
-            onConfirm = { name ->
-                onAddParent(name)
-                showAddParentDialog = false
-            },
-            onDismiss = { showAddParentDialog = false }
-        )
-    }
-
-    linkingParentTarget?.let { parent ->
-        val freshParent = availableParents.firstOrNull { it.userId == parent.userId } ?: parent
-        LinkStudentsToParentDialog(
-            parent = freshParent,
-            students = availableLearners,
-            linkedStudentIds = parentLinksByParentId[freshParent.userId].orEmpty().toSet(),
-            gradeNamesByKey = gradeNamesByKey,
-            onToggleLink = { studentId ->
-                onToggleParentStudentLink(freshParent.userId, studentId)
-            },
-            onDismiss = { linkingParentTarget = null }
-        )
-    }
-
-    pendingDeleteClass?.let { targetClass ->
-        val targetGradeLabel = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(
-            targetClass.gradeKey,
-            gradeNamesByKey,
-            targetClass.title
-        )
-        AlertDialog(
-            onDismissRequest = { pendingDeleteClass = null },
-            containerColor = EduWhite,
-            title = {
-                Text("حذف $targetGradeLabel؟", style = MaterialTheme.typography.titleMedium, color = EduInk)
-            },
-            text = {
-                Text(
-                    text = "سيتم حذف «${targetClass.title}» وبياناته المرتبطة من الجهاز. يمكنك إعادة إضافته أو ربط مجلده لاحقاً.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = EduInk
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val id = targetClass.workspaceId
-                        pendingDeleteClass = null
-                        onDeleteClassroom(id)
+    if (showGradeDialog) {
+        AddEditGradeDialog(
+            editing = editingGrade,
+            allTerms = curriculumAllTerms,
+            availableCatalogGrades = availableCatalogGradesForAdd,
+            onDismiss = { showGradeDialog = false },
+            onSave = { key, name, enabled, termKeys, createWorkspace ->
+                if (editingGrade == null) {
+                    if (onActivateOrAddGrade != null) {
+                        onActivateOrAddGrade(key.ifBlank { null }, name, termKeys, createWorkspace)
+                    } else {
+                        val existsInCatalog = key.isNotBlank() &&
+                            curriculumAllGrades.any { it.key.equals(key, ignoreCase = true) }
+                        if (existsInCatalog) {
+                            onUpdateCurriculumGrade(key, name, true, termKeys)
+                        } else if (key.isNotBlank()) {
+                            onAddCurriculumGrade(key, name, termKeys)
+                        }
+                        if (createWorkspace && key.isNotBlank()) {
+                            onCreateClassroom(key, name)
+                        }
                     }
-                ) {
-                    Text("حذف الصف", color = EduRed, fontWeight = FontWeight.Bold)
+                } else {
+                    val row = editingGrade!!
+                    if (row.isCatalogEntry) {
+                        onUpdateCurriculumGrade(key, name, enabled, termKeys)
+                    }
+                    row.workspace?.let { ws ->
+                        if (ws.title != name) onUpdateClassroomTitle(ws.workspaceId, name)
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteClass = null }) {
-                    Text("إلغاء", color = EduMuted)
+                showGradeDialog = false
+            }
+        )
+    }
+
+    if (showTermDialog) {
+        AddEditTermDialog(
+            editing = editingTerm,
+            onDismiss = { showTermDialog = false },
+            onSave = { key, name, enabled ->
+                if (editingTerm == null) {
+                    onAddCurriculumTerm(key, name)
+                } else {
+                    onUpdateCurriculumTerm(key, name, enabled)
                 }
+                showTermDialog = false
+            }
+        )
+    }
+
+    if (showSubjectDialog) {
+        AddEditSubjectDialog(
+            editing = editingSubject,
+            initialGradeKeys = editingSubject?.let { curriculumSubjectGrades[it.key].orEmpty() }
+                ?: if (subjectGradeFilter.isNotBlank()) setOf(subjectGradeFilter)
+                else activeGradeKeySet,
+            allGrades = orderedGradesForFilter.ifEmpty { curriculumAllGrades },
+            onDismiss = { showSubjectDialog = false },
+            onSave = { key, name, enabled, gradeKeys ->
+                if (editingSubject == null) {
+                    onAddCurriculumSubject(key, name, gradeKeys)
+                } else {
+                    onUpdateCurriculumSubject(key, name, enabled, gradeKeys)
+                }
+                showSubjectDialog = false
+            }
+        )
+    }
+
+    addComponentForSubject?.let { (subjectKey, subjectName) ->
+        AddComponentDialog(
+            subjectName = subjectName,
+            onDismiss = { addComponentForSubject = null },
+            onSave = { componentKey, displayName ->
+                onRegisterCurriculumComponent(subjectKey, componentKey, displayName)
+                addComponentForSubject = null
+            }
+        )
+    }
+
+    renameComponentTarget?.let { component ->
+        RenameComponentDialog(
+            component = component,
+            onDismiss = { renameComponentTarget = null },
+            onSave = { newName ->
+                onRenameCurriculumComponent(component.key, newName)
+                renameComponentTarget = null
+            }
+        )
+    }
+
+    if (showUserDialog) {
+        AddEditUserDialog(
+            editing = editingUser,
+            availableGradeKeys = availableGradeKeys,
+            gradeNamesByKey = effectiveGradeNames,
+            onDismiss = { showUserDialog = false },
+            onSave = { role, displayName, gradeKey ->
+                val target = editingUser
+                if (target == null) {
+                    if (role == UserAccountEntity.ROLE_TEACHER) {
+                        onAddTeacher(displayName, gradeKey)
+                    } else {
+                        onAddLearner(displayName, gradeKey)
+                    }
+                } else {
+                    onUpdateUserProfileDetails(target.userId, role, displayName, gradeKey)
+                }
+                showUserDialog = false
+            }
+        )
+    }
+
+    if (showParentDialog) {
+        AddEditParentDialog(
+            editing = editingParent,
+            onDismiss = { showParentDialog = false },
+            onSave = { displayName ->
+                val target = editingParent
+                if (target == null) {
+                    onAddParent(displayName)
+                } else {
+                    onRenameParent(target.userId, displayName)
+                }
+                showParentDialog = false
+            }
+        )
+    }
+
+    linkingParent?.let { parent ->
+        ParentStudentLinkBottomSheet(
+            parent = parent,
+            learners = availableLearners,
+            linkedStudentIds = parentLinksByParentId[parent.userId].orEmpty().toSet(),
+            gradeNamesByKey = effectiveGradeNames,
+            onToggleLink = { studentId -> onToggleParentStudentLink(parent.userId, studentId) },
+            onDismiss = { linkingParent = null }
+        )
+    }
+
+    confirmTarget?.let { target ->
+        val (title, message, onConfirm) = when (target) {
+            is AdminConfirmTarget.DeleteGrade -> Triple(
+                if (target.row.isBuiltIn) "إزالة أو تعطيل الصف" else "حذف أو تعطيل الصف",
+                if (target.row.isBuiltIn) {
+                    "سيُزال صف «${target.row.displayName}» من الواجهة إن لم يكن مرتبطاً بكتب أو طلاب (مع بقائه في الدليل المرجعي)، وإلا فسيتم تعطيله لحماية البيانات."
+                } else {
+                    "سيُحذف صف «${target.row.displayName}» نهائياً إن لم يكن مرتبطاً بكتب أو طلاب، وإلا فسيتم تعطيله لحماية البيانات."
+                },
+                {
+                    if (target.row.isCatalogEntry) {
+                        onDeleteOrDisableCurriculumGrade(target.row.gradeKey)
+                    } else {
+                        target.row.workspace?.let { onDeleteClassroom(it.workspaceId) }
+                    }
+                }
+            )
+            is AdminConfirmTarget.DeleteTerm -> Triple(
+                "حذف أو تعطيل الفصل الدراسي",
+                "سيُحذف «${target.term.displayName}» إن لم يكن مرتبطاً بكتب، وإلا فسيتم تعطيله.",
+                { onDeleteOrDisableCurriculumTerm(target.term.key) }
+            )
+            is AdminConfirmTarget.DeleteSubject -> Triple(
+                "حذف أو تعطيل المادة",
+                "ستُحذف مادة «${target.subject.displayName}» إن لم تكن مرتبطة بكتب، وإلا فسيتم تعطيلها.",
+                { onDeleteOrDisableCurriculumSubject(target.subject.key) }
+            )
+            is AdminConfirmTarget.UnlinkComponent -> Triple(
+                "فصل أو تعطيل القسم",
+                "سيُفصل قسم «${target.component.displayName}» عن المادة، وإن لم يكن مرتبطاً بكتب سيُحذف وإلا سيُعطّل.",
+                { onUnlinkOrDisableSubjectComponent(target.subjectKey, target.component.key) }
+            )
+            is AdminConfirmTarget.DeleteLearner -> Triple(
+                "حذف حساب الطالب",
+                "هل تريد حذف ملف الطالب «${target.learner.displayName}»؟",
+                { onDeleteLearner(target.learner.userId) }
+            )
+            is AdminConfirmTarget.DeleteTeacher -> Triple(
+                "حذف حساب المعلم",
+                "هل تريد حذف حساب المعلم «${target.teacher.displayName}»؟",
+                { onDeleteTeacher(target.teacher.userId) }
+            )
+            is AdminConfirmTarget.DeleteParent -> Triple(
+                "حذف حساب ولي الأمر",
+                "هل تريد حذف حساب ولي الأمر «${target.parent.displayName}» وجميع ارتباطاته بالأبناء؟",
+                { onDeleteParent(target.parent.userId) }
+            )
+        }
+        ConfirmAdminActionDialog(
+            title = title,
+            message = message,
+            confirmLabel = "تأكيد",
+            isDestructive = true,
+            onDismiss = { confirmTarget = null },
+            onConfirm = {
+                onConfirm()
+                confirmTarget = null
             }
         )
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AdminHeroCard(
-    onOpenAddClass: () -> Unit,
-    onBindDirectFolder: () -> Unit,
-    onOpenGlobalSearch: (() -> Unit)? = null,
-    onExportLearningReport: (() -> Unit)? = null
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("admin_dashboard_hero"),
-        shape = RoundedCornerShape(22.dp),
-        color = EduGreenDark
-    ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Image(
-                painter = painterResource(id = R.drawable.img_library_banner),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alpha = 0.22f,
-                modifier = Modifier.matchParentSize()
-            )
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                com.example.ui.theme.EduSlateDark.copy(alpha = 0.94f),
-                                EduPurple.copy(alpha = 0.78f),
-                                EduGreenDark.copy(alpha = 0.90f)
-                            )
-                        )
-                    )
-            )
-            com.example.ui.components.EduTechnicalHeroBackdrop(
-                modifier = Modifier.matchParentSize(),
-                gridColor = EduWhite.copy(alpha = 0.055f),
-                arcColor = com.example.ui.theme.EduTealGlow.copy(alpha = 0.16f)
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AdminPanelSettings,
-                            contentDescription = null,
-                            tint = EduHeroKicker,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "مركز إدارة الصفوف والأسر",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = EduHeroKicker
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (onOpenGlobalSearch != null) {
-                            IconButton(
-                                onClick = onOpenGlobalSearch,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("admin_global_search_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = "البحث الشامل",
-                                    tint = EduWhite,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        if (onExportLearningReport != null) {
-                            IconButton(
-                                onClick = onExportLearningReport,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("admin_export_report_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Assessment,
-                                    contentDescription = "تصدير تقرير التعلم",
-                                    tint = EduWhite,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-                Text(
-                    text = "لوحة تحكم مدير النظام",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = EduWhite
-                )
-                Text(
-                    text = "استعرض جميع الصفوف المتاحة، أنشئ فصولاً جديدة، وعيّن كل طالب إلى صفّه الدراسي بدقة.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = EduHeroSub
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                EduYellowButton(
-                    text = "إضافة صف دراسي جديد",
-                    onClick = onOpenAddClass,
-                    icon = Icons.Rounded.Add,
-                    testTag = "admin_add_class_button"
-                )
-                OutlinedButton(
-                    onClick = onBindDirectFolder,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, EduWhite.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("admin_bind_folder_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FolderOpen,
-                        contentDescription = "ربط مجلد مساحة العمل",
-                        tint = EduWhite,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "ربط أو استيراد صفوف من مجلد مساحة العمل",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = EduWhite,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-    }
-}
-
-// Equalized stat card: min 110.dp height, 16.dp padding, horizontally aligned value & maxLines=2 label
-@Composable
-private fun AdminStatCard(
-    value: String,
+private fun AdminKpiCard(
     label: String,
-    accent: Color,
+    value: String,
+    icon: ImageVector,
+    accentColor: Color,
+    iconContainerColor: Color,
+    containerColor: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    EduPanel(
-        modifier = modifier.heightIn(min = 110.dp),
-        accentColor = accent,
-        borderColor = accent.copy(alpha = 0.30f),
-        contentPadding = PaddingValues(EduSpacing.md)
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) accentColor.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = modifier
+            .heightIn(min = 100.dp)
+            .semantics(mergeDescendants = true) {}
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 74.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                color = accent,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(iconContainerColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = accentColor,
+                    maxLines = 1
+                )
+            }
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = EduMuted,
-                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Start,
                 modifier = Modifier.fillMaxWidth()
             )
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ClassroomCard(
-    classroom: WorkspaceSummary,
-    isActive: Boolean,
-    enrolledStudents: List<LearnerProfile>,
-    onOpenInLibrary: () -> Unit,
-    onAssignStudents: () -> Unit,
-    onRequestDelete: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    EduPanel(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("admin_class_card_${classroom.gradeKey}"),
-        borderColor = if (isActive) EduGreen else EduLine,
-        containerColor = if (isActive) EduMint.copy(alpha = 0.25f) else EduWhite
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isActive) EduGreen else EduMint
-                ) {
-                    Text(
-                        text = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(classroom.gradeKey),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (isActive) EduWhite else EduGreenDark,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = classroom.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = EduInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (isActive) {
-                            Surface(shape = RoundedCornerShape(6.dp), color = EduMint) {
-                                Text(
-                                    text = "محدد",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = EduGreenDark,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = buildString {
-                            append("${enrolledStudents.size} طالب مسجّل")
-                            append(" • ")
-                            append(
-                                if (classroom.filesCount > 0) "${classroom.filesCount} ملف مفهرس"
-                                else "بدون مجلد منهج مربوط بعد"
-                            )
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EduMuted
-                    )
-                }
-            }
-            IconButton(
-                onClick = onRequestDelete,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("admin_delete_class_${classroom.gradeKey}")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = "حذف ${com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(classroom.gradeKey)}",
-                    tint = EduRed,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-        }
-
-        if (enrolledStudents.isNotEmpty()) {
-            val previewNames = enrolledStudents.take(4).joinToString("، ") { it.displayName }
-            val extra = if (enrolledStudents.size > 4) " (+${enrolledStudents.size - 4})" else ""
-            Text(
-                text = "الطلاب: $previewNames$extra",
-                style = MaterialTheme.typography.bodySmall,
-                color = EduInk
-            )
-        } else {
-            Text(
-                text = "لم يُعيَّن أي طالب لهذا الصف بعد.",
-                style = MaterialTheme.typography.bodySmall,
-                color = EduMuted
-            )
-        }
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(
-                onClick = onAssignStudents,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, EduPurple.copy(alpha = 0.55f)),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("admin_assign_class_students_${classroom.gradeKey}")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.GroupAdd,
-                    contentDescription = null,
-                    tint = EduPurple,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = "تعيين طلاب (${enrolledStudents.size})",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = EduPurple,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            OutlinedButton(
-                onClick = onOpenInLibrary,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, EduGreen.copy(alpha = 0.55f)),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("admin_open_class_library_${classroom.gradeKey}")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.LibraryBooks,
-                    contentDescription = null,
-                    tint = EduGreenDark,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = "فتح المكتبة",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = EduGreenDark,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.width(2.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = EduGreenDark,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun StudentAssignmentCard(
-    student: LearnerProfile,
-    isActive: Boolean,
-    availableGrades: List<String>,
-    availableGradeSet: Set<String>,
-    gradeNamesByKey: Map<String, String> = emptyMap(),
-    onAssignGrade: (String?) -> Unit,
-    onDelete: () -> Unit
-) {
-    val currentGrade = student.enrolledGradeKey?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
-    val isMissingClass = currentGrade != null && currentGrade !in availableGradeSet
-
-    EduPanel(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("admin_dashboard_student_card_${student.userId}"),
-        borderColor = when {
-            currentGrade == null || isMissingClass -> EduOrange.copy(alpha = 0.55f)
-            else -> EduLine
-        }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = EduLilac,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = EduPurple,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = student.displayName,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = EduInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (isActive) {
-                            Surface(shape = RoundedCornerShape(6.dp), color = EduMint) {
-                                Text(
-                                    text = "النشط",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = EduGreenDark,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (currentGrade == null || isMissingClass) {
-                                Icons.Rounded.WarningAmber
-                            } else {
-                                Icons.Rounded.CheckCircle
-                            },
-                            contentDescription = null,
-                            tint = if (currentGrade == null || isMissingClass) EduOrange else EduGreenDark,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = when {
-                                currentGrade == null -> "غير معيّن لصف دراسي"
-                                isMissingClass -> {
-                                    val label = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(currentGrade, gradeNamesByKey)
-                                    "$label غير مضاف حالياً"
-                                }
-                                else -> {
-                                    val label = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(currentGrade, gradeNamesByKey)
-                                    "الصف المسجّل: $label"
-                                }
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (currentGrade == null || isMissingClass) EduOrange else EduGreenDark
-                        )
-                    }
-                }
-            }
-            if (student.userId != LearnerProfile.DEFAULT_USER_ID) {
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("admin_dashboard_delete_student_${student.userId}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = "حذف الطالب ${student.displayName}",
-                        tint = EduRed,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-
-        val gradeChoices = (availableGrades + listOfNotNull(currentGrade)).distinct().sorted()
-        if (gradeChoices.isNotEmpty()) {
-            val gradeOptions = buildList {
-                add(
-                    EduDropdownOption(
-                        value = "",
-                        label = "غير معيّن لصف",
-                        testTag = "admin_dashboard_assign_${student.userId}_none"
-                    )
-                )
-                gradeChoices.forEach { grade ->
-                    add(
-                        EduDropdownOption(
-                            value = grade,
-                            label = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(grade, gradeNamesByKey),
-                            testTag = "admin_dashboard_assign_${student.userId}_$grade"
-                        )
-                    )
-                }
-            }
-            EduOrderedFilterDropdown(
-                label = "تعيين الصف الدراسي",
-                options = gradeOptions,
-                selectedValue = currentGrade.orEmpty(),
-                onSelect = { selected ->
-                    onAssignGrade(selected.ifBlank { null })
-                },
-                activeHighlight = currentGrade != null && !isMissingClass,
-                testTag = "admin_dashboard_assign_dropdown_${student.userId}"
-            )
-        } else {
-            Text(
-                text = "أضف صفّاً دراسياً أولاً لتعيين الطالب إليه.",
-                style = MaterialTheme.typography.bodySmall,
-                color = EduMuted
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AddClassroomDialog(
-    existingGrades: Set<String>,
-    onConfirm: (gradeKey: String, title: String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val suggested = listOf("G01", "G02", "G03", "G04", "G05", "G06", "G07", "G08", "G09")
-        .filter { it !in existingGrades }
-    var gradeKey by remember { mutableStateOf(suggested.firstOrNull().orEmpty()) }
-    var title by remember { mutableStateOf("") }
-    val normalized = gradeKey.trim().uppercase()
-    val duplicateError = normalized.isNotEmpty() && normalized in existingGrades
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = EduWhite,
-        title = {
-            Text("إضافة صف دراسي جديد", style = MaterialTheme.typography.titleMedium, color = EduInk)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (suggested.isNotEmpty()) {
-                    Text("اختيار سريع للصف الدراسي:", style = MaterialTheme.typography.labelSmall, color = EduMuted)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        suggested.take(6).forEach { code ->
-                            val gradeLabel = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(code)
-                            EduPill(
-                                text = gradeLabel,
-                                active = normalized == code,
-                                onClick = {
-                                    gradeKey = code
-                                    if (title.isBlank()) title = gradeLabel
-                                },
-                                testTag = "admin_quick_grade_$code"
-                            )
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = gradeKey,
-                    onValueChange = { gradeKey = it },
-                    label = { Text("معرّف الصف / الفصل (يُعبّأ تلقائياً)") },
-                    placeholder = { Text("مثال: الصف الخامس الأساسي") },
-                    singleLine = true,
-                    isError = duplicateError,
-                    supportingText = if (duplicateError) {
-                        { Text("هذا الصف مُضاف مسبقاً", color = EduRed) }
-                    } else null,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = EduFieldBg,
-                        unfocusedContainerColor = EduFieldBg,
-                        focusedBorderColor = EduGreen,
-                        unfocusedBorderColor = EduLine
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("admin_add_class_grade_input")
-                )
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("اسم الصف المعروض (اختياري)") },
-                    placeholder = { Text("مثال: الصف الخامس الأساسي") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = EduFieldBg,
-                        unfocusedContainerColor = EduFieldBg,
-                        focusedBorderColor = EduGreen,
-                        unfocusedBorderColor = EduLine
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("admin_add_class_title_input")
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = normalized.isNotEmpty() && !duplicateError,
-                onClick = { onConfirm(normalized, title.trim()) },
-                colors = ButtonDefaults.buttonColors(containerColor = EduGreen, contentColor = EduWhite),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("admin_confirm_add_class_button")
-            ) {
-                Text("إنشاء الصف")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("إلغاء", color = EduMuted)
-            }
-        }
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AddStudentToClassDialog(
-    availableGrades: List<String>,
-    gradeNamesByKey: Map<String, String> = emptyMap(),
-    onConfirm: (displayName: String, enrolledGradeKey: String?) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var selectedGrade by remember { mutableStateOf(availableGrades.firstOrNull().orEmpty()) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = EduWhite,
-        title = {
-            Text("إضافة طالب جديد", style = MaterialTheme.typography.titleMedium, color = EduInk)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("اسم الطالب") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = EduFieldBg,
-                        unfocusedContainerColor = EduFieldBg,
-                        focusedBorderColor = EduPurple,
-                        unfocusedBorderColor = EduLine
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("admin_add_student_name_input")
-                )
-                if (availableGrades.isNotEmpty()) {
-                    Text("تعيين الصف الدراسي:", style = MaterialTheme.typography.labelSmall, color = EduMuted)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        availableGrades.forEach { grade ->
-                            EduPill(
-                                text = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(grade, gradeNamesByKey),
-                                active = selectedGrade.equals(grade, ignoreCase = true),
-                                onClick = {
-                                    selectedGrade = if (selectedGrade.equals(grade, ignoreCase = true)) "" else grade
-                                },
-                                testTag = "admin_new_student_grade_$grade"
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = name.trim().isNotEmpty(),
-                onClick = { onConfirm(name.trim(), selectedGrade.trim().takeIf { it.isNotBlank() }) },
-                colors = ButtonDefaults.buttonColors(containerColor = EduPurple, contentColor = EduWhite),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("admin_confirm_new_student_button")
-            ) {
-                Text("حفظ الطالب")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("إلغاء", color = EduMuted)
-            }
-        }
-    )
-}
-
-@Composable
-private fun AssignStudentsToClassroomDialog(
-    classroom: WorkspaceSummary,
-    students: List<LearnerProfile>,
-    gradeNamesByKey: Map<String, String> = emptyMap(),
-    onToggleStudent: (student: LearnerProfile, assignToClass: Boolean) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val classroomGradeLabel = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(
-        classroom.gradeKey,
-        gradeNamesByKey,
-        classroom.title
-    )
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = EduWhite,
-        title = {
-            Text(
-                text = "تعيين طلاب لـ$classroomGradeLabel",
-                style = MaterialTheme.typography.titleMedium,
-                color = EduInk
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = classroom.title,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = EduMuted
-                )
-                if (students.isEmpty()) {
-                    Text("لا يوجد طلاب مضافون بعد.", style = MaterialTheme.typography.bodyMedium, color = EduInk)
-                } else {
-                    students.forEach { student ->
-                        val assignedHere = student.enrolledGradeKey.equals(classroom.gradeKey, ignoreCase = true)
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (assignedHere) EduMint.copy(alpha = 0.45f) else EduFieldBg,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .minimumInteractiveComponentSize()
-                                .clickable { onToggleStudent(student, !assignedHere) }
-                                .testTag("admin_dialog_toggle_student_${student.userId}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = student.displayName,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = EduInk,
-                                        fontWeight = if (assignedHere) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                    val otherGrade = student.enrolledGradeKey?.takeIf {
-                                        it.isNotBlank() && !it.equals(classroom.gradeKey, ignoreCase = true)
-                                    }
-                                    if (otherGrade != null) {
-                                        val otherGradeLabel = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(otherGrade, gradeNamesByKey)
-                                        Text(
-                                            text = "مسجّل حالياً في $otherGradeLabel (سيتم نقله)",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = EduOrange
-                                        )
-                                    }
-                                }
-                                Checkbox(
-                                    checked = assignedHere,
-                                    onCheckedChange = { checked -> onToggleStudent(student, checked) },
-                                    colors = CheckboxDefaults.colors(checkedColor = EduGreen)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("admin_dialog_assign_done_button")
-            ) {
-                Text("تم", color = EduGreenDark, fontWeight = FontWeight.Bold)
-            }
-        }
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ParentAccountCard(
-    parent: ParentProfile,
-    linkedStudents: List<LearnerProfile>,
-    gradeNamesByKey: Map<String, String> = emptyMap(),
-    onManageLinks: () -> Unit,
-    onDeleteParent: () -> Unit
-) {
-    EduPanel(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("admin_parent_card_${parent.userId}"),
-        borderColor = if (linkedStudents.isNotEmpty()) EduGreen.copy(alpha = 0.45f) else EduLine
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = EduMint.copy(alpha = 0.65f),
-                modifier = Modifier.size(38.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.FamilyRestroom,
-                        contentDescription = null,
-                        tint = EduGreenDark,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = parent.displayName,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = EduInk,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = if (linkedStudents.isEmpty()) {
-                        if (parent.isDefault) "وضع عام: يعرض كل الطلاب ما لم يُربط بطالب محدد"
-                        else "غير مرتبط بأي طالب بعد"
-                    } else {
-                        "مرتبط بـ ${linkedStudents.size} طالب"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = EduMuted
-                )
-            }
-            OutlinedButton(
-                onClick = onManageLinks,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, EduGreenDark.copy(alpha = 0.5f)),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("admin_manage_parent_links_${parent.userId}")
-            ) {
-                Icon(Icons.Rounded.Link, contentDescription = null, tint = EduGreenDark, modifier = Modifier.size(15.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("ربط الطلاب", style = MaterialTheme.typography.labelSmall, color = EduGreenDark, fontWeight = FontWeight.Bold)
-            }
-            if (!parent.isDefault && parent.userId != ParentProfile.DEFAULT_PARENT_ID) {
-                IconButton(
-                    onClick = onDeleteParent,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("admin_delete_parent_${parent.userId}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = "حذف ولي الأمر",
-                        tint = EduRed
-                    )
-                }
-            }
-        }
-        if (linkedStudents.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                linkedStudents.forEach { student ->
-                    val gradeTag = student.enrolledGradeKey?.takeIf { it.isNotBlank() }?.let { raw ->
-                        com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(raw, gradeNamesByKey)
-                    } ?: "عام"
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = EduMint.copy(alpha = 0.4f)
-                    ) {
-                        Text(
-                            text = "${student.displayName} • $gradeTag",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = EduGreenDark,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AddParentAccountDialog(
-    onConfirm: (displayName: String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = EduWhite,
-        title = {
-            Text("إضافة حساب ولي أمر", style = MaterialTheme.typography.titleMedium, color = EduInk)
-        },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("اسم ولي الأمر") },
-                placeholder = { Text("مثال: والد الطالب أحمد") },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = EduFieldBg,
-                    unfocusedContainerColor = EduFieldBg,
-                    focusedBorderColor = EduGreenDark,
-                    unfocusedBorderColor = EduLine
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("admin_add_parent_name_input")
-            )
-        },
-        confirmButton = {
-            Button(
-                enabled = name.trim().isNotEmpty(),
-                onClick = { onConfirm(name.trim()) },
-                colors = ButtonDefaults.buttonColors(containerColor = EduGreenDark, contentColor = EduWhite),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("admin_confirm_add_parent_button")
-            ) {
-                Text("حفظ ولي الأمر")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("إلغاء", color = EduMuted)
-            }
-        }
-    )
-}
-
-@Composable
-private fun LinkStudentsToParentDialog(
-    parent: ParentProfile,
-    students: List<LearnerProfile>,
-    linkedStudentIds: Set<String>,
-    gradeNamesByKey: Map<String, String> = emptyMap(),
-    onToggleLink: (studentUserId: String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = EduWhite,
-        title = {
-            Text(
-                text = "ربط الطلاب بـ ${parent.displayName}",
-                style = MaterialTheme.typography.titleMedium,
-                color = EduInk
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "اختر الطالب أو الطلاب الذين يتابعهم ولي الأمر:",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = EduMuted
-                )
-                if (students.isEmpty()) {
-                    Text("لا يوجد طلاب مسجّلون بعد.", style = MaterialTheme.typography.bodyMedium, color = EduInk)
-                } else {
-                    students.forEach { student ->
-                        val isLinked = student.userId in linkedStudentIds
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isLinked) EduMint.copy(alpha = 0.45f) else EduFieldBg,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .minimumInteractiveComponentSize()
-                                .clickable { onToggleLink(student.userId) }
-                                .testTag("admin_dialog_toggle_parent_student_${student.userId}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = student.displayName,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = EduInk,
-                                        fontWeight = if (isLinked) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                    val studentGradeLabel = student.enrolledGradeKey?.takeIf { it.isNotBlank() }?.let { raw ->
-                                        com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(raw, gradeNamesByKey)
-                                    } ?: "غير مسجّل في صف"
-                                    Text(
-                                        text = studentGradeLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EduMuted
-                                    )
-                                }
-                                Checkbox(
-                                    checked = isLinked,
-                                    onCheckedChange = { onToggleLink(student.userId) },
-                                    colors = CheckboxDefaults.colors(checkedColor = EduGreenDark)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("admin_dialog_parent_link_done_button")
-            ) {
-                Text("تم", color = EduGreenDark, fontWeight = FontWeight.Bold)
-            }
-        }
-    )
+private fun gradeSortOrder(gradeKey: String): Int {
+    val match = Regex("^G(\\d{1,2})$", RegexOption.IGNORE_CASE).matchEntire(gradeKey.trim())
+    return match?.groupValues?.get(1)?.toIntOrNull() ?: 1000
 }

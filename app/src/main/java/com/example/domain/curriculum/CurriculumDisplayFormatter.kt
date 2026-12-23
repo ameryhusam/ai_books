@@ -85,6 +85,25 @@ object CurriculumDisplayFormatter {
         }
     }
 
+    fun termDisplayName(
+        termKey: String?,
+        termNamesByKey: Map<String, String> = emptyMap(),
+        partKey: String? = null,
+        sourceLayout: String? = null
+    ): String? {
+        val normalized = BookMetadataMapper.normalizeTermKey(termKey)
+        if (normalized != null) {
+            val fromCatalog = termNamesByKey[normalized]?.trim()?.takeIf { it.isNotEmpty() }
+                ?: termNamesByKey.entries
+                    .firstOrNull { it.key.trim().equals(normalized, ignoreCase = true) }
+                    ?.value?.trim()?.takeIf { it.isNotEmpty() }
+            if (fromCatalog != null) return fromCatalog
+            BookMetadataMapper.termDisplayName(normalized)?.let { return it }
+            return normalized
+        }
+        return partDisplayName(partKey, sourceLayout)
+    }
+
     fun bookHierarchySubtitle(
         book: BookRef,
         subjectNamesByKey: Map<String, String> = emptyMap(),

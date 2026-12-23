@@ -10,6 +10,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.workspace.BookMetadataMapper
+import java.util.Locale
 
 @Entity(
     tableName = "curriculum_catalog_entries",
@@ -46,6 +47,33 @@ data class CurriculumSubjectComponentEntity(
     @ColumnInfo(name = "component_key") val componentKey: String
 )
 
+@Entity(
+    tableName = "curriculum_grade_subjects",
+    primaryKeys = ["grade_key", "subject_key"],
+    indices = [androidx.room.Index(name = "idx_curriculum_grade_subjects_subject", value = ["subject_key"])]
+)
+data class CurriculumGradeSubjectEntity(
+    @ColumnInfo(name = "grade_key") val gradeKey: String,
+    @ColumnInfo(name = "subject_key") val subjectKey: String
+)
+
+@Entity(
+    tableName = "curriculum_grade_terms",
+    primaryKeys = ["grade_key", "term_key"],
+    indices = [androidx.room.Index(name = "idx_curriculum_grade_terms_term", value = ["term_key"])]
+)
+data class CurriculumGradeTermEntity(
+    @ColumnInfo(name = "grade_key") val gradeKey: String,
+    @ColumnInfo(name = "term_key") val termKey: String
+)
+
+@Entity(tableName = "catalog_seed_state")
+data class CatalogSeedStateEntity(
+    @androidx.room.PrimaryKey
+    @ColumnInfo(name = "seed_key") val seedKey: String,
+    @ColumnInfo(name = "applied_version") val appliedVersion: Int
+)
+
 @Dao
 interface CurriculumCatalogDao {
     @Query("SELECT * FROM curriculum_catalog_entries WHERE kind = :kind ORDER BY catalog_key")
@@ -59,6 +87,9 @@ interface CurriculumCatalogDao {
 
     @Query("UPDATE curriculum_catalog_entries SET is_enabled = :enabled WHERE kind = :kind AND catalog_key = :key")
     suspend fun setEnabled(kind: String, key: String, enabled: Boolean)
+
+    @Query("DELETE FROM curriculum_catalog_entries WHERE kind = :kind AND catalog_key = :key")
+    suspend fun deleteEntry(kind: String, key: String): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertEntry(entry: CurriculumCatalogEntryEntity)
@@ -87,17 +118,107 @@ interface CurriculumCatalogDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertSubjectComponent(link: CurriculumSubjectComponentEntity)
 
+    @Query("DELETE FROM curriculum_subject_components WHERE subject_key = :subjectKey AND component_key = :componentKey")
+    suspend fun deleteSubjectComponent(subjectKey: String, componentKey: String)
+
+    @Query("DELETE FROM curriculum_subject_components WHERE subject_key = :subjectKey")
+    suspend fun deleteAllComponentsForSubject(subjectKey: String)
+
     @Query("SELECT subject_key FROM curriculum_subject_components WHERE component_key = :componentKey")
     suspend fun getSubjectsForComponent(componentKey: String): List<String>
+
+    @Query("SELECT * FROM curriculum_grade_subjects ORDER BY grade_key, subject_key")
+    suspend fun getAllGradeSubjectsSnapshot(): List<CurriculumGradeSubjectEntity>
+
+    @Query("SELECT subject_key FROM curriculum_grade_subjects WHERE grade_key = :gradeKey ORDER BY subject_key")
+    suspend fun getSubjectKeysForGrade(gradeKey: String): List<String>
+
+    @Query("SELECT grade_key FROM curriculum_grade_subjects WHERE subject_key = :subjectKey ORDER BY grade_key")
+    suspend fun getGradeKeysForSubject(subjectKey: String): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGradeSubject(link: CurriculumGradeSubjectEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGradeSubjects(links: List<CurriculumGradeSubjectEntity>)
+
+    @Query("DELETE FROM curriculum_grade_subjects WHERE grade_key = :gradeKey AND subject_key = :subjectKey")
+    suspend fun deleteGradeSubject(gradeKey: String, subjectKey: String)
+
+    @Query("DELETE FROM curriculum_grade_subjects WHERE subject_key = :subjectKey")
+    suspend fun deleteAllGradesForSubject(subjectKey: String)
+
+    @Query("DELETE FROM curriculum_grade_subjects WHERE grade_key = :gradeKey")
+    suspend fun deleteAllSubjectsForGrade(gradeKey: String)
+
+    @Query("SELECT * FROM curriculum_grade_terms ORDER BY grade_key, term_key")
+    suspend fun getAllGradeTermsSnapshot(): List<CurriculumGradeTermEntity>
+
+    @Query("SELECT term_key FROM curriculum_grade_terms WHERE grade_key = :gradeKey ORDER BY term_key")
+    suspend fun getTermKeysForGrade(gradeKey: String): List<String>
+
+    @Query("SELECT grade_key FROM curriculum_grade_terms WHERE term_key = :termKey ORDER BY grade_key")
+    suspend fun getGradeKeysForTerm(termKey: String): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGradeTerm(link: CurriculumGradeTermEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGradeTerms(links: List<CurriculumGradeTermEntity>)
+
+    @Query("DELETE FROM curriculum_grade_terms WHERE grade_key = :gradeKey AND term_key = :termKey")
+    suspend fun deleteGradeTerm(gradeKey: String, termKey: String)
+
+    @Query("DELETE FROM curriculum_grade_terms WHERE term_key = :termKey")
+    suspend fun deleteAllGradesForTerm(termKey: String)
+
+    @Query("DELETE FROM curriculum_grade_terms WHERE grade_key = :gradeKey")
+    suspend fun deleteAllTermsForGrade(gradeKey: String)
+
+    @Query("SELECT * FROM catalog_seed_state WHERE seed_key = :seedKey LIMIT 1")
+    suspend fun getSeedState(seedKey: String): CatalogSeedStateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSeedState(state: CatalogSeedStateEntity)
+
+    @Query("SELECT * FROM catalog_seed_state ORDER BY seed_key")
+    suspend fun getAllSeedStatesSnapshot(): List<CatalogSeedStateEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSeedStates(states: List<CatalogSeedStateEntity>)
 
     @Update
     suspend fun updateEntry(entry: CurriculumCatalogEntryEntity)
 
+    @Transaction
+    suspend fun replaceSubjectGrades(subjectKey: String, gradeKeys: Collection<String>) {
+        val normalizedSubject = subjectKey.trim().uppercase(Locale.ROOT)
+        deleteAllGradesForSubject(normalizedSubject)
+        val links = gradeKeys
+            .map { it.trim().uppercase(Locale.ROOT) }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .map { CurriculumGradeSubjectEntity(it, normalizedSubject) }
+        if (links.isNotEmpty()) insertGradeSubjects(links)
+    }
+
+    @Transaction
+    suspend fun replaceGradeTerms(gradeKey: String, termKeys: Collection<String>) {
+        val normalizedGrade = gradeKey.trim().uppercase(Locale.ROOT)
+        deleteAllTermsForGrade(normalizedGrade)
+        val links = termKeys
+            .map { it.trim().uppercase(Locale.ROOT) }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .map { CurriculumGradeTermEntity(normalizedGrade, it) }
+        if (links.isNotEmpty()) insertGradeTerms(links)
+    }
+
     /** Register a component and bind it to the selected subject in one transaction. */
     @Transaction
     suspend fun registerCustomComponent(subjectKey: String, key: String, displayName: String) {
-        val normalizedSubject = subjectKey.trim().uppercase(java.util.Locale.ROOT)
-        val normalizedKey = key.trim().uppercase(java.util.Locale.ROOT)
+        val normalizedSubject = subjectKey.trim().uppercase(Locale.ROOT)
+        val normalizedKey = key.trim().uppercase(Locale.ROOT)
         val normalizedName = displayName.trim()
         require(getEntry("SUBJECT", normalizedSubject)?.isEnabled == true) {
             "Selected subject does not exist or is disabled"
@@ -151,11 +272,11 @@ interface CurriculumCatalogDao {
      */
     @Transaction
     suspend fun putAlias(alias: CurriculumCatalogAliasEntity) {
-        val kind = alias.kind.trim().uppercase(java.util.Locale.ROOT)
-        require(kind in setOf("GRADE", "SUBJECT", "COMPONENT")) { "Unsupported catalog kind" }
-        val normalized = alias.normalizedAlias.trim().uppercase(java.util.Locale.ROOT)
+        val kind = alias.kind.trim().uppercase(Locale.ROOT)
+        require(kind in setOf("GRADE", "SUBJECT", "COMPONENT", "TERM")) { "Unsupported catalog kind" }
+        val normalized = alias.normalizedAlias.trim().uppercase(Locale.ROOT)
         require(normalized.isNotBlank()) { "Alias cannot be blank" }
-        val target = getEntry(kind, alias.targetKey.trim().uppercase(java.util.Locale.ROOT))
+        val target = getEntry(kind, alias.targetKey.trim().uppercase(Locale.ROOT))
             ?: throw IllegalArgumentException("Alias target does not exist")
         require(target.isEnabled) { "Alias target is disabled" }
         val existing = findAlias(kind, normalized)
@@ -166,7 +287,6 @@ interface CurriculumCatalogDao {
         require(canonicalCollision == null || canonicalCollision.catalogKey == target.catalogKey) {
             "Alias conflicts with a different canonical key"
         }
-        // Repeating the same mapping is a successful no-op; redirects are rejected above.
         if (existing != null) return
         insertAlias(
             alias.copy(
@@ -185,6 +305,9 @@ interface CurriculumCatalogDao {
 
     @Query("DELETE FROM curriculum_catalog_aliases WHERE kind = :kind AND normalized_alias = :alias AND is_built_in = 0")
     suspend fun deleteCustomAlias(kind: String, alias: String)
+
+    @Query("DELETE FROM curriculum_catalog_aliases WHERE kind = :kind AND target_key = :targetKey")
+    suspend fun deleteAliasesForTarget(kind: String, targetKey: String)
 
     @Query("SELECT * FROM curriculum_catalog_entries ORDER BY kind, catalog_key")
     suspend fun getAllEntriesSnapshot(): List<CurriculumCatalogEntryEntity>
@@ -206,57 +329,104 @@ interface CurriculumCatalogDao {
 }
 
 /**
- * Seeds only missing built-in keys. INSERT OR IGNORE is intentional: administrator
- * display-name overrides and enabled/hidden state must survive every database open.
+ * Seeds built-in grades, terms, subjects, components, and their default links ONCE per
+ * seed version (tracked in `catalog_seed_state`). After seeding completes, administrator
+ * renames, disables, unlinks, and deletions persist across every database reopen.
  */
 class CurriculumCatalogSeedCallback : androidx.room.RoomDatabase.Callback() {
     override fun onCreate(db: SupportSQLiteDatabase) {
         super.onCreate(db)
-        seed(db)
+        seedIfNeeded(db)
     }
 
     override fun onOpen(db: SupportSQLiteDatabase) {
         super.onOpen(db)
-        seed(db)
+        seedIfNeeded(db)
     }
 
-    private fun seed(db: SupportSQLiteDatabase) {
-        fun insert(kind: String, values: Map<String, String>) {
-            values.forEach { (key, name) ->
-                db.execSQL(
-                    """
-                    INSERT OR IGNORE INTO curriculum_catalog_entries
-                    (kind, catalog_key, canonical_name, display_name, is_enabled, is_built_in)
-                    VALUES (?, ?, ?, ?, 1, 1)
-                    """.trimIndent(),
-                    arrayOf(kind, key, name, name)
-                )
-            }
-        }
-        insert("GRADE", BookMetadataMapper.allGrades())
-        insert("SUBJECT", BookMetadataMapper.allSubjects())
-        insert("COMPONENT", BookMetadataMapper.allComponents())
+    companion object {
+        const val SEED_KEY = "builtin_catalog"
+        const val SEED_VERSION = 1
 
-        // Seed default subject-section links as well as catalog entries. INSERT OR IGNORE
-        // preserves administrator-created associations and avoids duplicate rows on reopen.
-        BookMetadataMapper.allSubjects().keys.forEach { subjectKey ->
-            BookMetadataMapper.defaultComponentsForSubject(subjectKey).keys.forEach { componentKey ->
-                db.execSQL(
-                    """
-                    INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key)
-                    VALUES (?, ?)
-                    """.trimIndent(),
-                    arrayOf(subjectKey, componentKey)
-                )
+        fun seedBuiltInCatalog(db: SupportSQLiteDatabase) {
+            fun insertEntry(kind: String, values: Map<String, String>) {
+                values.forEach { (key, name) ->
+                    db.execSQL(
+                        """
+                        INSERT OR IGNORE INTO curriculum_catalog_entries
+                        (kind, catalog_key, canonical_name, display_name, is_enabled, is_built_in)
+                        VALUES (?, ?, ?, ?, 1, 1)
+                        """.trimIndent(),
+                        arrayOf(kind, key, name, name)
+                    )
+                }
             }
+            insertEntry("GRADE", BookMetadataMapper.allGrades())
+            insertEntry("SUBJECT", BookMetadataMapper.allSubjects())
+            insertEntry("COMPONENT", BookMetadataMapper.allComponents())
+            insertEntry("TERM", BookMetadataMapper.allTerms())
+
+            BookMetadataMapper.allSubjects().keys.forEach { subjectKey ->
+                BookMetadataMapper.defaultComponentsForSubject(subjectKey).keys.forEach { componentKey ->
+                    db.execSQL(
+                        """
+                        INSERT OR IGNORE INTO curriculum_subject_components (subject_key, component_key)
+                        VALUES (?, ?)
+                        """.trimIndent(),
+                        arrayOf(subjectKey, componentKey)
+                    )
+                }
+            }
+
+            BookMetadataMapper.allGrades().keys.forEach { gradeKey ->
+                BookMetadataMapper.defaultSubjectsForGrade(gradeKey).forEach { subjectKey ->
+                    db.execSQL(
+                        """
+                        INSERT OR IGNORE INTO curriculum_grade_subjects (grade_key, subject_key)
+                        VALUES (?, ?)
+                        """.trimIndent(),
+                        arrayOf(gradeKey, subjectKey)
+                    )
+                }
+                BookMetadataMapper.allTerms().keys.forEach { termKey ->
+                    db.execSQL(
+                        """
+                        INSERT OR IGNORE INTO curriculum_grade_terms (grade_key, term_key)
+                        VALUES (?, ?)
+                        """.trimIndent(),
+                        arrayOf(gradeKey, termKey)
+                    )
+                }
+            }
+
+            db.execSQL(
+                """
+                INSERT OR REPLACE INTO catalog_seed_state (seed_key, applied_version)
+                VALUES (?, ?)
+                """.trimIndent(),
+                arrayOf<Any>(SEED_KEY, SEED_VERSION)
+            )
         }
+    }
+
+    private fun seedIfNeeded(db: SupportSQLiteDatabase) {
+        val currentVersion = runCatching {
+            db.query(
+                "SELECT applied_version FROM catalog_seed_state WHERE seed_key = ? LIMIT 1",
+                arrayOf(SEED_KEY)
+            ).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else 0
+            }
+        }.getOrDefault(0)
+        if (currentVersion >= SEED_VERSION) return
+        seedBuiltInCatalog(db)
     }
 }
 
-/** Loads Room's enabled keys and explicit aliases before resolving a Workspace path. */
+/** Loads Room's enabled keys, links, and explicit aliases before resolving a Workspace path. */
 class CurriculumCatalogPathResolver(private val dao: CurriculumCatalogDao) {
-    suspend fun parse(relativePath: String): com.example.data.workspace.WorkspacePathContract.ParseResult {
-        val kinds = listOf("GRADE", "SUBJECT", "COMPONENT")
+    suspend fun buildSnapshot(): com.example.data.workspace.WorkspacePathContract.CatalogSnapshot {
+        val kinds = listOf("GRADE", "SUBJECT", "COMPONENT", "TERM")
         val aliases = mutableMapOf<String, Map<String, String>>()
         val enabled = mutableMapOf<String, Set<String>>()
         val known = mutableMapOf<String, Set<String>>()
@@ -264,22 +434,26 @@ class CurriculumCatalogPathResolver(private val dao: CurriculumCatalogDao) {
             val entries = dao.getEntries(kind)
             enabled[kind] = entries.filter { it.isEnabled }.map { it.catalogKey }.toSet()
             known[kind] = entries.map { it.catalogKey }.toSet()
-            // Existing aliases remain valid for already-registered Workspace paths even if
-            // an administrator later hides their canonical target from new selections.
             aliases[kind] = dao.getAliases(kind)
-                .associate { it.normalizedAlias.trim().uppercase(java.util.Locale.ROOT) to it.targetKey }
+                .associate { it.normalizedAlias.trim().uppercase(Locale.ROOT) to it.targetKey }
         }
         val subjectComponents = dao.getEntries("SUBJECT").associate { subject ->
             subject.catalogKey to dao.getAllComponentsForSubject(subject.catalogKey).map { it.catalogKey }.toSet()
         }
-        return com.example.data.workspace.WorkspacePathContract.parse(
-            relativePath,
-            com.example.data.workspace.WorkspacePathContract.CatalogSnapshot(
-                aliasesByKind = aliases,
-                enabledKeysByKind = enabled,
-                knownKeysByKind = known,
-                componentKeysBySubject = subjectComponents
-            )
+        val subjectsByGrade = dao.getAllGradeSubjectsSnapshot()
+            .groupBy { it.gradeKey }
+            .mapValues { (_, rows) -> rows.map { it.subjectKey }.toSet() }
+        val knownTerms = known["TERM"].orEmpty()
+        return com.example.data.workspace.WorkspacePathContract.CatalogSnapshot(
+            aliasesByKind = aliases,
+            enabledKeysByKind = enabled,
+            knownKeysByKind = known,
+            componentKeysBySubject = subjectComponents,
+            subjectsByGrade = subjectsByGrade,
+            knownTermKeys = knownTerms
         )
     }
+
+    suspend fun parse(relativePath: String): com.example.data.workspace.WorkspacePathContract.ParseResult =
+        com.example.data.workspace.WorkspacePathContract.parse(relativePath, buildSnapshot())
 }

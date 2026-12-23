@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -71,6 +73,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,6 +91,8 @@ import com.example.model.LessonContentReadiness
 import com.example.model.LessonRef
 import com.example.model.LibraryPartFilter
 import com.example.ui.StudioGenerationMode
+import com.example.ui.theme.EduAmberWarning
+import com.example.ui.theme.EduAmberWarningBg
 import com.example.ui.theme.EduBg
 import com.example.ui.theme.EduBlue
 import com.example.ui.theme.EduFieldBg
@@ -136,13 +142,17 @@ fun LibraryBookTreeView(
     modifier: Modifier = Modifier,
     curriculumGrades: Map<String, String> = emptyMap(),
     curriculumSubjects: Map<String, String> = emptyMap(),
+    curriculumTerms: Map<String, String> = emptyMap(),
     curriculumComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
+    archiveRootIsLocal: Boolean = true,
+    isAdmin: Boolean = true,
     onEditBookIndex: ((BookRef) -> Unit)? = null,
     onOpenBookArchive: ((BookRef) -> Unit)? = null
 ) {
     val haptic = LocalHapticFeedback.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedSubjectKey by remember(workspace?.workspaceId) { mutableStateOf("") }
+    var selectedTermOrComp by remember(workspace?.workspaceId) { mutableStateOf("") }
     var partFilter by remember { mutableStateOf(LibraryPartFilter.ALL) }
     var pendingDeleteBook by remember { mutableStateOf<BookRef?>(null) }
     var expandedBookKeys by remember(workspace?.workspaceId) {
@@ -163,15 +173,53 @@ fun LibraryBookTreeView(
     val subjectOptions = remember(workspace?.books, curriculumSubjects) {
         SubjectCatalogNormalizer.deduplicateSubjects(workspace?.books.orEmpty(), curriculumSubjects)
     }
+    val termOrComponentOptions = remember(workspace?.books, curriculumTerms, curriculumComponentsBySubject) {
+        val books = workspace?.books.orEmpty()
+        val opts = mutableListOf<EduDropdownOption<String>>()
+        opts += EduDropdownOption("", "كل الفصول والأقسام", count = books.size, testTag = "library_term_comp_all")
+        val termKeys = books.mapNotNull { it.termKey?.trim()?.uppercase()?.takeIf(String::isNotBlank) }.distinct().sorted()
+        termKeys.forEach { termKey ->
+            val count = books.count { it.termKey.equals(termKey, ignoreCase = true) }
+            val label = curriculumTerms[termKey] ?: CurriculumDisplayFormatter.termDisplayName(termKey, curriculumTerms, null, null) ?: termKey
+            opts += EduDropdownOption("TERM:$termKey", label, count = count, testTag = "library_term_filter_$termKey")
+        }
+        val partKeys = books.mapNotNull { it.partKey?.trim()?.uppercase()?.takeIf(String::isNotBlank) }.distinct().sorted()
+        partKeys.forEach { partKey ->
+            val count = books.count { it.partKey.equals(partKey, ignoreCase = true) }
+            val label = CurriculumDisplayFormatter.partDisplayName(partKey, null) ?: partKey
+            opts += EduDropdownOption("PART:$partKey", label, count = count, testTag = "library_part_key_filter_$partKey")
+        }
+        val compKeys = books.mapNotNull { it.componentKey?.trim()?.uppercase()?.takeIf(String::isNotBlank) }.distinct().sorted()
+        compKeys.forEach { compKey ->
+            val count = books.count { it.componentKey.equals(compKey, ignoreCase = true) }
+            val resolvedName = books.firstOrNull { it.componentKey.equals(compKey, ignoreCase = true) }?.let { b ->
+                val subKey = SubjectCatalogNormalizer.normalizeKey(b.subjectKey)
+                curriculumComponentsBySubject[subKey]?.get(compKey)
+            } ?: compKey
+            opts += EduDropdownOption("COMP:$compKey", resolvedName, count = count, testTag = "library_comp_filter_$compKey")
+        }
+        opts
+    }
+    val localizedGrade = remember(workspace?.gradeKey, workspace?.title, curriculumGrades) {
+        if (workspace == null) "" else CurriculumDisplayFormatter.gradeDisplayName(
+            gradeKey = workspace.gradeKey,
+            gradeNamesByKey = curriculumGrades,
+            fallbackTitle = workspace.title
+        )
+    }
 
     val treeBranches = remember(
         workspace,
         searchQuery,
         selectedSubjectKey,
+        selectedTermOrComp,
         partFilter,
         summaryByBook,
         lessonReadiness,
-        curriculumSubjects
+        curriculumSubjects,
+        curriculumTerms,
+        curriculumComponentsBySubject,
+        localizedGrade
     ) {
         if (workspace == null) return@remember emptyList()
         val q = searchQuery.trim()
@@ -182,24 +230,51 @@ fun LibraryBookTreeView(
             if (!SubjectCatalogNormalizer.matchesSubject(book, selectedSubjectKey, curriculumSubjects)) {
                 return@mapNotNull null
             }
-            val bookNeedsReview = book.requiresReview || !book.approvalStatus.equals("APPROVED", ignoreCase = true)
-            if (partFilter == LibraryPartFilter.NEEDS_REVIEW && !bookNeedsReview) {
-                return@mapNotNull null
+            if (selectedTermOrComp.isNotBlank()) {
+                val matchesTermOrComp = when {
+                    selectedTermOrComp.startsWith("TERM:") ->
+                        book.termKey.equals(selectedTermOrComp.removePrefix("TERM:"), ignoreCase = true)
+                    selectedTermOrComp.startsWith("PART:") ->
+                        book.partKey.equals(selectedTermOrComp.removePrefix("PART:"), ignoreCase = true)
+                    selectedTermOrComp.startsWith("COMP:") ->
+                        book.componentKey.equals(selectedTermOrComp.removePrefix("COMP:"), ignoreCase = true)
+                    else -> true
+                }
+                if (!matchesTermOrComp) return@mapNotNull null
             }
+            val bookNeedsReview = book.requiresReview || !book.approvalStatus.equals("APPROVED", ignoreCase = true)
+            val normSubKey = SubjectCatalogNormalizer.normalizeKey(book.subjectKey)
+            val normCompKey = book.componentKey?.trim()?.uppercase().orEmpty()
+            val compDisplayName = curriculumComponentsBySubject[normSubKey]?.get(normCompKey).orEmpty()
+            val termDisplayName = book.termKey?.let { curriculumTerms[it.uppercase()] }.orEmpty()
+            val bookMatchesQuery = q.isEmpty() ||
+                book.title.contains(q, ignoreCase = true) ||
+                (book.subjectName?.contains(q, ignoreCase = true) == true) ||
+                book.editionKey.contains(q, ignoreCase = true) ||
+                (book.componentKey?.contains(q, ignoreCase = true) == true) ||
+                compDisplayName.contains(q, ignoreCase = true) ||
+                (book.partKey?.contains(q, ignoreCase = true) == true) ||
+                (book.termKey?.contains(q, ignoreCase = true) == true) ||
+                termDisplayName.contains(q, ignoreCase = true) ||
+                localizedGrade.contains(q, ignoreCase = true)
+
             val rawLessons = lessonsByBook[book.bookKey].orEmpty()
             val matchingLessons = rawLessons.filter { lesson ->
                 val readiness = lessonReadiness[Triple(lesson.bookKey, lesson.unitKey, lesson.lessonKey)]
+                val lessonNeedsReview = readiness != null && (
+                    readiness.draftsCount > readiness.approvedDraftsCount ||
+                        readiness.bookQuestionsCount > readiness.reviewedBookQuestionsCount ||
+                        readiness.aiQuestionsCount > readiness.reviewedAiQuestionsCount
+                    )
                 val matchesPart = when (partFilter) {
                     LibraryPartFilter.ALL -> true
                     LibraryPartFilter.P01 -> lesson.partKey.equals("P01", ignoreCase = true)
                     LibraryPartFilter.P02 -> lesson.partKey.equals("P02", ignoreCase = true)
                     LibraryPartFilter.WITH_IMAGES -> LessonSourcePageRangeResolver.resolve(book.schemaVersion, lesson) != null
                     LibraryPartFilter.NEEDS_COMPLETION -> (readiness?.readinessPercent ?: 0) < 100
-                    LibraryPartFilter.NEEDS_REVIEW -> true
+                    LibraryPartFilter.NEEDS_REVIEW -> bookNeedsReview || lessonNeedsReview
                 }
-                val matchesQuery = q.isEmpty() ||
-                    book.title.contains(q, ignoreCase = true) ||
-                    (book.subjectName?.contains(q, ignoreCase = true) == true) ||
+                val matchesQuery = bookMatchesQuery ||
                     lesson.title.contains(q, ignoreCase = true) ||
                     lesson.unitTitle.contains(q, ignoreCase = true) ||
                     lesson.lessonKey.contains(q, ignoreCase = true)
@@ -207,8 +282,7 @@ fun LibraryBookTreeView(
             }
 
             if ((q.isNotEmpty() || partFilter != LibraryPartFilter.ALL) && matchingLessons.isEmpty()) {
-                val bookLevelOnlyMatch = partFilter == LibraryPartFilter.NEEDS_REVIEW && bookNeedsReview &&
-                    (q.isEmpty() || book.title.contains(q, ignoreCase = true))
+                val bookLevelOnlyMatch = partFilter == LibraryPartFilter.NEEDS_REVIEW && bookNeedsReview && bookMatchesQuery
                 if (!bookLevelOnlyMatch) {
                     return@mapNotNull null
                 }
@@ -247,11 +321,24 @@ fun LibraryBookTreeView(
     }
 
     val groupedBySubject = remember(treeBranches, curriculumSubjects) {
-        treeBranches.groupBy { SubjectCatalogNormalizer.canonicalSubjectId(it.book, curriculumSubjects) }
+        treeBranches
+            .groupBy { SubjectCatalogNormalizer.canonicalSubjectId(it.book, curriculumSubjects) }
+            .mapValues { (_, list) ->
+                list.sortedWith(
+                    compareBy<LibraryBookBranch> { it.book.termKey.orEmpty() }
+                        .thenBy { it.book.partKey.orEmpty() }
+                        .thenBy { it.book.componentKey.orEmpty() }
+                        .thenBy { it.book.editionKey.orEmpty() }
+                        .thenBy { it.book.title }
+                )
+            }
     }
 
-    // Auto-expand matching books & units when search or part filter is active.
-    val isFiltering = searchQuery.isNotBlank() || selectedSubjectKey.isNotBlank() || partFilter != LibraryPartFilter.ALL
+    // Auto-expand matching books & units when search or filter is active.
+    val isFiltering = searchQuery.isNotBlank() ||
+        selectedSubjectKey.isNotBlank() ||
+        selectedTermOrComp.isNotBlank() ||
+        partFilter != LibraryPartFilter.ALL
     LaunchedEffect(isFiltering, treeBranches) {
         if (isFiltering && treeBranches.isNotEmpty()) {
             expandedBookKeys = treeBranches.map { it.book.bookKey }.toSet()
@@ -326,68 +413,94 @@ fun LibraryBookTreeView(
             }
 
             if (workspace != null && workspace.books.isNotEmpty()) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("library_subject_filter_strip"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (subjectOptions.size > 1) {
-                        val subjectDropdownOptions = remember(subjectOptions, workspace.books.size) {
-                            buildList {
-                                add(
-                                    EduDropdownOption(
-                                        value = "",
-                                        label = "كل المواد",
-                                        count = workspace.books.size,
-                                        testTag = "library_subject_filter_all"
-                                    )
-                                )
-                                subjectOptions.forEach { subject ->
-                                    add(
-                                        EduDropdownOption(
-                                            value = subject.canonicalKey,
-                                            label = subject.displayName,
-                                            count = subject.bookCount,
-                                            testTag = "library_subject_filter_${subject.canonicalKey}"
+                    if (subjectOptions.size > 1 || workspace.lessons.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (subjectOptions.size > 1) {
+                                val subjectDropdownOptions = remember(subjectOptions, workspace.books.size) {
+                                    buildList {
+                                        add(
+                                            EduDropdownOption(
+                                                value = "",
+                                                label = "كل المواد",
+                                                count = workspace.books.size,
+                                                testTag = "library_subject_filter_all"
+                                            )
                                         )
-                                    )
+                                        subjectOptions.forEach { subject ->
+                                            add(
+                                                EduDropdownOption(
+                                                    value = subject.canonicalKey,
+                                                    label = subject.displayName,
+                                                    count = subject.bookCount,
+                                                    testTag = "library_subject_filter_${subject.canonicalKey}"
+                                                )
+                                            )
+                                        }
+                                    }
                                 }
+                                EduOrderedFilterDropdown(
+                                    label = "المادة",
+                                    options = subjectDropdownOptions,
+                                    selectedValue = selectedSubjectKey,
+                                    onSelect = { selectedSubjectKey = it },
+                                    activeHighlight = selectedSubjectKey.isNotBlank(),
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "library_subject_dropdown"
+                                )
                             }
-                        }
-                        EduOrderedFilterDropdown(
-                            label = "المادة",
-                            options = subjectDropdownOptions,
-                            selectedValue = selectedSubjectKey,
-                            onSelect = { selectedSubjectKey = it },
-                            activeHighlight = selectedSubjectKey.isNotBlank(),
-                            modifier = Modifier.weight(1f),
-                            testTag = "library_subject_dropdown"
-                        )
-                    }
-                    if (workspace.lessons.isNotEmpty()) {
-                        val partDropdownOptions = remember {
-                            LibraryPartFilter.entries.map { filter ->
-                                EduDropdownOption(
-                                    value = filter,
-                                    label = filter.labelAr,
-                                    testTag = "library_filter_${filter.name.lowercase()}"
+                            if (workspace.lessons.isNotEmpty()) {
+                                val partDropdownOptions = remember {
+                                    LibraryPartFilter.entries.map { filter ->
+                                        EduDropdownOption(
+                                            value = filter,
+                                            label = filter.labelAr,
+                                            testTag = "library_filter_${filter.name.lowercase()}"
+                                        )
+                                    }
+                                }
+                                EduOrderedFilterDropdown(
+                                    label = "الحالة والجاهزية",
+                                    options = partDropdownOptions,
+                                    selectedValue = partFilter,
+                                    onSelect = { partFilter = it },
+                                    activeHighlight = partFilter != LibraryPartFilter.ALL,
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "library_part_dropdown"
                                 )
                             }
                         }
+                    }
+                    if (termOrComponentOptions.size > 1) {
                         EduOrderedFilterDropdown(
-                            label = "الجزء والجاهزية",
-                            options = partDropdownOptions,
-                            selectedValue = partFilter,
-                            onSelect = { partFilter = it },
-                            activeHighlight = partFilter != LibraryPartFilter.ALL,
-                            modifier = Modifier.weight(1f),
-                            testTag = "library_part_dropdown"
+                            label = "الفصل والقسم",
+                            options = termOrComponentOptions,
+                            selectedValue = selectedTermOrComp,
+                            onSelect = { selectedTermOrComp = it },
+                            activeHighlight = selectedTermOrComp.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "library_term_component_dropdown"
                         )
                     }
                 }
-                if (workspace.lessons.isNotEmpty()) {
+            if (isAdmin && !archiveRootIsLocal) {
+                Text(
+                    text = "تعديل الفهرس والأرشيف متاح للمجلدات المحلية فقط (المساحة الحالية عبر SAF للقراءة/العرض).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EduAmberWarning,
+                    modifier = Modifier.testTag("library_saf_archive_notice")
+                )
+            }
+            if (workspace.lessons.isNotEmpty()) {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
@@ -462,6 +575,7 @@ fun LibraryBookTreeView(
                         onClick = {
                             searchQuery = ""
                             selectedSubjectKey = ""
+                            selectedTermOrComp = ""
                             partFilter = LibraryPartFilter.ALL
                         },
                         shape = RoundedCornerShape(10.dp),
@@ -577,6 +691,7 @@ fun LibraryBookTreeView(
                                 modifier = Modifier
                                     .size(width = 72.dp, height = 100.dp)
                                     .clickable { onPreviewBookCover(book) }
+                                    .semantics { contentDescription = "معاينة غلاف ${book.title}" }
                                     .testTag("book_cover_${book.bookKey}")
                             )
                             Column(
@@ -625,19 +740,10 @@ fun LibraryBookTreeView(
                                         )
                                     }
                                 }
-                                val localizedBookSubject = CurriculumDisplayFormatter.subjectDisplayName(
-                                    subjectKey = book.subjectKey,
-                                    declaredName = book.subjectName,
-                                    subjectNamesByKey = curriculumSubjects
-                                )
                                 Text(
-                                    text = buildString {
-                                        append(localizedBookSubject)
-                                        append(" • ${branch.units.size} وحدة")
-                                        append(" • ${branch.matchingLessonsCount} درس")
-                                    },
+                                    text = "${branch.units.size} وحدة • ${branch.matchingLessonsCount} درس",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = EduMuted
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 val animatedReadiness by animateFloatAsState(
                                     targetValue = (readinessPercent / 100f).coerceIn(0f, 1f),
@@ -660,7 +766,7 @@ fun LibraryBookTreeView(
                                     val needsReview = book.requiresReview || !book.approvalStatus.equals("APPROVED", ignoreCase = true)
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = if (needsReview) EduOrange.copy(alpha = 0.16f) else EduMint
+                                        color = if (needsReview) EduAmberWarningBg else EduMint
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
@@ -670,14 +776,32 @@ fun LibraryBookTreeView(
                                             Icon(
                                                 imageVector = if (needsReview) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle,
                                                 contentDescription = null,
-                                                tint = if (needsReview) EduOrange else EduGreenDark,
+                                                tint = if (needsReview) EduAmberWarning else EduGreenDark,
                                                 modifier = Modifier.size(12.dp)
                                             )
                                             Text(
                                                 text = if (needsReview) "يحتاج مراجعة" else "فهرس معتمد",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = if (needsReview) EduOrange else EduGreenDark,
+                                                color = if (needsReview) EduAmberWarning else EduGreenDark,
                                                 fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                    val termBadgeLabel = if (!book.termKey.isNullOrBlank()) {
+                                        CurriculumDisplayFormatter.termDisplayName(
+                                            termKey = book.termKey,
+                                            termNamesByKey = curriculumTerms,
+                                            partKey = null,
+                                            sourceLayout = null
+                                        )
+                                    } else null
+                                    if (!termBadgeLabel.isNullOrBlank()) {
+                                        Surface(shape = RoundedCornerShape(8.dp), color = EduFieldBg) {
+                                            Text(
+                                                text = termBadgeLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                             )
                                         }
                                     }
@@ -685,26 +809,12 @@ fun LibraryBookTreeView(
                                         partKey = book.partKey,
                                         sourceLayout = book.sourceLayout
                                     )
-                                    if (!partBadgeLabel.isNullOrBlank()) {
+                                    if (!partBadgeLabel.isNullOrBlank() && partBadgeLabel != termBadgeLabel) {
                                         Surface(shape = RoundedCornerShape(8.dp), color = EduFieldBg) {
                                             Text(
                                                 text = partBadgeLabel,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = EduInk,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                            )
-                                        }
-                                    }
-                                    if (workspace.gradeKey.isNotBlank()) {
-                                        Surface(shape = RoundedCornerShape(8.dp), color = EduFieldBg) {
-                                            Text(
-                                                text = CurriculumDisplayFormatter.gradeDisplayName(
-                                                    gradeKey = workspace.gradeKey,
-                                                    gradeNamesByKey = curriculumGrades,
-                                                    fallbackTitle = workspace.title
-                                                ),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = EduInk,
+                                                color = EduMuted,
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                             )
                                         }

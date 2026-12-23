@@ -46,6 +46,7 @@ import com.example.data.workspace.IndexSourceLayout
 import com.example.data.workspace.RoomBookIndexProjection
 import com.example.data.workspace.LessonSourcePageRangeResolver
 import com.example.model.AppPage
+import com.example.model.TeacherProfile
 import com.example.model.AssessmentAttemptRecord
 import com.example.model.AssessmentKind
 import com.example.model.AssessmentRecord
@@ -705,6 +706,11 @@ class MainViewModel(
             }
         }
         viewModelScope.launch {
+            repository.observeTeacherProfiles().collect { roomTeachers ->
+                _uiState.update { state -> state.copy(availableTeachers = roomTeachers) }
+            }
+        }
+        viewModelScope.launch {
             repository.observeAllParentLinks().collect { linkMap ->
                 _uiState.update { state ->
                     val updatedState = state.copy(parentLinksByParentId = linkMap)
@@ -1257,6 +1263,156 @@ class MainViewModel(
                     )
                 }
             }
+        }
+    }
+
+    fun renameParentAccount(parentUserId: String, newDisplayName: String) {
+        val cleanName = newDisplayName.trim()
+        if (cleanName.isBlank()) return
+        viewModelScope.launch {
+            runCatching { repository.renameParentAccount(parentUserId, cleanName) }
+                .onSuccess {
+                    _uiState.update { state ->
+                        val updated = state.availableParents.map {
+                            if (it.userId == parentUserId) it.copy(displayName = cleanName) else it
+                        }
+                        val nextActive = if (state.activeParent.userId == parentUserId) {
+                            state.activeParent.copy(displayName = cleanName)
+                        } else state.activeParent
+                        state.copy(
+                            availableParents = updated,
+                            activeParent = nextActive,
+                            toastMessage = "تم تعديل اسم ولي الأمر إلى «$cleanName»"
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update { it.copy(toastMessage = error.message ?: "تعذر تعديل اسم ولي الأمر") }
+                }
+        }
+    }
+
+    fun addTeacherProfile(displayName: String, assignedGradeKey: String? = null) {
+        val cleanName = displayName.trim()
+        if (cleanName.isBlank()) return
+        viewModelScope.launch {
+            runCatching { repository.createTeacherAccount(cleanName, assignedGradeKey) }
+                .onSuccess { created ->
+                    _uiState.update { state ->
+                        state.copy(
+                            availableTeachers = (state.availableTeachers + created).distinctBy { it.userId },
+                            toastMessage = "تم إنشاء حساب المعلم «${created.displayName}»"
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update { it.copy(toastMessage = error.message ?: "تعذر إنشاء حساب المعلم") }
+                }
+        }
+    }
+
+    fun updateUserProfileDetails(
+        userId: String,
+        role: String,
+        displayName: String,
+        gradeKey: String?
+    ) {
+        val cleanName = displayName.trim()
+        if (cleanName.isBlank()) return
+        val cleanGrade = gradeKey?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+        viewModelScope.launch {
+            runCatching { repository.updateUserProfileDetails(userId, role, cleanName, cleanGrade) }
+                .onSuccess {
+                    if (role == com.example.data.local.UserAccountEntity.ROLE_LEARNER) {
+                        val existingLearners = _uiState.value.availableLearners
+                        val updatedLearners = if (existingLearners.any { it.userId == userId }) {
+                            existingLearners.map {
+                                if (it.userId == userId) it.copy(displayName = cleanName, enrolledGradeKey = cleanGrade) else it
+                            }
+                        } else {
+                            existingLearners + LearnerProfile(userId = userId, displayName = cleanName, enrolledGradeKey = cleanGrade)
+                        }
+                        val nextActive = updatedLearners.firstOrNull { it.userId == _uiState.value.activeLearner.userId }
+                            ?: _uiState.value.activeLearner
+                        saveLearnerProfiles(updatedLearners, nextActive.userId)
+                        _studentDashboardState.value = StudentDashboardState()
+                        _uiState.update { state ->
+                            state.copy(
+                                availableLearners = updatedLearners,
+                                activeLearner = nextActive,
+                                availableTeachers = state.availableTeachers.filterNot { it.userId == userId },
+                                toastMessage = "تم تحديث بيانات المستخدم «$cleanName»"
+                            )
+                        }
+                    } else {
+                        val existingLearners = _uiState.value.availableLearners
+                        val remainingLearners = existingLearners.filterNot { it.userId == userId }
+                        if (remainingLearners.size != existingLearners.size) {
+                            val nextActive = remainingLearners.firstOrNull { it.userId == _uiState.value.activeLearner.userId }
+                                ?: remainingLearners.firstOrNull()
+                                ?: LearnerProfile.DEFAULT
+                            saveLearnerProfiles(remainingLearners, nextActive.userId)
+                        }
+                        val updatedTeacher = TeacherProfile(userId = userId, displayName = cleanName, assignedGradeKey = cleanGrade)
+                        _uiState.update { state ->
+                            val nextTeachers = (state.availableTeachers.filterNot { it.userId == userId } + updatedTeacher)
+                                .sortedBy { it.displayName }
+                            state.copy(
+                                availableLearners = remainingLearners.ifEmpty { listOf(LearnerProfile.DEFAULT) },
+                                availableTeachers = nextTeachers,
+                                toastMessage = "تم تحديث بيانات المعلم «$cleanName»"
+                            )
+                        }
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update { it.copy(toastMessage = error.message ?: "تعذر تحديث بيانات المستخدم") }
+                }
+        }
+    }
+
+    fun deleteTeacherProfile(teacherUserId: String) {
+        viewModelScope.launch {
+            runCatching { repository.deleteTeacherAccount(teacherUserId) }
+                .onSuccess { removed ->
+                    if (removed) {
+                        _uiState.update { state ->
+                            state.copy(
+                                availableTeachers = state.availableTeachers.filterNot { it.userId == teacherUserId },
+                                toastMessage = "تم حذف حساب المعلم"
+                            )
+                        }
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update { it.copy(toastMessage = error.message ?: "تعذر حذف حساب المعلم") }
+                }
+        }
+    }
+
+    fun updateClassroomTitle(workspaceId: String, newTitle: String) {
+        val cleanTitle = newTitle.trim()
+        if (cleanTitle.isBlank()) return
+        viewModelScope.launch {
+            runCatching { repository.updateClassroomTitle(workspaceId, cleanTitle) }
+                .onSuccess {
+                    _uiState.update { state ->
+                        val updatedWorkspaces = state.workspaces.map {
+                            if (it.workspaceId == workspaceId) it.copy(title = cleanTitle) else it
+                        }
+                        val updatedActive = if (state.workspace?.workspaceId == workspaceId) {
+                            state.workspace.copy(title = cleanTitle)
+                        } else state.workspace
+                        state.copy(
+                            workspaces = updatedWorkspaces,
+                            workspace = updatedActive,
+                            toastMessage = "تم تحديث اسم الفصل إلى «$cleanTitle»"
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update { it.copy(alert = AlertMessage("تعذر تعديل اسم الفصل", error.message ?: "حدث خطأ غير متوقع.")) }
+                }
         }
     }
 
@@ -2999,15 +3155,8 @@ class MainViewModel(
         viewModelScope.launch {
             runCatching {
                 loadCurriculumCatalogBundle()
-            }.onSuccess { (grades, subjects, components, allComponents) ->
-                _uiState.update {
-                    it.copy(
-                        curriculumGrades = grades,
-                        curriculumSubjects = subjects,
-                        curriculumComponentsBySubject = components,
-                        curriculumAllComponentsBySubject = allComponents
-                    )
-                }
+            }.onSuccess { bundle ->
+                applyCatalogBundle(bundle)
             }.onFailure { error ->
                 Log.e(TAG, "Failed to load Room curriculum catalog", error)
                 _uiState.update {
@@ -3020,39 +3169,243 @@ class MainViewModel(
         }
     }
 
+    private fun applyCatalogBundle(bundle: CurriculumCatalogBundle, toast: String? = null, alert: AlertMessage? = null) {
+        _uiState.update {
+            it.copy(
+                curriculumGrades = bundle.grades,
+                curriculumSubjects = bundle.subjects,
+                curriculumTerms = bundle.terms,
+                curriculumAllGrades = bundle.allGrades,
+                curriculumAllSubjects = bundle.allSubjects,
+                curriculumAllTerms = bundle.allTerms,
+                curriculumGradeSubjects = bundle.gradeSubjects,
+                curriculumSubjectGrades = bundle.subjectGrades,
+                curriculumGradeTerms = bundle.gradeTerms,
+                curriculumComponentsBySubject = bundle.components,
+                curriculumAllComponentsBySubject = bundle.allComponents,
+                toastMessage = toast ?: it.toastMessage,
+                alert = alert ?: it.alert
+            )
+        }
+    }
+
     private suspend fun loadCurriculumCatalogBundle(): CurriculumCatalogBundle {
         val grades = repository.loadCurriculumGrades()
         val subjects = repository.loadCurriculumSubjects()
-        val components = repository.loadCurriculumComponentsBySubject(subjects.keys)
-        val allComponents = repository.loadAllCurriculumComponentsBySubject(subjects.keys)
-        return CurriculumCatalogBundle(grades, subjects, components, allComponents)
+        val terms = repository.loadCurriculumTerms()
+        val allGrades = repository.loadAllCurriculumEntries("GRADE").map {
+            CurriculumCatalogEntryItem(it.kind, it.catalogKey, it.displayName, it.isEnabled, it.isBuiltIn)
+        }
+        val allSubjects = repository.loadAllCurriculumEntries("SUBJECT").map {
+            CurriculumCatalogEntryItem(it.kind, it.catalogKey, it.displayName, it.isEnabled, it.isBuiltIn)
+        }
+        val allTerms = repository.loadAllCurriculumEntries("TERM").map {
+            CurriculumCatalogEntryItem(it.kind, it.catalogKey, it.displayName, it.isEnabled, it.isBuiltIn)
+        }
+        val allSubjectKeys = (subjects.keys + allSubjects.map { it.key }).toSet()
+        val gradeSubjects = repository.loadCurriculumGradeSubjectsMap()
+        val subjectGrades = repository.loadCurriculumSubjectGradesMap()
+        val gradeTerms = repository.loadCurriculumGradeTermsMap()
+        val components = repository.loadCurriculumComponentsBySubject(allSubjectKeys)
+        val allComponents = repository.loadAllCurriculumComponentsBySubject(allSubjectKeys)
+        return CurriculumCatalogBundle(
+            grades = grades,
+            subjects = subjects,
+            terms = terms,
+            allGrades = allGrades,
+            allSubjects = allSubjects,
+            allTerms = allTerms,
+            gradeSubjects = gradeSubjects,
+            subjectGrades = subjectGrades,
+            gradeTerms = gradeTerms,
+            components = components,
+            allComponents = allComponents
+        )
     }
 
     private data class CurriculumCatalogBundle(
         val grades: Map<String, String>,
         val subjects: Map<String, String>,
+        val terms: Map<String, String>,
+        val allGrades: List<CurriculumCatalogEntryItem>,
+        val allSubjects: List<CurriculumCatalogEntryItem>,
+        val allTerms: List<CurriculumCatalogEntryItem>,
+        val gradeSubjects: Map<String, Set<String>>,
+        val subjectGrades: Map<String, Set<String>>,
+        val gradeTerms: Map<String, Set<String>>,
         val components: Map<String, Map<String, String>>,
         val allComponents: Map<String, List<CurriculumComponentOption>>
     )
+
+    fun activateOrAddClassroom(
+        gradeKey: String?,
+        displayName: String,
+        termKeys: Set<String> = setOf("TERM_1", "TERM_2"),
+        createWorkspace: Boolean = true
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                val created = repository.activateOrAddClassroom(gradeKey, displayName, termKeys, createWorkspace)
+                created to loadCurriculumCatalogBundle()
+            }.onSuccess { (created, bundle) ->
+                if (created != null) {
+                    _uiState.update { state ->
+                        state.copy(
+                            selectedWorkspaceId = created.workspaceId,
+                            selectedBookKey = "",
+                            selectedLesson = null
+                        )
+                    }
+                }
+                applyCatalogBundle(bundle, toast = "تمت إضافة الصف «${displayName.trim()}» وحفظه في قاعدة البيانات")
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر إضافة الصف", error.message ?: "تحقق من بيانات الصف وأعد المحاولة.")) }
+            }
+        }
+    }
+
+    fun addCurriculumGrade(gradeKey: String, displayName: String, termKeys: Set<String> = setOf("TERM_1", "TERM_2")) {
+        viewModelScope.launch {
+            runCatching {
+                repository.addCurriculumGrade(gradeKey, displayName, termKeys)
+                loadCurriculumCatalogBundle()
+            }.onSuccess { bundle ->
+                applyCatalogBundle(bundle, toast = "تمت إضافة الصف «${displayName.trim()}»")
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر إضافة الصف", error.message ?: "تحقق من رمز الصف واسمه.")) }
+            }
+        }
+    }
+
+    fun updateCurriculumGrade(gradeKey: String, displayName: String, enabled: Boolean, termKeys: Set<String>) {
+        viewModelScope.launch {
+            runCatching {
+                repository.updateCurriculumGrade(gradeKey, displayName, enabled, termKeys)
+                loadCurriculumCatalogBundle()
+            }.onSuccess { bundle ->
+                applyCatalogBundle(bundle, toast = "تم تحديث بيانات الصف «${displayName.trim()}»")
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر تحديث الصف", error.message ?: "تحقق من البيانات وأعد المحاولة.")) }
+            }
+        }
+    }
+
+    fun deleteOrDisableCurriculumGrade(gradeKey: String) {
+        viewModelScope.launch {
+            runCatching {
+                val hardDeleted = repository.deleteOrDisableCurriculumGrade(gradeKey)
+                hardDeleted to loadCurriculumCatalogBundle()
+            }.onSuccess { (hardDeleted, bundle) ->
+                val message = if (hardDeleted) {
+                    "تمت إزالة الصف من الواجهة لعدم وجود كتب أو طلاب مرتبطين به."
+                } else {
+                    "الصف مرتبط بكتب أو طلاب؛ تم تعطيله بدلاً من الحذف للحفاظ على سلامة البيانات."
+                }
+                applyCatalogBundle(bundle, toast = message)
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر حذف أو تعطيل الصف", error.message ?: "حدث خطأ أثناء التحديث.")) }
+            }
+        }
+    }
+
+    fun addCurriculumTerm(termKey: String, displayName: String) {
+        viewModelScope.launch {
+            runCatching {
+                repository.addCurriculumTerm(termKey, displayName)
+                loadCurriculumCatalogBundle()
+            }.onSuccess { bundle ->
+                applyCatalogBundle(bundle, toast = "تمت إضافة الفصل الدراسي «${displayName.trim()}»")
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر إضافة الفصل الدراسي", error.message ?: "تحقق من الرمز والاسم.")) }
+            }
+        }
+    }
+
+    fun updateCurriculumTerm(termKey: String, displayName: String, enabled: Boolean) {
+        viewModelScope.launch {
+            runCatching {
+                repository.updateCurriculumTerm(termKey, displayName, enabled)
+                loadCurriculumCatalogBundle()
+            }.onSuccess { bundle ->
+                applyCatalogBundle(bundle, toast = "تم تحديث الفصل الدراسي «${displayName.trim()}»")
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر تحديث الفصل الدراسي", error.message ?: "تحقق من الاسم وأعد المحاولة.")) }
+            }
+        }
+    }
+
+    fun deleteOrDisableCurriculumTerm(termKey: String) {
+        viewModelScope.launch {
+            runCatching {
+                val hardDeleted = repository.deleteOrDisableCurriculumTerm(termKey)
+                hardDeleted to loadCurriculumCatalogBundle()
+            }.onSuccess { (hardDeleted, bundle) ->
+                val message = if (hardDeleted) {
+                    "تم حذف الفصل الدراسي نهائياً."
+                } else {
+                    "الفصل الدراسي مرتبط بكتب؛ تم تعطيله بدلاً من الحذف للحفاظ على سلامة البيانات."
+                }
+                applyCatalogBundle(bundle, toast = message)
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر حذف أو تعطيل الفصل الدراسي", error.message ?: "حدث خطأ أثناء التحديث.")) }
+            }
+        }
+    }
+
+    fun addCurriculumSubject(subjectKey: String, displayName: String, gradeKeys: Set<String>) {
+        viewModelScope.launch {
+            runCatching {
+                repository.addCurriculumSubject(subjectKey, displayName, gradeKeys)
+                loadCurriculumCatalogBundle()
+            }.onSuccess { bundle ->
+                applyCatalogBundle(bundle, toast = "تمت إضافة المادة «${displayName.trim()}»")
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر إضافة المادة", error.message ?: "تحقق من رمز المادة واسمها.")) }
+            }
+        }
+    }
+
+    fun updateCurriculumSubject(subjectKey: String, displayName: String, enabled: Boolean, gradeKeys: Set<String>) {
+        viewModelScope.launch {
+            runCatching {
+                repository.updateCurriculumSubject(subjectKey, displayName, enabled, gradeKeys)
+                loadCurriculumCatalogBundle()
+            }.onSuccess { bundle ->
+                applyCatalogBundle(bundle, toast = "تم تحديث المادة «${displayName.trim()}»")
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر تحديث المادة", error.message ?: "تحقق من البيانات وأعد المحاولة.")) }
+            }
+        }
+    }
+
+    fun deleteOrDisableCurriculumSubject(subjectKey: String) {
+        viewModelScope.launch {
+            runCatching {
+                val hardDeleted = repository.deleteOrDisableCurriculumSubject(subjectKey)
+                hardDeleted to loadCurriculumCatalogBundle()
+            }.onSuccess { (hardDeleted, bundle) ->
+                val message = if (hardDeleted) {
+                    "تم حذف المادة نهائياً لعدم وجود كتب مرتبطة بها."
+                } else {
+                    "المادة مرتبطة بكتب؛ تم تعطيلها بدلاً من الحذف للحفاظ على سلامة البيانات."
+                }
+                applyCatalogBundle(bundle, toast = message)
+            }.onFailure { error ->
+                _uiState.update { it.copy(alert = AlertMessage("تعذر حذف أو تعطيل المادة", error.message ?: "حدث خطأ أثناء التحديث.")) }
+            }
+        }
+    }
 
     fun registerCurriculumComponent(subjectKey: String, componentKey: String, displayName: String) {
         viewModelScope.launch {
             runCatching {
                 repository.registerCurriculumComponent(subjectKey, componentKey, displayName)
                 loadCurriculumCatalogBundle()
-            }.onSuccess { (grades, subjects, components, allComponents) ->
-                _uiState.update {
-                    it.copy(
-                        curriculumGrades = grades,
-                        curriculumSubjects = subjects,
-                        curriculumComponentsBySubject = components,
-                        curriculumAllComponentsBySubject = allComponents,
-                        alert = AlertMessage(
-                            "تم تسجيل قسم المادة",
-                            "تم ربط «$displayName» بالمادة المختارة في كتالوج Room."
-                        )
-                    )
-                }
+            }.onSuccess { bundle ->
+                applyCatalogBundle(
+                    bundle,
+                    toast = "تم تسجيل قسم «${displayName.trim()}»"
+                )
             }.onFailure { error ->
                 _uiState.update {
                     it.copy(alert = AlertMessage(
@@ -3069,16 +3422,8 @@ class MainViewModel(
             runCatching {
                 repository.renameCurriculumComponent(componentKey, newDisplayName)
                 loadCurriculumCatalogBundle()
-            }.onSuccess { (grades, subjects, components, allComponents) ->
-                _uiState.update {
-                    it.copy(
-                        curriculumGrades = grades,
-                        curriculumSubjects = subjects,
-                        curriculumComponentsBySubject = components,
-                        curriculumAllComponentsBySubject = allComponents,
-                        toastMessage = "تم تحديث اسم القسم إلى «${newDisplayName.trim()}» ✓"
-                    )
-                }
+            }.onSuccess { bundle ->
+                applyCatalogBundle(bundle, toast = "تم تحديث اسم القسم إلى «${newDisplayName.trim()}» ✓")
             }.onFailure { error ->
                 _uiState.update {
                     it.copy(alert = AlertMessage(
@@ -3095,20 +3440,38 @@ class MainViewModel(
             runCatching {
                 repository.setCurriculumComponentEnabled(componentKey, enabled)
                 loadCurriculumCatalogBundle()
-            }.onSuccess { (grades, subjects, components, allComponents) ->
-                _uiState.update {
-                    it.copy(
-                        curriculumGrades = grades,
-                        curriculumSubjects = subjects,
-                        curriculumComponentsBySubject = components,
-                        curriculumAllComponentsBySubject = allComponents,
-                        toastMessage = if (enabled) "تم تفعيل القسم ✓" else "تم تعطيل القسم من الاختيارات الجديدة"
-                    )
-                }
+            }.onSuccess { bundle ->
+                applyCatalogBundle(
+                    bundle,
+                    toast = if (enabled) "تم تفعيل القسم ✓" else "تم تعطيل القسم من الاختيارات الجديدة"
+                )
             }.onFailure { error ->
                 _uiState.update {
                     it.copy(alert = AlertMessage(
                         "تعذر تحديث حالة القسم",
+                        error.message ?: "حدث خطأ أثناء تحديث الكتالوج."
+                    ))
+                }
+            }
+        }
+    }
+
+    fun unlinkOrDisableSubjectComponent(subjectKey: String, componentKey: String) {
+        viewModelScope.launch {
+            runCatching {
+                val hardRemoved = repository.unlinkOrDisableSubjectComponent(subjectKey, componentKey)
+                hardRemoved to loadCurriculumCatalogBundle()
+            }.onSuccess { (hardRemoved, bundle) ->
+                val message = if (hardRemoved) {
+                    "تم فصل القسم وحذفه (إن لم يعد مستخدماً) بنجاح."
+                } else {
+                    "القسم مرتبط بكتب؛ تم تعطيله بدلاً من الحذف للحفاظ على سلامة البيانات."
+                }
+                applyCatalogBundle(bundle, toast = message)
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(alert = AlertMessage(
+                        "تعذر فصل أو تعطيل القسم",
                         error.message ?: "حدث خطأ أثناء تحديث الكتالوج."
                     ))
                 }

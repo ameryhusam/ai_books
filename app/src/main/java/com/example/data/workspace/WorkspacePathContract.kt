@@ -33,7 +33,9 @@ object WorkspacePathContract {
         val enabledKeysByKind: Map<String, Set<String>> = emptyMap(),
         /** All known keys, including disabled entries retained for existing Workspace references. */
         val knownKeysByKind: Map<String, Set<String>> = emptyMap(),
-        val componentKeysBySubject: Map<String, Set<String>> = emptyMap()
+        val componentKeysBySubject: Map<String, Set<String>> = emptyMap(),
+        val subjectsByGrade: Map<String, Set<String>> = emptyMap(),
+        val knownTermKeys: Set<String> = emptySet()
     )
 
     fun normalizeEditionDigits(raw: String): String = buildString(raw.length) {
@@ -62,15 +64,29 @@ object WorkspacePathContract {
             return ParseResult.Invalid("Expected grade/edition/subject/[component/]part")
         }
 
+        fun normalizeCatalogKey(raw: String?): String? {
+            val clean = raw?.trim()?.uppercase(Locale.ROOT).orEmpty()
+            return clean.takeIf { Regex("^[A-Z][A-Z0-9_]{1,31}$").matches(it) }
+        }
+
         fun resolve(kind: String, raw: String, normalize: (String?) -> String?): String? {
-            val canonical = normalize(raw)
-                ?: catalog?.aliasesByKind?.get(kind)?.get(raw.trim().uppercase(Locale.ROOT))?.let(normalize)
-                ?: return null
+            val rawUpper = raw.trim().uppercase(Locale.ROOT)
+            val aliasTarget = catalog?.aliasesByKind?.get(kind)?.get(rawUpper)
             val knownKeys = catalog?.knownKeysByKind?.get(kind)
                 ?: catalog?.enabledKeysByKind?.get(kind).orEmpty()
-            if (catalog != null && canonical !in knownKeys) return null
+            val candidate = if (catalog != null) {
+                val builtIn = normalize(raw) ?: aliasTarget?.let(normalize)
+                val custom = normalizeCatalogKey(aliasTarget ?: rawUpper)
+                when {
+                    builtIn != null && builtIn in knownKeys -> builtIn
+                    custom != null && custom in knownKeys -> custom
+                    else -> null
+                }
+            } else {
+                normalize(raw)
+            } ?: return null
             if (kind == "COMPONENT" && catalog == null) return null
-            return canonical
+            return candidate
         }
 
         val grade = resolve("GRADE", segments[0], BookMetadataMapper::normalizeGradeKey)
@@ -80,7 +96,10 @@ object WorkspacePathContract {
         val subject = resolve("SUBJECT", segments[2], BookMetadataMapper::normalizeSubjectKey)
             ?: return ParseResult.NeedsMapping(segments[2], 2)
         val part = segments.last().uppercase(Locale.ROOT)
-        if (part !in SUPPORTED_PART_KEYS) {
+        val validParts = if (catalog != null && catalog.knownTermKeys.isNotEmpty()) {
+            SUPPORTED_PART_KEYS + catalog.knownTermKeys
+        } else SUPPORTED_PART_KEYS
+        if (part !in validParts) {
             return ParseResult.NeedsMapping(segments.last(), segments.lastIndex)
         }
 
@@ -96,7 +115,12 @@ object WorkspacePathContract {
             }
         }
 
-        if (!BookMetadataMapper.isValidBookIdentity(grade, subject, component)) {
+        if (catalog != null && catalog.subjectsByGrade.isNotEmpty()) {
+            val allowedForGrade = catalog.subjectsByGrade[grade].orEmpty()
+            if (subject !in allowedForGrade) {
+                return ParseResult.Invalid("Subject $subject is not linked to grade $grade in the Room catalog")
+            }
+        } else if (!BookMetadataMapper.isValidBookIdentity(grade, subject, component)) {
             return ParseResult.Invalid("The grade, subject and optional component combination is not supported")
         }
 

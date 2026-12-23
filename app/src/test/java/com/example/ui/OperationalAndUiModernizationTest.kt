@@ -421,7 +421,6 @@ class OperationalAndUiModernizationTest {
                             availableLearners = listOf(learner),
                             activeLearner = learner,
                             onCreateClassroom = { _, _ -> },
-                            onBindDirectFolder = {},
                             onOpenClassInLibrary = {},
                             onDeleteClassroom = {},
                             onAddLearner = { _, _ -> },

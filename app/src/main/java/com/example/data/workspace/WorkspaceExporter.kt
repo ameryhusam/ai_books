@@ -453,8 +453,26 @@ data class BackupCurriculumSubjectComponentDto(
 )
 
 @Serializable
+data class BackupCurriculumGradeSubjectDto(
+    val gradeKey: String,
+    val subjectKey: String
+)
+
+@Serializable
+data class BackupCurriculumGradeTermDto(
+    val gradeKey: String,
+    val termKey: String
+)
+
+@Serializable
+data class BackupCatalogSeedStateDto(
+    val seedKey: String,
+    val appliedVersion: Int
+)
+
+@Serializable
 data class EduMiniBackupBundle(
-    val formatVersion: String = "edu-mini-backup-1.7",
+    val formatVersion: String = "edu-mini-backup-1.8",
     val backupScope: String = "LOCAL_FULL",
     val exportedAt: String = "",
     val workspaceId: String = "",
@@ -487,6 +505,9 @@ data class EduMiniBackupBundle(
     val curriculumEntries: List<BackupCurriculumEntryDto> = emptyList(),
     val curriculumAliases: List<BackupCurriculumAliasDto> = emptyList(),
     val curriculumSubjectComponents: List<BackupCurriculumSubjectComponentDto> = emptyList(),
+    val curriculumGradeSubjects: List<BackupCurriculumGradeSubjectDto> = emptyList(),
+    val curriculumGradeTerms: List<BackupCurriculumGradeTermDto> = emptyList(),
+    val catalogSeedStates: List<BackupCatalogSeedStateDto> = emptyList(),
     val lessonQuizPassPercent: Int? = null
 )
 
@@ -1071,6 +1092,9 @@ object WorkspaceExporter {
         curriculumEntries: List<com.example.data.local.CurriculumCatalogEntryEntity> = emptyList(),
         curriculumAliases: List<com.example.data.local.CurriculumCatalogAliasEntity> = emptyList(),
         curriculumSubjectComponents: List<com.example.data.local.CurriculumSubjectComponentEntity> = emptyList(),
+        curriculumGradeSubjects: List<com.example.data.local.CurriculumGradeSubjectEntity> = emptyList(),
+        curriculumGradeTerms: List<com.example.data.local.CurriculumGradeTermEntity> = emptyList(),
+        catalogSeedStates: List<com.example.data.local.CatalogSeedStateEntity> = emptyList(),
         lessonQuizPassPercent: Int? = null
     ): String {
         require(backupScope in setOf("LOCAL_FULL", "WORKSPACE")) {
@@ -1455,6 +1479,24 @@ object WorkspaceExporter {
                 BackupCurriculumSubjectComponentDto(
                     subjectKey = it.subjectKey,
                     componentKey = it.componentKey
+                )
+            } else emptyList(),
+            curriculumGradeSubjects = if (includeDeviceScopedState) curriculumGradeSubjects.map {
+                BackupCurriculumGradeSubjectDto(
+                    gradeKey = it.gradeKey,
+                    subjectKey = it.subjectKey
+                )
+            } else emptyList(),
+            curriculumGradeTerms = if (includeDeviceScopedState) curriculumGradeTerms.map {
+                BackupCurriculumGradeTermDto(
+                    gradeKey = it.gradeKey,
+                    termKey = it.termKey
+                )
+            } else emptyList(),
+            catalogSeedStates = if (includeDeviceScopedState) catalogSeedStates.map {
+                BackupCatalogSeedStateDto(
+                    seedKey = it.seedKey,
+                    appliedVersion = it.appliedVersion
                 )
             } else emptyList(),
             lessonQuizPassPercent = if (includeDeviceScopedState) lessonQuizPassPercent else null

@@ -95,8 +95,9 @@ import com.example.ui.components.EduPill
 import com.example.ui.components.EduYellowButton
 import com.example.ui.components.LibraryBookTreeView
 import com.example.ui.components.BookTocImageSelector
-import com.example.ui.components.SubjectComponentsManagementCard
 import com.example.ui.components.LocalPdfTextbookPickerCard
+import com.example.ui.theme.EduAmberWarning
+import com.example.ui.theme.EduAmberWarningBg
 import com.example.ui.theme.EduFieldBg
 import com.example.ui.theme.EduGreen
 import com.example.ui.theme.EduGreenDark
@@ -151,8 +152,10 @@ fun LibraryScreen(
     onExportBackupJson: () -> Unit = {},
     onRestoreBackupJson: () -> Unit = {},
     isAdmin: Boolean = false,
+    userRole: UserRole = if (isAdmin) UserRole.ADMIN else UserRole.LEARNER,
     curriculumGrades: Map<String, String> = emptyMap(),
     curriculumSubjects: Map<String, String> = emptyMap(),
+    curriculumTerms: Map<String, String> = emptyMap(),
     curriculumComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     onRegisterCurriculumComponent: (String, String, String) -> Unit = { _, _, _ -> },
     curriculumAllComponentsBySubject: Map<String, List<com.example.ui.CurriculumComponentOption>> = emptyMap(),
@@ -261,8 +264,8 @@ fun LibraryScreen(
                                 reviewNeededBooks = reviewNeededBooks,
                                 priorityIncompleteBook = priorityIncompleteBook,
                                 onSelectBook = onSelectBook,
-                                onEditBookIndex = if (isAdmin) onEditBookIndex else null,
-                                onOpenBookArchive = if (isAdmin) { book ->
+                                onEditBookIndex = if (isAdmin && archiveRootIsLocal) onEditBookIndex else null,
+                                onOpenBookArchive = if (isAdmin && archiveRootIsLocal) { book ->
                                     onSelectBook(book.bookKey)
                                     archiveBook = book
                                 } else null,
@@ -281,12 +284,15 @@ fun LibraryScreen(
                             onPreviewBookCover = onPreviewBookCover,
                             onOpenLessonInStudio = onOpenLesson,
                             onOpenBookInStudio = onOpenBookInStudio,
-                            onDeleteBook = onDeleteBook,
+                            onDeleteBook = if (isAdmin) onDeleteBook else null,
                             onOpenStudentStudy = onOpenStudentStudy,
                             onPreviewPdf = onPreviewPdf,
                             curriculumGrades = curriculumGrades,
                             curriculumSubjects = curriculumSubjects,
+                            curriculumTerms = curriculumTerms,
                             curriculumComponentsBySubject = curriculumComponentsBySubject,
+                            archiveRootIsLocal = archiveRootIsLocal,
+                            isAdmin = isAdmin,
                             onEditBookIndex = if (isAdmin && archiveRootIsLocal) onEditBookIndex else null,
                             onOpenBookArchive = if (isAdmin && archiveRootIsLocal) { book -> archiveBook = book } else null
                         )
@@ -301,17 +307,19 @@ fun LibraryScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    item(key = "pdf_textbook_picker") {
-                        LocalPdfTextbookPickerCard(
-                            userRole = UserRole.ADMIN,
-                            hasActiveAiProvider = hasActiveAiProvider,
-                            activeGradeKey = workspace?.gradeKey,
-                            isBusy = isBusy,
-                            compact = true,
-                            onPickPdf = onPickStandalonePdf,
-                            cardTestTag = "library_local_pdf_picker_card",
-                            ctaTestTag = "open_standalone_pdf_button"
-                        )
+                    if (isAdmin) {
+                        item(key = "pdf_textbook_picker") {
+                            LocalPdfTextbookPickerCard(
+                                userRole = userRole,
+                                hasActiveAiProvider = hasActiveAiProvider,
+                                activeGradeKey = workspace?.gradeKey,
+                                isBusy = isBusy,
+                                compact = true,
+                                onPickPdf = onPickStandalonePdf,
+                                cardTestTag = "library_local_pdf_picker_card",
+                                ctaTestTag = "open_standalone_pdf_button"
+                            )
+                        }
                     }
                     if (isAdmin && selectedArchiveBook != null) {
                         item(key = "selected_book_archive_browser") {
@@ -321,19 +329,6 @@ fun LibraryScreen(
                                 archiveRootIsLocal = archiveRootIsLocal,
                                 onOpenArchive = { archiveBook = selectedArchiveBook },
                                 onDiscoverBookIndex = { onDiscoverBookIndex(selectedArchiveBook) }
-                            )
-                        }
-                    }
-                    if (isAdmin) {
-                        item(key = "subject_components_management") {
-                            SubjectComponentsManagementCard(
-                                grades = curriculumGrades,
-                                subjects = curriculumSubjects,
-                                componentsBySubject = curriculumComponentsBySubject,
-                                onRegisterComponent = onRegisterCurriculumComponent,
-                                allComponentsBySubject = curriculumAllComponentsBySubject,
-                                onRenameComponent = onRenameCurriculumComponent,
-                                onToggleComponentEnabled = onToggleCurriculumComponentEnabled
                             )
                         }
                     }
@@ -357,7 +352,7 @@ fun LibraryScreen(
                             onRestoreBackupJson = onRestoreBackupJson,
                             onExportWorkspace = onExportWorkspace,
                             onOpenBackupSettings = onOpenBackupSettings,
-                            onRequestDeleteWorkspace = { confirmDeleteWorkspace = true }
+                            onRequestDeleteWorkspace = { if (isAdmin) confirmDeleteWorkspace = true }
                         )
                     }
                 }
@@ -382,19 +377,6 @@ fun LibraryScreen(
                     )
                 }
 
-                item(key = "pdf_textbook_picker") {
-                    LocalPdfTextbookPickerCard(
-                        userRole = UserRole.ADMIN,
-                        hasActiveAiProvider = hasActiveAiProvider,
-                        activeGradeKey = workspace?.gradeKey,
-                        isBusy = isBusy,
-                        compact = true,
-                        onPickPdf = onPickStandalonePdf,
-                        cardTestTag = "library_local_pdf_picker_card",
-                        ctaTestTag = "open_standalone_pdf_button"
-                    )
-                }
-
                 item(key = "library_kpis") {
                     LibraryKpisRow(
                         booksCount = books.size,
@@ -415,8 +397,8 @@ fun LibraryScreen(
                             reviewNeededBooks = reviewNeededBooks,
                             priorityIncompleteBook = priorityIncompleteBook,
                             onSelectBook = onSelectBook,
-                            onEditBookIndex = if (isAdmin) onEditBookIndex else null,
-                            onOpenBookArchive = if (isAdmin) { book ->
+                            onEditBookIndex = if (isAdmin && archiveRootIsLocal) onEditBookIndex else null,
+                            onOpenBookArchive = if (isAdmin && archiveRootIsLocal) { book ->
                                 onSelectBook(book.bookKey)
                                 archiveBook = book
                             } else null,
@@ -436,15 +418,33 @@ fun LibraryScreen(
                         onPreviewBookCover = onPreviewBookCover,
                         onOpenLessonInStudio = onOpenLesson,
                         onOpenBookInStudio = onOpenBookInStudio,
-                        onDeleteBook = onDeleteBook,
+                        onDeleteBook = if (isAdmin) onDeleteBook else null,
                         onOpenStudentStudy = onOpenStudentStudy,
                         onPreviewPdf = onPreviewPdf,
                         curriculumGrades = curriculumGrades,
                         curriculumSubjects = curriculumSubjects,
+                        curriculumTerms = curriculumTerms,
                         curriculumComponentsBySubject = curriculumComponentsBySubject,
+                        archiveRootIsLocal = archiveRootIsLocal,
+                        isAdmin = isAdmin,
                         onEditBookIndex = if (isAdmin && archiveRootIsLocal) onEditBookIndex else null,
                         onOpenBookArchive = if (isAdmin && archiveRootIsLocal) { book -> archiveBook = book } else null
                     )
+                }
+
+                if (isAdmin) {
+                    item(key = "pdf_textbook_picker") {
+                        LocalPdfTextbookPickerCard(
+                            userRole = userRole,
+                            hasActiveAiProvider = hasActiveAiProvider,
+                            activeGradeKey = workspace?.gradeKey,
+                            isBusy = isBusy,
+                            compact = true,
+                            onPickPdf = onPickStandalonePdf,
+                            cardTestTag = "library_local_pdf_picker_card",
+                            ctaTestTag = "open_standalone_pdf_button"
+                        )
+                    }
                 }
 
                 if (isAdmin && selectedArchiveBook != null) {
@@ -455,20 +455,6 @@ fun LibraryScreen(
                             archiveRootIsLocal = archiveRootIsLocal,
                             onOpenArchive = { archiveBook = selectedArchiveBook },
                             onDiscoverBookIndex = { onDiscoverBookIndex(selectedArchiveBook) }
-                        )
-                    }
-                }
-
-                if (isAdmin) {
-                    item(key = "subject_components_management") {
-                        SubjectComponentsManagementCard(
-                            grades = curriculumGrades,
-                            subjects = curriculumSubjects,
-                            componentsBySubject = curriculumComponentsBySubject,
-                            onRegisterComponent = onRegisterCurriculumComponent,
-                            allComponentsBySubject = curriculumAllComponentsBySubject,
-                            onRenameComponent = onRenameCurriculumComponent,
-                            onToggleComponentEnabled = onToggleCurriculumComponentEnabled
                         )
                     }
                 }
@@ -493,7 +479,7 @@ fun LibraryScreen(
                         onRestoreBackupJson = onRestoreBackupJson,
                         onExportWorkspace = onExportWorkspace,
                         onOpenBackupSettings = onOpenBackupSettings,
-                        onRequestDeleteWorkspace = { confirmDeleteWorkspace = true }
+                        onRequestDeleteWorkspace = { if (isAdmin) confirmDeleteWorkspace = true }
                     )
                 }
             }
@@ -702,13 +688,22 @@ private fun LibraryCommandHeader(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        val gradeCounts = remember(workspaces) {
+                            workspaces.groupingBy { it.gradeKey.uppercase() }.eachCount()
+                        }
                         workspaces.forEach { ws ->
                             val active = ws.workspaceId == workspace?.workspaceId
-                            val pillLabel = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(
+                            val baseLabel = com.example.domain.curriculum.CurriculumDisplayFormatter.gradeDisplayName(
                                 gradeKey = ws.gradeKey,
                                 gradeNamesByKey = curriculumGrades,
                                 fallbackTitle = ws.title
                             )
+                            val isDuplicate = (gradeCounts[ws.gradeKey.uppercase()] ?: 0) > 1
+                            val pillLabel = if (isDuplicate && ws.title.isNotBlank() && ws.title != baseLabel) {
+                                "$baseLabel • ${ws.title}"
+                            } else {
+                                baseLabel
+                            }
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = if (active) EduWhite else EduGreenDark.copy(alpha = 0.52f),
@@ -791,8 +786,8 @@ private fun LibraryPriorityActionCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("library_priority_action_card"),
-                containerColor = EduOrange.copy(alpha = 0.08f),
-                borderColor = EduOrange.copy(alpha = 0.45f)
+                containerColor = EduAmberWarningBg.copy(alpha = 0.45f),
+                borderColor = EduAmberWarning.copy(alpha = 0.45f)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -801,7 +796,7 @@ private fun LibraryPriorityActionCard(
                     Icon(
                         imageVector = Icons.Rounded.WarningAmber,
                         contentDescription = null,
-                        tint = EduOrange,
+                        tint = EduAmberWarning,
                         modifier = Modifier.size(20.dp)
                     )
                     Column(modifier = Modifier.weight(1f)) {

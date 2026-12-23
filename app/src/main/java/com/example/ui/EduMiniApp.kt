@@ -959,17 +959,6 @@ private fun AuthenticatedEduMiniContent(
                                     availableLearners = state.availableLearners,
                                     activeLearner = state.activeLearner,
                                     onCreateClassroom = viewModel::createManualClassroom,
-                                    onBindDirectFolder = { folderPickerLauncher.launch(null) },
-                                    onPickLocalTextbookPdf = {
-                                        standalonePdfPickerLauncher.launch(arrayOf("application/pdf"))
-                                    },
-                                    hasActiveAiProvider = hasActiveAiProvider,
-                                    isBusy = state.isBusy,
-                                    bookContentProgress = bookContentProgress,
-                                    onOpenBookInLibrary = { bookKey ->
-                                        viewModel.selectBook(bookKey)
-                                        viewModel.navigateTo(AppPage.LIBRARY)
-                                    },
                                     onOpenClassInLibrary = { workspaceId ->
                                         viewModel.selectWorkspace(workspaceId)
                                         viewModel.navigateTo(AppPage.LIBRARY)
@@ -983,9 +972,36 @@ private fun AuthenticatedEduMiniContent(
                                     availableParents = state.availableParents,
                                     parentLinksByParentId = state.parentLinksByParentId,
                                     onAddParent = viewModel::addParentAccount,
+                                    onRenameParent = viewModel::renameParentAccount,
                                     onDeleteParent = viewModel::deleteParentAccount,
                                     onToggleParentStudentLink = viewModel::toggleParentStudentLink,
+                                    availableTeachers = state.availableTeachers,
+                                    onAddTeacher = viewModel::addTeacherProfile,
+                                    onUpdateUserProfileDetails = viewModel::updateUserProfileDetails,
+                                    onDeleteTeacher = viewModel::deleteTeacherProfile,
                                     gradeNamesByKey = state.curriculumGrades,
+                                    curriculumAllGrades = state.curriculumAllGrades,
+                                    curriculumAllSubjects = state.curriculumAllSubjects,
+                                    curriculumAllTerms = state.curriculumAllTerms,
+                                    curriculumGradeSubjects = state.curriculumGradeSubjects,
+                                    curriculumSubjectGrades = state.curriculumSubjectGrades,
+                                    curriculumGradeTerms = state.curriculumGradeTerms,
+                                    curriculumAllComponentsBySubject = state.curriculumAllComponentsBySubject,
+                                    onActivateOrAddGrade = viewModel::activateOrAddClassroom,
+                                    onAddCurriculumGrade = viewModel::addCurriculumGrade,
+                                    onUpdateCurriculumGrade = viewModel::updateCurriculumGrade,
+                                    onDeleteOrDisableCurriculumGrade = viewModel::deleteOrDisableCurriculumGrade,
+                                    onUpdateClassroomTitle = viewModel::updateClassroomTitle,
+                                    onAddCurriculumTerm = viewModel::addCurriculumTerm,
+                                    onUpdateCurriculumTerm = viewModel::updateCurriculumTerm,
+                                    onDeleteOrDisableCurriculumTerm = viewModel::deleteOrDisableCurriculumTerm,
+                                    onAddCurriculumSubject = viewModel::addCurriculumSubject,
+                                    onUpdateCurriculumSubject = viewModel::updateCurriculumSubject,
+                                    onDeleteOrDisableCurriculumSubject = viewModel::deleteOrDisableCurriculumSubject,
+                                    onRegisterCurriculumComponent = viewModel::registerCurriculumComponent,
+                                    onRenameCurriculumComponent = viewModel::renameCurriculumComponent,
+                                    onToggleCurriculumComponentEnabled = viewModel::setCurriculumComponentEnabled,
+                                    onUnlinkOrDisableSubjectComponent = viewModel::unlinkOrDisableSubjectComponent,
                                     onOpenGlobalSearch = viewModel::openGlobalSearch,
                                     onExportLearningReport = {
                                         exportLearningReportLauncher.launch("تقرير_متابعة_التعلم.md")
@@ -1035,14 +1051,22 @@ private fun AuthenticatedEduMiniContent(
                                         standalonePdfPickerLauncher.launch(arrayOf("application/pdf"))
                                     },
                                     onSelectWorkspace = viewModel::selectWorkspace,
-                                    onDeleteWorkspace = viewModel::deleteWorkspace,
+                                    onDeleteWorkspace = if (state.userRole == UserRole.ADMIN) {
+                                        viewModel::deleteWorkspace
+                                    } else {
+                                        { _, _ -> }
+                                    },
                                     onSelectBook = viewModel::selectBook,
                                     onPreviewBookCover = viewModel::openBookCoverPreview,
                                     onSaveTocPageRange = viewModel::saveBookTocPageRange,
                                     onDiscoverBookIndex = viewModel::startRegisteredBookIndexDiscovery,
                                     onOpenLesson = viewModel::selectLessonAndOpenStudio,
                                     onOpenBookInStudio = viewModel::openBookInStudio,
-                                    onDeleteBook = viewModel::deleteBookFromWorkspace,
+                                    onDeleteBook = if (state.userRole == UserRole.ADMIN) {
+                                        viewModel::deleteBookFromWorkspace
+                                    } else {
+                                        {}
+                                    },
                                     onOpenStudentStudy = viewModel::openStudentStudy,
                                     onPreviewPdf = viewModel::openPdfPreview,
                                     onOpenGlobalSearch = viewModel::openGlobalSearch,
@@ -1058,8 +1082,10 @@ private fun AuthenticatedEduMiniContent(
                                         restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                                     },
                                     isAdmin = state.userRole == UserRole.ADMIN,
+                                    userRole = state.userRole,
                                     curriculumGrades = state.curriculumGrades,
                                     curriculumSubjects = state.curriculumSubjects,
+                                    curriculumTerms = state.curriculumTerms,
                                     curriculumComponentsBySubject = state.curriculumComponentsBySubject,
                                     curriculumAllComponentsBySubject = state.curriculumAllComponentsBySubject,
                                     onRegisterCurriculumComponent = viewModel::registerCurriculumComponent,

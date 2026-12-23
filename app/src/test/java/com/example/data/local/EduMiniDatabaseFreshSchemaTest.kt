@@ -38,7 +38,7 @@ class EduMiniDatabaseFreshSchemaTest {
 
         try {
             val sqlite = database.openHelper.writableDatabase
-            assertEquals(33, sqlite.version)
+            assertEquals(34, sqlite.version)
             val draftColumns = buildSet {
                 sqlite.query("PRAGMA table_info(generation_drafts)").use { cursor ->
                     while (cursor.moveToNext()) add(cursor.getString(1))
@@ -75,10 +75,14 @@ class EduMiniDatabaseFreshSchemaTest {
             assertTrue(bookColumns.contains("editionKey"))
             assertTrue(bookColumns.contains("tocPdfPageStart"))
             assertTrue(bookColumns.contains("tocPdfPageEnd"))
+            assertTrue(bookColumns.contains("term_key"))
             assertTrue(tables.contains("lessons"))
             assertTrue(tables.contains("curriculum_catalog_entries"))
             assertTrue(tables.contains("curriculum_catalog_aliases"))
             assertTrue(tables.contains("curriculum_subject_components"))
+            assertTrue(tables.contains("curriculum_grade_subjects"))
+            assertTrue(tables.contains("curriculum_grade_terms"))
+            assertTrue(tables.contains("catalog_seed_state"))
             assertTrue(tables.contains("concepts"))
             assertTrue(tables.contains("question_concepts"))
             assertTrue(tables.contains("learning_objectives"))
@@ -912,6 +916,99 @@ class EduMiniDatabaseFreshSchemaTest {
                 assertEquals("ما وحدة البناء؟", cursor.getString(1))
                 assertEquals("", cursor.getString(2))
                 assertEquals("", cursor.getString(3))
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migration33To34BackfillsBookTermsAddsCatalogTablesAndSeedsOnce() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_33_34_test_${System.nanoTime()}.db"
+        context.deleteDatabase(dbName)
+        val schemaDir = listOf(
+            java.io.File("schemas/com.example.data.local.EduMiniDatabase"),
+            java.io.File("app/schemas/com.example.data.local.EduMiniDatabase")
+        ).first { it.isDirectory }
+        val schema31Db = Json.parseToJsonElement(
+            java.io.File(schemaDir, "31.json").readText(Charsets.UTF_8)
+        ).jsonObject["database"]!!.jsonObject
+        val schema34Db = Json.parseToJsonElement(
+            java.io.File(schemaDir, "34.json").readText(Charsets.UTF_8)
+        ).jsonObject["database"]!!.jsonObject
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(31) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        schema31Db["entities"]!!.jsonArray.forEach { el ->
+                            val entityObj = el.jsonObject
+                            val tableName = entityObj["tableName"]!!.jsonPrimitive.content
+                            val createSql = entityObj["createSql"]!!.jsonPrimitive.content
+                                .replace("\${TABLE_NAME}", tableName)
+                            db.execSQL(createSql)
+                            entityObj["indices"]?.jsonArray?.forEach { idxEl ->
+                                val idxSql = idxEl.jsonObject["createSql"]!!.jsonPrimitive.content
+                                    .replace("\${TABLE_NAME}", tableName)
+                                db.execSQL(idxSql)
+                            }
+                        }
+                        db.execSQL(
+                            """
+                            INSERT INTO books (workspaceId, bookKey, editionKey, title, subjectKey, relativePath, lessonsCount, partKey)
+                            VALUES
+                                ('ws-33', 'MATH_P01', '2026', 'الرياضيات ج1', 'MATH', 'G07/2026/MATH/P01', 1, 'P01'),
+                                ('ws-33', 'MATH_P02', '2026', 'الرياضيات ج2', 'MATH', 'G07/2026/MATH/P02', 1, 'P02'),
+                                ('ws-33', 'SCI_BOTH', '2026', 'العلوم', 'SCI', 'G07/2026/SCI/BOTH', 2, 'BOTH')
+                            """.trimIndent()
+                        )
+                    }
+
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val db = helper.writableDatabase
+            EduMiniDatabase.MIGRATION_31_32.migrate(db)
+            EduMiniDatabase.MIGRATION_32_33.migrate(db)
+            EduMiniDatabase.MIGRATION_33_34.migrate(db)
+
+            val termsByBook = buildMap {
+                db.query("SELECT bookKey, term_key FROM books WHERE workspaceId = 'ws-33'").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        put(cursor.getString(0), if (cursor.isNull(1)) null else cursor.getString(1))
+                    }
+                }
+            }
+            assertEquals("TERM_1", termsByBook["MATH_P01"])
+            assertEquals("TERM_2", termsByBook["MATH_P02"])
+            assertNull(termsByBook["SCI_BOTH"])
+
+            schema34Db["entities"]!!.jsonArray.forEach { entityEl ->
+                val entityObj = entityEl.jsonObject
+                val tableName = entityObj["tableName"]!!.jsonPrimitive.content
+                val expectedColumns = entityObj["fields"]!!.jsonArray
+                    .map { it.jsonObject["columnName"]!!.jsonPrimitive.content }
+                    .toSet()
+                val actualColumns = buildSet {
+                    db.query("PRAGMA table_info($tableName)").use { cursor ->
+                        while (cursor.moveToNext()) add(cursor.getString(1))
+                    }
+                }
+                assertEquals("Column mismatch on table $tableName after 33->34 migration", expectedColumns, actualColumns)
+            }
+
+            db.query("SELECT COUNT(*) FROM curriculum_catalog_entries WHERE kind = 'TERM'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(2, cursor.getInt(0))
+            }
+            db.query("SELECT applied_version FROM catalog_seed_state WHERE seed_key = 'builtin_catalog'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1, cursor.getInt(0))
             }
         } finally {
             helper.close()

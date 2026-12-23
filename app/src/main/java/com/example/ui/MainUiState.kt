@@ -28,6 +28,14 @@ data class CurriculumComponentOption(
     val isBuiltIn: Boolean
 )
 
+data class CurriculumCatalogEntryItem(
+    val kind: String,
+    val key: String,
+    val displayName: String,
+    val isEnabled: Boolean,
+    val isBuiltIn: Boolean
+)
+
 data class ProviderFormState(
     val editingProviderId: String? = null,
     val provider: ProviderType = ProviderType.GEMINI,
@@ -112,6 +120,7 @@ data class MainUiState(
     val activeLearner: LearnerProfile = LearnerProfile.DEFAULT,
     val availableParents: List<ParentProfile> = listOf(ParentProfile.DEFAULT),
     val activeParent: ParentProfile = ParentProfile.DEFAULT,
+    val availableTeachers: List<TeacherProfile> = emptyList(),
     val parentLinksByParentId: Map<String, List<String>> = emptyMap(),
     val page: AppPage = AppPage.DASHBOARD,
     val learnerAssessmentsTab: StudentAssessmentsTab = StudentAssessmentsTab.ASSESSMENTS,
@@ -120,6 +129,13 @@ data class MainUiState(
     val workspaces: List<WorkspaceSummary> = emptyList(),
     val curriculumGrades: Map<String, String> = emptyMap(),
     val curriculumSubjects: Map<String, String> = emptyMap(),
+    val curriculumTerms: Map<String, String> = emptyMap(),
+    val curriculumAllGrades: List<CurriculumCatalogEntryItem> = emptyList(),
+    val curriculumAllSubjects: List<CurriculumCatalogEntryItem> = emptyList(),
+    val curriculumAllTerms: List<CurriculumCatalogEntryItem> = emptyList(),
+    val curriculumGradeSubjects: Map<String, Set<String>> = emptyMap(),
+    val curriculumSubjectGrades: Map<String, Set<String>> = emptyMap(),
+    val curriculumGradeTerms: Map<String, Set<String>> = emptyMap(),
     val curriculumComponentsBySubject: Map<String, Map<String, String>> = emptyMap(),
     val curriculumAllComponentsBySubject: Map<String, List<CurriculumComponentOption>> = emptyMap(),
     val activeWorkspaceDiskBytes: Long = 0L,

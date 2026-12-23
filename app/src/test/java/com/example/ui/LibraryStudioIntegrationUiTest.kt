@@ -377,7 +377,10 @@ class LibraryStudioIntegrationUiTest {
         composeRule.onNodeWithTag("tree_book_node_MATH_P01").assertIsDisplayed()
 
         // Single-book delete opens confirmation dialog and confirms callback
-        composeRule.onNodeWithTag("book_delete_MATH_P01").performClick()
+        composeRule.onNodeWithTag("library_screen_scroll")
+            .performScrollToNode(hasTestTag("book_delete_MATH_P01"))
+        composeRule.onNodeWithTag("book_delete_MATH_P01").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("confirm_delete_book_button").assertIsDisplayed().performClick()
         assertEquals("MATH_P01", deletedBook?.bookKey)
     }

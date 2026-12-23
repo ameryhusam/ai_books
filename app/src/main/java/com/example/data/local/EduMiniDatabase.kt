@@ -65,7 +65,8 @@ data class BookEntity(
     @ColumnInfo(defaultValue = "NULL") val tocPdfPageEnd: Int? = null,
     val sourceFileName: String? = null,
     val sourceSha256: String? = null,
-    @ColumnInfo(defaultValue = "'UNKNOWN'") val sourceReviewStatus: String = "UNKNOWN"
+    @ColumnInfo(defaultValue = "'UNKNOWN'") val sourceReviewStatus: String = "UNKNOWN",
+    @ColumnInfo(name = "term_key", defaultValue = "NULL") val termKey: String? = null
 )
 
 @Entity(
@@ -608,6 +609,7 @@ data class UserAccountEntity(
 ) {
     companion object {
         const val ROLE_LEARNER = "LEARNER"
+        const val ROLE_TEACHER = "TEACHER"
         const val ROLE_PARENT = "PARENT"
         const val ROLE_ADMIN = "ADMIN"
     }
@@ -1868,6 +1870,46 @@ interface EduMiniDao {
             insertParentStudentLinks(links)
         }
     }
+
+    @Query("UPDATE workspaces SET title = :title WHERE workspaceId = :workspaceId")
+    suspend fun updateWorkspaceTitle(workspaceId: String, title: String): Int
+
+    @Query("UPDATE user_accounts SET role = :role, display_name = :displayName, enrolled_grade_key = :gradeKey, updated_at = :updatedAt WHERE user_id = :userId")
+    suspend fun updateUserProfile(
+        userId: String,
+        role: String,
+        displayName: String,
+        gradeKey: String?,
+        updatedAt: String
+    ): Int
+
+    @Query("UPDATE user_accounts SET display_name = :displayName, updated_at = :updatedAt WHERE user_id = :userId")
+    suspend fun updateUserDisplayName(userId: String, displayName: String, updatedAt: String): Int
+
+    @Query("SELECT COUNT(*) FROM workspaces WHERE UPPER(gradeKey) = UPPER(:gradeKey)")
+    suspend fun countWorkspacesForGrade(gradeKey: String): Int
+
+    @Query("""
+        SELECT COUNT(*) FROM books AS b
+        INNER JOIN workspaces AS w ON w.workspaceId = b.workspaceId
+        WHERE UPPER(w.gradeKey) = UPPER(:gradeKey)
+    """)
+    suspend fun countBooksForGrade(gradeKey: String): Int
+
+    @Query("SELECT COUNT(*) FROM books WHERE UPPER(subjectKey) = UPPER(:subjectKey)")
+    suspend fun countBooksForSubject(subjectKey: String): Int
+
+    @Query("SELECT COUNT(*) FROM books WHERE UPPER(subjectKey) = UPPER(:subjectKey) AND UPPER(COALESCE(componentKey, '')) = UPPER(:componentKey)")
+    suspend fun countBooksForSubjectComponent(subjectKey: String, componentKey: String): Int
+
+    @Query("SELECT COUNT(*) FROM books WHERE UPPER(COALESCE(componentKey, '')) = UPPER(:componentKey)")
+    suspend fun countBooksUsingComponent(componentKey: String): Int
+
+    @Query("SELECT COUNT(*) FROM books WHERE UPPER(COALESCE(term_key, '')) = UPPER(:termKey)")
+    suspend fun countBooksForTerm(termKey: String): Int
+
+    @Query("SELECT COUNT(*) FROM user_accounts WHERE role = 'LEARNER' AND UPPER(COALESCE(enrolled_grade_key, '')) = UPPER(:gradeKey)")
+    suspend fun countLearnersForGrade(gradeKey: String): Int
 }
 
 @Database(
@@ -1894,6 +1936,9 @@ interface EduMiniDao {
         CurriculumCatalogEntryEntity::class,
         CurriculumCatalogAliasEntity::class,
         CurriculumSubjectComponentEntity::class,
+        CurriculumGradeSubjectEntity::class,
+        CurriculumGradeTermEntity::class,
+        CatalogSeedStateEntity::class,
         ConceptEntity::class,
         QuestionConceptEntity::class,
         LearningObjectiveEntity::class,
@@ -1902,7 +1947,7 @@ interface EduMiniDao {
         UserAccountEntity::class,
         ParentStudentLinkEntity::class
     ],
-    version = 33,
+    version = 34,
     exportSchema = true
 )
 abstract class EduMiniDatabase : RoomDatabase() {
@@ -2216,6 +2261,49 @@ abstract class EduMiniDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_33_34 = object : Migration(33, 34) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE books ADD COLUMN term_key TEXT DEFAULT NULL")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS curriculum_grade_subjects (
+                        grade_key TEXT NOT NULL,
+                        subject_key TEXT NOT NULL,
+                        PRIMARY KEY(grade_key, subject_key)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS idx_curriculum_grade_subjects_subject ON curriculum_grade_subjects(subject_key)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS curriculum_grade_terms (
+                        grade_key TEXT NOT NULL,
+                        term_key TEXT NOT NULL,
+                        PRIMARY KEY(grade_key, term_key)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS idx_curriculum_grade_terms_term ON curriculum_grade_terms(term_key)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS catalog_seed_state (
+                        seed_key TEXT NOT NULL PRIMARY KEY,
+                        applied_version INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                // Backfill term_key for legacy books using partKey compatibility (P01->TERM_1, P02->TERM_2).
+                db.execSQL("UPDATE books SET term_key = 'TERM_1' WHERE UPPER(COALESCE(partKey, '')) = 'P01' AND term_key IS NULL")
+                db.execSQL("UPDATE books SET term_key = 'TERM_2' WHERE UPPER(COALESCE(partKey, '')) = 'P02' AND term_key IS NULL")
+                // Seed built-in grades, terms, subjects, components, and links once.
+                CurriculumCatalogSeedCallback.seedBuiltInCatalog(db)
+            }
+        }
+
         @Volatile
         private var instance: EduMiniDatabase? = null
 
@@ -2226,7 +2314,7 @@ abstract class EduMiniDatabase : RoomDatabase() {
                     EduMiniDatabase::class.java,
                     "edu-mini-local.db"
                 )
-                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33)
+                    .addMigrations(MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34)
                     // Never wipe user-authored books, drafts, questions, rubrics, or learner progress silently.
                     .addCallback(CurriculumCatalogSeedCallback())
                     .build()

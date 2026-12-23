@@ -238,6 +238,13 @@ data class ParentProfile(
     }
 }
 
+@Serializable
+data class TeacherProfile(
+    val userId: String,
+    val displayName: String,
+    val assignedGradeKey: String? = null
+)
+
 data class QuestionAttemptRecord(
     val id: String,
     val workspaceId: String,
@@ -321,7 +328,8 @@ data class BookRef(
     val sourceSha256: String? = null,
     val editionKey: String = "",
     val tocPdfPageStart: Int? = null,
-    val tocPdfPageEnd: Int? = null
+    val tocPdfPageEnd: Int? = null,
+    val termKey: String? = null
 )
 
 data class LessonRef(

@@ -83,6 +83,11 @@ object BookMetadataMapper {
     }
 
 
+    private val terms = linkedMapOf(
+        "TERM_1" to "الفصل الدراسي الأول",
+        "TERM_2" to "الفصل الدراسي الثاني"
+    )
+
     private val basicGrades = (1..9).map { "G%02d".format(Locale.ROOT, it) }.toSet()
     private val COMPONENT_KEY_REGEX = Regex("^[A-Z][A-Z0-9_]{1,31}$")
     private val secondaryGrades = setOf("G10", "G11", "G12")
@@ -90,6 +95,33 @@ object BookMetadataMapper {
     fun allGrades(): Map<String, String> = grades.toMap()
     fun allSubjects(): Map<String, String> = subjects.toMap()
     fun allComponents(): Map<String, String> = components.toMap()
+    fun allTerms(): Map<String, String> = terms.toMap()
+
+    fun defaultSubjectsForGrade(gradeKey: String?): List<String> {
+        val grade = normalizeGradeKey(gradeKey) ?: return emptyList()
+        return subjects.keys.filter { subject ->
+            when {
+                subject == "SCI" && grade !in basicGrades -> false
+                subject in setOf("BIO", "CHEM", "PHYS") && grade !in secondaryGrades -> false
+                else -> true
+            }
+        }
+    }
+
+    fun normalizeTermKey(raw: String?): String? {
+        val clean = raw?.trim()?.uppercase(Locale.ROOT).orEmpty()
+        if (clean.isEmpty() || clean == "NONE") return null
+        return when (clean) {
+            "P01", "TERM1", "TERM_1", "S01", "SEM1" -> "TERM_1"
+            "P02", "TERM2", "TERM_2", "S02", "SEM2" -> "TERM_2"
+            else -> clean.takeIf { COMPONENT_KEY_REGEX.matches(it) }
+        }
+    }
+
+    fun termDisplayName(termKey: String?, declaredTermName: String? = null): String? {
+        val normalized = normalizeTermKey(termKey) ?: return null
+        return declaredTermName?.trim()?.takeIf { it.isNotEmpty() } ?: terms[normalized]
+    }
 
     /** Accept canonical G01..G12 and compact G1..G9 forms only. Unknown input returns null. */
     fun normalizeGradeKey(raw: String?): String? {

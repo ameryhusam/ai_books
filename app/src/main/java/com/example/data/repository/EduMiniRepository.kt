@@ -22,10 +22,13 @@ import com.example.data.local.BookEntity
 import com.example.data.local.DraftEntity
 import com.example.data.local.EduMiniDao
 import com.example.data.local.EduMiniDatabase
+import com.example.data.local.CatalogSeedStateEntity
 import com.example.data.local.CurriculumCatalogAliasEntity
 import com.example.data.local.CurriculumCatalogDao
 import com.example.data.local.CurriculumCatalogEntryEntity
 import com.example.data.local.CurriculumCatalogPathResolver
+import com.example.data.local.CurriculumGradeSubjectEntity
+import com.example.data.local.CurriculumGradeTermEntity
 import com.example.data.local.CurriculumSubjectComponentEntity
 import com.example.data.workspace.BookMetadataMapper
 import com.example.data.local.GenerationRunEntity
@@ -58,6 +61,7 @@ import com.example.data.packageimport.InteractivePackageImporter
 import com.example.model.InteractiveActivityModel
 import com.example.model.LearnerProfile
 import com.example.model.ParentProfile
+import com.example.model.TeacherProfile
 import com.example.data.security.ProviderStorage
 import com.example.data.workspace.DirectWorkspaceBinder
 import com.example.data.workspace.ExportReceipt
@@ -321,7 +325,12 @@ class EduMiniRepository(
     suspend fun registerCurriculumComponent(subjectKey: String, componentKey: String, displayName: String) {
         val catalog = curriculumCatalogDao
             ?: throw IllegalStateException("كتالوج الأقسام غير متاح في مستودع البيانات.")
-        catalog.registerCustomComponent(subjectKey, componentKey, displayName)
+        val effectiveKey = if (componentKey.trim().isBlank()) {
+            generateUniqueCatalogKey(catalog, "COMPONENT", "COMP", displayName)
+        } else {
+            componentKey
+        }
+        catalog.registerCustomComponent(subjectKey, effectiveKey, displayName)
     }
 
     suspend fun renameCurriculumComponent(componentKey: String, newDisplayName: String) {
@@ -342,6 +351,272 @@ class EduMiniRepository(
         val existing = catalog.getEntry("COMPONENT", normalizedKey)
             ?: throw IllegalArgumentException("القسم غير مسجل في كتالوج Room.")
         catalog.setEnabled("COMPONENT", existing.catalogKey, enabled)
+    }
+
+    suspend fun loadCurriculumTerms(includeDisabled: Boolean = false): Map<String, String> {
+        val catalog = curriculumCatalogDao ?: return emptyMap()
+        return catalog.getEntries("TERM")
+            .filter { includeDisabled || it.isEnabled }
+            .associate { it.catalogKey to it.displayName }
+    }
+
+    suspend fun loadAllCurriculumEntries(kind: String): List<CurriculumCatalogEntryEntity> {
+        val catalog = curriculumCatalogDao ?: return emptyList()
+        return catalog.getEntries(kind.trim().uppercase(java.util.Locale.ROOT))
+    }
+
+    suspend fun loadCurriculumGradeSubjectsMap(): Map<String, Set<String>> {
+        val catalog = curriculumCatalogDao ?: return emptyMap()
+        return catalog.getAllGradeSubjectsSnapshot()
+            .groupBy { it.gradeKey.uppercase(java.util.Locale.ROOT) }
+            .mapValues { (_, rows) -> rows.map { it.subjectKey.uppercase(java.util.Locale.ROOT) }.toSet() }
+    }
+
+    suspend fun loadCurriculumSubjectGradesMap(): Map<String, Set<String>> {
+        val catalog = curriculumCatalogDao ?: return emptyMap()
+        return catalog.getAllGradeSubjectsSnapshot()
+            .groupBy { it.subjectKey.uppercase(java.util.Locale.ROOT) }
+            .mapValues { (_, rows) -> rows.map { it.gradeKey.uppercase(java.util.Locale.ROOT) }.toSet() }
+    }
+
+    suspend fun loadCurriculumGradeTermsMap(): Map<String, Set<String>> {
+        val catalog = curriculumCatalogDao ?: return emptyMap()
+        return catalog.getAllGradeTermsSnapshot()
+            .groupBy { it.gradeKey.uppercase(java.util.Locale.ROOT) }
+            .mapValues { (_, rows) -> rows.map { it.termKey.uppercase(java.util.Locale.ROOT) }.toSet() }
+    }
+
+    suspend fun buildCurriculumPromptKeysBlock(): String {
+        val catalog = curriculumCatalogDao
+        val grades = catalog?.getEntries("GRADE")?.filter { it.isEnabled }?.associate { it.catalogKey to it.displayName }
+            ?.takeIf { it.isNotEmpty() } ?: com.example.data.workspace.BookMetadataMapper.allGrades()
+        val subjects = catalog?.getEntries("SUBJECT")?.filter { it.isEnabled }?.associate { it.catalogKey to it.displayName }
+            ?.takeIf { it.isNotEmpty() } ?: com.example.data.workspace.BookMetadataMapper.allSubjects()
+        val components = catalog?.getEntries("COMPONENT")?.filter { it.isEnabled }?.associate { it.catalogKey to it.displayName }
+            ?.takeIf { it.isNotEmpty() } ?: com.example.data.workspace.BookMetadataMapper.allComponents()
+        val terms = catalog?.getEntries("TERM")?.filter { it.isEnabled }?.associate { it.catalogKey to it.displayName }
+            ?.takeIf { it.isNotEmpty() } ?: com.example.data.workspace.BookMetadataMapper.allTerms()
+        return buildString {
+            append("Grades: ").append(grades.entries.joinToString { "${it.key}=${it.value}" }).append("\n")
+            append("Subjects: ").append(subjects.entries.joinToString { "${it.key}=${it.value}" }).append("\n")
+            append("Components: ").append(components.entries.joinToString { "${it.key}=${it.value}" }).append("\n")
+            append("Terms: ").append(terms.entries.joinToString { "${it.key}=${it.value}" }).append("\n")
+        }
+    }
+
+    private fun requireCatalogKey(rawKey: String, labelAr: String): String {
+        val normalized = rawKey.trim().uppercase(java.util.Locale.ROOT)
+        require(Regex("^[A-Z][A-Z0-9_]{1,31}$").matches(normalized)) {
+            "رمز $labelAr يجب أن يتكون من 2 إلى 32 حرفاً إنجليزياً كبيراً أو أرقاماً أو _ ويبدأ بحرف."
+        }
+        return normalized
+    }
+
+    private suspend fun generateUniqueCatalogKey(
+        catalog: CurriculumCatalogDao,
+        kind: String,
+        prefix: String,
+        displayName: String
+    ): String {
+        val existingKeys = catalog.getEntries(kind).map { it.catalogKey.uppercase(java.util.Locale.ROOT) }.toSet()
+        val asciiSlug = displayName
+            .trim()
+            .uppercase(java.util.Locale.ROOT)
+            .replace(Regex("[^A-Z0-9]+"), "_")
+            .trim('_')
+            .take(24)
+        val base = if (asciiSlug.length >= 2 && asciiSlug.first().isLetter()) {
+            asciiSlug
+        } else {
+            val nextNum = (1..999).firstOrNull { "${prefix}_$it" !in existingKeys } ?: 1
+            return "${prefix}_$nextNum"
+        }
+        if (base !in existingKeys) return base
+        var idx = 2
+        while (idx < 1000) {
+            val candidate = "${base.take(26)}_$idx"
+            if (candidate !in existingKeys) return candidate
+            idx++
+        }
+        return "${prefix}_${System.currentTimeMillis() % 100000}"
+    }
+
+    suspend fun activateOrAddClassroom(
+        gradeKey: String?,
+        displayName: String,
+        termKeys: Set<String> = emptySet(),
+        createWorkspace: Boolean = true
+    ): ImportedWorkspace? {
+        val catalog = curriculumCatalogDao ?: throw IllegalStateException("كتالوج الصفوف غير متاح.")
+        val name = displayName.trim().also { require(it.isNotEmpty()) { "اسم الصف لا يمكن أن يكون فارغاً." } }
+        val normalizedKey = gradeKey?.trim()?.uppercase(java.util.Locale.ROOT).orEmpty()
+        val effectiveKey = if (normalizedKey.isBlank()) {
+            generateUniqueCatalogKey(catalog, "GRADE", "CLASS", name)
+        } else {
+            requireCatalogKey(normalizedKey, "الصف")
+        }
+
+        val existing = catalog.getEntry("GRADE", effectiveKey)
+        val effectiveTerms = termKeys.ifEmpty {
+            catalog.getEntries("TERM").filter { it.isEnabled }.map { it.catalogKey }.toSet()
+        }
+        if (existing != null) {
+            catalog.updateEntry(existing.copy(displayName = name, isEnabled = true))
+            if (effectiveTerms.isNotEmpty()) catalog.replaceGradeTerms(effectiveKey, effectiveTerms)
+        } else {
+            catalog.insertEntry(CurriculumCatalogEntryEntity("GRADE", effectiveKey, name, name, isEnabled = true, isBuiltIn = false))
+            if (effectiveTerms.isNotEmpty()) catalog.replaceGradeTerms(effectiveKey, effectiveTerms)
+        }
+
+        if (!createWorkspace) return null
+        val existingWorkspace = dao.observeAllWorkspaces().first()
+            .firstOrNull { it.gradeKey.equals(effectiveKey, ignoreCase = true) }
+        return if (existingWorkspace != null) {
+            if (existingWorkspace.title != name) {
+                updateClassroomTitle(existingWorkspace.workspaceId, name)
+            }
+            getWorkspaceSnapshot(existingWorkspace.workspaceId)
+        } else {
+            createClassroom(effectiveKey, name)
+        }
+    }
+
+    suspend fun addCurriculumGrade(gradeKey: String, displayName: String, termKeys: Set<String> = emptySet()) {
+        val catalog = curriculumCatalogDao ?: throw IllegalStateException("كتالوج الصفوف غير متاح.")
+        val name = displayName.trim().also { require(it.isNotEmpty()) { "اسم الصف لا يمكن أن يكون فارغاً." } }
+        val key = if (gradeKey.trim().isBlank()) {
+            generateUniqueCatalogKey(catalog, "GRADE", "CLASS", name)
+        } else {
+            requireCatalogKey(gradeKey, "الصف")
+        }
+        require(catalog.getEntry("GRADE", key) == null) { "رمز الصف ($key) موجود مسبقاً." }
+        catalog.insertEntry(CurriculumCatalogEntryEntity("GRADE", key, name, name, isEnabled = true, isBuiltIn = false))
+        val effectiveTerms = termKeys.ifEmpty { catalog.getEntries("TERM").filter { it.isEnabled }.map { it.catalogKey }.toSet() }
+        if (effectiveTerms.isNotEmpty()) catalog.replaceGradeTerms(key, effectiveTerms)
+    }
+
+    suspend fun updateCurriculumGrade(gradeKey: String, displayName: String, enabled: Boolean, termKeys: Set<String>) {
+        val catalog = curriculumCatalogDao ?: throw IllegalStateException("كتالوج الصفوف غير متاح.")
+        val key = gradeKey.trim().uppercase(java.util.Locale.ROOT)
+        val name = displayName.trim().also { require(it.isNotEmpty()) { "اسم الصف لا يمكن أن يكون فارغاً." } }
+        val existing = catalog.getEntry("GRADE", key) ?: throw IllegalArgumentException("الصف غير مسجل في الكتالوج.")
+        catalog.updateEntry(existing.copy(displayName = name, isEnabled = enabled))
+        catalog.replaceGradeTerms(key, termKeys)
+    }
+
+    /** Returns true if removed from active classrooms/hard-deleted, false if disabled due to linked books/learners. */
+    suspend fun deleteOrDisableCurriculumGrade(gradeKey: String): Boolean {
+        val catalog = curriculumCatalogDao ?: throw IllegalStateException("كتالوج الصفوف غير متاح.")
+        val key = gradeKey.trim().uppercase(java.util.Locale.ROOT)
+        val existing = catalog.getEntry("GRADE", key)
+        val hasProtectedData = dao.countBooksForGrade(key) > 0 || dao.countLearnersForGrade(key) > 0
+        if (hasProtectedData) {
+            if (existing != null) catalog.setEnabled("GRADE", existing.catalogKey, false)
+            return false
+        }
+        val emptyWorkspaces = dao.observeAllWorkspaces().first()
+            .filter { it.gradeKey.equals(key, ignoreCase = true) }
+        emptyWorkspaces.forEach { ws -> deleteWorkspace(ws.workspaceId, ws.rootPath) }
+
+        if (existing != null) {
+            if (!existing.isBuiltIn) {
+                catalog.deleteAllSubjectsForGrade(existing.catalogKey)
+                catalog.deleteAllTermsForGrade(existing.catalogKey)
+                catalog.deleteAliasesForTarget("GRADE", existing.catalogKey)
+                catalog.deleteEntry("GRADE", existing.catalogKey)
+            } else if (!existing.isEnabled) {
+                // Restore built-in catalog grade availability when its empty classroom is removed.
+                catalog.setEnabled("GRADE", existing.catalogKey, true)
+            }
+        }
+        return true
+    }
+
+    suspend fun addCurriculumTerm(termKey: String, displayName: String) {
+        val catalog = curriculumCatalogDao ?: throw IllegalStateException("كتالوج الفصول الدراسية غير متاح.")
+        val name = displayName.trim().also { require(it.isNotEmpty()) { "اسم الفصل الدراسي لا يمكن أن يكون فارغاً." } }
+        val key = if (termKey.trim().isBlank()) {
+            generateUniqueCatalogKey(catalog, "TERM", "TERM", name)
+        } else {
+            requireCatalogKey(termKey, "الفصل")
+        }
+        require(catalog.getEntry("TERM", key) == null) { "رمز الفصل ($key) موجود مسبقاً." }
+        catalog.insertEntry(CurriculumCatalogEntryEntity("TERM", key, name, name, isEnabled = true, isBuiltIn = false))
+    }
+
+    suspend fun updateCurriculumTerm(termKey: String, displayName: String, enabled: Boolean) {
+        val catalog = curriculumCatalogDao ?: throw IllegalStateException("كتالوج الفصول الدراسية غير متاح.")
+        val key = termKey.trim().uppercase(java.util.Locale.ROOT)
+        val name = displayName.trim().also { require(it.isNotEmpty()) { "اسم الفصل الدراسي لا يمكن أن يكون فارغاً." } }
+        val existing = catalog.getEntry("TERM", key) ?: throw IllegalArgumentException("الفصل غير مسجل في الكتالوج.")
+        catalog.updateEntry(existing.copy(displayName = name, isEnabled = enabled))
+    }
+
+    suspend fun deleteOrDisableCurriculumTerm(termKey: String): Boolean {
+        val catalog = curriculumCatalogDao ?: throw IllegalStateException("كتالوج الفصول الدراسية غير متاح.")
+        val key = termKey.trim().uppercase(java.util.Locale.ROOT)
+        val existing = catalog.getEntry("TERM", key) ?: return false
+        if (dao.countBooksForTerm(key) > 0) {
+            catalog.setEnabled("TERM", existing.catalogKey, false)
+            return false
+        }
+        catalog.deleteAllGradesForTerm(existing.catalogKey)
+        catalog.deleteAliasesForTarget("TERM", existing.catalogKey)
+        catalog.deleteEntry("TERM", existing.catalogKey)
+        return true
+    }
+
+    suspend fun addCurriculumSubject(subjectKey: String, displayName: String, gradeKeys: Set<String>) {
+        val catalog = curriculumCatalogDao ?: throw IllegalStateException("كتالوج المواد غير متاح.")
+        val name = displayName.trim().also { require(it.isNotEmpty()) { "اسم المادة لا يمكن أن يكون فارغاً." } }
+        val key = if (subjectKey.trim().isBlank()) {
+            generateUniqueCatalogKey(catalog, "SUBJECT", "SUBJ", name)
+        } else {
+            requireCatalogKey(subjectKey, "المادة")
+        }
+        require(catalog.getEntry("SUBJECT", key) == null) { "رمز المادة ($key) موجود مسبقاً." }
+        catalog.insertEntry(CurriculumCatalogEntryEntity("SUBJECT", key, name, name, isEnabled = true, isBuiltIn = false))
+        if (gradeKeys.isNotEmpty()) catalog.replaceSubjectGrades(key, gradeKeys)
+    }
+
+    suspend fun updateCurriculumSubject(subjectKey: String, displayName: String, enabled: Boolean, gradeKeys: Set<String>) {
+        val catalog = curriculumCatalogDao ?: throw IllegalStateException("كتالوج المواد غير متاح.")
+        val key = subjectKey.trim().uppercase(java.util.Locale.ROOT)
+        val name = displayName.trim().also { require(it.isNotEmpty()) { "اسم المادة لا يمكن أن يكون فارغاً." } }
+        val existing = catalog.getEntry("SUBJECT", key) ?: throw IllegalArgumentException("المادة غير مسجلة في الكتالوج.")
+        catalog.updateEntry(existing.copy(displayName = name, isEnabled = enabled))
+        catalog.replaceSubjectGrades(key, gradeKeys)
+    }
+
+    suspend fun deleteOrDisableCurriculumSubject(subjectKey: String): Boolean {
+        val catalog = curriculumCatalogDao ?: throw IllegalStateException("كتالوج المواد غير متاح.")
+        val key = subjectKey.trim().uppercase(java.util.Locale.ROOT)
+        val existing = catalog.getEntry("SUBJECT", key) ?: return false
+        if (dao.countBooksForSubject(key) > 0) {
+            catalog.setEnabled("SUBJECT", existing.catalogKey, false)
+            return false
+        }
+        catalog.deleteAllGradesForSubject(existing.catalogKey)
+        catalog.deleteAllComponentsForSubject(existing.catalogKey)
+        catalog.deleteAliasesForTarget("SUBJECT", existing.catalogKey)
+        catalog.deleteEntry("SUBJECT", existing.catalogKey)
+        return true
+    }
+
+    suspend fun unlinkOrDisableSubjectComponent(subjectKey: String, componentKey: String): Boolean {
+        val catalog = curriculumCatalogDao ?: throw IllegalStateException("كتالوج الأقسام غير متاح.")
+        val normSubject = subjectKey.trim().uppercase(java.util.Locale.ROOT)
+        val normComp = componentKey.trim().uppercase(java.util.Locale.ROOT)
+        if (dao.countBooksForSubjectComponent(normSubject, normComp) > 0) {
+            catalog.setEnabled("COMPONENT", normComp, false)
+            return false
+        }
+        catalog.deleteSubjectComponent(normSubject, normComp)
+        if (catalog.getSubjectsForComponent(normComp).isEmpty() && dao.countBooksUsingComponent(normComp) == 0) {
+            catalog.deleteAliasesForTarget("COMPONENT", normComp)
+            catalog.deleteEntry("COMPONENT", normComp)
+        }
+        return true
     }
 
     suspend fun getWorkspaceSnapshot(workspaceId: String? = null): ImportedWorkspace? =
@@ -665,6 +940,12 @@ class EduMiniRepository(
         )
         saveImportedWorkspace(workspace)
         return workspace
+    }
+
+    suspend fun updateClassroomTitle(workspaceId: String, newTitle: String) {
+        val cleanTitle = newTitle.trim()
+        require(cleanTitle.isNotEmpty()) { "اسم الصف لا يمكن أن يكون فارغاً." }
+        dao.updateWorkspaceTitle(workspaceId, cleanTitle)
     }
 
     suspend fun bindDirectWorkspace(
@@ -1422,9 +1703,7 @@ class EduMiniRepository(
         val prompt = buildString {
             append(promptTemplate.trim())
             append("\n\n## Canonical curriculum keys\n")
-            append("Grades: ").append(com.example.data.workspace.BookMetadataMapper.allGrades().entries.joinToString { "${it.key}=${it.value}" }).append("\n")
-            append("Subjects: ").append(com.example.data.workspace.BookMetadataMapper.allSubjects().entries.joinToString { "${it.key}=${it.value}" }).append("\n")
-            append("Components: ").append(com.example.data.workspace.BookMetadataMapper.allComponents().entries.joinToString { "${it.key}=${it.value}" }).append("\n")
+            append(buildCurriculumPromptKeysBlock())
             append("\n## Registered book source metadata\n")
             append("File name: ").append(sourceFileName).append("\n")
             append("Physical PDF page count: ").append(totalPdfPages).append("\n")
@@ -1578,9 +1857,7 @@ class EduMiniRepository(
         val prompt = buildString {
             append(promptTemplate.trim())
             append("\n\n## Canonical curriculum keys\n")
-            append("Grades: ").append(com.example.data.workspace.BookMetadataMapper.allGrades().entries.joinToString { "${it.key}=${it.value}" }).append("\n")
-            append("Subjects: ").append(com.example.data.workspace.BookMetadataMapper.allSubjects().entries.joinToString { "${it.key}=${it.value}" }).append("\n")
-            append("Components: ").append(com.example.data.workspace.BookMetadataMapper.allComponents().entries.joinToString { "${it.key}=${it.value}" }).append("\n")
+            append(buildCurriculumPromptKeysBlock())
             append("\n## Source file metadata\n")
             append("File name: ").append(pdfInfo.fileName).append("\n")
             append("Physical PDF page count: ").append(pdfInfo.totalPages).append("\n")
@@ -5213,6 +5490,15 @@ class EduMiniRepository(
         val curriculumSubjectComponents = if (includeDeviceScopedState) {
             curriculumCatalogDao?.getAllSubjectComponentsSnapshot().orEmpty()
         } else emptyList()
+        val curriculumGradeSubjects = if (includeDeviceScopedState) {
+            curriculumCatalogDao?.getAllGradeSubjectsSnapshot().orEmpty()
+        } else emptyList()
+        val curriculumGradeTerms = if (includeDeviceScopedState) {
+            curriculumCatalogDao?.getAllGradeTermsSnapshot().orEmpty()
+        } else emptyList()
+        val catalogSeedStates = if (includeDeviceScopedState) {
+            curriculumCatalogDao?.getAllSeedStatesSnapshot().orEmpty()
+        } else emptyList()
         val payload = WorkspaceExporter.serializeFullBackup(
             workspaceId = workspace.workspaceId,
             drafts = drafts,
@@ -5244,6 +5530,9 @@ class EduMiniRepository(
             curriculumEntries = curriculumEntries,
             curriculumAliases = curriculumAliases,
             curriculumSubjectComponents = curriculumSubjectComponents,
+            curriculumGradeSubjects = curriculumGradeSubjects,
+            curriculumGradeTerms = curriculumGradeTerms,
+            catalogSeedStates = catalogSeedStates,
             lessonQuizPassPercent = if (includeDeviceScopedState) getLessonQuizPassPercent() else null
         )
         outputStream.writer(Charsets.UTF_8).use { writer ->
@@ -5927,6 +6216,36 @@ class EduMiniRepository(
                             CurriculumSubjectComponentEntity(
                                 subjectKey = link.subjectKey,
                                 componentKey = link.componentKey
+                            )
+                        }
+                    )
+                }
+                if (bundle.curriculumGradeSubjects.isNotEmpty()) {
+                    catalogDao.insertGradeSubjects(
+                        bundle.curriculumGradeSubjects.map { link ->
+                            CurriculumGradeSubjectEntity(
+                                gradeKey = link.gradeKey,
+                                subjectKey = link.subjectKey
+                            )
+                        }
+                    )
+                }
+                if (bundle.curriculumGradeTerms.isNotEmpty()) {
+                    catalogDao.insertGradeTerms(
+                        bundle.curriculumGradeTerms.map { link ->
+                            CurriculumGradeTermEntity(
+                                gradeKey = link.gradeKey,
+                                termKey = link.termKey
+                            )
+                        }
+                    )
+                }
+                if (bundle.catalogSeedStates.isNotEmpty()) {
+                    catalogDao.upsertSeedStates(
+                        bundle.catalogSeedStates.map { st ->
+                            CatalogSeedStateEntity(
+                                seedKey = st.seedKey,
+                                appliedVersion = st.appliedVersion
                             )
                         }
                     )
@@ -6629,7 +6948,8 @@ class EduMiniRepository(
         tocPdfPageStart = tocPdfPageStart,
         tocPdfPageEnd = tocPdfPageEnd,
         sourceFileName = sourceFileName,
-        sourceSha256 = sourceSha256
+        sourceSha256 = sourceSha256,
+        termKey = termKey
     )
 
     private fun LessonEntity.toModel(wsId: String) = LessonRef(
@@ -6903,6 +7223,60 @@ class EduMiniRepository(
         }
         return deleted > 0
     }
+
+    suspend fun renameParentAccount(parentUserId: String, newDisplayName: String) {
+        val cleanName = newDisplayName.trim()
+        require(cleanName.isNotEmpty()) { "أدخل اسم ولي الأمر." }
+        dao.updateUserDisplayName(parentUserId, cleanName, Instant.now().toString())
+    }
+
+    suspend fun getTeacherProfilesSnapshot(): List<TeacherProfile> =
+        dao.getUsersByRoleSnapshot(UserAccountEntity.ROLE_TEACHER).map {
+            TeacherProfile(userId = it.userId, displayName = it.displayName, assignedGradeKey = it.enrolledGradeKey)
+        }
+
+    fun observeTeacherProfiles(): Flow<List<TeacherProfile>> =
+        dao.observeUsersByRole(UserAccountEntity.ROLE_TEACHER).map { list ->
+            list.map {
+                TeacherProfile(userId = it.userId, displayName = it.displayName, assignedGradeKey = it.enrolledGradeKey)
+            }
+        }
+
+    suspend fun createTeacherAccount(displayName: String, assignedGradeKey: String? = null): TeacherProfile {
+        val cleanName = displayName.trim()
+        require(cleanName.isNotEmpty()) { "أدخل اسم المعلم." }
+        val id = "teacher_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}"
+        val nowIso = Instant.now().toString()
+        val cleanGrade = assignedGradeKey?.trim()?.uppercase(java.util.Locale.ROOT)?.takeIf { it.isNotBlank() }
+        dao.upsertUserAccount(
+            UserAccountEntity(
+                userId = id,
+                role = UserAccountEntity.ROLE_TEACHER,
+                displayName = cleanName,
+                enrolledGradeKey = cleanGrade,
+                isDefault = false,
+                isActive = true,
+                createdAt = nowIso,
+                updatedAt = nowIso
+            )
+        )
+        return TeacherProfile(userId = id, displayName = cleanName, assignedGradeKey = cleanGrade)
+    }
+
+    suspend fun updateUserProfileDetails(
+        userId: String,
+        role: String,
+        displayName: String,
+        gradeKey: String?
+    ) {
+        val cleanName = displayName.trim()
+        require(cleanName.isNotEmpty()) { "الاسم لا يمكن أن يكون فارغاً." }
+        val cleanGrade = gradeKey?.trim()?.uppercase(java.util.Locale.ROOT)?.takeIf { it.isNotBlank() }
+        dao.updateUserProfile(userId, role, cleanName, cleanGrade, Instant.now().toString())
+    }
+
+    suspend fun deleteTeacherAccount(teacherUserId: String): Boolean =
+        dao.deleteNonDefaultUserAccount(teacherUserId) > 0
 
     suspend fun getLinkedStudentIds(parentAccountId: String): List<String> {
         val cleanParent = parentAccountId.trim().ifBlank { return emptyList() }
